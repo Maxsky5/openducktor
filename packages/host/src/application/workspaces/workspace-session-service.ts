@@ -76,13 +76,10 @@ export const createWorkspaceSessionService = (
 
   return {
     fork: createWorkspaceSessionFork(dependencies),
-    listIds: (workspaceId: string) => scopeFor(workspaceId).pipe(Effect.flatMap(store.listIds)),
-    listActive: (workspaceId: string) =>
-      scopeFor(workspaceId).pipe(Effect.flatMap(store.listActive)),
-    listArchived: (workspaceId: string) =>
-      scopeFor(workspaceId).pipe(Effect.flatMap(store.listArchived)),
-    get: (input: WorkspaceSessionRefInput) =>
-      recordFor(input).pipe(Effect.map(({ session }) => session)),
+    listIds: (workspaceId: string) => store.listIds({ workspaceId }),
+    listActive: (workspaceId: string) => store.listActive({ workspaceId }),
+    listArchived: (workspaceId: string) => store.listArchived({ workspaceId }),
+    get: (input: WorkspaceSessionRefInput) => store.get(input),
     listWorktrees: (workspaceId: string) =>
       scopeFor(workspaceId).pipe(
         Effect.flatMap(({ repoPath }) => listWorkspaceSessionWorktrees(dependencies, repoPath)),

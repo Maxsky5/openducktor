@@ -46,7 +46,7 @@ export const reviewFileOf = (review: RepoSharedSettingsReview): SharedRepoSettin
   return null;
 };
 
-const hasOverride = (local: SettingsRepoConfig, target: SharedSettingTarget): boolean =>
+export const hasOverride = (local: SettingsRepoConfig, target: SharedSettingTarget): boolean =>
   (local.sharedSettingOverrides ?? []).includes(sharedSettingKey(target));
 
 /** The config with the local value of a setting on or off. */
@@ -62,6 +62,36 @@ export const withOverride = (
   const { sharedSettingOverrides: _keys, ...rest } = local;
   return keys.size === 0 ? rest : { ...rest, sharedSettingOverrides: [...keys].sort() };
 };
+
+/** Mark only server edits. The shared draft and inherited checkout values stay independent. */
+export function markServerEdits(previous: SettingsRepoConfig, edited: SettingsRepoConfig) {
+  let next = edited;
+  if (previous.hooks.beforeWorktreeRemoval !== edited.hooks.beforeWorktreeRemoval)
+    next = withOverride(next, { name: "beforeWorktreeRemoval" }, true);
+  if (previous.worktreeCopyPaths !== edited.worktreeCopyPaths)
+    next = withOverride(next, { name: "worktreeCopyPaths" }, true);
+  if (previous.actions !== edited.actions) {
+    const existing = new Map(previous.actions.items.map((action) => [action.id, action]));
+    for (const action of edited.actions.items) {
+      if (existing.get(action.id) !== action)
+        next = withOverride(next, { name: "actions", entry: action.id }, true);
+      existing.delete(action.id);
+    }
+    for (const entry of existing.keys())
+      next = withOverride(next, { name: "actions", entry }, false);
+  }
+  return next;
+}
+
+export const machineSetting = ({ name }: SharedSettingTarget) =>
+  name === "actions" || name === "beforeWorktreeRemoval" || name === "worktreeCopyPaths";
+
+/** Clearing a server override must not leave a value active on other runners. */
+export function followRepository(local: SettingsRepoConfig, target: SharedSettingTarget) {
+  const next = withOverride(local, target, false);
+  if (!machineSetting(target)) return next;
+  return withSharedSettingConfigValue(next, target, target.name === "actions" ? undefined : []);
+}
 
 export const repositoryValueOf = (source: SharingSource, target: SharedSettingTarget) =>
   source.file ? sharedSettingFileValue(source.file, source.workspaceId, target) : undefined;
@@ -80,7 +110,7 @@ export const sharingStatusOf = (
     return override ? "override" : "blocked";
   }
   if (!inRepository) return "local";
-  if (source.review.trust === "untrusted") return "untrusted";
+  if (source.review.trust === "untrusted" || source.review.trust === "declined") return "untrusted";
   return override ? "override" : "shared";
 };
 
@@ -235,7 +265,7 @@ export const actionsAfterEdit = (
 export function modelDefaultsForReview(
   local: readonly SettingsRepoConfig[],
   reviews: readonly Pick<SharedRepoSettingsReviewRead, "data" | "error">[],
-  drafts: Readonly<Record<string, { file: SharedRepoSettingsFile }>>,
+  draftFile: (workspaceId: string) => SharedRepoSettingsFile | undefined,
 ) {
   const workspaces: SettingsSnapshot["workspaces"] = {};
   const failed: string[] = [];
@@ -261,7 +291,7 @@ export function modelDefaultsForReview(
       loading = true;
       continue;
     }
-    const file = drafts[workspaceId]?.file ?? reviewFileOf(review);
+    const file = draftFile(workspaceId) ?? reviewFileOf(review);
     const targets = repositoryEditedTargets({ workspaceId, review, file }, config).filter(
       (target) =>
         target.name === "defaultModel" ||

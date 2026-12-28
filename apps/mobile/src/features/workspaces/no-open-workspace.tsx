@@ -5,31 +5,22 @@ import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { HostConnectionState, useHostUnavailable } from "@/host-session/host-connection-state";
 import { routes } from "@/navigation/routes";
 import { Button } from "@/ui/button";
-import { haptics } from "@/ui/haptics";
 import { EmptyState, ErrorState, LoadingState } from "@/ui/states";
-import { usePendingAction } from "@/ui/use-pending-action";
 import { workspaceCheckoutMissingFailure } from "./workspace-checkout-missing";
 
-/**
- * The host has no open workspace. Mobile cannot open one, so the user goes to another client.
- * Check Again shows its progress. A failed check sets the error of the workspace list, so the
- * parent view replaces this state with the failure and its retry.
- */
 export function NoOpenWorkspaceState(): ReactElement {
-  const { refreshWorkspaces } = useMobileWorkspaces();
-  const check = usePendingAction(refreshWorkspaces, haptics.error);
+  const router = useRouter();
   return (
     <EmptyState
       icon="folder-open"
       title="No Open Workspace"
-      message="Open a workspace in the desktop or web app, then check again."
+      message="Connect a runner, then choose a Git folder or clone a repository."
       action={
         <Button
-          label="Check Again"
-          icon="refresh"
+          label="Open Runners"
+          icon="server"
           variant="tinted"
-          loading={check.pending}
-          onPress={check.run}
+          onPress={() => router.push(routes.runners())}
         />
       }
     />

@@ -5,7 +5,15 @@ import {
 } from "@openducktor/contracts";
 import { hashKey, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
-import { loadEmbeddedRunnerId } from "./runners";
+import { SETTINGS_SNAPSHOT_STALE_TIME_MS, workspaceQueryKeys } from "./workspace-keys";
+
+/** Profile changes invalidate the runner's sources with its settings. */
+export const usageSourcesQueryOptions = (runnerId: string) =>
+  queryOptions({
+    queryKey: [...workspaceQueryKeys.settings(), "usage-sources", runnerId] as const,
+    queryFn: ({ client }) => connectionHost(client).usageSourcesList(runnerId),
+    staleTime: SETTINGS_SNAPSHOT_STALE_TIME_MS,
+  });
 
 /**
  * The usage report of one selection. It stays until Refresh or an enabled-runtime change, which
@@ -27,8 +35,7 @@ const canonicalUsageRuntimes = (enabledRuntimes: readonly RuntimeKind[]): Runtim
   return knownRuntimeKindValues.filter((runtime) => enabled.has(runtime));
 };
 
-/** A Usage report read of the embedded runner. */
-export type UsageReportSelection = Omit<UsageReportReadInput, "runnerId">;
+export type UsageReportSelection = UsageReportReadInput;
 
 const usageReportQueryKey = (
   input: UsageReportSelection,
@@ -90,9 +97,8 @@ export const usageReportQueryOptions = (
       const keyHash = hashKey(queryKey);
       const forced = pendingRefreshKeys.get(client)?.keyHash === keyHash;
       const shouldRefresh = client.getQueryData(queryKey) !== undefined || forced;
-      const runnerId = await loadEmbeddedRunnerId(client);
       const result = await connectionHost(client).usageReportRead(
-        shouldRefresh ? { ...input, runnerId, refresh: true } : { ...input, runnerId },
+        shouldRefresh ? { ...input, refresh: true } : input,
         signal,
       );
       if (forced && pendingRefreshKeys.get(client)?.keyHash === keyHash) {

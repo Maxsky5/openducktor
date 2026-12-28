@@ -43,7 +43,7 @@ export const useSettingsModalCatalogState = ({
   runtimeKinds,
 }: UseSettingsModalCatalogStateArgs): SettingsModalCatalogState => {
   const { loadRepoRuntimeCatalog } = useRuntimeDefinitionsContext();
-  const hostProfiles = useHostRuntimeProfiles();
+  const hostProfiles = useHostRuntimeProfiles(selectedCheckout?.runnerId);
   const runtimeProfiles = useMemo<RuntimeCatalogProfileTarget[]>(
     () => deriveActiveRuntimeProfileTargets(hostProfiles, runtimeKinds),
     [hostProfiles, runtimeKinds],

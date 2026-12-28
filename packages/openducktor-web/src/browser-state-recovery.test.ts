@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { expect, test } from "bun:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { createHostRuntimeStatusOwner } from "@openducktor/frontend-core/runtime/host-runtime-status-owner";
@@ -78,6 +79,7 @@ test.each(["success", "failure", "superseded"])(
       return replacement.promise;
     };
     const owner = createHostRuntimeStatusOwner({
+      runnerId: TEST_RUNNER_ID,
       queryClient,
       ports: {
         runtimeStatus,
@@ -88,7 +90,7 @@ test.each(["success", "failure", "superseded"])(
       },
     });
     const observer = new QueryObserver(queryClient, {
-      ...hostRuntimeStatusQueryOptions(runtimeStatus),
+      ...hostRuntimeStatusQueryOptions(TEST_RUNNER_ID, runtimeStatus),
       enabled: false,
     });
     const stopObserver = observer.subscribe(() => {});
@@ -120,8 +122,9 @@ test.each(["success", "failure", "superseded"])(
       expect(settled).toBe(false);
       expect(owner.getConnection().hasBaseline).toBe(false);
       expect(
-        queryClient.getQueryData<HostRuntimeSnapshot>(hostRuntimeStatusQueryKeys.snapshot)
-          ?.hostInstanceId,
+        queryClient.getQueryData<HostRuntimeSnapshot>(
+          hostRuntimeStatusQueryKeys.snapshot(TEST_RUNNER_ID),
+        )?.hostInstanceId,
       ).toBe("old");
       if (result === "superseded") {
         listener({
@@ -148,8 +151,9 @@ test.each(["success", "failure", "superseded"])(
         expect(cause).toBeNull();
         expect(owner.getConnection().hasBaseline).toBe(true);
         expect(
-          queryClient.getQueryData<HostRuntimeSnapshot>(hostRuntimeStatusQueryKeys.snapshot)
-            ?.hostInstanceId,
+          queryClient.getQueryData<HostRuntimeSnapshot>(
+            hostRuntimeStatusQueryKeys.snapshot(TEST_RUNNER_ID),
+          )?.hostInstanceId,
         ).toBe("new");
       }
     } finally {

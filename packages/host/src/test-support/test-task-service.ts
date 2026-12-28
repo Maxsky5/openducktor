@@ -1,3 +1,5 @@
+import { Effect } from "effect";
+import { testSyncTargets } from "./task-sync-targets";
 import {
   type CreateTaskServiceInput as ProductionTaskServiceInput,
   createTaskService as createProductionTaskService,
@@ -42,6 +44,9 @@ export type CreateTaskServiceInput = Omit<
   | "worktreeStart"
   | "taskBranchClaims"
   | "runnerId"
+  | "syncTargets"
+  | "onCheckout"
+  | "reconcileForReset"
   | "gitPort"
   | "filesystem"
   | "worktreeFiles"
@@ -56,6 +61,7 @@ export type CreateTaskServiceInput = Omit<
       | "checkoutReads"
       | "worktreeStart"
       | "runnerId"
+      | "syncTargets"
       | "taskSessionLifecycleCoordinator"
     >
   > & {
@@ -105,6 +111,9 @@ const withRunnerSteps = ({
     worktreeStart: input.worktreeStart ?? runner.worktreeStart,
     taskBranchClaims: runner.taskBranchClaims,
     runnerId: input.runnerId ?? runner.runnerId,
+    syncTargets: input.syncTargets ?? testSyncTargets,
+    onCheckout: () => (work) => work,
+    reconcileForReset: () => Effect.die("Unexpected pending task in a single-runner test."),
     // The gates of this process. A test of the runner link passes the gates of the runner.
     taskSessionLifecycleCoordinator:
       input.taskSessionLifecycleCoordinator ??

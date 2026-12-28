@@ -1,3 +1,4 @@
+import { checkoutForRunner } from "@openducktor/contracts";
 import type { SessionNavigationRecovery } from "@openducktor/frontend-core/sessions/navigation/use-session-navigation-recovery";
 import { AlertTriangle, RefreshCcw } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
@@ -18,7 +19,9 @@ export function AgentsPageShell({
   workspace,
   modalContent = null,
 }: AgentsPageShellProps): ReactElement {
-  const workspaceRepoPath = activeWorkspace?.checkout?.repoPath ?? null;
+  const workspaceRepoPath = activeWorkspace
+    ? (checkoutForRunner(activeWorkspace)?.repoPath ?? null)
+    : null;
   if (navigationPersistenceError) {
     return (
       <SessionNavigationError

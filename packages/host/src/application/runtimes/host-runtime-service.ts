@@ -1,3 +1,4 @@
+import { readRunnerId, type RunnerIdSource } from "../../ports/runner-registry-port";
 import {
   type HostRuntimeSnapshot,
   type RuntimeInstanceSummary,
@@ -19,6 +20,7 @@ import { type HostError } from "../../effect/host-errors";
 import type {
   PreparedSettingsSnapshot,
   WorkspaceSettingsService,
+  SettingsWriteResult,
 } from "../workspaces/workspace-settings-model";
 import {
   mapRuntimeBusy,
@@ -33,6 +35,8 @@ import { previewSavedSessionImpacts } from "./runtime-profile-settings";
 export type RunnerRuntimeService = {
   /** Starts every enabled profile in the background. Never waits for a runtime to become ready. */
   initialize(): Effect.Effect<void>;
+  /** Waits until each start of `initialize` ended. */
+  awaitStartup(): Effect.Effect<void>;
   /** The runtime part of the host snapshot. The command handler adds the MCP bridge status. */
   snapshot(): Effect.Effect<Omit<HostRuntimeSnapshot, "mcpBridge">, HostError>;
   requireRuntime(
@@ -60,7 +64,7 @@ export type HostRuntimeSettingsService = {
     runtimeConfirmation?: string | undefined;
   }): Effect.Effect<SettingsSnapshotSaveResult, HostError>;
   /** The sequence number of the latest save that changed the runtime profiles. */
-  latestProfileCommitSeq(): number;
+  latestProfileCommitSeq(runnerId: string): number;
 };
 
 export type HostRuntimeService = RunnerRuntimeService & HostRuntimeSettingsService;
@@ -120,7 +124,9 @@ const nonEmptyErrorMessage = (error: { message: string }, fallback: string): str
   return trimmed.length > 0 ? trimmed : fallback;
 };
 
-const profileChangeOf = ({ profilePlan }: PreparedSettingsSnapshot): RuntimeProfileChange => ({
+const profileChangeOf = (
+  profilePlan: NonNullable<PreparedSettingsSnapshot["profilePlan"]>,
+): RuntimeProfileChange => ({
   currentProfiles: [...profilePlan.currentProfiles],
   nextProfiles: [...profilePlan.nextProfiles],
   secretChangedProfileIds: [...profilePlan.secretChangedProfileIds],
@@ -143,6 +149,7 @@ export const createRunnerRuntimeService = ({
   >;
 }): RunnerRuntimeService => ({
   initialize: () => orchestrator.initialize(),
+  awaitStartup: () => orchestrator.awaitStartup(),
   snapshot: () =>
     Effect.gen(function* () {
       const runtimes = yield* orchestrator.statuses();
@@ -199,11 +206,13 @@ export const createRunnerRuntimeService = ({
  * of the server: the reservation, the check inside the config write lock, and the apply after it.
  */
 export const createHostRuntimeSettingsService = ({
+  runnerId: owner,
   settingsChanges,
   settingsService,
   profileSessions,
   onProfilesCommitted,
 }: {
+  runnerId: RunnerIdSource;
   settingsChanges: RuntimeSettingsChangePort;
   settingsService: Pick<
     WorkspaceSettingsService,
@@ -222,13 +231,15 @@ export const createHostRuntimeSettingsService = ({
       ) => Effect.Effect<void, HostError>)
     | undefined;
 }): HostRuntimeSettingsService => {
-  let latestProfileCommitSeq = 0;
+  const commits = new Map<string, number>();
+  const latestProfileCommitSeq = (runnerId: string) => commits.get(runnerId) ?? 0;
   return {
-    latestProfileCommitSeq: () => latestProfileCommitSeq,
+    latestProfileCommitSeq,
     previewSettings: (snapshot) =>
       Effect.gen(function* () {
         const prepared = yield* settingsService.prepareSettingsSnapshot(snapshot);
-        const impact = yield* settingsChanges.preview(profileChangeOf(prepared));
+        if (!prepared.profilePlan) return { impact: null };
+        const impact = yield* settingsChanges.preview(profileChangeOf(prepared.profilePlan));
         const profileSessionImpacts = yield* previewSavedSessionImpacts(
           profileSessions,
           prepared.profilePlan,
@@ -246,7 +257,12 @@ export const createHostRuntimeSettingsService = ({
     saveSettings: ({ snapshot, runtimeConfirmation }) =>
       Effect.gen(function* () {
         const draft = yield* settingsService.prepareSettingsSnapshot(snapshot);
-        const change = profileChangeOf(draft);
+        if (!draft.profilePlan) {
+          const saved = yield* settingsService.saveSettingsSnapshotWith(draft, (write) => write);
+          return settingsResult(saved, []);
+        }
+        const runnerId = yield* readRunnerId(owner);
+        const change = profileChangeOf(draft.profilePlan);
         const hasProfileChanges =
           planSettingsChange(
             change.currentProfiles,
@@ -264,9 +280,8 @@ export const createHostRuntimeSettingsService = ({
                   return { type: "runtime_impact_changed" as const, impact: check.impact };
                 }
                 const persistence = yield* write;
-                const commitSeq = hasProfileChanges
-                  ? ++latestProfileCommitSeq
-                  : latestProfileCommitSeq;
+                const commitSeq = latestProfileCommitSeq(runnerId) + (hasProfileChanges ? 1 : 0);
+                if (hasProfileChanges) commits.set(runnerId, commitSeq);
                 return {
                   type: "saved" as const,
                   ...persistence,
@@ -302,24 +317,18 @@ export const createHostRuntimeSettingsService = ({
             );
           }
         }
-        const result: SettingsSnapshotSaveResult =
-          applied.preferences !== "saved" && applied.preferences !== "unchanged"
-            ? {
-                type: "partial",
-                shared: "saved",
-                preferences: applied.preferences,
-                workspaces: applied.workspaces,
-                runtimeApplications: applied.runtimeApplications,
-              }
-            : {
-                type: "saved",
-                shared: applied.shared,
-                preferences: applied.preferences,
-                workspaces: applied.workspaces,
-                runtimeApplications: applied.runtimeApplications,
-              };
-        if (usageRefreshError) result.usageRefreshError = usageRefreshError;
-        return result;
+        return {
+          ...settingsResult(applied, applied.runtimeApplications),
+          ...(usageRefreshError && { usageRefreshError }),
+        };
       }),
   };
 };
+
+const settingsResult = (
+  { preferences, shared, workspaces }: SettingsWriteResult,
+  runtimeApplications: RuntimeSettingsApplication[],
+): Exclude<SettingsSnapshotSaveResult, { type: "runtime_impact_changed" }> =>
+  preferences !== "saved" && preferences !== "unchanged"
+    ? { type: "partial", shared: "saved", preferences, workspaces, runtimeApplications }
+    : { type: "saved", shared, preferences, workspaces, runtimeApplications };

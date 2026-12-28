@@ -1,3 +1,5 @@
+import { isRunnerUnavailable } from "../../../application/runners/runner-failure";
+import { CurrentRunner, withRunner } from "../../../ports/runner-registry-port";
 import type { RuntimeQueryAdapterBinding } from "@openducktor/contracts/runner-link";
 import { Deferred, Effect, Exit } from "effect";
 import type {
@@ -78,6 +80,21 @@ export const createRemoteRuntimeAdmission = (runner: RunnerPort): RuntimeAdmissi
     ),
 });
 
+// The runner releases scans and inspections when its link closes. A finalizer must
+// never replace the result of an import with a cleanup failure.
+const finishImport =
+  (runnerId: string, operation: "closeScan" | "dispose") => (work: Effect.Effect<null, Error>) =>
+    work.pipe(
+      Effect.asVoid,
+      Effect.catch((error) =>
+        isRunnerUnavailable(error, runnerId)
+          ? Effect.void
+          : Effect.logWarning(
+              `Runner ${runnerId} failed sessionImport.${operation}: ${error.message}`,
+            ),
+      ),
+    );
+
 /**
  * The runtime adapters of the runner for the Workspace Session imports of the server. Each scan
  * and each read of a native conversation is a `sessionImport.*` operation on the runtime of the
@@ -86,63 +103,79 @@ export const createRemoteRuntimeAdmission = (runner: RunnerPort): RuntimeAdmissi
 export const createRemoteSessionImportAdapters = (
   runner: RunnerPort,
 ): WorkspaceSessionImportAdapters => {
-  const call = runnerCaller(runner, HOST_ERRORS);
-  const adapterOf = (binding: RuntimeQueryAdapterBinding): WorkspaceSessionImportAdapter => ({
-    binding,
-    sessionImport: {
-      scanSessions: ({ runnerId, workspaceId }) => {
-        let scanId: string | null = null;
-        let closed = false;
-        // The runner keeps a scan until the server closes it. A broken link ends the host.
-        const closeScan = (id: string) =>
-          runner
-            .invoke("sessionImport.closeScan", { scanId: id })
-            .pipe(Effect.asVoid, Effect.orDie);
-        // The open runs to its end, so a close during the open still closes the scan.
-        const open = Effect.uninterruptible(
-          call("sessionImport.openScan", { adapter: binding, runnerId, workspaceId }).pipe(
-            Effect.tap((opened) => {
-              scanId = opened.scanId;
-              return closed ? closeScan(opened.scanId) : Effect.void;
-            }),
+  const adapterOf = (
+    binding: RuntimeQueryAdapterBinding,
+    owner: RunnerPort,
+  ): WorkspaceSessionImportAdapter => {
+    const call = runnerCaller(owner, HOST_ERRORS);
+    return {
+      binding,
+      sessionImport: {
+        scanSessions: ({ runnerId, workspaceId }) => {
+          let scanId: string | null = null;
+          let closed = false;
+          // All operations on a scan use its original connection, also during cleanup.
+          const closeScan = (id: string) =>
+            owner
+              .invoke("sessionImport.closeScan", { scanId: id })
+              .pipe(finishImport(runnerId, "closeScan"));
+          // The open runs to its end, so a close during the open still closes the scan.
+          const open = Effect.uninterruptible(
+            call("sessionImport.openScan", { adapter: binding, runnerId, workspaceId }).pipe(
+              Effect.tap((opened) => {
+                scanId = opened.scanId;
+                return closed ? closeScan(opened.scanId) : Effect.void;
+              }),
+            ),
+          );
+          return {
+            next: () =>
+              Effect.gen(function* () {
+                const id = scanId ?? (yield* open).scanId;
+                const batch = yield* call("sessionImport.readScan", { scanId: id });
+                return batch.done
+                  ? { done: true as const, value: undefined }
+                  : { done: false as const, value: batch.sessions };
+              }),
+            close: () =>
+              Effect.suspend(() => {
+                closed = true;
+                return scanId === null ? Effect.void : closeScan(scanId);
+              }),
+          };
+        },
+        inspectSession: (request) =>
+          call("sessionImport.inspect", { adapter: binding, request }).pipe(
+            Effect.map(({ inspectionId, metadata, selectedModel, canDispose }) => ({
+              metadata,
+              selectedModel,
+              ...(canDispose && {
+                dispose: owner
+                  .invoke("sessionImport.dispose", { inspectionId })
+                  .pipe(finishImport(request.runnerId, "dispose")),
+              }),
+              attach: call("sessionImport.attach", { inspectionId }).pipe(Effect.asVoid),
+            })),
           ),
-        );
-        return {
-          next: () =>
-            Effect.gen(function* () {
-              const id = scanId ?? (yield* open).scanId;
-              const batch = yield* call("sessionImport.readScan", { scanId: id });
-              return batch.done
-                ? { done: true as const, value: undefined }
-                : { done: false as const, value: batch.sessions };
-            }),
-          close: () =>
-            Effect.suspend(() => {
-              closed = true;
-              return scanId === null ? Effect.void : closeScan(scanId);
-            }),
-        };
       },
-      inspectSession: (request) =>
-        call("sessionImport.inspect", { adapter: binding, request }).pipe(
-          Effect.map(({ inspectionId, metadata, selectedModel, canDispose }) => ({
-            metadata,
-            selectedModel,
-            ...(canDispose && {
-              dispose: runner
-                .invoke("sessionImport.dispose", { inspectionId })
-                .pipe(Effect.asVoid, Effect.orDie),
-            }),
-            attach: call("sessionImport.attach", { inspectionId }).pipe(Effect.asVoid),
-          })),
-        ),
-    },
-  });
+    };
+  };
   return {
     resolveForScope: ({ runnerId, workspaceId, runtimeKind, runtimeProfileId }) =>
-      call("runtimeQuery.resolveAdapter", {
-        scope: { runnerId, workspaceId, runtimeKind, runtimeProfileId },
-      }).pipe(Effect.map(adapterOf)),
+      Effect.gen(function* () {
+        const owner = yield* CurrentRunner;
+        const binding = yield* runnerCaller(runner, HOST_ERRORS)("runtimeQuery.resolveAdapter", {
+          scope: { runnerId, workspaceId, runtimeKind, runtimeProfileId },
+        });
+        const pinned: RunnerPort = owner
+          ? {
+              readError: runner.readError,
+              invoke: (name, input, options) =>
+                withRunner(owner, runner.invoke(name, input, options)),
+            }
+          : runner;
+        return adapterOf(binding, pinned);
+      }),
   };
 };
 

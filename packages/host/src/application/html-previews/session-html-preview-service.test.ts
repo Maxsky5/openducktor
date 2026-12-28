@@ -54,7 +54,7 @@ const createHarness = async (owner: RuntimeSessionOwner) => {
           repoConfigFixture({
             workspaceId: workspace instanceof Object ? workspace.workspaceId : workspace,
             workspaceName: "Workspace",
-            checkout: { runnerId: TEST_RUNNER_ID, repoPath: repoDir },
+            checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: repoDir } }],
           }),
         ),
     },

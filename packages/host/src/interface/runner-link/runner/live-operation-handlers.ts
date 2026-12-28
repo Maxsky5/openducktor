@@ -1,3 +1,4 @@
+import { createSerialGate } from "../../../effect/serial-gate";
 import type {
   LIVE_OPERATIONS,
   LiveOperationEvent,
@@ -71,6 +72,15 @@ export const createLiveOperationHandlers = (
   rolePolicies: Pick<RunnerSessionRolePolicies, "bind">,
   activations: SubagentActivations,
 ): OperationHandlers<typeof LIVE_OPERATIONS> => {
+  const childStarts = createSerialGate();
+  /** `readStartedRoots` waits for a side chat start, so it never misses its session. */
+  const start = (
+    request: { input: { workspaceId: string }; sideChat?: object | undefined },
+    work: Effect.Effect<AgentSessionControlSummary, HostError>,
+  ) =>
+    request.sideChat
+      ? childStarts.run(request.input.workspaceId, Effect.uninterruptible(work))
+      : work;
   const withRolePolicy = (
     sessionScope: RuntimeSessionScope,
     externalSessionId: string | null,
@@ -150,7 +160,11 @@ export const createLiveOperationHandlers = (
     "live.loadContext": ({ input }) => live.loadContext(input),
     "live.sideChatFork": ({ input }) => live.sideChatFork(input),
     "live.loadSessionDiff": ({ input }) => live.loadSessionDiff(input),
-    "live.readStartedRoots": ({ scope }) => Effect.sync(() => live.readStartedRoots(scope)),
+    "live.readStartedRoots": ({ scope }) =>
+      childStarts.run(
+        scope.workspaceId,
+        Effect.sync(() => live.readStartedRoots(scope)),
+      ),
     "live.readScheduledAutoResume": ({ ref }) =>
       Effect.sync(() => ({ scheduled: autoResume.hasScheduled(ref) })),
     "live.resolveSessionProfileId": ({ ref }) => resolveSessionProfileId(ref),
@@ -169,9 +183,19 @@ export const createLiveOperationHandlers = (
     "live.updateSessionTitle": ({ input, ...request }, _signal, emit) =>
       runLiveCall(emit, request, () => live.updateSessionTitle(input)),
     "live.startSession": (request, _signal, emit) =>
-      launchCall(request, emit, null, (input) => live.startSession(input)),
+      start(
+        request,
+        launchCall(request, emit, null, (input) =>
+          live.startSession({ ...input, sideChat: request.sideChat }),
+        ),
+      ),
     "live.forkSession": (request, _signal, emit) =>
-      launchCall(request, emit, null, (input) => live.forkSession(input)),
+      start(
+        request,
+        launchCall(request, emit, null, (input) =>
+          live.forkSession({ ...input, sideChat: request.sideChat }),
+        ),
+      ),
     "live.resumeSession": (request, _signal, emit) =>
       launchCall(request, emit, request.input.externalSessionId, (input) =>
         live.resumeSession(input),

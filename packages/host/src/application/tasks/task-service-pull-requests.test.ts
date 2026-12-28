@@ -1828,6 +1828,8 @@ describe("createTaskService pull requests", () => {
               {
                 id: "task-1",
                 status: fields.status,
+                runnerId: TEST_RUNNER_ID,
+                pendingRunnerId: null,
                 pullRequest: linkedPullRequest,
                 removeWorktreeOnClose,
               },
@@ -1890,45 +1892,6 @@ describe("createTaskService pull requests", () => {
             try: async () => {
               calls.push({ type: "transition", input });
               return task({ ...fields, status: input.status });
-            },
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "test.effect",
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause: cause,
-              }),
-          });
-        },
-        createTask() {
-          return Effect.tryPromise({
-            try: async () => {
-              throw new Error("unexpected create");
-            },
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "test.effect",
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause: cause,
-              }),
-          });
-        },
-        updateTask() {
-          return Effect.tryPromise({
-            try: async () => {
-              throw new Error("unexpected update");
-            },
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "test.effect",
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause: cause,
-              }),
-          });
-        },
-        deleteTask() {
-          return Effect.tryPromise({
-            try: async () => {
-              throw new Error("unexpected delete");
             },
             catch: (cause) =>
               new HostOperationError({
@@ -2150,6 +2113,8 @@ describe("createTaskService pull requests", () => {
                       id: ref.taskId,
                       status: current.status,
                       pullRequest: linked,
+                      runnerId: TEST_RUNNER_ID,
+                      pendingRunnerId: null,
                       removeWorktreeOnClose: current.removeWorktreeOnClose,
                     },
                   ]
@@ -2239,6 +2204,8 @@ describe("createTaskService pull requests", () => {
             id,
             status: "human_review",
             pullRequest: linkedPullRequest,
+            runnerId: TEST_RUNNER_ID,
+            pendingRunnerId: null,
             removeWorktreeOnClose: null,
           })),
         ),
@@ -2339,6 +2306,8 @@ describe("createTaskService pull requests", () => {
               id: "task-1",
               status: "human_review",
               pullRequest: linkedPullRequest,
+              runnerId: TEST_RUNNER_ID,
+              pendingRunnerId: null,
               removeWorktreeOnClose: null,
             },
           ];
@@ -2349,84 +2318,6 @@ describe("createTaskService pull requests", () => {
           try: async () => {
             calls.push({ type: "setPullRequest", input });
             return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected metadata");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
           },
           catch: (cause) =>
             new HostOperationError({
@@ -2499,6 +2390,8 @@ describe("createTaskService pull requests", () => {
             id: "task-1",
             status: "human_review",
             pullRequest: storedPullRequest,
+            runnerId: TEST_RUNNER_ID,
+            pendingRunnerId: null,
             removeWorktreeOnClose: null,
           },
         ]),
@@ -2566,12 +2459,16 @@ describe("createTaskService pull requests", () => {
             id: "task-1",
             status: "human_review",
             pullRequest: linkedPullRequest,
+            runnerId: TEST_RUNNER_ID,
+            pendingRunnerId: null,
             removeWorktreeOnClose: null,
           },
           {
             id: "task-2",
             status: "human_review",
             pullRequest: linkedPullRequest,
+            runnerId: TEST_RUNNER_ID,
+            pendingRunnerId: null,
             removeWorktreeOnClose: null,
           },
         ]),
@@ -2605,13 +2502,13 @@ describe("createTaskService pull requests", () => {
       }),
     });
 
-    const failure = await Effect.runPromise(
-      runTaskPullRequestSync(service, { workspaceId: "repo" }).pipe(Effect.flip),
-    );
-    expect(failure).toBeInstanceOf(TaskMutationProgressFailure);
-    expect(failure).toMatchObject({
-      changes: { taskIds: ["task-1"], removedTaskIds: [] },
-      failure: mutationFailure,
+    expect(
+      await Effect.runPromise(runTaskPullRequestSync(service, { workspaceId: "repo" })),
+    ).toEqual({
+      changedTaskIds: ["task-1"],
+      autoCloseFailures: [],
+      deferredTaskIds: ["task-2"],
+      runnerFailures: [mutationFailure],
     });
   });
   test("preserves a pre-write pull request sync failure without partial progress", async () => {
@@ -2634,6 +2531,8 @@ describe("createTaskService pull requests", () => {
             id: "task-1",
             status: "human_review",
             pullRequest: linkedPullRequest,
+            runnerId: TEST_RUNNER_ID,
+            pendingRunnerId: null,
             removeWorktreeOnClose: null,
           },
         ]),
@@ -2664,9 +2563,14 @@ describe("createTaskService pull requests", () => {
       }),
     });
 
-    await expect(
-      Effect.runPromise(runTaskPullRequestSync(service, { workspaceId: "repo" }).pipe(Effect.flip)),
-    ).resolves.toBe(mutationFailure);
+    expect(
+      await Effect.runPromise(runTaskPullRequestSync(service, { workspaceId: "repo" })),
+    ).toEqual({
+      changedTaskIds: [],
+      autoCloseFailures: [],
+      deferredTaskIds: ["task-1"],
+      runnerFailures: [mutationFailure],
+    });
   });
   test.each(["fails validation", "is already closed"] as const)(
     "retains merged pull request progress when task closure %s",
@@ -2690,6 +2594,8 @@ describe("createTaskService pull requests", () => {
               id: "task-1",
               status: "human_review",
               pullRequest: linkedPullRequest,
+              runnerId: TEST_RUNNER_ID,
+              pendingRunnerId: null,
               removeWorktreeOnClose: null,
             },
           ]),
@@ -2807,6 +2713,8 @@ describe("createTaskService pull requests", () => {
                 id: "task-1",
                 status: "human_review",
                 pullRequest: linkedPullRequest,
+                runnerId: TEST_RUNNER_ID,
+                pendingRunnerId: null,
                 removeWorktreeOnClose: true,
               },
             ]),
@@ -2872,6 +2780,8 @@ describe("createTaskService pull requests", () => {
               createdAt: "2026-05-01T00:00:00.000Z",
               updatedAt: "2026-05-02T00:00:00.000Z",
             },
+            runnerId: TEST_RUNNER_ID,
+            pendingRunnerId: null,
             removeWorktreeOnClose: null,
           },
         ]);
@@ -2880,84 +2790,6 @@ describe("createTaskService pull requests", () => {
         return Effect.tryPromise({
           try: async () => {
             throw new Error("should not set pull request");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected metadata");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected list");
           },
           catch: (cause) =>
             new HostOperationError({
@@ -3400,45 +3232,6 @@ describe("createTaskService pull requests", () => {
             try: async () => {
               calls.push({ type: "transition", input });
               return closedTask;
-            },
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "test.effect",
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause: cause,
-              }),
-          });
-        },
-        createTask() {
-          return Effect.tryPromise({
-            try: async () => {
-              throw new Error("unexpected create");
-            },
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "test.effect",
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause: cause,
-              }),
-          });
-        },
-        updateTask() {
-          return Effect.tryPromise({
-            try: async () => {
-              throw new Error("unexpected update");
-            },
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "test.effect",
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause: cause,
-              }),
-          });
-        },
-        deleteTask() {
-          return Effect.tryPromise({
-            try: async () => {
-              throw new Error("unexpected delete");
             },
             catch: (cause) =>
               new HostOperationError({

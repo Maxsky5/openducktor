@@ -5,10 +5,13 @@ import {
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import { HostValidationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
-import type { RunnerSettingsPort, RunnerSettingsReadPort } from "../../ports/runner-settings-port";
+import type {
+  RunnerSettingsPort,
+  ServerRunnerSettingsReadPort,
+} from "../../ports/runner-settings-port";
 import type { RuntimeProfileDbWritePlan } from "../../ports/runtime-profile-store-port";
 import type { RunnerRuntimeValues, SettingsConfigError } from "../../ports/settings-config-port";
-import type { WorkspaceCheckoutRecord } from "../../ports/workspace-checkouts-port";
+import type { ReviewedCheckout } from "../../ports/workspace-checkouts-port";
 import type {
   RuntimeProfileEdit,
   RuntimeProfileService,
@@ -26,11 +29,11 @@ export type ReviewedRunnerSettingsCommit = {
     | undefined;
   /** The machine settings of each runtime kind that the save changes. */
   readonly defaults: Readonly<Record<string, RunnerRuntimeValues>>;
-  readonly checkouts: readonly WorkspaceCheckoutRecord[];
+  readonly checkouts: readonly ReviewedCheckout[];
 };
 
 /** The settings of the runner for the server: the read of its values and the commit of a save. */
-export type ServerRunnerSettingsPort = RunnerSettingsReadPort & {
+export type ServerRunnerSettingsPort = ServerRunnerSettingsReadPort & {
   /**
    * Saves the runner part of a reviewed settings save in one runner operation: the profiles with
    * their secrets, the machine settings of the changed runtime kinds, and the checkouts. It

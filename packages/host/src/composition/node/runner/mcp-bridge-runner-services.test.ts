@@ -63,7 +63,7 @@ afterEach(async () => {
 
 const repoConfig: RepoConfig = repoConfigFixture({
   workspaceId: "repo",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
 });
 
 const owner: WorkspaceRuntimeSessionOwner = {
@@ -95,7 +95,9 @@ const serverToolInput = (saved = owner) => ({
     workspaceSettings: { getLocalRepoConfig: () => Effect.succeed(repoConfig) },
     workspaceSessions: {
       listRuntimeOwners: ({ filter }) =>
-        Effect.succeed(filter?.externalSessionIds.includes(saved.externalSessionId) ? [saved] : []),
+        Effect.succeed(
+          filter?.externalSessionIds?.includes(saved.externalSessionId) ? [saved] : [],
+        ),
     },
   }),
   taskAssetReadService: {

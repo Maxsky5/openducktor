@@ -126,7 +126,7 @@ describe("startActiveSessionHistoryKeeper", () => {
         };
       });
     };
-    const stop = startActiveSessionHistoryKeeper({
+    const { stop } = startActiveSessionHistoryKeeper({
       sessionStore: store,
       loadHistory,
       isRuntimeReady: everyRuntimeReady,
@@ -155,7 +155,7 @@ describe("startActiveSessionHistoryKeeper", () => {
     const working = session("working", { status: "running", historyLoadState: "not_requested" });
     const store = createStore([working]);
     const reads: string[] = [];
-    const stop = startActiveSessionHistoryKeeper({
+    const { stop } = startActiveSessionHistoryKeeper({
       sessionStore: store,
       loadHistory: async (identity) => {
         reads.push(identity.externalSessionId);

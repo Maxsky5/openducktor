@@ -1,8 +1,10 @@
+import { runnerUnavailableFor } from "../lib/command-outcome";
 import { clearUsageReports, refreshUsageReports } from "../queries/usage";
 import { refreshWorkflowMetadata, workflowQueryKeys } from "../queries/workflows";
 import type { AgentSessionLiveAttachInput, HostEventEnvelope } from "@openducktor/contracts";
 import {
   REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_RUNNER_CAPABILITIES,
   REMOTE_PROTOCOL_VERSION,
   REMOTE_HISTORY_SUBAGENTS_CAPABILITY,
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
@@ -96,6 +98,7 @@ const remoteClientHello = (version: string) => ({
   // Without shared files, the client hides team sharing. Without composer predictions, it hides
   // their setting.
   optionalCapabilities: [
+    ...REMOTE_RUNNER_CAPABILITIES,
     REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
     REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
     REMOTE_HISTORY_SUBAGENTS_CAPABILITY,
@@ -210,11 +213,20 @@ export const createRemoteHostConnection = ({
     await taskOwners.synchronize();
     const gaps = new Set(context.hostReplay.gaps);
     await Promise.all(
-      [...live].map((owner) => {
-        if (hostChanged || gaps.has(liveSessionStreamEventName(owner.input)))
-          return restoreLive(owner, true);
-        owner.attachment.resume();
-        return owner.restoring;
+      [...live].map(async (owner) => {
+        const id = owner.input.runnerId;
+        try {
+          if (hostChanged || gaps.has(liveSessionStreamEventName(owner.input)))
+            await restoreLive(owner, true);
+          else {
+            owner.attachment.resume();
+            await owner.restoring;
+          }
+        } catch (error) {
+          if (!runnerUnavailableFor(error, id)) throw error;
+          // Keep the attachment suspended. The refreshed checkout inventory releases this owner.
+          owner.attachment.suspend();
+        }
       }),
     );
     await Promise.all([...recoveryOwners].map((recover) => recover(context.signal)));
@@ -308,6 +320,14 @@ export const createRemoteHostConnection = ({
         recoveryOwners.delete(recover);
       };
     },
+    subscribeRunnerChanges: (listener) =>
+      subscribe((event) => {
+        if (
+          event.channel === "openducktor://runners-changed" ||
+          event.channel === "openducktor://model-favorites-changed"
+        )
+          logListenerFailure(listener(event));
+      }, listener),
     subscribeRuntimeChanges: (listener) =>
       subscribe((event) => {
         if (event.channel === "openducktor://runtime-changed")

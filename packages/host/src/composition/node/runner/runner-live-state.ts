@@ -7,7 +7,6 @@ import {
 } from "../../../application/agent-sessions/agent-session-live-state-service";
 import { createDeniedToolPartRecords } from "../../../application/agent-sessions/denied-tool-part-records";
 import { createHostApprovalPolicy } from "../../../application/agent-sessions/host-approval-policy";
-import { projectHandoffEnvelope } from "../../../application/agent-sessions/runtime-handoff-history";
 import { createUsageLimitAutoResumeService } from "../../../application/agent-sessions/usage-limit-auto-resume-service";
 import type { RuntimeDefinitionsService } from "../../../application/runtimes/runtime-definitions-service";
 import { createRuntimeQueryAdapters } from "../../../application/runtimes/runtime-query-adapters";
@@ -18,7 +17,6 @@ import {
 import { createLiveSessionAdapterRegistry } from "../../../adapters/agent-sessions/live-session-adapter-registry";
 import type { RuntimeAdmissionPort } from "../../../ports/runtime-admission-port";
 import type { HostLifecycleLogger } from "../../host-lifecycle";
-import { digestHandoffPrefix } from "../shared/handoff-prefix-digest";
 import { createLiveSessionFaultLogger } from "../shared/node-host-lifecycle-logger";
 import {
   createLiveSessionPublisher,
@@ -60,9 +58,6 @@ export const createRunnerLiveState = ({
     createAgentSessionLiveStateService({
       readModelPreferences,
       runtimeAdmission,
-      // Only a user message that starts with the handoff intro waits for its server receipt.
-      projectLiveEnvelope: (envelope) =>
-        projectHandoffEnvelope(envelope, inputs.readHandoffReceipt, digestHandoffPrefix),
       resolveSessionProfileId,
       adapterRegistry: liveSessionAdapterRegistry,
       readSessionRootRefs: inputs.readSessionRootRefs,

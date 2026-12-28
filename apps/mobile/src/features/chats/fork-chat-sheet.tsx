@@ -131,7 +131,7 @@ function ForkChatForm({
   messageId: string;
 }): ReactElement {
   const gate = useCommandGate();
-  const config = useQuery(repoConfigQueryOptions(workspace.workspaceId));
+  const config = useQuery(repoConfigQueryOptions(workspace.workspaceId, record.runnerId));
   const command = useForkChatCommand(workspace, record, messageId);
   const supportsSessionMcp = useSessionMcpCapability();
   const [destination, setDestination] = useState<WorkspaceSessionForkDestination>("same_folder");
@@ -230,7 +230,7 @@ function ForkChatForm({
               />
             ) : null}
             <SessionMcpFormField
-              workspace={workspaceCheckoutRef(workspace)}
+              workspace={workspaceCheckoutRef(workspace, record.runnerId)}
               runtimeKind={record.runtimeKind}
               runtimeProfileId={record.runtimeProfileId}
               target={mcpTarget}

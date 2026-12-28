@@ -1,11 +1,6 @@
-import type {
-  HostRuntimeSnapshot,
-  RunnersListResult,
-  HostRuntimeStatus,
-  RuntimeKind,
-  RuntimeProfileId,
-} from "@openducktor/contracts";
-import { matchQuery, type QueryClient } from "@tanstack/react-query";
+import { runnerUnavailableFor } from "../lib/command-outcome";
+import type { HostRuntimeSnapshot, RuntimeProfileId } from "@openducktor/contracts";
+import { type QueryClient } from "@tanstack/react-query";
 import { CONNECTION_RECONNECTED_EVENT_KIND } from "../recovery/connection-control-events";
 import { errorMessage } from "../lib/errors";
 import { runtimeProfilesOfSnapshot } from "../lib/runtime-profile-labels";
@@ -13,10 +8,8 @@ import { scheduleTask, type ScheduleTask } from "../lib/scheduling";
 import type { RuntimeChangeListener } from "../connection/host-connection";
 import {
   applyHostStatusEvent,
-  hostRuntimeStatusQueryKeys,
   hostRuntimeStatusQueryOptions,
 } from "../queries/host-runtime-status";
-import { runnerQueryKeys } from "../queries/runners";
 import { invalidateWorkspaceSettingsSnapshot } from "../queries/workspace";
 import {
   resetProfileModelCatalogs,
@@ -41,12 +34,6 @@ type HostRuntimeStatusConnection = {
   isRefreshing: boolean;
 };
 
-export type RuntimeGenerationChangeHandler = (
-  runtimeKind: RuntimeKind,
-  status: HostRuntimeStatus,
-  runtimeProfileId?: RuntimeProfileId,
-) => void;
-
 /** Owns the one host runtime event subscription. It shares each event and the stream health. */
 export type HostRuntimeStatusOwner = HostRuntimeEvents & {
   /** Subscribes to runtime changes, then reads the baseline. */
@@ -62,21 +49,20 @@ type ObservedGeneration = { runtimeId: string | null; isReady: boolean };
 
 export const createHostRuntimeStatusOwner = ({
   queryClient,
+  runnerId,
   ports,
   scheduleTask: scheduler = scheduleTask,
-  onRuntimeGenerationChange = invalidateForGeneration(queryClient),
 }: {
   queryClient: QueryClient;
+  runnerId: string;
   ports: HostRuntimeStatusOwnerPorts;
   scheduleTask?: ScheduleTask;
-  onRuntimeGenerationChange?: RuntimeGenerationChangeHandler;
 }): HostRuntimeStatusOwner => {
-  const options = hostRuntimeStatusQueryOptions(ports.runtimeStatus, scheduler);
+  const options = hostRuntimeStatusQueryOptions(runnerId, ports.runtimeStatus, scheduler);
   const connectionListeners = new Set<() => void>();
   const eventListeners = new Set<HostRuntimeEventListener>();
   // A change can arrive before the first baseline. Null means its catalogs still need a reset.
   const profileRevisions = new Map<RuntimeProfileId, string | null>();
-  let stopRunnerObservation: (() => void) | undefined;
   const observedGenerations = new Map<RuntimeProfileId, ObservedGeneration>();
   let connection: HostRuntimeStatusConnection = {
     streamError: null,
@@ -116,21 +102,14 @@ export const createHostRuntimeStatusOwner = ({
 
   // Reports each profile whose runtime generation or readiness changed since the last observation.
   const observeGenerations = (): void => {
-    const snapshot = queryClient.getQueryData<HostStatusSnapshot>(
-      hostRuntimeStatusQueryKeys.snapshot,
-    );
+    const snapshot = queryClient.getQueryData<HostStatusSnapshot>(options.queryKey);
     // A settings change can exclude models without replacing the runtime. Clear stale choices before the next read.
-    const runner = queryClient
-      .getQueryData<RunnersListResult>(runnerQueryKeys.list)
-      ?.runners.find((item) => item.embedded);
     let profilesChanged = false;
     for (const entry of snapshot?.runtimeProfiles ?? []) {
       const revision = JSON.stringify([snapshot?.hostInstanceId, entry.revision]);
       const previous = profileRevisions.get(entry.id);
       if (previous === revision) continue;
       if (previous !== undefined) {
-        // Keep the earlier revision until the runner list identifies the affected cache entries.
-        if (!runner) continue;
         profilesChanged = true;
         const generation = observedGenerations.get(entry.id);
         const ready = entry.status?.state === "ready";
@@ -138,12 +117,7 @@ export const createHostRuntimeStatusOwner = ({
           ready &&
           generation !== undefined &&
           (!generation.isReady || generation.runtimeId !== entry.status?.runtimeId);
-        resetProfileModelCatalogs(
-          queryClient,
-          runner.runnerId,
-          entry,
-          ready && !generationWillRefetch,
-        );
+        resetProfileModelCatalogs(queryClient, runnerId, entry, ready && !generationWillRefetch);
       }
       profileRevisions.set(entry.id, revision);
     }
@@ -158,7 +132,13 @@ export const createHostRuntimeStatusOwner = ({
         previous !== undefined &&
         (previous.runtimeId !== next.runtimeId || previous.isReady !== next.isReady)
       ) {
-        onRuntimeGenerationChange(status.kind, status, entry.id);
+        void invalidateRuntimeProfileQueries(
+          queryClient,
+          status.kind,
+          entry.id,
+          next.isReady ? "ready" : "stopped",
+          runnerId,
+        );
       }
     }
   };
@@ -211,6 +191,8 @@ export const createHostRuntimeStatusOwner = ({
           void readBaseline(listenerSession);
           return waitForLatestBaseline(listenerSession).then(() => {
             if (listenerSession !== session || signal.aborted) return;
+            if (runnerUnavailableFor(queryClient.getQueryState(options.queryKey)?.error, runnerId))
+              return;
             if (
               !connection.hasBaseline ||
               connection.streamError !== null ||
@@ -312,21 +294,11 @@ export const createHostRuntimeStatusOwner = ({
       // The subscription reports a connection that is still lost.
       lostConnection = null;
       const startSession = session;
-      stopRunnerObservation = queryClient.getQueryCache().subscribe((event) => {
-        if (
-          event.type === "updated" &&
-          event.action.type === "success" &&
-          matchQuery({ queryKey: runnerQueryKeys.list, exact: true }, event.query)
-        )
-          observeGenerations();
-      });
       // Subscribe before the baseline so no change between them is lost.
       void subscribe().then(() => readBaseline(startSession));
     },
     stop: () => {
       isActive = false;
-      stopRunnerObservation?.();
-      stopRunnerObservation = undefined;
       session += 1;
       streamController?.abort();
       streamController = null;
@@ -366,14 +338,3 @@ export const createHostRuntimeStatusOwner = ({
     },
   };
 };
-
-const invalidateForGeneration =
-  (queryClient: QueryClient): RuntimeGenerationChangeHandler =>
-  (runtimeKind, status, runtimeProfileId) => {
-    void invalidateRuntimeProfileQueries(
-      queryClient,
-      runtimeKind,
-      runtimeProfileId ?? runtimeKind,
-      status.state === "ready" ? "ready" : "stopped",
-    );
-  };

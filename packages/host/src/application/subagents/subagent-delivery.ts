@@ -1,3 +1,4 @@
+import type { RunOnRunner } from "../../ports/runner-registry-port";
 import {
   SUBAGENT_RESEND_WARNING,
   type AcceptedAgentInput,
@@ -71,6 +72,7 @@ export function createSubagentDelivery(deps: {
   refreshReceipts: SubagentHistory["refreshReceipts"];
   messages: SubagentMessageDelivery;
   live: Pick<AgentSessionLiveControlPort, "read">;
+  onRunner: RunOnRunner;
   runBackground: AgentMessageDeliveryDependencies["runInBackground"];
   newId: () => string;
   stopped: (ref: AgentSessionLiveRef) => boolean;
@@ -281,7 +283,7 @@ export function createSubagentDelivery(deps: {
     draining.add(key);
     deps.runBackground(
       Effect.yieldNow.pipe(
-        Effect.andThen(() => drain(parent)),
+        Effect.andThen(() => deps.onRunner(parent.target.runnerId, drain(parent))),
         Effect.ensuring(
           Effect.sync(() => {
             draining.delete(key);

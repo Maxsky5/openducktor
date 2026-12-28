@@ -21,6 +21,7 @@ const caller: AgentSessionLiveRef = {
   workingDirectory: "/repo",
 };
 const favorite: AgentModelFavorite = {
+  runnerId: caller.runnerId,
   runtimeKind: "claude",
   modelId: "opus",
   providerId: "p",

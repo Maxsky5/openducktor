@@ -1,4 +1,8 @@
-import type { RepoStoreHealth, TaskStoreCheck, WorkspaceRecord } from "@openducktor/contracts";
+import {
+  checkoutForRunner,
+  type RepoStoreHealth,
+  type TaskStoreCheck,
+} from "@openducktor/contracts";
 import {
   getRepoStoreCategoryLabel,
   getRepoStoreDetail,
@@ -26,7 +30,7 @@ export type WorkspaceDiagnosticsState = {
   model: DiagnosticsWorkspaceModel;
   reasons: string[];
   isLoading: boolean;
-  hasWarning: boolean;
+  setupWarning: string | null;
 };
 
 export const collectWorkspaceState = (
@@ -38,7 +42,7 @@ export const collectWorkspaceState = (
       model: { kind: "none", emptyMessage: NO_WORKSPACE_MESSAGE },
       reasons: [],
       isLoading: false,
-      hasWarning: false,
+      setupWarning: null,
     };
   }
   // Never show results of another workspace under this workspace label.
@@ -47,7 +51,15 @@ export const collectWorkspaceState = (
     ? input.taskStoreCheck
     : { data: null, error: null, failureKind: null, observedAt: null };
   const taskStore = buildTaskStoreCheck(taskStoreRead, input.connectionLive);
-  const repositorySetup = buildRepositorySetupCheck(workspace);
+  const checkout = input.runner?.reason
+    ? null
+    : checkoutForRunner(workspace, input.runner?.runnerId);
+  const worktreePath = checkout?.effectiveWorktreeBasePath ?? null;
+  const setupWarning = !checkout
+    ? "Attach a checkout on this runner in repository settings."
+    : worktreePath === null
+      ? "Configure the worktree path in repository settings."
+      : null;
 
   const reasons: string[] = [];
   // A failed refresh takes priority over a retained earlier result. Without a live connection,
@@ -62,17 +74,21 @@ export const collectWorkspaceState = (
     model: {
       kind: "selected",
       name: workspace.workspaceName,
-      path: workspace.checkout?.repoPath ?? null,
-      checks: [repositorySetup, taskStore],
+      path: checkout?.repoPath ?? null,
+      checks: input.runner?.reason
+        ? [taskStore]
+        : [buildRepositorySetupCheck(worktreePath, setupWarning), taskStore],
     },
     reasons,
     isLoading: taskStore.status.health === "loading",
-    hasWarning: (workspace.checkout?.effectiveWorktreeBasePath ?? null) === null,
+    setupWarning,
   };
 };
 
-const buildRepositorySetupCheck = (workspace: WorkspaceRecord): DiagnosticsCheckModel => {
-  const worktreePath = workspace.checkout?.effectiveWorktreeBasePath ?? null;
+const buildRepositorySetupCheck = (
+  worktreePath: string | null,
+  setupWarning: string | null,
+): DiagnosticsCheckModel => {
   return {
     key: "repository-setup",
     title: "Repository setup",
@@ -84,7 +100,7 @@ const buildRepositorySetupCheck = (workspace: WorkspaceRecord): DiagnosticsCheck
     details:
       worktreePath !== null ? [{ label: "Worktrees", value: worktreePath, isPath: true }] : [],
     notice: null,
-    errors: worktreePath === null ? ["Configure the worktree path in repository settings."] : [],
+    errors: setupWarning ? [setupWarning] : [],
   };
 };
 

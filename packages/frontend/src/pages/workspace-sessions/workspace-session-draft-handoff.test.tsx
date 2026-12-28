@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   type AgentSessionControlSummary,
@@ -74,7 +74,7 @@ const REPO_PATH = "/repo";
 const WORKSPACE = createWorkspaceRecordFixture({
   workspaceId: "ws-1",
   workspaceName: "Demo Repo",
-  checkout: testWorkspaceRecordCheckout(REPO_PATH),
+  checkouts: testWorkspaceRecordCheckouts(REPO_PATH),
 });
 
 const BRANCHES: GitBranch[] = [

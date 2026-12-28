@@ -11,6 +11,7 @@ import type { ReactElement } from "react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { DialogLoadingContent } from "@/components/ui/dialog-loading";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { sortRuntimeProfiles } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import type { RuntimeExecutableValidationState } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
@@ -34,7 +35,7 @@ type RuntimeExecutableFocusRequest = Extract<
 
 type AgentRuntimesSectionProps = {
   modelSelection?: ProfileModelSelection | undefined;
-  agentRuntimes: AgentRuntimes;
+  agentRuntimes: AgentRuntimes | null;
   runtimeProfiles?: RuntimeProfilesControllerSlice;
   runtimeDefinitions: RuntimeDescriptor[];
   isLoadingRuntimeDefinitions: boolean;
@@ -219,7 +220,25 @@ const resolveRuntimeSectionSelection = ({
   return { selectedDefinition, effectiveProfiles, selectedProfileId, selectedProfile };
 };
 
-export function AgentRuntimesSection({
+export function AgentRuntimesSection({ agentRuntimes, ...props }: AgentRuntimesSectionProps) {
+  const [kind, selectKind] = useState<RuntimeKind | null>(null);
+  if (!agentRuntimes) {
+    return <DialogLoadingContent loading label="Loading profiles…" />;
+  }
+  return (
+    <RuntimeProfiles
+      key={props.runtimeProfiles?.runnerId}
+      {...props}
+      agentRuntimes={agentRuntimes}
+      selectedRuntimeKind={kind}
+      onSelectKind={selectKind}
+    />
+  );
+}
+
+function RuntimeProfiles({
+  selectedRuntimeKind,
+  onSelectKind,
   modelSelection,
   agentRuntimes,
   runtimeProfiles,
@@ -241,9 +260,12 @@ export function AgentRuntimesSection({
   onUpdateAgentRuntimes,
   focusRequest = null,
   onFocusRequestHandled,
-}: AgentRuntimesSectionProps): ReactElement {
+}: AgentRuntimesSectionProps & {
+  agentRuntimes: AgentRuntimes;
+  selectedRuntimeKind: RuntimeKind | null;
+  onSelectKind: (kind: RuntimeKind) => void;
+}): ReactElement {
   const sortedRuntimeDefinitions = sortRuntimeDefinitionsForSettings(runtimeDefinitions);
-  const [selectedRuntimeKind, setSelectedRuntimeKind] = useState<RuntimeKind | null>(null);
   const [selectedProfileIdByKind, setSelectedProfileIdByKind] = useState<
     Partial<Record<RuntimeKind, RuntimeProfileId>>
   >({});
@@ -270,7 +292,7 @@ export function AgentRuntimesSection({
   );
 
   const selectProfile = (kind: RuntimeKind, id: RuntimeProfileId) => {
-    setSelectedRuntimeKind(kind);
+    onSelectKind(kind);
     setSelectedProfileIdByKind((current) =>
       current[kind] === id ? current : { ...current, [kind]: id },
     );
@@ -342,7 +364,7 @@ export function AgentRuntimesSection({
         validationByProfileId={validation.byProfileId}
         supportsRuntimeProfiles={supportsRuntimeProfiles}
         disabled={disabled}
-        onSelectKind={setSelectedRuntimeKind}
+        onSelectKind={onSelectKind}
         onSelectProfile={selectProfile}
         onAddProfile={(nextProfile) => {
           setAutofocusNameProfileId(nextProfile.id);

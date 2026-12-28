@@ -34,12 +34,13 @@ export const workspaceSessionTargetFaultKey = (
 ): string => `workspace-target:${agentSessionRefKey({ workspaceId, ...identity })}`;
 
 const nativeSessionKey = ({
+  runnerId,
   runtimeKind,
   externalSessionId,
-}: Pick<AgentSessionIdentity, "runtimeKind" | "externalSessionId">): string =>
-  `${runtimeKind}|${externalSessionId}`;
+}: Pick<AgentSessionIdentity, "runnerId" | "runtimeKind" | "externalSessionId">): string =>
+  `${runnerId}|${runtimeKind}|${externalSessionId}`;
 
-/** Groups the live sessions by runtime kind and native ID. Each group keeps the collection order. */
+/** Groups the live sessions by runner, runtime kind, and native ID, in the collection order. */
 const presentSessionsByNativeKey = (
   collection: AgentSessionCollection,
 ): ReadonlyMap<string, readonly AgentSessionState[]> => {

@@ -60,14 +60,18 @@ const sampleWorkspace = (name: WorkspaceName): WorkspaceRecord => {
     tileColor: null,
     iconDataUrl: null,
     isActive: false,
-    checkout: {
-      runnerId: SAMPLE_RUNNER_ID,
-      repoPath: sampleRepoPath(name),
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: null,
-      effectiveWorktreeBasePath: null,
-    },
+    checkouts: [
+      {
+        runnerId: SAMPLE_RUNNER_ID,
+        checkout: {
+          repoPath: sampleRepoPath(name),
+          hasConfig: true,
+          configuredWorktreeBasePath: null,
+          defaultWorktreeBasePath: null,
+          effectiveWorktreeBasePath: null,
+        },
+      },
+    ],
   };
 };
 
@@ -126,6 +130,7 @@ export const sampleTaskCard = ({
   const task = taskRecordDataSchema.parse({
     ...fields,
     runnerId: SAMPLE_RUNNER_ID,
+    pendingRunnerId: null,
     artifactSummary,
     updatedAt: SAMPLE_DATE,
     createdAt: SAMPLE_DATE,
@@ -186,7 +191,7 @@ const sampleChat = (
 const NAVIGATION_WORKSPACE: SessionNavigationEntry["workspace"] = {
   workspaceId: fieldnotes.workspaceId,
   workspaceName: fieldnotes.workspaceName,
-  checkout: fieldnotes.checkout,
+  checkouts: fieldnotes.checkouts,
   abbreviation: fieldnotes.abbreviation,
   tileColor: fieldnotes.tileColor,
   iconDataUrl: fieldnotes.iconDataUrl ?? null,

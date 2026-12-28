@@ -20,11 +20,13 @@ import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-f
 const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): SettingsRepoConfig => ({
   workspaceId: "repo-a",
   workspaceName: "Repo A",
-  checkout: {
-    runnerId: TEST_RUNNER_ID,
-    repoPath: "/repo-a",
-    worktreeBasePath: "  /tmp/worktrees  ",
-  },
+  environment: {},
+  checkouts: [
+    {
+      runnerId: TEST_RUNNER_ID,
+      checkout: { repoPath: "/repo-a", worktreeBasePath: "  /tmp/worktrees  " },
+    },
+  ],
   defaultModel: {
     runtimeKind: "opencode",
     providerId: "openai",
@@ -207,7 +209,7 @@ describe("settings save transforms", () => {
     });
     expect(saveReady.branchPrefix).toBe("odt");
     expect(saveReady.defaultTargetBranch).toEqual({ remote: "origin", branch: "main" });
-    expect(saveReady.checkout?.worktreeBasePath).toBe("/tmp/worktrees");
+    expect(saveReady.checkouts[0]?.checkout?.worktreeBasePath).toBe("/tmp/worktrees");
     expect(saveReady.hooks).toEqual({ beforeWorktreeRemoval: ["npm test"] });
     expect(saveReady.actions).toEqual(createRepoConfig().actions);
     expect(saveReady.worktreeCopyPaths).toEqual([".env"]);

@@ -399,6 +399,8 @@ function useWorkspacePreSaveError(workspaceId: string) {
  */
 export function useNewSessionDraftLaunch({
   checkout,
+  workspaceId,
+  runnerBlockedReason,
   draftId,
   launchDraftId,
   composer,
@@ -412,7 +414,9 @@ export function useNewSessionDraftLaunch({
   reserveSessionId = false,
 }: {
   /** The checkout of the workspace on the runner that runs the new session, a stable object. */
-  checkout: WorkspaceCheckoutRef;
+  checkout: WorkspaceCheckoutRef | null;
+  workspaceId: string;
+  runnerBlockedReason?: string | null | undefined;
   /** The ID of the draft, or null before the first send of a draft that makes its ID then. */
   draftId: string | null;
   /** The draft ID of a launch. A draft without an ID makes it here. */
@@ -435,22 +439,25 @@ export function useNewSessionDraftLaunch({
   const sessions = useAgentSessionsContext();
   const includeBuiltinRoles = useHostCapability(REMOTE_WORKFLOW_DESIGNER_CAPABILITY);
   const { options } = choices;
-  const { workspaceId } = checkout;
+  const runnerId = checkout?.runnerId ?? null;
   // A new session has no session yet, so every session of the workspace can be mentioned.
-  const workingDirectory =
-    workFolderDirectory(sessionDraftWorkFolder(options, checkout.repoPath)) ?? checkout.repoPath;
-  const sessionMentionScope = useSessionMentionScope(workspaceId, null, workingDirectory);
+  const workingDirectory = checkout
+    ? (workFolderDirectory(sessionDraftWorkFolder(options, checkout.repoPath)) ?? checkout.repoPath)
+    : "";
+  const sessionMentionScope = useSessionMentionScope(workspaceId, null, workingDirectory, runnerId);
 
   const [isLaunching, setIsLaunching] = useState(false);
   const { preSaveError, setPreSaveError } = useWorkspacePreSaveError(workspaceId);
 
   const settings = useQuery(settingsSnapshotQueryOptions());
   const reusablePrompts = settings.data?.reusablePrompts ?? EMPTY_PROMPTS;
-  const repoConfig = useQuery(repoConfigQueryOptions(workspaceId));
+  const repoConfig = useQuery(repoConfigQueryOptions(workspaceId, runnerId));
   const defaultModelSelection = useMemo(
     () =>
-      repoConfig.data ? repoDefaultModelSelectionFor(toRepoSettingsInput(repoConfig.data)) : null,
-    [repoConfig.data],
+      checkout && repoConfig.data
+        ? repoDefaultModelSelectionFor(toRepoSettingsInput(repoConfig.data))
+        : null,
+    [repoConfig.data, checkout],
   );
 
   const handleModelSelectionChange = useCallback(
@@ -472,7 +479,8 @@ export function useNewSessionDraftLaunch({
     : { available: Boolean(model.selectedModelEntry), isLoading: model.isLoading, error: null };
 
   const runtimeReadiness = useRuntimeReadiness({
-    hasWorkspace: true,
+    runnerId,
+    hasWorkspace: !!checkout,
     runtimeTarget: model.runtimeKind
       ? runtimeReadinessTargetForRuntime(model.runtimeKind, model.runtimeProfileId)
       : { kind: "resolving" },
@@ -499,9 +507,11 @@ export function useNewSessionDraftLaunch({
       ? (runtimeReadiness.message ?? "The selected runtime is unavailable.")
       : null);
   const isConnected = isHostConnected && runtimeReadiness.state !== "blocked";
-  const connectionBlockedReason = isHostConnected
-    ? runtimeReadiness.message
-    : "Wait for the host connection before starting a session.";
+  const connectionBlockedReason = !checkout
+    ? (runnerBlockedReason ?? "Select an online runner.")
+    : isHostConnected
+      ? runtimeReadiness.message
+      : "Wait for the host connection before starting a session.";
 
   const repoConfigState = useDraftQueryReadState(repoConfig);
   const { goals } = promptInput;
@@ -511,6 +521,7 @@ export function useNewSessionDraftLaunch({
         ...choices,
         options,
         workspaceId,
+        runnerId,
         isConnected,
         connectionBlockedReason,
         composer,
@@ -526,6 +537,7 @@ export function useNewSessionDraftLaunch({
       }),
     [
       choices,
+      runnerId,
       composer,
       connectionBlockedReason,
       goals,
@@ -560,7 +572,7 @@ export function useNewSessionDraftLaunch({
       onBoundRecord,
     }: WorkspaceSessionDraftSubmitInput): Promise<WorkspaceSessionDraftLaunchOutcome | null> => {
       const current = latest.current;
-      if (current.isStarting || !current.validation.canSubmit) return null;
+      if (!checkout || current.isStarting || !current.validation.canSubmit) return null;
       setPreSaveError(null);
       setIsLaunching(true);
       try {
@@ -679,6 +691,7 @@ function useDraftActions({
  */
 export function useWorkspaceSessionDraftCore({
   checkout,
+  runnerBlockedReason,
   draft,
   composer,
   isHostConnected = true,
@@ -686,7 +699,8 @@ export function useWorkspaceSessionDraftCore({
   reserveSessionId,
 }: {
   /** The checkout of the workspace on the runner that runs the new session. */
-  checkout: WorkspaceCheckoutRef;
+  checkout: WorkspaceCheckoutRef | null;
+  runnerBlockedReason?: string | null | undefined;
   draft: WorkspaceSessionDraft;
   composer?: AgentChatComposerDraft;
   isHostConnected?: boolean;
@@ -699,13 +713,13 @@ export function useWorkspaceSessionDraftCore({
   const includeBuiltinRoles = useHostCapability(REMOTE_WORKFLOW_DESIGNER_CAPABILITY);
   const draftId = draft.id;
   const { options } = draft;
-  const { workspaceId } = checkout;
+  const { workspaceId } = draft;
 
   const roles = useQuery(customAgentRolesQueryOptions());
   const branches = useQuery(repoBranchesQueryOptions(checkout));
   const worktrees = useQuery({
-    ...workspaceSessionWorktreesQueryOptions(workspaceId),
-    enabled: options.location === "existing_worktree",
+    ...workspaceSessionWorktreesQueryOptions(checkout),
+    enabled: !!checkout && options.location === "existing_worktree",
   });
   const rolesState = useDraftQueryReadState(roles);
   const branchesState = useDraftQueryReadState(branches);
@@ -728,6 +742,8 @@ export function useWorkspaceSessionDraftCore({
   );
   const launch = useNewSessionDraftLaunch({
     checkout,
+    workspaceId,
+    runnerBlockedReason,
     draftId,
     launchDraftId,
     composer: composer ?? draft.composer,

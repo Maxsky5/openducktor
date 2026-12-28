@@ -83,24 +83,33 @@ const renderCodexSectionHtml = (
 };
 
 describe("AgentRuntimesSection", () => {
+  test("keeps the active runtime while loading another runner's profiles", () => {
+    const view = render(createSection());
+    try {
+      fireEvent.click(screen.getByRole("tab", { name: /Codex/i }));
+      view.rerender(createSection(undefined, { agentRuntimes: null }));
+      expect(screen.queryByLabelText("Executable path")).toBeNull();
+      view.rerender(
+        createSection({
+          ...DEFAULT_AGENT_RUNTIMES,
+          codex: { ...DEFAULT_AGENT_RUNTIMES.codex, executablePath: "/opt/bin/codex" },
+        }),
+      );
+      expect(screen.getByLabelText<HTMLInputElement>("Executable path").value).toBe(
+        "/opt/bin/codex",
+      );
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("shows runtime definition failures and retries them", async () => {
     const retryRuntimeDefinitions = mock(async () => [OPENCODE_RUNTIME_DESCRIPTOR]);
     const renderer = render(
-      createElement(AgentRuntimesSection, {
-        ...runtimeDefinitionRequestProps,
-        agentRuntimes: DEFAULT_AGENT_RUNTIMES,
+      createSection(undefined, {
         runtimeDefinitions: [],
         runtimeDefinitionsError: "Definitions failed",
-        isLoadingRuntimeDefinitions: false,
         onRetryRuntimeDefinitions: retryRuntimeDefinitions,
-        disabled: false,
-        requiresClaudeDangerAcknowledgement: false,
-        isClaudeDangerAcknowledged: false,
-        onClaudeDangerAcknowledgedChange: () => {},
-        requiresCodexDangerAcknowledgement: false,
-        isCodexDangerAcknowledged: false,
-        onCodexDangerAcknowledgedChange: () => {},
-        onUpdateAgentRuntimes: () => {},
       }),
     );
 
@@ -116,24 +125,14 @@ describe("AgentRuntimesSection", () => {
   test("shows runtime executable request failures and retries them", async () => {
     const refetch = mock(async () => {});
     const renderer = render(
-      createElement(AgentRuntimesSection, {
-        ...runtimeDefinitionRequestProps,
+      createSection(undefined, {
         executableValidation: {
           results: [],
           checkingRuntimeKinds: [],
           error: new Error("Executable request failed"),
           refetch,
         },
-        agentRuntimes: DEFAULT_AGENT_RUNTIMES,
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-        disabled: false,
-        requiresClaudeDangerAcknowledgement: false,
-        isClaudeDangerAcknowledged: false,
-        onClaudeDangerAcknowledgedChange: () => {},
-        requiresCodexDangerAcknowledgement: false,
-        isCodexDangerAcknowledged: false,
-        onCodexDangerAcknowledgedChange: () => {},
-        onUpdateAgentRuntimes: () => {},
       }),
     );
 
@@ -151,20 +150,10 @@ describe("AgentRuntimesSection", () => {
   test("shows explicit rediscovery failures and retries through the controller action", async () => {
     const checkAgain = mock(async () => {});
     const renderer = render(
-      createElement(AgentRuntimesSection, {
-        ...runtimeDefinitionRequestProps,
-        agentRuntimes: DEFAULT_AGENT_RUNTIMES,
+      createSection(undefined, {
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
         runtimeDiscoveryError: "Runtime rediscovery failed",
         onCheckAgain: checkAgain,
-        disabled: false,
-        requiresClaudeDangerAcknowledgement: false,
-        isClaudeDangerAcknowledged: false,
-        onClaudeDangerAcknowledgedChange: () => {},
-        requiresCodexDangerAcknowledgement: false,
-        isCodexDangerAcknowledged: false,
-        onCodexDangerAcknowledgedChange: () => {},
-        onUpdateAgentRuntimes: () => {},
       }),
     );
 
@@ -284,8 +273,7 @@ describe("AgentRuntimesSection", () => {
 
   test("keeps runtime controls active while showing the selected runtime check", () => {
     const renderer = render(
-      createElement(AgentRuntimesSection, {
-        ...runtimeDefinitionRequestProps,
+      createSection(undefined, {
         agentRuntimes: {
           ...DEFAULT_AGENT_RUNTIMES,
           opencode: {
@@ -297,14 +285,6 @@ describe("AgentRuntimesSection", () => {
         },
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
         isCheckingExecutables: true,
-        disabled: false,
-        requiresClaudeDangerAcknowledgement: false,
-        isClaudeDangerAcknowledged: false,
-        onClaudeDangerAcknowledgedChange: () => {},
-        requiresCodexDangerAcknowledgement: false,
-        isCodexDangerAcknowledged: false,
-        onCodexDangerAcknowledgedChange: () => {},
-        onUpdateAgentRuntimes: () => {},
       }),
     );
 
@@ -331,8 +311,7 @@ describe("AgentRuntimesSection", () => {
 
   test("shows only the version and aligns Check again with the runtime status", async () => {
     const renderer = render(
-      createElement(AgentRuntimesSection, {
-        ...runtimeDefinitionRequestProps,
+      createSection(undefined, {
         executableValidation: {
           ...runtimeDefinitionRequestProps.executableValidation,
           results: [
@@ -356,14 +335,6 @@ describe("AgentRuntimesSection", () => {
           },
         },
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-        disabled: false,
-        requiresClaudeDangerAcknowledgement: false,
-        isClaudeDangerAcknowledged: false,
-        onClaudeDangerAcknowledgedChange: () => {},
-        requiresCodexDangerAcknowledgement: false,
-        isCodexDangerAcknowledged: false,
-        onCodexDangerAcknowledgedChange: () => {},
-        onUpdateAgentRuntimes: () => {},
       }),
     );
 
@@ -484,17 +455,8 @@ describe("AgentRuntimesSection", () => {
   test("enabling role overrides opens inherited rows without writing overrides", () => {
     const updates: AgentRuntimes[] = [];
     const renderer = render(
-      createElement(AgentRuntimesSection, {
-        ...runtimeDefinitionRequestProps,
-        agentRuntimes: DEFAULT_AGENT_RUNTIMES,
+      createSection(undefined, {
         runtimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR],
-        disabled: false,
-        requiresClaudeDangerAcknowledgement: false,
-        isClaudeDangerAcknowledged: false,
-        onClaudeDangerAcknowledgedChange: () => {},
-        requiresCodexDangerAcknowledgement: false,
-        isCodexDangerAcknowledged: false,
-        onCodexDangerAcknowledgedChange: () => {},
         onUpdateAgentRuntimes: (updater) => {
           updates.push(updater(DEFAULT_AGENT_RUNTIMES));
         },
@@ -518,17 +480,8 @@ describe("AgentRuntimesSection", () => {
   test("sets the Antigravity session mode and keeps read-only roles in Default", () => {
     const updates: AgentRuntimes[] = [];
     const renderer = render(
-      createElement(AgentRuntimesSection, {
-        ...runtimeDefinitionRequestProps,
-        agentRuntimes: DEFAULT_AGENT_RUNTIMES,
+      createSection(undefined, {
         runtimeDefinitions: [ANTIGRAVITY_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR],
-        disabled: false,
-        requiresClaudeDangerAcknowledgement: false,
-        isClaudeDangerAcknowledged: false,
-        onClaudeDangerAcknowledgedChange: () => {},
-        requiresCodexDangerAcknowledgement: false,
-        isCodexDangerAcknowledged: false,
-        onCodexDangerAcknowledgedChange: () => {},
         onUpdateAgentRuntimes: (updater) => {
           updates.push(updater(DEFAULT_AGENT_RUNTIMES));
         },
@@ -671,8 +624,7 @@ describe("AgentRuntimesSection", () => {
   test("toggles risky acknowledgement through parent state", () => {
     let acknowledged = false;
     const renderer = render(
-      createElement(AgentRuntimesSection, {
-        ...runtimeDefinitionRequestProps,
+      createSection(undefined, {
         agentRuntimes: {
           ...DEFAULT_AGENT_RUNTIMES,
           codex: {
@@ -684,16 +636,11 @@ describe("AgentRuntimesSection", () => {
           },
         },
         runtimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR],
-        disabled: false,
-        requiresClaudeDangerAcknowledgement: false,
-        isClaudeDangerAcknowledged: false,
-        onClaudeDangerAcknowledgedChange: () => {},
         requiresCodexDangerAcknowledgement: true,
         isCodexDangerAcknowledged: acknowledged,
         onCodexDangerAcknowledgedChange: (next) => {
           acknowledged = next;
         },
-        onUpdateAgentRuntimes: () => {},
       }),
     );
 
@@ -709,35 +656,15 @@ describe("AgentRuntimesSection", () => {
 
   test("selects a valid runtime tab after definitions load asynchronously", () => {
     const renderer = render(
-      createElement(AgentRuntimesSection, {
-        ...runtimeDefinitionRequestProps,
-        agentRuntimes: DEFAULT_AGENT_RUNTIMES,
+      createSection(undefined, {
         runtimeDefinitions: [],
-        disabled: false,
-        requiresClaudeDangerAcknowledgement: false,
-        isClaudeDangerAcknowledged: false,
-        onClaudeDangerAcknowledgedChange: () => {},
-        requiresCodexDangerAcknowledgement: false,
-        isCodexDangerAcknowledged: false,
-        onCodexDangerAcknowledgedChange: () => {},
-        onUpdateAgentRuntimes: () => {},
       }),
     );
 
     try {
       renderer.rerender(
-        createElement(AgentRuntimesSection, {
-          ...runtimeDefinitionRequestProps,
-          agentRuntimes: DEFAULT_AGENT_RUNTIMES,
+        createSection(undefined, {
           runtimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR],
-          disabled: false,
-          requiresClaudeDangerAcknowledgement: false,
-          isClaudeDangerAcknowledged: false,
-          onClaudeDangerAcknowledgedChange: () => {},
-          requiresCodexDangerAcknowledgement: false,
-          isCodexDangerAcknowledged: false,
-          onCodexDangerAcknowledgedChange: () => {},
-          onUpdateAgentRuntimes: () => {},
         }),
       );
 
@@ -759,18 +686,8 @@ describe("AgentRuntimesSection", () => {
       );
 
       renderer.rerender(
-        createElement(AgentRuntimesSection, {
-          ...runtimeDefinitionRequestProps,
-          agentRuntimes: DEFAULT_AGENT_RUNTIMES,
+        createSection(undefined, {
           runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-          disabled: false,
-          requiresClaudeDangerAcknowledgement: false,
-          isClaudeDangerAcknowledged: false,
-          onClaudeDangerAcknowledgedChange: () => {},
-          requiresCodexDangerAcknowledgement: false,
-          isCodexDangerAcknowledged: false,
-          onCodexDangerAcknowledgedChange: () => {},
-          onUpdateAgentRuntimes: () => {},
         }),
       );
 
@@ -859,6 +776,9 @@ describe("AgentRuntimesSection", () => {
       fireEvent.click(workButton);
       expect(workButton.getAttribute("aria-current")).toBe("true");
       expect(screen.getByLabelText<HTMLInputElement>("Profile name").value).toBe("Work");
+      expect(screen.getByLabelText<HTMLInputElement>(/Login folder/).value).toBe(
+        "/tmp/claude-work",
+      );
 
       expect(screen.getByRole("region", { name: "Models" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Add Claude profile" })).toBeTruthy();
@@ -866,6 +786,7 @@ describe("AgentRuntimesSection", () => {
       expect(document.activeElement === screen.getByLabelText("Executable path")).toBe(true);
       renderer.rerender(renderWithProfiles());
       expect(screen.getByLabelText<HTMLInputElement>("Profile name").value).toBe("Claude");
+      expect(screen.queryByLabelText(/Login folder/)).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Add Claude profile" }));
       await waitFor(() => {
         const nameInput = screen.getByLabelText<HTMLInputElement>("Profile name");

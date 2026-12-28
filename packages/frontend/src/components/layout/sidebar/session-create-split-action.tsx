@@ -1,3 +1,5 @@
+import { repositoryGitProviderContextQueryOptionsOrSkip } from "@openducktor/frontend-core/queries/git-provider-context";
+import { useQuery } from "@tanstack/react-query";
 import type { ShortcutActionId } from "@openducktor/contracts";
 import { Archive, ChevronDown, Download, Import, MessageCirclePlus, Plus } from "lucide-react";
 import { ShortcutButton, ShortcutHint } from "@/features/shortcuts/shortcut-controls";
@@ -13,7 +15,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { MENU_ITEM_FOCUS_CLASS_NAME } from "@/components/ui/menu-item-focus";
 import { useRequiredTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { cn } from "@/lib/utils";
-import { useWorkspaceRepositorySettings } from "@/state/queries/use-workspace-repository-settings";
 import {
   issueImportActionHint,
   issueImportActionLabel,
@@ -143,9 +144,11 @@ export function SessionCreateSplitAction({ compact = false }: { compact?: boolea
   const { openSettings } = useSettingsModal();
   const { openWorkspaceDialog } = useWorkspaceDialogs();
   const openNewWorkspaceSession = useOpenNewWorkspaceSession();
-  const { gitProvider } = useWorkspaceRepositorySettings({
-    activeWorkspaceId: workspace?.workspaceId ?? null,
-  });
+  const gitProvider = useQuery(
+    repositoryGitProviderContextQueryOptionsOrSkip(
+      workspace ? { workspaceId: workspace.workspaceId } : null,
+    ),
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const isTaskCreationDisabled = isKanbanTaskCreationDisabled(workspace, taskStoreCheck);
@@ -212,7 +215,7 @@ export function SessionCreateSplitAction({ compact = false }: { compact?: boolea
               ) : null}
               <SessionCreateMenuItems
                 workspace={workspace}
-                importState={toIssueImportState(gitProvider.context, gitProvider.error)}
+                importState={toIssueImportState(gitProvider.data, gitProvider.error)}
                 isTaskCreationDisabled={isTaskCreationDisabled}
                 onOpenNewSession={() => {
                   setMenuOpen(false);

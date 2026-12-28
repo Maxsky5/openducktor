@@ -1,4 +1,4 @@
-import { testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { createTaskStoreCheckFixture } from "../../test-support/shared-test-fixtures";
 import {
@@ -9,7 +9,7 @@ import {
 const workspace = {
   workspaceId: "workspace-repo",
   workspaceName: "Repo",
-  checkout: testWorkspaceRecordCheckout("/repo"),
+  checkouts: testWorkspaceRecordCheckouts("/repo"),
 };
 
 const unavailableTaskStore = createTaskStoreCheckFixture(

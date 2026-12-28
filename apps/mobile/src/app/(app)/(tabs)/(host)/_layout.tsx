@@ -19,6 +19,7 @@ export default function HostLayout(): ReactElement {
       unstable_nativeProps={useSwipeBackNativeProps()}
     >
       <Stack.Screen name="host/index" options={{ ...rootScreenOptions(demo), title: "Host" }} />
+      <Stack.Screen name="host/runners" options={{ title: "Runners" }} />
       <Stack.Screen name="host/diagnostics" options={{ title: "Diagnostics" }} />
     </Stack>
   );

@@ -147,8 +147,8 @@ export const useHandoffModelRuntimes = ({
   open: boolean;
 }) => {
   const { allRuntimeDefinitions, availableRuntimeDefinitions, loadRepoRuntimeCatalog } =
-    useRuntimeAvailabilityContext();
-  const hostProfiles = useHostRuntimeProfiles();
+    useRuntimeAvailabilityContext(identity?.runnerId);
+  const hostProfiles = useHostRuntimeProfiles(identity?.runnerId);
   const sourceProfileId = identity
     ? resolveRuntimeProfileId(identity.runtimeKind, runtimeProfileId)
     : null;

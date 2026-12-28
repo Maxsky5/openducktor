@@ -209,7 +209,7 @@ const useTaskWorkGit = ({
 }) => {
   const queryClient = useQueryClient();
   const repoConfig = useQuery({
-    ...repoConfigQueryOptions(ownerRef.workspaceId),
+    ...repoConfigQueryOptions(ownerRef.workspaceId, checkout?.runnerId),
     enabled: workspaceResolved,
   });
   const repoSettings = useMemo(
@@ -220,11 +220,11 @@ const useTaskWorkGit = ({
     async () =>
       toRepoSettingsInput(
         await queryClient.fetchQuery({
-          ...repoConfigQueryOptions(ownerRef.workspaceId),
+          ...repoConfigQueryOptions(ownerRef.workspaceId, checkout?.runnerId),
           staleTime: 0,
         }),
       ),
-    [ownerRef.workspaceId, queryClient],
+    [ownerRef.workspaceId, queryClient, checkout?.runnerId],
   );
   const panel = useTaskGitPanel({
     repo: task ? checkout : null,
@@ -310,9 +310,9 @@ function TaskOwnerSource({
   const { isPreloaded } = useRoute();
   const showsDiffs = useScreenInView() && diffs;
   const { resolution, workspace, retry } = useTaskOwnerResolution(ownerRef);
-  const checkout = useWorkspaceCheckout(workspace);
   const resolved = resolution.status === "ready" ? resolution.owner : null;
   const task = resolved?.task ?? null;
+  const checkout = useWorkspaceCheckout(workspace, task?.runnerId ?? task?.pendingRunnerId);
   const { panel, fileRoot, workingDirectoryPending, fileTreeTargetBranch } = useTaskWorkGit({
     ownerRef,
     workspaceResolved: workspace !== null,
@@ -493,18 +493,10 @@ function ChatGitSource({
     ...currentBranchQueryOptions(checkout),
     enabled: isRepositoryRoot,
   });
-  const activeWorkspace = useMemo(
-    () => ({
-      workspaceId: workspace.workspaceId,
-      workspaceName: workspace.workspaceName,
-      checkout: workspace.checkout,
-    }),
-    [workspace.checkout, workspace.workspaceId, workspace.workspaceName],
-  );
   const subject = { kind: "session" as const, record };
   const savedTarget = useSessionTarget(workspace.workspaceId, subject);
   const sessionGit = useWorkspaceSessionGit({
-    workspace: activeWorkspace,
+    repo: checkout,
     folder: sessionWorkFolder(subject, checkout.repoPath),
     target: savedTarget,
     activeBranch: rootBranch.data ?? null,

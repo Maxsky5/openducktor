@@ -67,7 +67,7 @@ OPENDUCKTOR_CHANNEL=dev OPENDUCKTOR_DEV_INSTANCE=<instance-id> bunx @openducktor
 
 ## Runner and server
 
-The embedded runner of the host serves the bridge. The server of the host runs the task, session, and workflow tools. They talk only through the runner link.
+Each embedded or standalone runner serves its own loopback bridge. A headless server has no local MCP bridge. The server of the host runs the task, session, and workflow tools. They talk only through the runner link.
 
 | Command or tool | Runs on | Caller |
 |---|---|---|
@@ -77,13 +77,14 @@ The embedded runner of the host serves the bridge. The server of the host runs t
 | `odt_search_tasks`, `odt_read_task`, `odt_read_task_assets`, `odt_read_task_artifacts` | Server, through `mcp.toolInvoke` | None |
 | `odt_create_task`, `odt_update_task`, `odt_set_pull_request`, `odt_set_task_artifact`, `odt_delete_task_artifact`, `odt_apply_workflow_event` | Server, through `mcp.toolInvoke` | Required for managed sessions |
 | [Subagent tools](#subagent-tools) | Server, through `mcp.toolInvoke` | One active managed owner on this runner |
-| `odt_list_sessions`, `odt_read_session`, `odt_send_session_message`, `odt_wait_session_reply` | Server, through `mcp.toolInvoke`. The server reads the live state, the history, the catalog, and the files of a session from its runner | Caller chain, rejected caller, or none. Only a send uses it |
+| `odt_list_sessions`, `odt_read_session`, `odt_send_session_message`, `odt_wait_session_reply` | Server, through `mcp.toolInvoke`. The server reads the live state, the history, the catalog, and the files of a session from its runner | Caller chain, rejected caller, or none. A send and a managed list of another workspace use it |
 | Workflow designer tools | Server, through `mcp.toolInvoke` | Required |
 
 - The runner reads the calling session and its live parent sessions into a caller chain. The server finds the saved owner in the chain.
-- The server checks the tool input before the caller, so an input error comes first.
+- The server checks the tool input and the calling runner's workspace binding. It resolves a session target in that workspace and uses the target's saved runner for machine work. An unavailable target cannot move to the caller's machine.
 - The runner sends the error payload of the server to the client unchanged.
-- If the runner cannot reach the server, a forwarded tool fails with `The OpenDucktor server is not reachable` and the cause.
+- If the runner cannot send a call to the server, the forwarded tool fails with `The OpenDucktor server is not reachable` and the cause. The tool did not run, so the agent can call it again.
+- If the link ends after the runner sent the call, the tool fails with `The result of <tool> is unknown` and the cause. The server may have run it. The agent must read the current task or session before it calls the tool again.
 - When the client closes its request, the runner stops the server work of the call.
 - The runner consumes the one-time approval of an OpenCode approval tool before it forwards the call. A call that the server then refuses has used its approval.
 

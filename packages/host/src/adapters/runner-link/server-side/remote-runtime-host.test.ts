@@ -168,16 +168,9 @@ describe("runtime lifecycle over the runner link", () => {
     links.push(link);
 
     await run(link.runner.invoke("lifecycle.start", {}));
-    // A second host start reads the settings again, but does not start the runtimes. The runtimes
-    // read the prediction setting when they start, so it loads first.
+    // A reconnect keeps the running services. Runtimes start after their settings load.
     await run(link.runner.invoke("lifecycle.start", {}));
-    expect(started).toEqual([
-      "auto_resume",
-      "composer_predictions",
-      "runtimes",
-      "auto_resume",
-      "composer_predictions",
-    ]);
+    expect(started).toEqual(["auto_resume", "composer_predictions", "runtimes"]);
     expect(
       await run(link.relayCommand("runtime_status", { runnerId: link.runner.runnerId })),
     ).toEqual({

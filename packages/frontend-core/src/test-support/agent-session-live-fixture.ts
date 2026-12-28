@@ -1,5 +1,10 @@
 import { TEST_RUNNER_ID } from "./runner-fixture";
-import type { AgentSessionLiveSnapshotEnvelope } from "@openducktor/contracts";
+import type {
+  AgentSessionLiveEnvelope,
+  AgentSessionLiveSnapshotEnvelope,
+  RunnerWorkspaceRef,
+} from "@openducktor/contracts";
+import type { HostConnection } from "../connection/host-connection";
 
 type LiveSnapshotInput = Pick<AgentSessionLiveSnapshotEnvelope, "sessions"> &
   Partial<Omit<AgentSessionLiveSnapshotEnvelope, "type" | "sessions">>;
@@ -17,3 +22,23 @@ export const createLiveSnapshotEnvelope = ({
   messageQueues,
   ...rest,
 });
+
+type LiveStream = RunnerWorkspaceRef & { emit: (event: AgentSessionLiveEnvelope) => void };
+
+/** Keep each subscription until the client releases it, including overlapping ones. */
+export const createLiveSessionStreams = () => {
+  const active = new Set<LiveStream>();
+  const observe: HostConnection["observeAgentSessionLive"] = async (
+    { runnerId, workspaceId },
+    emit,
+  ) => {
+    const stream = { runnerId, workspaceId, emit };
+    active.add(stream);
+    return () => {
+      active.delete(stream);
+    };
+  };
+  const current = ({ runnerId, workspaceId }: RunnerWorkspaceRef) =>
+    [...active].find((item) => item.runnerId === runnerId && item.workspaceId === workspaceId);
+  return { active, observe, current };
+};

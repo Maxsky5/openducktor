@@ -1,8 +1,18 @@
+import { openGitProviderSecrets } from "../../../adapters/git-providers/headless-secrets";
+import { createSqliteSessionFactCommit } from "../../../adapters/sqlite/sqlite-session-fact-commit";
+import { createSqliteRunnerRegistrations } from "../../../adapters/sqlite/sqlite-runner-registrations";
+import {
+  createRunnerOwnerLookup,
+  pendingTasksForRunner,
+} from "../../../adapters/sqlite/sqlite-runner-routing";
 import path from "node:path";
+import { existsInRoot, checkServerDirectory } from "../shared/service-directories";
+import { openHostDatabaseConnection } from "../../../adapters/sqlite/sqlite-host-database-connection";
+import { persistedGlobalConfigV4Schema } from "@openducktor/contracts";
 import { randomUUID } from "node:crypto";
 import type { LegacyGlobalConfig } from "../../../config/global-config";
 import { Effect } from "effect";
-import { SettingsFileError } from "../../../effect/host-errors";
+import { SettingsFileError, toHostOperationError } from "../../../effect/host-errors";
 import type { SettingsConfigError } from "../../../ports/settings-config-port";
 import {
   loadLegacySettingsConfig,
@@ -18,7 +28,7 @@ import {
 import { resolveSqliteHostDatabasePath } from "../../../infrastructure/sqlite/sqlite-host-database-path";
 import { createSqliteSharedSettingsDatabase } from "../../../adapters/sqlite/sqlite-shared-settings-database";
 import { createSqliteHostDatabaseManager } from "../../../adapters/sqlite/sqlite-task-repository-context";
-import { runners } from "../../../adapters/sqlite/sqlite-host-settings-schema";
+import { runners, gitlabAccounts } from "../../../adapters/sqlite/sqlite-host-settings-schema";
 import { createRuntimeConfigInitializer } from "../../../application/runtimes/runtime-config-initializer";
 import type { TaskWorkflowVersionCache } from "../../../ports/task-workflow-port";
 import { createSqliteWorkflowLibraryStore } from "../../../adapters/sqlite/sqlite-workflow-library-store";
@@ -56,19 +66,34 @@ export const createNodeSharedStorage = <Ports extends StoragePorts>(
   ports: Ports,
   taskWorkflows: TaskWorkflowVersionCache,
   onHostDatabaseImport: (phase: "started" | "finished") => Effect.Effect<void> = () => Effect.void,
+  headless = false,
+  secretKeyFile?: string,
 ) =>
   Effect.gen(function* () {
     const hostInstanceId = randomUUID();
     const configRoot = ports.configDir.root;
+    const configPath = path.join(configRoot, "config.json");
+    yield* checkServerDirectory(configRoot);
+    const initializeHeadless = headless && !(yield* existsInRoot(configRoot, "config.json"));
     const taskDatabase = createSqliteHostDatabaseManager({
+      openConnection: (databasePath) =>
+        openHostDatabaseConnection(databasePath, initializeHeadless),
       configDir: configRoot,
       taskWorkflows,
     });
+    const closeOnError = Effect.onError(() => taskDatabase.dispose().pipe(Effect.orDie));
     const initializeConfig = guardRuntimeConfigInitializer(
       createRuntimeConfigInitializer(ports.toolDiscovery),
       ports.userEnvironment,
     );
-    const configPath = path.join(configRoot, "config.json");
+    const favoriteOwners = taskDatabase.withHostDatabase(
+      "hostDatabase.readFavoriteOwners",
+      (session) =>
+        session.execute(
+          (db) => db.select({ runnerId: runners.runnerId, kind: runners.kind }).from(runners),
+          "hostDatabase.readFavoriteOwners",
+        ),
+    );
     const readImportPending = taskDatabase.withHostDatabase(
       "hostDatabase.readImportState",
       isHostDatabaseImportPending,
@@ -92,38 +117,49 @@ export const createNodeSharedStorage = <Ports extends StoragePorts>(
       if (yield* readImportPending) {
         // Tool discovery for an old config starts processes, so it runs before the import lock.
         const config = yield* loadConfigToImport(
-          loadLegacySettingsConfig(configPath, initializeConfig),
+          loadLegacySettingsConfig(
+            configPath,
+            (legacy) =>
+              initializeHeadless && legacy === null
+                ? Effect.succeed(persistedGlobalConfigV4Schema.parse({ version: 4 }))
+                : initializeConfig(legacy),
+            yield* favoriteOwners,
+          ),
           readImportPending,
         );
         if (config !== null) yield* importLegacyData(config);
       }
       yield* taskDatabase.withHostDatabase("hostDatabase.migratePreferences", (session) =>
         session.transaction("hostDatabase.migratePreferences", () =>
-          migrateSettingsConfig(configPath),
+          favoriteOwners.pipe(
+            Effect.flatMap((owners) => migrateSettingsConfig(configPath, owners)),
+          ),
         ),
       );
-    }).pipe(
-      Effect.mapError(toHostStorageStartupError),
-      Effect.onError(() => taskDatabase.dispose().pipe(Effect.orDie)),
-    );
-    /**
-     * Registers a runner that the server welcomed on a runner link. A runner that the server knows
-     * keeps its row.
-     */
-    const registerRunner = (runnerId: string) =>
-      taskDatabase
-        .withHostDatabase("hostDatabase.registerRunner", (session) =>
-          session.execute(
-            (db) => db.insert(runners).values({ runnerId }).onConflictDoNothing(),
-            "hostDatabase.registerRunner",
-          ),
-        )
-        .pipe(Effect.mapError(toHostStorageStartupError));
+    }).pipe(Effect.mapError(toHostStorageStartupError), closeOnError);
+    const secrets = yield* openGitProviderSecrets(
+      configRoot,
+      secretKeyFile,
+      taskDatabase.withHostDatabase("credentials.gitlab", (session) =>
+        session.execute(
+          (db) => db.select({ accountName: gitlabAccounts.accountId }).from(gitlabAccounts),
+          "credentials.gitlab",
+        ),
+      ),
+    ).pipe(closeOnError);
     /** The settings of the server. They hold only server values, so they never call the runner. */
     const settingsConfig = createSettingsConfigAdapter({
       configPath,
       sharedSettings: createSqliteSharedSettingsDatabase(taskDatabase),
     });
+    const { hostId: serverId } = yield* settingsConfig.readGlobalConfig().pipe(closeOnError);
+    if (!serverId) {
+      yield* taskDatabase.dispose();
+      return yield* toHostOperationError(
+        new Error("Missing host identity. Restore the host database."),
+        "host.identity",
+      );
+    }
     const databasePath = resolveSqliteHostDatabasePath(configRoot);
     // The server adds the workflow files of the checkouts, which it reads from the runner.
     const workspaceWorkflowStore = createSqliteWorkspaceWorkflows({
@@ -140,10 +176,15 @@ export const createNodeSharedStorage = <Ports extends StoragePorts>(
     });
     return {
       ...ports,
+      secrets,
       settingsConfig,
       taskDatabase,
-      registerRunner,
+      registrations: createSqliteRunnerRegistrations(taskDatabase.withHostDatabase),
+      journal: createSqliteSessionFactCommit(taskDatabase.withHostDatabase),
+      pendingTasks: pendingTasksForRunner(taskDatabase.withHostDatabase),
+      owner: createRunnerOwnerLookup(taskDatabase.withHostDatabase),
       hostInstanceId,
+      serverId,
       taskWorkflows,
       workspaceWorkflowStore,
       workflowLibraryStore,

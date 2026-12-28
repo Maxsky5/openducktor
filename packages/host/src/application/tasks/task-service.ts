@@ -107,7 +107,7 @@ import { createTaskEventUseCase } from "./use-cases/apply-task-event";
 import { createTaskQueryUseCases } from "./use-cases/query-tasks";
 import { createTaskFullResetUseCase } from "./use-cases/reset-task";
 import { createTaskPullRequestSyncUseCases } from "./use-cases/sync-pull-requests";
-import type { WorkspacePullRequestPass } from "../pull-requests/workspace-pull-request-pass";
+import type { PullRequestSync } from "./sync/pull-request-sync-target";
 
 export type TaskServiceError =
   | GitProviderRepositoryError
@@ -218,7 +218,7 @@ export type TaskService = {
   ): Effect.Effect<RepoPullRequestSyncResponse, TaskServiceError>;
   /** Refreshes the linked pull requests of the tasks and links tasks to open pull requests. */
   repoPullRequestSyncDetailed(
-    pass: WorkspacePullRequestPass,
+    pass: PullRequestSync,
   ): Effect.Effect<TaskPullRequestSyncResult, RepoPullRequestSyncDetailedError>;
 };
 type TaskDeleteResult = {
@@ -280,6 +280,9 @@ export type AutoCloseFailure = { taskId: string; failure: TaskServiceError };
 export type TaskPullRequestSyncResult = {
   changedTaskIds: string[];
   autoCloseFailures: AutoCloseFailure[];
+  deferredTaskIds?: string[];
+  /** The runners whose tasks this sync could not finish. */
+  runnerFailures?: TaskServiceError[];
 };
 export type RepoPullRequestSyncResult =
   | ({ ran: true } & TaskPullRequestSyncResult)

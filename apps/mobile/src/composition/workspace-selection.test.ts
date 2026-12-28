@@ -1,5 +1,5 @@
 import "@openducktor/frontend-core/test-support/dom-environment";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   ActiveWorkspaceContext,
@@ -18,12 +18,12 @@ const workspaces = [
   createWorkspaceRecordFixture({
     workspaceId: "a",
     workspaceName: "A",
-    checkout: testWorkspaceRecordCheckout("/repos/a"),
+    checkouts: testWorkspaceRecordCheckouts("/repos/a"),
   }),
   createWorkspaceRecordFixture({
     workspaceId: "b",
     workspaceName: "B",
-    checkout: testWorkspaceRecordCheckout("/repos/b"),
+    checkouts: testWorkspaceRecordCheckouts("/repos/b"),
   }),
 ];
 

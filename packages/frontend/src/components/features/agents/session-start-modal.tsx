@@ -1,3 +1,4 @@
+import { RunnerPicker } from "@/components/features/runners/runner-picker";
 import { SessionStartGoalField } from "./session-start-goal-field";
 import { SessionStartKickoffField } from "./session-start-kickoff-field";
 import { type AgentSessionStartMode } from "@openducktor/core";
@@ -30,6 +31,7 @@ import {
 import {
   buildSessionStartConfirmDraft,
   resolveSessionStartAvailability,
+  runnerRuntimeNotice,
   resolveSessionStartPickerPolicy,
   type SessionStartModalConfirmDraft,
   type SessionStartModalConfirmInput,
@@ -170,16 +172,6 @@ function SessionStartForm({
     confirmLabel,
     backgroundConfirmLabel = "Run in background",
     cancelLabel = "Cancel",
-    availableStartModes,
-    selectedStartMode,
-    existingSessionOptions,
-    selectedSourceSessionValue,
-    showTargetBranchSelector = false,
-    targetBranchOptions = [],
-    selectedTargetBranch = "",
-    onSelectStartMode,
-    onSelectSourceSessionValue,
-    onSelectTargetBranch,
     allowRunInBackground = false,
     onOpenChange,
     onConfirm,
@@ -192,8 +184,7 @@ function SessionStartForm({
     goalError: goalDraft.blockedReason,
     speedBlockedReason: speed.blockedReason,
   });
-  const { hasExistingSessionOptions, isReuseMode, requiresExistingSession, confirmDisabled } =
-    availability;
+  const { isReuseMode, requiresExistingSession, confirmDisabled } = availability;
   const confirmInput = buildSessionStartConfirmDraft({
     model,
     requiresExistingSession,
@@ -219,59 +210,44 @@ function SessionStartForm({
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
       <DialogBody bleed className="pt-2 pb-4">
         <fieldset className="space-y-5" disabled={isStarting}>
-          <StartModeField
-            availableStartModes={availableStartModes}
-            hasExistingSessionOptions={hasExistingSessionOptions}
-            selectedStartMode={selectedStartMode}
-            onSelectStartMode={onSelectStartMode}
-          />
-
-          {requiresExistingSession ? (
-            <ExistingSessionField
-              disabled={isStarting || !hasExistingSessionOptions}
-              existingSessionOptions={existingSessionOptions}
-              selectedSourceSessionValue={selectedSourceSessionValue}
-              onSelectSourceSessionValue={onSelectSourceSessionValue}
-            />
+          {model.runnerChoice ? (
+            <RunnerPicker choice={model.runnerChoice} disabled={isStarting} />
           ) : null}
+          {!model.runnerChoice?.reason ? (
+            <>
+              <StartSourceFields
+                model={model}
+                availability={availability}
+                isStarting={isStarting}
+              />
+              <SessionStartModelPickerField model={model} speed={speed} isReuseMode={isReuseMode} />
 
-          {showTargetBranchSelector ? (
-            <TargetBranchField
-              disabled={isStarting || targetBranchOptions.length === 0}
-              error={model.targetBranchError ?? null}
-              selectedTargetBranch={selectedTargetBranch}
-              targetBranchOptions={targetBranchOptions}
-              onSelectTargetBranch={onSelectTargetBranch}
-            />
+              {!isReuseMode && model.workspace && model.selectedRuntimeKind && mcpTarget ? (
+                <SessionMcpAccordionField
+                  workspace={model.workspace}
+                  runtimeKind={model.selectedRuntimeKind}
+                  runtimeProfileId={model.selectedModelSelection?.runtimeProfileId}
+                  target={mcpTarget}
+                  overrides={mcpServerOverrides}
+                  onChangeOverrides={setMcpServerOverrides}
+                  disabled={isStarting}
+                  onNavigateAway={() => onOpenChange(false)}
+                />
+              ) : null}
+              {/* One block: each reveal owns the space above it, so a closing field ends flush. */}
+              <div className="flex flex-col">
+                <SessionStartGoalField draft={goalDraft} disabled={isStarting} />
+                <SessionStartKickoffField
+                  draft={kickoffDraft}
+                  disabled={isStarting}
+                  loading={model.isKickoffPromptLoading}
+                  error={model.kickoffPromptError}
+                  onRetry={model.onRetryKickoffPrompt}
+                  className={goalDraft.offered ? "pt-5" : undefined}
+                />
+              </div>
+            </>
           ) : null}
-
-          <SessionStartModelPickerField model={model} speed={speed} isReuseMode={isReuseMode} />
-
-          {!isReuseMode && model.workspace && mcpTarget ? (
-            <SessionMcpAccordionField
-              workspace={model.workspace}
-              runtimeKind={model.selectedRuntimeKind}
-              runtimeProfileId={model.selectedModelSelection?.runtimeProfileId}
-              target={mcpTarget}
-              overrides={mcpServerOverrides}
-              onChangeOverrides={setMcpServerOverrides}
-              disabled={isStarting}
-              onNavigateAway={() => onOpenChange(false)}
-            />
-          ) : null}
-
-          {/* One block: each reveal owns the space above it, so a closing field ends flush. */}
-          <div className="flex flex-col">
-            <SessionStartGoalField draft={goalDraft} disabled={isStarting} />
-            <SessionStartKickoffField
-              draft={kickoffDraft}
-              disabled={isStarting}
-              loading={model.isKickoffPromptLoading}
-              error={model.kickoffPromptError}
-              onRetry={model.onRetryKickoffPrompt}
-              className={goalDraft.offered ? "pt-5" : undefined}
-            />
-          </div>
         </fieldset>
       </DialogBody>
 
@@ -290,6 +266,64 @@ function SessionStartForm({
         onOpenChange={onOpenChange}
       />
     </form>
+  );
+}
+
+function StartSourceFields({
+  model,
+  availability,
+  isStarting,
+}: {
+  model: SessionStartModalModel;
+  availability: ReturnType<typeof resolveSessionStartAvailability>;
+  isStarting: boolean;
+}) {
+  const { hasExistingSessionOptions, requiresExistingSession } = availability;
+  const {
+    availableStartModes,
+    selectedStartMode,
+    existingSessionOptions,
+    selectedSourceSessionValue,
+    showTargetBranchSelector = false,
+    targetBranchOptions = [],
+    selectedTargetBranch = "",
+    onSelectStartMode,
+    onSelectSourceSessionValue,
+    onSelectTargetBranch,
+  } = model;
+  return (
+    <>
+      {model.checkoutError ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {model.checkoutError}
+        </p>
+      ) : null}
+      <StartModeField
+        availableStartModes={availableStartModes}
+        hasExistingSessionOptions={hasExistingSessionOptions}
+        selectedStartMode={selectedStartMode}
+        onSelectStartMode={onSelectStartMode}
+      />
+
+      {requiresExistingSession ? (
+        <ExistingSessionField
+          disabled={isStarting || !hasExistingSessionOptions}
+          existingSessionOptions={existingSessionOptions}
+          selectedSourceSessionValue={selectedSourceSessionValue}
+          onSelectSourceSessionValue={onSelectSourceSessionValue}
+        />
+      ) : null}
+
+      {showTargetBranchSelector ? (
+        <TargetBranchField
+          disabled={isStarting || targetBranchOptions.length === 0}
+          error={model.targetBranchError ?? null}
+          selectedTargetBranch={selectedTargetBranch}
+          targetBranchOptions={targetBranchOptions}
+          onSelectTargetBranch={onSelectTargetBranch}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -557,6 +591,14 @@ function SessionStartModelPicker({
       </div>
     );
   }
+
+  const notice = runnerRuntimeNotice(model);
+  if (notice)
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        {notice}
+      </p>
+    );
 
   const selectionPolicy = resolveSessionStartPickerPolicy({
     isStarting,

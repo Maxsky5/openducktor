@@ -1,4 +1,5 @@
 import {
+  workspaceCheckoutAttachSchema,
   workspaceProviderSetupBeginSchema,
   workspaceProviderSetupRefSchema,
   workspaceProviderSetupSetSchema,
@@ -20,6 +21,8 @@ export const createWorkspaceProviderSetupCommandHandlers = (
   service: WorkspaceProviderSetupService,
 ) =>
   ({
+    workspace_checkout_attach: (args) =>
+      parseConfig(workspaceCheckoutAttachSchema, args).pipe(Effect.flatMap(service.attachCheckout)),
     workspace_provider_setup_begin: (args) =>
       parseConfig(workspaceProviderSetupBeginSchema, args).pipe(
         Effect.flatMap((input) => service.begin(input)),

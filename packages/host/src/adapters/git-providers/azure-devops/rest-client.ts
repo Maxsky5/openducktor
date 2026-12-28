@@ -10,7 +10,7 @@ import {
 } from "../git-provider-fetch";
 import { readAzureDevOpsError } from "./error-response";
 import { azureDevOpsJsonListSchema, azureDevOpsJsonSchema, type AzureDevOpsJson } from "./json";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 
 export type AzureDevOpsFetch = GitProviderFetch;
 
@@ -30,24 +30,24 @@ type AzureDevOpsResponse = {
 
 export type AzureDevOpsRestClient = {
   request(
-    repoConfig: GitProviderWorkspace,
+    repoConfig: GitProviderReadScope,
     repository: AzureDevOpsRepository,
     request: AzureDevOpsRequest,
   ): Effect.Effect<AzureDevOpsResponse, HostError>;
   readContinuationPages(
-    repoConfig: GitProviderWorkspace,
+    repoConfig: GitProviderReadScope,
     repository: AzureDevOpsRepository,
     request: AzureDevOpsRequest,
   ): Effect.Effect<AzureDevOpsJson[], HostError>;
   /** Reads one page of a list: `top` rows after the first `skip` rows. */
   readOffsetPage(
-    repoConfig: GitProviderWorkspace,
+    repoConfig: GitProviderReadScope,
     repository: AzureDevOpsRepository,
     request: AzureDevOpsRequest,
     page: { top: number; skip: number },
   ): Effect.Effect<AzureDevOpsJson[], HostError>;
   readOffsetPages(
-    repoConfig: GitProviderWorkspace,
+    repoConfig: GitProviderReadScope,
     repository: AzureDevOpsRepository,
     request: AzureDevOpsRequest,
   ): Effect.Effect<AzureDevOpsJson[], HostError>;

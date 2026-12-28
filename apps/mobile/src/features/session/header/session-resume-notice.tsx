@@ -84,7 +84,7 @@ export function SessionResumeNotice(): ReactElement | null {
 function ResumeNotice(): ReactElement | null {
   const { target, interaction } = useSessionScreen();
   const { identity, sessionKey } = target;
-  const { allRuntimeDefinitions } = useRuntimeAvailabilityContext();
+  const { allRuntimeDefinitions } = useRuntimeAvailabilityContext(target.identity.runnerId);
   const runtimeDescriptor =
     allRuntimeDefinitions.find((definition) => definition.kind === identity.runtimeKind) ?? null;
   const select = useMemo(

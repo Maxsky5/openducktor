@@ -1,3 +1,6 @@
+import { RunnerPicker } from "@/components/features/runners/runner-picker";
+import { SettingsRunnersSection } from "@/components/features/settings/settings-runners-section";
+import { CloneRepositoryForm } from "./clone-repository-form";
 import {
   ArrowLeft,
   ArrowRight,
@@ -193,7 +196,7 @@ function WorkspaceRepositoryChooser({
       <div className="space-y-1">
         <h3 className="text-base font-semibold text-foreground">Choose a repository</h3>
         <p className="text-sm text-muted-foreground">
-          Select the local Git folder you want to use for this workspace.
+          Select the Git folder for this workspace on {controller.runner.runner?.displayName}.
         </p>
       </div>
       {controller.repoPath ? (
@@ -400,8 +403,32 @@ function WorkspaceCreationStageFields({
 }: WorkspaceCreationFieldsProps): ReactNode {
   switch (controller.stage) {
     case "repository":
-      if (picker !== undefined && controller.pickerOpen) return picker;
-      return <WorkspaceRepositoryChooser controller={controller} />;
+      return (
+        <>
+          <RunnerPicker
+            choice={controller.runner}
+            onSelect={(id) => void controller.chooseRunner(id)}
+            disabled={controller.busy}
+          />
+          {controller.runner.list?.runners.length === 0 ? <SettingsRunnersSection /> : null}
+          {controller.runner.ready && controller.runner.runner ? (
+            <>
+              <CloneRepositoryForm
+                key={controller.runner.runner.runnerId}
+                runner={controller.runner.runner}
+                onClone={controller.clone}
+                pending={controller.cloning}
+                disabled={controller.busy}
+              />
+              {picker !== undefined && controller.pickerOpen ? (
+                picker
+              ) : (
+                <WorkspaceRepositoryChooser controller={controller} />
+              )}
+            </>
+          ) : null}
+        </>
+      );
     case "provider":
       return <WorkspaceProviderFields provider={controller.provider} disabled={controller.busy} />;
     case "information":

@@ -1,5 +1,6 @@
 import { modelDefaultsForReview } from "./repository-sharing-model";
 import { findDefaultsUsingProfile } from "../settings-runtime-profiles-model";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -49,29 +50,31 @@ test("the model warning uses the trusted default and respects local overrides an
       claudeCatalog,
     ).map((entry) => entry.scope);
   const review = [{ data: shared, error: null }];
-  expect(affected(modelDefaultsForReview([local], review, {}))).toEqual(["Default model"]);
+  const noDraft = () => undefined;
+  expect(affected(modelDefaultsForReview([local], review, noDraft))).toEqual(["Default model"]);
   expect(
     affected(
-      modelDefaultsForReview([local], review, {
-        repo: { file: { version: 1, namingModel: model } },
-      }),
+      modelDefaultsForReview([local], review, (workspaceId) =>
+        workspaceId === "repo" ? { version: 1, namingModel: model } : undefined,
+      ),
     ),
   ).toEqual(["Naming model"]);
   const override = localConfig({
     sharedSettingOverrides: [sharedSettingKey({ name: "defaultModel" })],
   });
-  expect(affected(modelDefaultsForReview([override], review, {}))).toEqual([]);
+  expect(affected(modelDefaultsForReview([override], review, noDraft))).toEqual([]);
   expect(
     affected(
       modelDefaultsForReview(
         [local],
         [{ data: { ...shared, trust: "untrusted" }, error: null }],
-        {},
+        noDraft,
       ),
     ),
   ).toEqual([]);
   expect(
-    modelDefaultsForReview([local], [{ error: new Error("Offline"), data: undefined }], {}).notice,
+    modelDefaultsForReview([local], [{ error: new Error("Offline"), data: undefined }], noDraft)
+      .notice,
   ).toContain("Repo");
   expect(local.defaultModel).toBeUndefined();
 });
@@ -79,6 +82,21 @@ test("the model warning uses the trusted default and respects local overrides an
 const copyPathsField = () => screen.getByRole("textbox", { name: /Files copied to worktrees/ });
 
 describe("repository sharing in Repository settings", () => {
+  test("server script edits override the original checkout even without a shared file", async () => {
+    const state = renderHarness({
+      workspaceGetSharedRepoSettings: async () => settingsReview({ version: 1 }),
+    });
+    await screen.findByRole("button", { name: "Save Files copied to worktrees in repository" });
+    fireEvent.change(copyPathsField(), { target: { value: "config.lock" } });
+    const key = sharedSettingKey({ name: "worktreeCopyPaths" });
+    expect(state.current.local.sharedSettingOverrides).toEqual([key]);
+    fireEvent.change(copyPathsField(), { target: { value: "" } });
+    expect(state.current.local.sharedSettingOverrides).toEqual([key]);
+    expect(screen.getByText("No repository edits")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear server override" }));
+    expect(state.current.local.sharedSettingOverrides).toBeUndefined();
+  });
+
   test("a setting in the repository shows its value, and its editor edits the repository value", async () => {
     const saves: SharedRepoSettingsSaveInput[] = [];
     const state = renderHarness({
@@ -97,11 +115,13 @@ describe("repository sharing in Repository settings", () => {
     fireEvent.change(copyPathsField(), { target: { value: ".env\nREADME.md" } });
     expect(screen.getByText("Repository edits")).toBeTruthy();
     expect(state.current.local.worktreeCopyPaths).toEqual([]);
+    expect(state.current.local.sharedSettingOverrides).toBeUndefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Save shared" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0]).toEqual({
       scope,
+      runnerId: TEST_RUNNER_ID,
       expectedRevision: "file-1",
       file: { version: 1, worktreeCopyPaths: [".env", "README.md"] },
     });
@@ -147,11 +167,12 @@ describe("repository sharing in Repository settings", () => {
     expect(state.current.local.worktreeCopyPaths).toEqual(["other"]);
     expect(screen.getByText("No repository edits")).toBeTruthy();
 
-    const menu = await openSharingMenu(/Files copied to worktrees: Local value/);
+    const menu = await openSharingMenu(/Files copied to worktrees: Server value/);
     expect(within(menu).getByRole("menuitem", { name: "Remove from repository" })).toBeTruthy();
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Use the repository value" }));
     await waitFor(() => expect(state.current.local.sharedSettingOverrides).toBeUndefined());
     expect(copyPathsField()).toHaveProperty("value", ".env");
+    expect(state.current.local.worktreeCopyPaths).toEqual([]);
   });
 
   test("Use it under the field of a local value uses the repository value", async () => {
@@ -194,6 +215,7 @@ describe("repository sharing in Repository settings", () => {
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1]).toEqual({
       scope,
+      runnerId: TEST_RUNNER_ID,
       expectedRevision: "file-2",
       file: { version: 1, branchPrefix: "team", worktreeCopyPaths: [".env", "README.md"] },
     });
@@ -246,7 +268,9 @@ describe("repository sharing in Repository settings", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Trust repository" }));
     await waitFor(() => expect(decisions).toHaveLength(1));
     expect(decisions[0]).toEqual({
-      scope,
+      ...scope,
+      runnerId: TEST_RUNNER_ID,
+      expectedRepoPath: "/repo",
       decision: { kind: "trust", reviewRevision: "review-1", commandsDigest: "commands-1" },
     });
   });
@@ -332,7 +356,16 @@ describe("repository sharing in Repository settings", () => {
     });
     expect(await screen.findByText("Trusted repository")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Revoke trust" }));
-    await waitFor(() => expect(decisions).toEqual([{ scope, decision: { kind: "revoke" } }]));
+    await waitFor(() =>
+      expect(decisions).toEqual([
+        {
+          ...scope,
+          runnerId: TEST_RUNNER_ID,
+          expectedRepoPath: "/repo",
+          decision: { kind: "revoke" },
+        },
+      ]),
+    );
   });
 
   test("a host without shared files shows no sharing", async () => {

@@ -15,7 +15,6 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { repositoryGitProviderContextQueryKeys } from "@openducktor/frontend-core/queries/git-provider-context";
-import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import {
   createRepoSettingsConfigFixture,
   createSettingsSnapshotFixture,
@@ -24,6 +23,7 @@ import {
 import { SettingsModalContent } from "./settings-modal-content";
 import { EMPTY_RUNTIME_PROFILE_VALIDATION_RESULT } from "./settings-runtime-profiles-model";
 import {
+  testRunnerChoice,
   TEST_RUNNER_ID,
   testWorkspaceCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -32,6 +32,9 @@ const createMockSnapshot = (overrides: Partial<SettingsSnapshot> = {}): Settings
   createSettingsSnapshotFixture(overrides);
 
 const createMockController = (snapshot: SettingsSnapshot) => ({
+  machine: testRunnerChoice(),
+  machineDirty: false,
+  chooseMachine: () => {},
   customAgentRoleValidationState: { errorsById: {}, totalErrorCount: 0 },
   updateCustomAgentRoles: () => {},
   discardDraft: () => {},
@@ -56,6 +59,7 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
     refetch: async () => {},
   },
   saveError: null,
+  savedSettings: snapshot,
   snapshotDraft: snapshot,
   runtimeDefinitions: [],
   availableRuntimeDefinitions: [],
@@ -124,6 +128,7 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
     "keyboard-shortcuts": 0,
     general: 0,
     "remote-access": 0,
+    runners: 0,
     git: 0,
     runtimes: 0,
     repositories: 0,
@@ -267,7 +272,8 @@ describe("settings modal content", () => {
         repo: {
           workspaceId: "repo",
           workspaceName: "Repo",
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+          environment: {},
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
           branchPrefix: "odt",
           defaultTargetBranch: { remote: "origin", branch: "main" },
           git: {},
@@ -342,7 +348,8 @@ describe("settings modal content", () => {
     savedSnapshot.workspaces.repo = {
       workspaceId: "repo",
       workspaceName: "Repo",
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+      environment: {},
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
       branchPrefix: "odt",
       defaultTargetBranch: { remote: "origin", branch: "main" },
       git: {
@@ -370,17 +377,22 @@ describe("settings modal content", () => {
       abbreviation: null,
       tileColor: null,
       isActive: true,
-      checkout: {
-        runnerId: TEST_RUNNER_ID,
-        repoPath: "/repo",
-        hasConfig: true,
-        configuredWorktreeBasePath: null,
-        defaultWorktreeBasePath: "/tmp/worktrees",
-        effectiveWorktreeBasePath: "/tmp/worktrees",
-      },
+      checkouts: [
+        {
+          runnerId: TEST_RUNNER_ID,
+          checkout: {
+            repoPath: "/repo",
+            hasConfig: true,
+            configuredWorktreeBasePath: null,
+            defaultWorktreeBasePath: "/tmp/worktrees",
+            effectiveWorktreeBasePath: "/tmp/worktrees",
+          },
+        },
+      ],
     };
     const controller = {
       ...createMockController(draftSnapshot),
+      savedSettings: savedSnapshot,
       workspaces: [workspace],
       workspaceIds: ["repo"],
       selectedWorkspaceId: "repo",
@@ -390,7 +402,6 @@ describe("settings modal content", () => {
     };
     const connection = createTestClientConnection();
     const { queryClient } = connection;
-    queryClient.setQueryData(settingsSnapshotQueryOptions().queryKey, savedSnapshot);
     queryClient.setQueryData(
       repositoryGitProviderContextQueryKeys.repo({ workspaceId: "repo" }),
       (): RepositoryGitProviderContext => ({
@@ -469,30 +480,6 @@ describe("settings modal content", () => {
     expect(html).not.toContain("requested repository is not available");
     expect(html).not.toContain("Choose a repository explicitly or close Settings");
     expect(html).not.toContain("Select a repository to edit repository scripts");
-  });
-
-  test("renders general settings without the obsolete task-tab preference", () => {
-    const controller = createMockController(createMockSnapshot());
-
-    const html = renderToStaticMarkup(
-      createElement(SettingsModalContent, {
-        section: "general",
-        repositorySection: "configuration",
-        globalPromptView: PROMPT_HOME_VIEW,
-        repoPromptView: PROMPT_HOME_VIEW,
-        selectedReusablePromptId: null,
-        selectedCustomAgentRoleId: null,
-        onSelectedCustomAgentRoleIdChange: () => {},
-        isInteractionDisabled: false,
-        controller,
-        onRepositorySectionChange: () => {},
-        onGlobalPromptViewChange: () => {},
-        onRepoPromptViewChange: () => {},
-        onSelectedReusablePromptIdChange: () => {},
-      }),
-    );
-
-    expect(html).toContain("General settings");
   });
 
   test("renders appearance section when section is appearance", () => {

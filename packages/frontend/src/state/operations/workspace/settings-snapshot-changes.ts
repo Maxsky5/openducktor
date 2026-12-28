@@ -60,10 +60,7 @@ const changedGitProviderWorkspaces = (
       add(nextWorkspace);
     }
     // The provider of a workspace comes from the remotes of its repository folder.
-    if (
-      previousWorkspace.checkout?.runnerId !== nextWorkspace.checkout?.runnerId ||
-      previousWorkspace.checkout?.repoPath !== nextWorkspace.checkout?.repoPath
-    ) {
+    if (!jsonValuesEqual(previousWorkspace.checkouts, nextWorkspace.checkouts)) {
       add(nextWorkspace);
     }
   }

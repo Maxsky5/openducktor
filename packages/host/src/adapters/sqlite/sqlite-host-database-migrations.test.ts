@@ -1,3 +1,6 @@
+import type { SideChatCopy } from "../../ports/side-chat-store-port";
+import { handoffChatKey } from "../../domain/handoff-chat-key";
+import { readSideChatLinks } from "./sqlite-side-chat-links";
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
@@ -7,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { openSqliteDrizzleConnection } from "../../infrastructure/sqlite/sqlite-drizzle-client";
-import { ensureSchema } from "./sqlite-host-database-migrations";
+import { ensureSchema, withAttachedRunnerStore } from "./sqlite-host-database-migrations";
 import { type HostDatabaseSession, hostDatabaseSchema } from "./sqlite-host-database-schema";
 import { applyMigrations } from "./sqlite-migrations";
 import { resolveRunnerStorePath } from "./runner-store/sqlite-runner-store-connection";
@@ -290,10 +293,17 @@ test("0002 moves prompt overrides to their owners, Autopilot rules to the built-
     ["custom", "taskProgressedToSpecReady"],
     [specPlanBuild, "taskProgressedToSpecReady"],
   ]);
-  expect(result.worktreeRemovalCommands).toEqual([
-    ["ws", 0, "docker compose down"],
-    ["ws", 1, "rm -rf .cache"],
-  ]);
+  expect(result.worktreeRemovalCommands).toEqual([]);
+  const runner = new Database(resolveRunnerStorePath(directory), { readonly: true });
+  try {
+    expect(
+      runner
+        .query("SELECT workspace_id, local_before_removal_json FROM runner_workspace_overrides")
+        .values(),
+    ).toEqual([["ws", JSON.stringify(["docker compose down", "rm -rf .cache"])]]);
+  } finally {
+    runner.close();
+  }
   expect(result.actions).toEqual([
     ["custom", "taskProgressedToSpecReady", 0, "startPlanner"],
     [specPlanBuild, "taskProgressedToSpecReady", 0, "startPlanner"],
@@ -1043,13 +1053,70 @@ test("an unreadable worktree base stops 0015 with the folder to correct", async 
   });
 });
 
-test("the server does not open the runner store after 0015", async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), "odt-host-migration-"));
+test.each(["current", "runner preview"])(
+  "an upgraded %s server starts without the runner store",
+  async (source) => {
+    const directory = await mkdtemp(path.join(tmpdir(), "odt-host-migration-"));
+    cleanups.add(() => rm(directory, { recursive: true, force: true }));
+    const databasePath = path.join(directory, "database.sqlite");
+    const runnerStorePath = resolveRunnerStorePath(directory);
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { session } = yield* openSqliteDrizzleConnection({
+            databasePath,
+            configureWal: false,
+            configureHostDatabase: true,
+            config: { schema: hostDatabaseSchema },
+          });
+          yield* ensureHostSchema(session, databasePath);
+          yield* Effect.promise(() => rm(runnerStorePath));
+          if (source === "runner preview") {
+            // Recreate the preview that applied remote runners before the session pull request columns.
+            const run = (query: ReturnType<typeof sql>) =>
+              session.execute((db) => db.run(query), "test.restorePreview");
+            yield* run(sql`ALTER TABLE workspace_sessions DROP COLUMN pull_request`);
+            yield* run(sql`ALTER TABLE workspace_sessions DROP COLUMN pull_request_merge_action`);
+            yield* run(
+              sql`ALTER TABLE host_settings DROP COLUMN session_pull_request_merge_action`,
+            );
+            yield* run(sql`DELETE FROM __drizzle_migrations WHERE created_at = 1797887758636`);
+            yield* run(
+              sql`UPDATE __drizzle_migrations SET created_at = 1797782400000 WHERE created_at = (SELECT MAX(created_at) FROM __drizzle_migrations)`,
+            );
+          }
+          yield* ensureSchema(session, databasePath, runnerStorePath);
+          yield* session.execute(
+            (db) =>
+              db.values(
+                sql`SELECT pull_request, pull_request_merge_action FROM workspace_sessions`,
+              ),
+            "test.checkSessionColumns",
+          );
+          yield* ensureSchema(session, databasePath, runnerStorePath);
+        }),
+      ),
+    );
+
+    expect(await Bun.file(runnerStorePath).exists()).toBe(false);
+  },
+);
+
+const withSideChatDatabase = async <A, E>(
+  use: (
+    session: HostDatabaseSession,
+    databasePath: string,
+    runnerStorePath: string,
+  ) => Effect.Effect<A, E>,
+) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "odt-host-side-chats-"));
   cleanups.add(() => rm(directory, { recursive: true, force: true }));
   const databasePath = path.join(directory, "database.sqlite");
   const runnerStorePath = resolveRunnerStorePath(directory);
-
-  await Effect.runPromise(
+  const old = await copyMigrationsUpTo(directory, 14);
+  const split = await copyMigrationsUpTo(directory, 19);
+  return Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
         const { session } = yield* openSqliteDrizzleConnection({
@@ -1058,12 +1125,269 @@ test("the server does not open the runner store after 0015", async () => {
           configureHostDatabase: true,
           config: { schema: hostDatabaseSchema },
         });
-        yield* ensureHostSchema(session, databasePath);
-        yield* Effect.promise(() => rm(runnerStorePath));
-        yield* ensureSchema(session, databasePath, runnerStorePath);
+        const run = (query: string) => session.execute((db) => db.run(sql.raw(query)), "test.seed");
+        yield* applyMigrations(session, old, databasePath, "exact");
+        yield* seedRunnerSplitSource(run, path.join(directory, "custom-worktrees"));
+        yield* prepareTestRunnerStore(runnerStorePath);
+        yield* run(
+          "CREATE TEMP TABLE runner_split_task_worktrees (workspace_id TEXT NOT NULL, task_id TEXT NOT NULL)",
+        );
+        yield* withAttachedRunnerStore(session, runnerStorePath, () =>
+          applyMigrations(session, split, databasePath, "exact"),
+        );
+        return yield* use(session, databasePath, runnerStorePath);
       }),
     ),
   );
+};
 
-  expect(await Bun.file(runnerStorePath).exists()).toBe(false);
+test("0020 keeps side chats, queue evidence, trust, and delegation on deleted native sessions", async () => {
+  const first = {
+    runtimeKind: "codex" as const,
+    externalSessionId: "ext-task",
+    workingDirectory: "/repos/one",
+  };
+  const task = {
+    kind: "task_session" as const,
+    workspaceId: "one",
+    taskId: "one-session",
+    role: "build",
+    first,
+  };
+  const child = { ...task, first: { ...first, externalSessionId: "child-task" } };
+  const parentChat = {
+    kind: "workspace_session" as const,
+    workspaceId: "two",
+    sessionId: "chat-1",
+  };
+  const childChat = { ...parentChat, sessionId: "child-chat" };
+  const receipt: SideChatCopy = {
+    partialHistory: false,
+    context: { member: child.first, prefix: { version: 1, utf8Bytes: 73, digest: "a".repeat(64) } },
+  };
+  const boundary: SideChatCopy = {
+    partialHistory: true,
+    context: {
+      source: {
+        runtimeKind: "claude",
+        externalSessionId: "ext-chat",
+        workingDirectory: "/repos/two",
+      },
+      throughMessageId: "last",
+      visibleBytes: 14,
+      digest: "previous",
+    },
+  };
+  await withSideChatDatabase((session, dbPath, runnerPath) =>
+    Effect.gen(function* () {
+      const run = (query: ReturnType<typeof sql>) =>
+        session.execute((db) => db.run(query), "test.seed");
+      const read = (query: string) =>
+        session.execute((db) => db.values(sql.raw(query)), "test.verify");
+      yield* run(sql`INSERT INTO task_sessions (workspace_id,task_id,position,external_session_id,role,started_at_ms,runtime_kind,runtime_profile_id,runner_id,working_directory)
+     VALUES ('one','one-session',1,'child-task','build',1002,'codex','codex',${TEST_RUNNER_ID},'/repos/one')`);
+      yield* run(sql`INSERT INTO workspace_sessions (workspace_id,id,runtime_kind,runtime_profile_id,runner_id,external_session_id,execution_kind,working_directory,created_at_ms,updated_at_ms)
+      VALUES ('two','child-chat','claude','claude',${TEST_RUNNER_ID},'child-native','local_repo_root','/repos/two',1001,1002)`);
+      yield* run(sql`INSERT INTO side_chats(workspace_id,id,parent_key,child_key,workspace_session_id,task_id,task_role,task_title,first_message_id,copy) VALUES
+      ('one','saved-title',${handoffChatKey(task)},${handoffChatKey(child)},NULL,'one-session','build','Keep title','first',${JSON.stringify(receipt)}),
+      ('two','copying',${handoffChatKey(parentChat)},${handoffChatKey(childChat)},'child-chat',NULL,NULL,NULL,NULL,${JSON.stringify(boundary)})`);
+      yield* run(sql`INSERT INTO session_message_queues(workspace_id,runtime_kind,working_directory,external_session_id,owner_kind,workspace_session_id,updated_at_ms)
+      VALUES ('two','claude','/repos/two','child-native','repository','child-chat',1002)`);
+      yield* run(sql`INSERT INTO session_message_queue_entries(submission_id, workspace_id, runtime_kind, working_directory, external_session_id, position, queued_at, state, parts_json,unknown_message_id)
+      VALUES ('child-question','two','claude','/repos/two','child-native',0,'2026-12-01T10:00:00.000Z','acceptance_unknown','[{"kind":"text","text":"Question"}]','pending')`);
+      yield* run(sql`INSERT INTO agent_session_turns(workspace_id,runtime_kind,external_session_id,user_message_id,user_message_hash,started_at_ms,delegation)
+      VALUES('one','codex','no-longer-present','input','hash',2150,'{"runId":"child-run"}')`);
+      yield* run(sql`INSERT INTO workspace_actions(workspace_id,action_id,position,icon,name,command,run_on_worktree_create,wait_before_agent_start) VALUES
+      ('one','shared',0,'play','Server','bun run build',0,0),('one','local',1,'play','Local','bun run dev',0,0)`);
+      yield* run(sql`UPDATE workspaces SET default_action_id='local' WHERE workspace_id='one'`);
+      yield* run(sql`INSERT INTO workspace_shared_setting_overrides(workspace_id,setting_key)
+      VALUES ('one','["actions","shared"]'), ('one','["beforeWorktreeRemoval"]')`);
+      yield* ensureSchema(session, dbPath, runnerPath, true);
+      expect(yield* read("PRAGMA foreign_key_check")).toEqual([]);
+      expect(yield* read("SELECT runner_id,kind,display_name FROM runners")).toEqual([
+        [TEST_RUNNER_ID, "embedded", "Embedded runner"],
+      ]);
+      expect(
+        yield* read(
+          "SELECT runner_id,external_session_id,json_extract(delegation,'$.runId') FROM agent_session_turns",
+        ),
+      ).toEqual([[TEST_RUNNER_ID, "no-longer-present", "child-run"]]);
+      expect(
+        yield* read(
+          "SELECT runner_id, state,unknown_message_id FROM session_message_queue_entries WHERE submission_id='child-question'",
+        ),
+      ).toEqual([[TEST_RUNNER_ID, "acceptance_unknown", "pending"]]);
+      expect(yield* readSideChatLinks(session, { workspaceId: "one" })).toEqual([
+        {
+          workspaceId: "one",
+          id: "saved-title",
+          parent: task,
+          child,
+          taskTitle: "Keep title",
+          firstMessageId: "first",
+          copy: receipt,
+        },
+      ]);
+      expect(yield* readSideChatLinks(session, { workspaceId: "two" })).toEqual([
+        {
+          workspaceId: "two",
+          id: "copying",
+          parent: parentChat,
+          child: childChat,
+          firstMessageId: null,
+          copy: boundary,
+        },
+      ]);
+      expect(yield* read("SELECT action_id FROM workspace_actions")).toEqual([["shared"]]);
+      expect(
+        readRunnerStore(
+          runnerPath,
+          "SELECT local_default_action_id,json_extract(local_actions_json,'$[0].position'),local_before_removal_json,local_copy_paths_json FROM runner_workspace_overrides WHERE workspace_id='one'",
+        ),
+      ).toEqual([["local", 1, null, "[]"]]);
+      expect(
+        readRunnerStore(
+          runnerPath,
+          "SELECT trusted_commands_digest,trust_declined FROM checkouts WHERE workspace_id='one'",
+        ),
+      ).toEqual([["digest-one", 0]]);
+      yield* run(sql`DELETE FROM tasks WHERE id='one-session'`);
+      expect(yield* read("SELECT id FROM side_chats")).toEqual([["copying"]]);
+      yield* run(sql`DELETE FROM workspace_sessions WHERE id='child-chat'`);
+      expect(yield* read("SELECT id FROM side_chats")).toEqual([]);
+      expect(
+        yield* read(
+          "SELECT count(*) FROM session_message_queue_entries WHERE submission_id='child-question'",
+        ),
+      ).toEqual([[0]]);
+    }),
+  );
+});
+
+test("0020 aligns queue and entry paths with the saved session identity", async () => {
+  await withSideChatDatabase((session, dbPath, runnerPath) =>
+    Effect.gen(function* () {
+      const taskPath = "/repos/one/";
+      const chatPath = "C:\\Repos\\Two";
+      yield* session.execute(
+        (db) =>
+          db.run(
+            sql`UPDATE task_sessions SET working_directory=${taskPath} WHERE task_id='one-session'`,
+          ),
+        "test.taskAlias",
+      );
+      yield* session.execute(
+        (db) =>
+          db.run(
+            sql`UPDATE workspace_sessions SET working_directory=${chatPath} WHERE id='chat-1'`,
+          ),
+        "test.chatAlias",
+      );
+      yield* session.transaction("test.chatQueue", (tx) =>
+        Effect.gen(function* () {
+          yield* tx.execute((db) => db.run(sql`PRAGMA defer_foreign_keys=ON`), "test.defer");
+          yield* tx.execute(
+            (db) =>
+              db.run(
+                sql`UPDATE session_message_queues SET working_directory='c:/repos/two/' WHERE workspace_id='two'`,
+              ),
+            "test.queue",
+          );
+          yield* tx.execute(
+            (db) =>
+              db.run(
+                sql`UPDATE session_message_queue_entries SET working_directory='c:/repos/two/' WHERE workspace_id='two'`,
+              ),
+            "test.entry",
+          );
+        }),
+      );
+      yield* ensureSchema(session, dbPath, runnerPath);
+      const rows = yield* session.execute(
+        (db) =>
+          db.values(sql`SELECT q.working_directory, e.working_directory, e.submission_id,e.state
+      FROM session_message_queues q JOIN session_message_queue_entries e USING(runner_id,workspace_id,runtime_kind,external_session_id,working_directory)
+      ORDER BY q.workspace_id`),
+        "test.matched",
+      );
+      expect(rows).toEqual([
+        [taskPath, taskPath, "queued-task", "queued"],
+        [chatPath, chatPath, "queued-chat", "acceptance_unknown"],
+      ]);
+    }),
+  );
+});
+
+test("0020 refuses to combine two saved queues at one session path", async () => {
+  await withSideChatDatabase((session, dbPath, runnerPath) =>
+    Effect.gen(function* () {
+      yield* session.execute(
+        (db) =>
+          db.run(sql`INSERT INTO session_message_queues(workspace_id,runtime_kind,working_directory,external_session_id,owner_kind,task_id,task_role,updated_at_ms)
+      VALUES ('one','codex','/repos/one/','ext-task','workflow','one-session','build',1002)`),
+        "test.duplicate",
+      );
+      const error = yield* Effect.flip(ensureSchema(session, dbPath, runnerPath));
+      expect(error.message).toContain("queue ext-task in workspace one");
+      expect(
+        yield* session.execute(
+          (db) =>
+            db.values(sql`SELECT count(*) FROM session_message_queues WHERE workspace_id='one'`),
+          "test.retained",
+        ),
+      ).toEqual([[2]]);
+    }),
+  );
+});
+
+test.each([
+  [
+    "has no matching session",
+    sql`UPDATE task_sessions SET external_session_id='changed' WHERE task_id='one-session'`,
+  ],
+  [
+    "differs by case on a POSIX path",
+    sql`UPDATE task_sessions SET working_directory='/repos/ONE' WHERE task_id='one-session'`,
+  ],
+  [
+    "matches two sessions at the same normalized path",
+    sql`INSERT INTO task_sessions (workspace_id,task_id,position,external_session_id,role,started_at_ms,runtime_kind,runtime_profile_id,runner_id,working_directory)
+       VALUES ('one','one-session',1,'ext-task','build',1002,'codex','codex',${TEST_RUNNER_ID},'/repos/one/')`,
+  ],
+] as const)("0020 stops before moving settings when a queue %s", async (_, change) => {
+  await withSideChatDatabase((session, dbPath, runnerPath) =>
+    Effect.gen(function* () {
+      yield* session.execute((db) => db.run(change), "test.loseQueueOwner");
+      const error = yield* Effect.flip(ensureSchema(session, dbPath, runnerPath));
+      expect(error.message).toContain("queue ext-task in workspace one");
+      expect(
+        yield* session.execute(
+          (db) => db.values(sql`SELECT COUNT(*) FROM __drizzle_migrations`),
+          "test.history",
+        ),
+      ).toEqual([[20]]);
+      expect(
+        readRunnerStore(runnerPath, "SELECT COUNT(*) FROM runner_workspace_overrides"),
+      ).toEqual([[0]]);
+    }),
+  );
+});
+
+test("0020 refuses the runner database of another installation", async () => {
+  await withSideChatDatabase((session, dbPath, runnerPath) =>
+    Effect.gen(function* () {
+      const other = path.join(path.dirname(dbPath), "other-runner.sqlite");
+      yield* withAttachedRunnerStore(session, other, () => Effect.void);
+      const error = yield* Effect.flip(ensureSchema(session, dbPath, other));
+      expect(error.message).toContain(TEST_RUNNER_ID);
+      expect(error.message).toContain("Restore the matching database.sqlite and runner.sqlite");
+      yield* ensureSchema(session, dbPath, runnerPath);
+      expect(
+        yield* session.execute(
+          (db) => db.values(sql`SELECT COUNT(*) FROM workspace_runners`),
+          "test.bindings",
+        ),
+      ).toEqual([[2]]);
+    }),
+  );
 });

@@ -45,7 +45,7 @@ const openGit = async (git: Partial<MachineGitPort>) => {
     {
       "settings.repoConfigRead": ({ workspaceId }) =>
         workspaceId === "repo" || workspaceId === "known"
-          ? Effect.succeed(repoConfigFixture({ workspaceId, checkout: null }))
+          ? Effect.succeed(repoConfigFixture({ workspaceId, checkouts: [] }))
           : Effect.fail(
               new HostValidationError({
                 field: "workspaceId",
@@ -88,7 +88,7 @@ describe("Git runner services", () => {
     });
     expect(await git.failure("git_get_status", { workspaceId: "known" })).toMatchObject({
       message:
-        "Workspace known has no checkout on its runner. Retry the workspace removal, or add the workspace again.",
+        "Workspace known has no checkout on the selected runner. Attach its checkout in Settings before continuing.",
     });
   });
 

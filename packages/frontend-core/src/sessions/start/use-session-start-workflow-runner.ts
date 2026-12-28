@@ -1,3 +1,4 @@
+import { rememberManualLaunch } from "../../queries/runners";
 import { prepareSessionStartInstruction } from "./session-start-kickoff";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
@@ -23,7 +24,7 @@ export function useSessionStartWorkflowRunner({
   notifications,
 }: {
   /** The workspace of the launches. The runner of its checkout runs the sessions. */
-  workspace: Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkout"> | null;
+  workspace: Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkouts"> | null;
   notifications?: SessionStartNotificationPublisher | undefined;
 }): RunSessionStartWorkflow {
   const checkout = useWorkspaceCheckout(workspace);
@@ -41,12 +42,15 @@ export function useSessionStartWorkflowRunner({
         if (startupAttempts.getAttempt(id)?.presentation === "inline")
           startupAttempts.continueInBackground(id);
     },
-    [startupAttempts, checkout],
+    [startupAttempts, workspace?.workspaceId],
   );
   return useMemo(
     () => async (input) => {
       if (!workspace) throw new Error("Session start requires an explicit workspace.");
-      const { workspaceId, runnerId } = requireWorkspaceCheckoutRef(workspace);
+      const { workspaceId, runnerId } = requireWorkspaceCheckoutRef(
+        workspace,
+        input.task?.runnerId ?? input.decision.runnerId ?? checkout?.runnerId,
+      );
       const origin = {
         workspaceId,
         runnerId,
@@ -78,12 +82,14 @@ export function useSessionStartWorkflowRunner({
       if (!existing) inlineAttempts.current.add(id);
       let launchRequest: WorkflowLaunchRequest | null = null;
       const runner = createSessionStartWorkflowRunner({
+        runnerId,
         workspaceId,
         sendAgentMessage,
         notifications,
         launchAttemptId: id,
         prepareRequest: ({ task, request, decision }) =>
           prepareSessionStartInstruction({
+            runnerId,
             queryClient,
             workspaceId,
             task,
@@ -111,6 +117,7 @@ export function useSessionStartWorkflowRunner({
             }
             if (outcome.status === "completed" && outcome.startupProgress?.prepared) {
               await startupAttempts.complete(id);
+              rememberManualLaunch(queryClient, { workspaceId, runnerId });
             } else if (outcome.status === "completed") {
               startupAttempts.fail(
                 id,
@@ -154,6 +161,15 @@ export function useSessionStartWorkflowRunner({
         throw cause;
       }
     },
-    [host, workspace, sendAgentMessage, notifications, store, queryClient, startupAttempts],
+    [
+      host,
+      workspace,
+      checkout,
+      sendAgentMessage,
+      notifications,
+      store,
+      queryClient,
+      startupAttempts,
+    ],
   );
 }

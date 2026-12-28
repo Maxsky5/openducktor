@@ -25,6 +25,7 @@ import {
 } from "./settings-runtime-profiles-model";
 
 export type RuntimeProfilesControllerSlice = {
+  readonly runnerId?: string | null;
   readonly draft: RuntimeProfileSettings[];
   readonly baseline: readonly RuntimeProfileSettings[] | undefined;
   readonly supportsRuntimeProfiles: boolean;

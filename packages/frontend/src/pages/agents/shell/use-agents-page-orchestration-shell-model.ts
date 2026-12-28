@@ -21,7 +21,6 @@ import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces
 type UseAgentsPageOrchestrationShellModelArgs = {
   sideChats: import("@openducktor/frontend-core/sessions/side-chats").SideChatScope;
   activeWorkspaceId: string | null;
-  branches: Parameters<typeof useAgentStudioOrchestrationController>[0]["branches"];
   runtimeDefinitions: Parameters<
     typeof useAgentStudioOrchestrationController
   >[0]["runtimeDefinitions"];
@@ -61,7 +60,6 @@ export type AgentsPageOrchestrationShellModel = {
 export function useAgentsPageOrchestrationShellModel({
   sideChats,
   activeWorkspaceId,
-  branches,
   runtimeDefinitions,
   repoSettings,
   gitProviderContext,
@@ -146,7 +144,6 @@ export function useAgentsPageOrchestrationShellModel({
     () => ({
       sideChats,
       activeWorkspaceId,
-      branches,
       runtimeDefinitions,
       repoSettings,
       gitProviderContext,
@@ -160,7 +157,6 @@ export function useAgentsPageOrchestrationShellModel({
     [
       actions,
       activeWorkspaceId,
-      branches,
       composer,
       gitProviderContext,
       gitProviderReadError,

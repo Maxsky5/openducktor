@@ -1,5 +1,9 @@
-import { WORKSPACE_SESSION_ARCHIVE_LIMIT, type WorkspaceSession } from "@openducktor/contracts";
-import { type QueryClient, queryOptions, replaceEqualDeep } from "@tanstack/react-query";
+import {
+  WORKSPACE_SESSION_ARCHIVE_LIMIT,
+  type WorkspaceSession,
+  type RunnerWorkspaceRef,
+} from "@openducktor/contracts";
+import { type QueryClient, queryOptions, replaceEqualDeep, skipToken } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
 
 import { createSessionListQueries } from "./session-list-queries";
@@ -111,10 +115,20 @@ export const customAgentRolesQueryOptions = () =>
   });
 
 /** Worktrees that New chat can use. Each open of the selector reads them again. */
-export const workspaceSessionWorktreesQueryOptions = (workspaceId: string) =>
+export const workspaceSessionWorktreesQueryOptions = (scope: RunnerWorkspaceRef | null) =>
   queryOptions({
-    queryKey: ["workspace-session-worktrees", workspaceId] as const,
-    queryFn: ({ client }) => connectionHost(client).workspaceSessionWorktreesList(workspaceId),
+    queryKey: [
+      "workspace-session-worktrees",
+      scope?.workspaceId ?? null,
+      scope?.runnerId ?? null,
+    ] as const,
+    queryFn: scope
+      ? ({ client }) =>
+          connectionHost(client).workspaceSessionWorktreesList({
+            runnerId: scope.runnerId,
+            workspaceId: scope.workspaceId,
+          })
+      : skipToken,
     staleTime: 0,
     retry: false,
   });

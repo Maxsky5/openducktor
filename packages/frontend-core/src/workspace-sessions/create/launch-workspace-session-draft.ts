@@ -1,3 +1,4 @@
+import { rememberManualLaunch } from "../../queries/runners";
 import { resolveDraftSessionReferences } from "../../drafts/session-link-paste";
 import type { SessionMentionScope } from "../../sessions/composer/session-mentions";
 import type {
@@ -24,6 +25,7 @@ import { promoteTypedGoalCommand } from "../../sessions/goals/goal-send-rules";
 import {
   type AgentChatSendDraftInput,
   createAgentChatSendAttachmentStager,
+  readSubmissionFiles,
   resolveAgentChatSendDraftParts,
 } from "../../sessions/send/agent-chat-send-draft";
 import { installStartupSessionRepair } from "../../sessions/startup/repair-startup-session";
@@ -112,6 +114,20 @@ export const preserveUnsentDraft = (
   return connection.drafts.chat.set(identity, null, submittedComposer);
 };
 
+/** The text of the user with the files that the send read, so a failed start gives them back. */
+const withReadFiles = (
+  composer: AgentChatComposerDraft,
+  { attachments: read }: AgentChatComposerDraft,
+): AgentChatComposerDraft =>
+  composer.attachments?.length
+    ? {
+        ...composer,
+        attachments: composer.attachments.map(
+          (attachment) => read?.find(({ id }) => id === attachment.id) ?? attachment,
+        ),
+      }
+    : composer;
+
 /** The diff comments that the running send of a draft locked. A `/goal` locks none. */
 const commentsBeingSent = (
   { drafts }: ClientConnection,
@@ -148,12 +164,18 @@ export async function submitWorkspaceSessionDraft({
   onBoundRecord,
   onPreSaveError,
 }: SubmitWorkspaceSessionDraftArgs): Promise<WorkspaceSessionDraftLaunchOutcome | null> {
+  if (isDraftAlive && !isDraftAlive()) return null;
+  const initial = buildLaunchRequest({ draftId, parts: [] });
+  if (!initial) return null;
+  if (initial.runnerId !== checkout.runnerId || initial.workspaceId !== checkout.workspaceId)
+    throw new Error("The checkout changed. Review the draft before sending it.");
+  const captured = await readSubmissionFiles(connection, checkout.runnerId, messageComposer);
   const draft = !sessionMentionScope?.directory
-    ? messageComposer
+    ? captured
     : await resolveDraftSessionReferences({
         queryClient: connection.queryClient,
         scope: sessionMentionScope.directory,
-        draft: messageComposer,
+        draft: captured,
       });
   const resolvedParts = await resolveAgentChatSendDraftParts({
     // A typed `/goal` counts as the command, so the check below refuses it without goals.
@@ -161,32 +183,35 @@ export async function submitWorkspaceSessionDraft({
     reusablePrompts,
     modelDescriptor,
     supportsAttachments,
-    stageAttachment: createAgentChatSendAttachmentStager(connection.stageAttachment),
+    stageAttachment: createAgentChatSendAttachmentStager(
+      connection.stageAttachment,
+      checkout.runnerId,
+    ),
+    onInvalidAttachment: (reason) => {
+      throw new Error(reason);
+    },
   });
   if (!resolvedParts || resolvedParts.length === 0) return null;
   if (isDraftAlive && !isDraftAlive()) return null;
   requireNewSessionCommandAllowed(resolvedParts, goals);
   const parts = decorateParts ? decorateParts(resolvedParts) : resolvedParts;
-  const request = buildLaunchRequest({
-    draftId,
+  const request: WorkspaceSessionLaunchRequest = {
+    ...initial,
     parts,
-    reservation: reserveSessionId
-      ? {
-          sessionId: draftId,
-          firstMessageComments: commentsBeingSent(connection, {
-            workspaceId: checkout.workspaceId,
-            sessionId: draftId,
-          }),
-        }
-      : undefined,
-  });
-  if (!request) return null;
+    ...(reserveSessionId && {
+      sessionId: draftId,
+      firstMessageComments: commentsBeingSent(connection, {
+        workspaceId: checkout.workspaceId,
+        sessionId: draftId,
+      }),
+    }),
+  };
   const launchArgs: WorkspaceSessionDraftLaunchArgs = {
     connection,
     sessions,
     checkout: { runnerId: checkout.runnerId, workspaceId: checkout.workspaceId },
     draftId,
-    submittedComposer,
+    submittedComposer: withReadFiles(submittedComposer, captured),
     request,
   };
   if (isDraftAlive) launchArgs.isDraftAlive = isDraftAlive;
@@ -320,6 +345,7 @@ export async function launchWorkspaceSessionDraft(
 
     if (result.status === "completed") {
       await startupAttempts.complete(startupAttemptId);
+      rememberManualLaunch(queryClient, checkout);
       return { startupAttemptId, result, error: null };
     }
 
@@ -355,7 +381,7 @@ export async function launchWorkspaceSessionDraft(
     }
     if (request.location === "existing_worktree") {
       void queryClient.invalidateQueries({
-        queryKey: workspaceSessionWorktreesQueryOptions(request.workspaceId).queryKey,
+        queryKey: workspaceSessionWorktreesQueryOptions(request).queryKey,
       });
     }
     const latest = startupAttempts.getAttempt(startupAttemptId);

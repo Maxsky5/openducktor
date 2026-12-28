@@ -37,7 +37,7 @@ The built-in workflow declares these workflow actions:
 
 ## Event actions
 
-An event action sends one workflow event. The client calls `task_apply_event` with the event ID. The host rejects an event that no event action sends, or whose action is not available for the task. The host runs the host effects of the event in order, then commits the event. When an effect fails, the host commits nothing.
+An event action sends one workflow event. The client calls `task_apply_event` with the event ID. The host rejects an event that no event action sends, or whose action is not available for the task. The host runs the host effects of the event in order, then commits the event. When an effect fails, the host does not commit the workflow transition.
 
 The client operation follows the event:
 
@@ -141,7 +141,9 @@ Before the reset:
 
 Reset Task is a core task action. It moves any task that is not `closed` to `open`, with no workflow event. A reset of an `open` task keeps the status and still clears the task. The host rejects a reset of a `closed` task. It keeps the task ID and user fields.
 
-It clears all workflow and free artifacts, linked role sessions, pull request data, direct merge data, and in-memory runs. It stops task terminals, then removes task worktrees and related local branches.
+Before Reset Task or Reset Implementation changes a worktree, the original runner must resolve any pending first start. A prepared worktree or saved session keeps the task on that runner. If neither exists, the server releases the reservation. If the check fails or the start is still in progress, the reset stops.
+
+Reset Task clears all workflow and free artifacts, linked role sessions, pull request data, direct merge data, and in-memory runs. It stops task terminals, then removes task worktrees and related local branches.
 
 Reject the action while a live role still owns task state. Reject it when branch cleanup is unsafe, such as when another worktree has the branch checked out.
 
@@ -260,7 +262,7 @@ Pull request sync records the merged pull request. A merged pull request closes 
 
 Pull request sync also links a task to a pull request when the task has none, or has one that closed without a merge. The task must be open, have no recorded direct merge, and have a task worktree on a named branch that is not its target branch. The sync links the one open or draft pull request whose source branch has that name in the repository of the workspace. A pull request from a fork never matches. When more than one open pull request uses the branch, the sync links none. A new link keeps the task status. When the linked pull request merges, a later sync closes the task as above. Detect PR keeps its behavior.
 
-The sync reads the open pull requests of the repository once for each workspace. Tasks and Workspace Sessions share that read. [Workspace Session pull requests](workspace-session-pull-requests.md) gives the rules of the sessions.
+The sync reads the open pull requests of the repository once for each online checkout that needs the list. Tasks and Workspace Sessions share that read. [Workspace Session pull requests](workspace-session-pull-requests.md) gives the rules of the sessions.
 
 ## UI rules
 

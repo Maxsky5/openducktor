@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import {
   createExistingPathsFilesystemTestDouble,
   createWorkspaceSettingsServiceTestDouble,
@@ -473,6 +474,9 @@ describe("task service with a custom task workflow", () => {
     await Effect.runPromise(service().applyStartEvent({ ...input, eventId: "start-writing" }));
     await save(id, "draft", "writer");
     await save(id, "review", "editor", "accept");
+    const placement = { ...input, runnerId: TEST_RUNNER_ID };
+    await Effect.runPromise(harness.store.reserveTaskRunner(placement));
+    await Effect.runPromise(harness.store.settleTaskRunner(placement, "prepared"));
     const failing = createTaskService({
       atomicTaskStore: harness.store,
       taskWorkflows: reviewTaskWorkflows,

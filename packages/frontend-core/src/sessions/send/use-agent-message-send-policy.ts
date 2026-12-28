@@ -5,6 +5,7 @@ import {
   useHostRuntimeStatusContext,
 } from "../session-contexts";
 import type { AgentMessageSendOptions } from "../../types/agent-orchestrator";
+import { sessionReadModelForRunner } from "../../types/agent-session-read-model";
 import { getAgentMessageSendBlockedReason } from "./agent-message-send-policy";
 import {
   deriveRuntimeReadiness,
@@ -33,13 +34,13 @@ export function useAgentMessageSendPolicy(): NonNullable<
         runtimeDefinitions: runtime.allRuntimeDefinitions,
         isLoadingRuntimeDefinitions: runtime.isLoadingRuntimeDefinitions,
         runtimeDefinitionsError: runtime.runtimeDefinitionsError,
-        runtimeStatus,
+        runtimeStatus: runtimeStatus.forRunner?.(session.runnerId) ?? runtimeStatus,
         runtimeTarget: runtimeReadinessTargetForRuntime(
           session.runtimeKind,
           session.runtimeProfileId,
         ),
       }),
-      readModel: readModel.sessionReadModelLoadState,
+      readModel: sessionReadModelForRunner(readModel, session.runnerId),
       readOnlyReason: fault?.source === "workspace-target" ? fault.message : null,
       pending: false,
     });

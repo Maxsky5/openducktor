@@ -31,7 +31,7 @@ type ProcessCommandRowProps = {
   isRowOutdated: (row: WorkspaceProcessRow) => boolean;
   /** True for the command whose URL Enter in the filter opens. */
   enterTarget: boolean;
-  onOpenUrl: (url: string) => void;
+  onOpenUrl: ((url: string) => void) | null;
   onStop: (rows: readonly WorkspaceProcessRow[], label: string) => void;
 };
 
@@ -277,7 +277,7 @@ function MemberList({
   stoppable: boolean;
   /** True when the line above shows the first process, so its detail line stays quiet. */
   quietRoot?: boolean;
-  onOpenUrl: (url: string) => void;
+  onOpenUrl: ((url: string) => void) | null;
   onStop: (rows: readonly WorkspaceProcessRow[], label: string) => void;
 }): ReactElement {
   return (
@@ -321,7 +321,7 @@ function ProcessMemberLine({
   filter: string;
   stoppable: boolean;
   quiet: boolean;
-  onOpenUrl: (url: string) => void;
+  onOpenUrl: ((url: string) => void) | null;
   onStop: (rows: readonly WorkspaceProcessRow[], label: string) => void;
 }): ReactElement {
   const { copied, copyToClipboard } = useCopyToClipboard({ successMessage: "URL copied" });
@@ -474,7 +474,7 @@ function PortLinks({
   small?: boolean;
   /** The name of the folded list. */
   listLabel: string;
-  onOpenUrl: (url: string) => void;
+  onOpenUrl: ((url: string) => void) | null;
 }): ReactElement | null {
   if (listeners.length === 0) return null;
   const shown = listeners.slice(0, VISIBLE_PORTS);
@@ -486,8 +486,8 @@ function PortLinks({
           key: `${listener.address}:${listener.port}`,
           port: listener.port,
           detail: listenerLabel(listener),
-          url: linkOf(listener),
-          title: portTitle(listener),
+          url: onOpenUrl ? linkOf(listener) : null,
+          title: onOpenUrl ? portTitle(listener) : "This port is on a remote runner.",
         }))}
         listLabel={listLabel}
         disabled={disabled}
@@ -540,11 +540,11 @@ function PortLink({
 }: {
   listener: WorkspaceProcessListener;
   disabled: boolean;
-  onOpenUrl: (url: string) => void;
+  onOpenUrl: ((url: string) => void) | null;
 }): ReactElement {
   const url = linkOf(listener);
-  const title = portTitle(listener);
-  if (!url)
+  const title = onOpenUrl ? portTitle(listener) : "This port is on a remote runner.";
+  if (!url || !onOpenUrl)
     return (
       <span className="text-muted-foreground" title={title}>
         :{listener.port}

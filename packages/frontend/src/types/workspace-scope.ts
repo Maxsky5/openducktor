@@ -1,15 +1,16 @@
+import { workspaceCheckoutDetail } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 
 /** One workspace that a manual action from the palette runs for. */
 export type WorkspaceScopeTarget = Pick<
   WorkspaceRecord,
-  "workspaceId" | "workspaceName" | "checkout"
+  "workspaceId" | "workspaceName" | "checkouts"
 >;
 
 /** The repository folder of the target that a scope choice shows under its label. */
 export const workspaceScopeDetail = (workspace: WorkspaceScopeTarget | null): string => {
   if (workspace === null) return "No workspace selected";
-  return workspace.checkout?.repoPath ?? "No repository folder on this computer";
+  return workspaceCheckoutDetail(workspace) ?? "No checkout available";
 };
 
 /** A palette action that first asks for its workspaces. */

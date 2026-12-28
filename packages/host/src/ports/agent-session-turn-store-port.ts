@@ -5,6 +5,7 @@ import type { HostError } from "../effect/host-errors";
 
 /** The runtime session that a turn belongs to. */
 export type AgentSessionTurnSessionKey = {
+  readonly runnerId: string;
   readonly runtimeKind: RuntimeKind;
   readonly externalSessionId: string;
 };

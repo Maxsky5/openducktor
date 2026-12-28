@@ -1,33 +1,192 @@
-import type { RunnerId, RunnersListResult } from "@openducktor/contracts";
+import { runnerCandidates, runnersForDisplay } from "@openducktor/core";
+import {
+  REMOTE_SUBAGENTS_CAPABILITY,
+  REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
+  RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY,
+  RUNNER_SUBAGENTS_CAPABILITY,
+  type RunnersListResult,
+  type RunnerSummary,
+  type RunnerWorkspaceRef,
+} from "@openducktor/contracts";
 import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
-import { connectionHost } from "../connection/client-connection";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { connectionOf, connectionHost } from "../connection/client-connection";
+import { useHostCapability } from "../connection/use-host-capability";
+import { useClientConnection } from "../connection/client-connection-react";
+import { newerRunnerList } from "../connection/runner-changes";
+import { runnerQueryKeys } from "./runner-keys";
+import {
+  RunnerPreferenceError,
+  runnerBlockReason,
+  runnerCaption,
+  runnerUnavailable,
+  type RunnerScope,
+  type TaskPlacement,
+} from "../connection/runner-selection";
 
-export const runnerQueryKeys = {
-  list: ["runners"] as const,
-};
-
-/** The host runs one embedded runner for its whole life, so the list of a connection stays valid. */
+export { runnerQueryKeys };
 export const runnersListQueryOptions = () =>
   queryOptions({
     queryKey: runnerQueryKeys.list,
-    queryFn: ({ client }): Promise<RunnersListResult> => connectionHost(client).runnersList(),
-    staleTime: Number.POSITIVE_INFINITY,
-    gcTime: Number.POSITIVE_INFINITY,
+    queryFn: ({ client }): Promise<RunnersListResult> => connectionOf(client).runnerChanges.list(),
+    staleTime: Infinity,
+    gcTime: Infinity,
+    structuralSharing: (previous, next) =>
+      // SAFETY: The runners key holds only validated lists from the host query and change events.
+      newerRunnerList(previous as RunnersListResult | undefined, next as RunnersListResult),
+  });
+export const runnerTokensQueryOptions = () =>
+  queryOptions({
+    queryKey: runnerQueryKeys.tokens,
+    queryFn: ({ client }) => connectionHost(client).runnerTokenList(),
+    staleTime: 0,
+  });
+export const useRunners = () =>
+  useQuery({ ...runnersListQueryOptions(), select: runnersForDisplay });
+
+/** The host serves subagent records. A live launch also needs support on its own runner. */
+export function useRunnerSubagents(runnerId: string | null | undefined) {
+  const available = useHostCapability(REMOTE_SUBAGENTS_CAPABILITY);
+  const { data } = useRunners();
+  const runner = data?.runners.find((row) => row.runnerId === runnerId);
+  return available && !!runner?.capabilities.includes(RUNNER_SUBAGENTS_CAPABILITY);
+}
+
+/** The runner runs terminals and web pages for a draft. An offline runner keeps the panels shown. */
+export function useRunnerDraftTools(runnerId: string | null | undefined) {
+  const available = useHostCapability(REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY);
+  const runner = useRunners().data?.runners.find((row) => row.runnerId === runnerId);
+  return (
+    available &&
+    (runner?.status !== "online" ||
+      runner.capabilities.includes(RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY))
+  );
+}
+
+// Work on the only machine in use needs no machine choice or status label.
+function isOnlyRunner(list: RunnersListResult | undefined, runnerId: string | null) {
+  const [only, ...others] = runnerCandidates(list?.runners ?? []);
+  return !others.length && only?.runnerId === runnerId && only.status === "online";
+}
+
+export function useRunnerIdentity(runnerId: string | null | undefined, pending = false) {
+  const { data, error } = useRunners();
+  if (!runnerId || (!data && !error)) return;
+  if (!error && !pending && isOnlyRunner(data, runnerId)) return;
+  const runner = data?.runners.find((row) => row.runnerId === runnerId);
+  const name = runner?.displayName ?? "Runner";
+  if (error || !runner) {
+    return {
+      status: undefined,
+      label: `${name} unavailable`,
+      problem: error?.message ?? "Check the connection under Runners.",
+    };
+  }
+  if (pending) {
+    const label = `Start pending on ${name}`;
+    return { status: runner.status, label, problem: `${label}. Reconnect to check the result.` };
+  }
+  const problem = runnerUnavailable(runner);
+  const label = problem ? runnerCaption(runner) : name;
+  return { status: runner.status, label, problem };
+}
+
+/** The name of a runner in a text. The only runner in use needs no name. */
+export const useRunnerName = (runner: Pick<RunnerSummary, "runnerId" | "displayName">) =>
+  useRunnerIdentity(runner.runnerId) && runner.displayName;
+
+export type RunnerIdentity = NonNullable<ReturnType<typeof useRunnerIdentity>>;
+
+export type RunnerChoice = ReturnType<typeof useRunnerSelection>;
+
+/** What a view shows in place of the content that its runner cannot give. */
+export function runnerNotice(
+  { runner, reason }: RunnerChoice,
+  { title, offline }: { title: string; offline: string },
+) {
+  return runner?.status === "offline" && reason === runnerUnavailable(runner)
+    ? { title: `${runner.displayName} is offline`, message: offline }
+    : { title, message: reason };
+}
+
+export const runnerHistoryNotice = (choice: RunnerChoice) =>
+  runnerNotice(choice, {
+    title: "Session history unavailable",
+    offline: "Reconnect the runner to load the session history.",
   });
 
-const selectEmbeddedRunnerId = ({ runners }: RunnersListResult): RunnerId => {
-  const runner = runners.find((entry) => entry.embedded);
-  if (!runner)
-    throw new Error("The host has no local runner. Restart OpenDucktor, then try again.");
-  return runner.runnerId;
+export const canSelectRunner = ({ locked, runnerId, options }: RunnerChoice) =>
+  !locked && options.some((option) => option.runnerId !== runnerId);
+
+export const useRunnerSelection = (
+  workspace?: RunnerScope | null,
+  task?: TaskPlacement | null,
+  explicit?: string | null,
+) => {
+  const { runnerSelection } = useClientConnection();
+  const { data, error, isPending } = useRunners();
+  const readChoice = () => {
+    try {
+      return runnerSelection.chosen(data, workspace, task, explicit);
+    } catch (cause) {
+      if (!(cause instanceof RunnerPreferenceError)) throw cause;
+      return undefined;
+    }
+  };
+  const selection = useSyncExternalStore(runnerSelection.subscribe, readChoice, readChoice);
+  const preferenceError = selection === undefined ? RunnerPreferenceError.description : undefined;
+  const runnerId = selection ?? null;
+  const workspaceId = workspace?.workspaceId ?? null;
+  const select = useCallback(
+    (id: string | null) => runnerSelection.select(workspaceId, id),
+    [runnerSelection, workspaceId],
+  );
+  const runner = data?.runners.find((row) => row.runnerId === runnerId);
+  const reason =
+    preferenceError ??
+    error?.message ??
+    (task?.pendingRunnerId
+      ? `Start pending. Reconnect ${runner?.displayName ?? task.pendingRunnerId} to check the result.`
+      : runnerBlockReason(data, runnerId, workspace));
+  const locked = Boolean(task?.runnerId || task?.pendingRunnerId);
+  const checkouts = workspace?.checkouts;
+  useEffect(() => {
+    if (data && runnerId && !locked && !explicit) runnerSelection.keep(data, workspaceId, runnerId);
+  }, [data, runnerId, locked, explicit, runnerSelection, workspaceId]);
+  return useMemo(
+    () => ({
+      runnerId,
+      runner,
+      list: data,
+      select,
+      reason,
+      ready: reason === null,
+      showRunner: !isPending && (reason !== null || !isOnlyRunner(data, runnerId)),
+      isPending,
+      locked,
+      options:
+        data?.runners.filter(
+          (row) => !checkouts || checkouts.some((entry) => entry.runnerId === row.runnerId),
+        ) ?? [],
+    }),
+    [runnerId, runner, data, select, reason, isPending, locked, checkouts],
+  );
 };
 
-/** The runner of the host process, for machine commands without a workspace. */
-export const loadEmbeddedRunnerId = async (queryClient: QueryClient): Promise<RunnerId> =>
-  selectEmbeddedRunnerId(await queryClient.ensureQueryData(runnersListQueryOptions()));
+export const requireSelectedRunner = async (
+  client: QueryClient,
+  workspace?: RunnerScope,
+  task?: TaskPlacement,
+  explicit?: string,
+) => {
+  const data = runnersForDisplay(await client.ensureQueryData(runnersListQueryOptions()));
+  const id = connectionOf(client).runnerSelection.chosen(data, workspace, task, explicit);
+  const reason = runnerBlockReason(data, id, workspace);
+  if (!id || reason) throw new Error(reason ?? "Select a runner.");
+  return id;
+};
 
-/** The runner of the host process, or null while the runner list loads. */
-export const useEmbeddedRunnerId = (): RunnerId | null => {
-  const { data } = useQuery({ ...runnersListQueryOptions(), select: selectEmbeddedRunnerId });
-  return data ?? null;
+export const rememberManualLaunch = (client: QueryClient, target: RunnerWorkspaceRef) => {
+  const data = client.getQueryData<RunnersListResult>(runnerQueryKeys.list);
+  connectionOf(client).runnerSelection.launched(data?.serverId, target);
 };

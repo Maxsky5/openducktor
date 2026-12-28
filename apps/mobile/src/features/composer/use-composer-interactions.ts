@@ -26,6 +26,7 @@ export function useComposerInteractions({
   editor,
   promptInput,
   runtimeSupportsAttachments,
+  selectingModel,
   attachmentSupport,
   steerAttachmentSupport,
   isInputDisabled,
@@ -40,6 +41,7 @@ export function useComposerInteractions({
   editor: ComposerEditor;
   promptInput: ComposerPromptInput;
   runtimeSupportsAttachments?: boolean;
+  selectingModel?: boolean;
   attachmentSupport: AgentModelAttachmentSupport | null | undefined;
   steerAttachmentSupport?: AgentModelAttachmentSupport | undefined;
   isInputDisabled: boolean;
@@ -103,13 +105,16 @@ export function useComposerInteractions({
     () =>
       resolveAttachmentPickers({
         runtimeSupportsAttachments: effectiveSupportsAttachments,
+        selectingModel,
         support: attachmentSupport,
         steerSupport: steerAttachmentSupport,
       }),
-    [attachmentSupport, effectiveSupportsAttachments, steerAttachmentSupport],
+    [attachmentSupport, effectiveSupportsAttachments, steerAttachmentSupport, selectingModel],
   );
   const attachmentPickers = useAttachmentPickers({
     pickers,
+    support: attachmentSupport,
+    steerSupport: steerAttachmentSupport,
     enabled: attachmentsEnabled,
     onAdd: addAttachments,
   });

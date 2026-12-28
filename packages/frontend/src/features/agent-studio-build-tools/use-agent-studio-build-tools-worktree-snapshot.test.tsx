@@ -344,7 +344,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
     let fails = true;
     const config = effectiveRepoConfigFixture({
       workspaceId: "workspace-repo",
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
     });
     const readConfig = mock(async () => {
       if (fails) throw new Error("Repair config permissions.");
@@ -366,6 +366,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
     const harness = createSharedHookHarness(
       () => {
         const settings = useWorkspaceRepositorySettings({
+          runnerId: TEST_RUNNER_ID,
           activeWorkspaceId: "workspace-repo",
         });
         const snapshot = useAgentStudioBuildToolsWorktreeSnapshot(

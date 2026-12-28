@@ -15,7 +15,10 @@ import {
   createAgentChatDraftStore,
 } from "@openducktor/frontend-core/drafts/agent-chat-draft-store";
 import type { ClientStorage } from "@openducktor/frontend-core/platform/client-storage";
-import type { AttachmentStager } from "@openducktor/frontend-core/platform/device-file";
+import {
+  memoryDeviceFiles,
+  type DeviceFileStore,
+} from "@openducktor/frontend-core/platform/device-file";
 import {
   buildModel,
   createMemoryStorage,
@@ -41,13 +44,14 @@ const openDraftStores = new Set<AgentChatDraftStore>();
 
 const createDraftStore = (
   storage: ClientStorage,
-  stageAttachment: AttachmentStager = async (file) => {
-    throw new Error(`The test draft store cannot stage '${file.name}'.`);
-  },
+  write?: DeviceFileStore["write"],
 ): AgentChatDraftStore => {
   const drafts = createAgentChatDraftStore({
     storage,
-    stageAttachment,
+    deviceFiles: {
+      store: { ...memoryDeviceFiles(), ...(write && { write }) },
+      serverId: async () => "solo",
+    },
   });
   openDraftStores.add(drafts);
   return drafts;
@@ -355,7 +359,7 @@ describe("AgentChatComposer attachments", () => {
   test("cancels attachment draft persistence when send starts", async () => {
     const storage = createMemoryStorage();
     const identity = sessionIdentity("session-a");
-    const stagedPath = Promise.withResolvers<string>();
+    const stagedPath = Promise.withResolvers<void>();
     const sendResult = Promise.withResolvers<boolean>();
     const onSend = mock(() => sendResult.promise);
     const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
@@ -405,7 +409,7 @@ describe("AgentChatComposer attachments", () => {
       expect(onSend).toHaveBeenCalledTimes(1);
     });
 
-    stagedPath.resolve("/tmp/staged/brief.pdf");
+    stagedPath.resolve();
     await flushPromise;
     expect(storage.getItem(toAgentChatDraftStorageKey(identity))).toBeNull();
 

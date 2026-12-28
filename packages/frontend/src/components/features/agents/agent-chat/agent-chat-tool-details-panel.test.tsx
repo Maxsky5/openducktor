@@ -44,7 +44,7 @@ import {
 } from "./agent-chat-tool-details-store";
 import { readToolRunClassifier } from "@openducktor/frontend-core/sessions/transcript/tool-runs";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const toolMessage = (id: string, meta: Partial<ToolMeta>): AgentChatMessage => ({
   id,
@@ -447,7 +447,7 @@ describe("AgentChatToolDetailsBeside", () => {
             activeWorkspace: {
               workspaceId: "ws-1",
               workspaceName: "Repo",
-              checkout: testWorkspaceRecordCheckout("/repo"),
+              checkouts: testWorkspaceRecordCheckouts("/repo"),
             },
             setActiveWorkspace: () => {},
           }}
@@ -499,7 +499,7 @@ describe("AgentChatToolDetailsBeside", () => {
             activeWorkspace: {
               workspaceId: "ws-1",
               workspaceName: "Repo",
-              checkout: testWorkspaceRecordCheckout("/repo"),
+              checkouts: testWorkspaceRecordCheckouts("/repo"),
             },
             setActiveWorkspace: () => {},
           }}

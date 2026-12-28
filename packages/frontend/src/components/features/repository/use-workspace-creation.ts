@@ -1,7 +1,10 @@
 import {
-  type WorkspaceCheckoutRef,
-  workspaceCheckoutRef,
-} from "@openducktor/frontend-core/workspaces/workspace-runner";
+  deriveWorkspaceNameFromRepoPath,
+  proposeWorkspaceId,
+  uniquifyWorkspaceId,
+} from "@openducktor/frontend-core/workspaces/checkout-setup";
+import { useRunnerSelection, type RunnerChoice } from "@openducktor/frontend-core/queries/runners";
+import { type WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type {
   GitTargetBranch,
   WorkspacePathResolution,
@@ -9,8 +12,9 @@ import type {
   WorkspaceRecord,
   WorkspaceProviderSetupCommit,
   WorkspaceProviderSetupProgress,
+  CloneRepository,
 } from "@openducktor/contracts";
-import { useMemo, useReducer, useRef } from "react";
+import { useMemo, useReducer, useRef, useState } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
   normalizeNamingModelForSave,
@@ -27,6 +31,22 @@ import {
   type WorkspaceProviderSetupController,
 } from "./use-workspace-provider-setup";
 
+function creationAvailability(
+  state: State,
+  provider: WorkspaceProviderSetupController,
+  disabled: boolean,
+  cloning: boolean,
+) {
+  const submitting = state.progress !== "idle";
+  const locked = disabled || submitting || cloning;
+  return {
+    submitting,
+    busy: locked || provider.pending !== null,
+    canAbandon:
+      !locked && !provider.isCancelling && (provider.pending === null || provider.isStartingSignIn),
+  };
+}
+
 export function useWorkspaceCreation({
   workspaces,
   commitWorkspaceProviderSetup,
@@ -40,6 +60,8 @@ export function useWorkspaceCreation({
 }: WorkspaceCreationFormProps & { initialPickerOpen?: boolean }): WorkspaceCreationController {
   const [state, dispatch] = useReducer(reducer, { ...initialState, pickerOpen: initialPickerOpen });
   const provider = useWorkspaceProviderSetup();
+  const runner = useRunnerSelection(undefined, null, provider.session?.runnerId);
+  const [cloning, setCloning] = useState(false);
   const { defaultTargetBranch, targetBranches } = useWorkspaceCreationTargetBranch(
     state.stage === "information" ? provider.session : null,
     state.defaultTargetBranch,
@@ -50,18 +72,17 @@ export function useWorkspaceCreation({
     () => new Set(workspaces.map((workspace) => workspace.workspaceId)),
     [workspaces],
   );
-  const validationIssue = workspaceDetailsIssue(state, workspaces, existingIds);
+  const validationIssue = workspaceDetailsIssue(
+    state,
+    workspaces,
+    existingIds,
+    provider.session?.runnerId,
+  );
   const validationError = validationIssue?.message ?? null;
-  const submitting = state.progress !== "idle";
-  const busy = disabled || submitting || provider.pending !== null;
+  const { submitting, busy, canAbandon } = creationAvailability(state, provider, disabled, cloning);
   // Continue saves the branch, because the setup can end before a retry of the submit.
   const continueTargetBranch =
     !busy && state.stage === "information" && !validationError ? defaultTargetBranch : null;
-  const canAbandon =
-    !disabled &&
-    !submitting &&
-    !provider.isCancelling &&
-    (provider.pending === null || provider.isStartingSignIn);
   const runChange =
     runWorkspaceChange ??
     (async (change: () => Promise<void>) => {
@@ -69,11 +90,13 @@ export function useWorkspaceCreation({
       return true;
     });
 
-  const confirmRepo = async (repoPath: string): Promise<void> => {
+  const confirmRepo = async (repoPath: string, repository?: CloneRepository): Promise<void> => {
     if (busy || submitInFlight.current || resolvingRepo.current || state.createdWorkspaceId) return;
     resolvingRepo.current = true;
+    if (repository) setCloning(true);
     try {
-      const resolution = await resolveRepoPath?.(repoPath);
+      const runnerId = runner.runnerId ?? undefined;
+      const resolution = repository ? undefined : await resolveRepoPath?.(repoPath, runnerId);
       if (resolution?.kind === "removing") {
         throw new Error(
           `Workspace removal is incomplete for ${resolution.removal.workspace.workspaceName}. Retry removal from the workspace rail.`,
@@ -85,15 +108,17 @@ export function useWorkspaceCreation({
         );
       }
       if (resolution?.kind === "closed") {
-        if (!onReopenClosedWorkspace) throw new Error("Cannot reopen this workspace from here.");
+        if (!onReopenClosedWorkspace || !runnerId)
+          throw new Error("Cannot reopen this workspace from here.");
         if (!(await provider.discard()))
           throw new Error("Retry provider setup cleanup before reopening this workspace.");
         dispatch({ type: "reset", pickerOpen: state.pickerOpen });
-        if (!(await runChange(() => onReopenClosedWorkspace(resolution.workspace)))) return;
+        if (!(await runChange(() => onReopenClosedWorkspace(resolution.workspace, runnerId))))
+          return;
         await onSuccess?.(resolution.workspace);
         return;
       }
-      const setup = await provider.begin(repoPath);
+      const setup = await provider.begin(repoPath, repository, runnerId);
       const workspaceName = deriveWorkspaceNameFromRepoPath(setup.repoPath);
       dispatch({
         type: "repo",
@@ -103,6 +128,7 @@ export function useWorkspaceCreation({
       });
     } finally {
       resolvingRepo.current = false;
+      if (repository) setCloning(false);
     }
   };
 
@@ -169,6 +195,15 @@ export function useWorkspaceCreation({
 
   return {
     provider,
+    runner,
+    cloning,
+    chooseRunner: async (id) => {
+      if (busy || resolvingRepo.current || id === runner.runnerId) return;
+      if (provider.session && !(await provider.discard())) return;
+      dispatch({ type: "reset" });
+      runner.select(id);
+    },
+    clone: (repository, destination) => confirmRepo(destination, repository),
     recoverCreation: async () => {
       if (busy || submitInFlight.current || state.commitStatus !== "attempted") return;
       try {
@@ -204,7 +239,13 @@ export function useWorkspaceCreation({
     },
     stage: state.stage,
     repoPath: state.repoPath,
-    checkout: workspaceCheckoutRef({ workspaceId: state.workspaceId, checkout: provider.session }),
+    checkout: provider.session
+      ? {
+          workspaceId: state.workspaceId,
+          runnerId: provider.session.runnerId,
+          repoPath: provider.session.repoPath,
+        }
+      : null,
     workspaceName: state.workspaceName,
     workspaceId: state.workspaceId,
     defaultTargetBranch,
@@ -275,10 +316,13 @@ const workspaceDetailsIssue = (
   state: State,
   workspaces: WorkspaceRecord[],
   existingIds: Set<string>,
+  runnerId: string | undefined,
 ): WorkspaceDetailsIssue | null => {
   if (!state.repoPath || state.createdWorkspaceId) return null;
-  const duplicateRepo = workspaces.find(
-    (workspace) => workspace.checkout?.repoPath === state.repoPath,
+  const duplicateRepo = workspaces.find((workspace) =>
+    workspace.checkouts.some(
+      (row) => row.runnerId === runnerId && row.checkout?.repoPath === state.repoPath,
+    ),
   );
   if (duplicateRepo)
     return {
@@ -298,26 +342,6 @@ const workspaceDetailsIssue = (
   return null;
 };
 export type WorkspaceCreationStage = "repository" | "provider" | "information" | "models";
-
-const deriveWorkspaceNameFromRepoPath = (repoPath: string): string => {
-  const trimmedPath = repoPath.trim().replace(/[\\/]+$/, "");
-  const segments = trimmedPath.split(/[\\/]+/).filter(Boolean);
-  return segments.at(-1)?.trim() || repoPath.trim();
-};
-
-const proposeWorkspaceId = (input: string): string =>
-  input
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "") || "workspace";
-
-const uniquifyWorkspaceId = (candidate: string, existingIds: Set<string>): string => {
-  if (!existingIds.has(candidate)) return candidate;
-  let suffix = 2;
-  while (existingIds.has(`${candidate}-${suffix}`)) suffix += 1;
-  return `${candidate}-${suffix}`;
-};
 
 const emptyModelDraft = (): WorkspaceModelDefaultsDraft => ({
   defaultModel: undefined,
@@ -455,12 +479,16 @@ type WorkspaceCreationFormProps = {
   disabled?: boolean;
   onSubmittingChange?: (submitting: boolean) => void;
   onSuccess?: (scope: WorkspaceRef) => void | Promise<void>;
-  resolveRepoPath?: (repoPath: string) => Promise<WorkspacePathResolution>;
-  onReopenClosedWorkspace?: (workspace: WorkspaceRecord) => Promise<void>;
+  resolveRepoPath?: (repoPath: string, runnerId?: string) => Promise<WorkspacePathResolution>;
+  onReopenClosedWorkspace?: (workspace: WorkspaceRecord, runnerId: string) => Promise<void>;
   runWorkspaceChange?: (change: () => Promise<void>) => Promise<boolean>;
 };
 
 export type WorkspaceCreationController = {
+  runner: RunnerChoice;
+  cloning: boolean;
+  chooseRunner: (id: string) => Promise<void>;
+  clone: (repository: CloneRepository, destination: string) => Promise<void>;
   provider: WorkspaceProviderSetupController;
   abandon: () => Promise<boolean>;
   continueProvider: () => Promise<void>;

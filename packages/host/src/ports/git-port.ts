@@ -191,6 +191,7 @@ export type GitBranchRefs = {
  * (`GitPort`) has only the methods that server code calls.
  */
 export type MachineGitPort = {
+  clone(url: string, destination: string): Effect.Effect<string, GitPortError>;
   readPublicationTarget(input: {
     repoPath: string;
     sourceRef: string;

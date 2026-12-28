@@ -1,3 +1,5 @@
+import { missingCheckout } from "../../../domain/workspace-checkout";
+import { createSerialGate } from "../../../effect/serial-gate";
 import { Effect, Fiber, Result } from "effect";
 import type { HostError } from "../../../effect/host-errors";
 import type { MachineGitPort } from "../../../ports/git-port";
@@ -98,6 +100,10 @@ export type MachineWorktreeStart = Omit<
   WorktreeStartPort,
   "prepareTask" | "prepareWorkspace" | "restoreWorkspace"
 > & {
+  inspectPlacement(input: {
+    workspaceId: string;
+    taskId: string;
+  }): Effect.Effect<{ state: "prepared" | "absent" | "unsettled" }, HostError>;
   prepareTask(input: Input<"prepareTask">): Effect.Effect<WorktreePreparation<TaskWorktreeSetup>>;
   prepareWorkspace(
     input: Input<"prepareWorkspace">,
@@ -118,6 +124,9 @@ export type MachineWorktreeStart = Omit<
  */
 export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWorktreeStart => {
   const { git, filesystem, worktreeFiles, locations } = ports;
+  const taskPreparations = createSerialGate();
+  const placementKey = ({ workspaceId, taskId }: { workspaceId: string; taskId: string }) =>
+    JSON.stringify([workspaceId, taskId]);
   /** The fibers of the preparations without an outcome. */
   const preparing = new Set<Fiber.Fiber<unknown, unknown>>();
   /**
@@ -125,7 +134,11 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
    * interrupts the preparation and waits until it rolled back.
    */
   const prepare = <Prepared>(
-    target: { worktreePath: string; branch: string },
+    target: {
+      worktreePath: string;
+      branch: string;
+      environment?: Readonly<Record<string, string>> | undefined;
+    },
     setup: (actionRun: WorktreeActionRun) => Effect.Effect<Prepared, HostError>,
   ): Effect.Effect<WorktreePreparation<Prepared>> =>
     Effect.gen(function* () {
@@ -180,15 +193,37 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
         );
         return { canonicalRepoPath, isGitRepository: true, worktree };
       }),
-    prepareTask: (input) =>
-      locations.taskWorktree(input.workspaceId, input.taskId).pipe(
-        Effect.matchEffect({
-          onFailure: unlocatedPreparation<TaskWorktreeSetup>,
-          onSuccess: ({ worktreeBase, worktreePath }) =>
-            prepare({ worktreePath, branch: input.branch }, (actionRun) =>
-              prepareTaskWorktree(ports, { ...input, worktreeBase, worktreePath }, actionRun),
-            ),
+    inspectPlacement: (input) =>
+      taskPreparations.run(
+        placementKey(input),
+        Effect.gen(function* () {
+          const { checkout, worktreePath } = yield* locations.taskWorktree(
+            input.workspaceId,
+            input.taskId,
+          );
+          if (!checkout) return yield* missingCheckout(input.workspaceId);
+          if (!(yield* filesystem.exists(worktreePath))) return { state: "absent" as const };
+          yield* validateExistingGitTaskWorktree(
+            { gitPort: git },
+            checkout.repoPath,
+            worktreePath,
+            input.taskId,
+          );
+          return { state: "prepared" as const };
         }),
+      ),
+    prepareTask: (input) =>
+      taskPreparations.run(
+        placementKey(input),
+        locations.taskWorktree(input.workspaceId, input.taskId).pipe(
+          Effect.matchEffect({
+            onFailure: unlocatedPreparation<TaskWorktreeSetup>,
+            onSuccess: ({ worktreeBase, worktreePath }) =>
+              prepare({ ...input, worktreePath }, (actionRun) =>
+                prepareTaskWorktree(ports, { ...input, worktreeBase, worktreePath }, actionRun),
+              ),
+          }),
+        ),
       ),
     rollbackTask: (input) =>
       locations
@@ -247,7 +282,7 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
         Effect.matchEffect({
           onFailure: unlocatedPreparation<WorkspaceWorktreeSetup>,
           onSuccess: (namespace) =>
-            prepare({ worktreePath: input.workingDirectory, branch: input.branch }, (actionRun) =>
+            prepare({ ...input, worktreePath: input.workingDirectory }, (actionRun) =>
               prepareWorkspaceWorktree(ports, { ...input, namespace }, actionRun),
             ),
         }),
@@ -259,7 +294,7 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
           Effect.flatMap((namespace) => rollbackWorkspaceWorktree(ports, { ...input, namespace })),
         ),
     restoreWorkspace: (input) =>
-      prepare({ worktreePath: input.workingDirectory, branch: input.branch }, (actionRun) =>
+      prepare({ ...input, worktreePath: input.workingDirectory }, (actionRun) =>
         restoreWorkspaceWorktree(ports, input, actionRun),
       ),
     rollbackRestoredWorkspace: (input) => rollbackRestoredWorkspaceWorktree(ports, input),

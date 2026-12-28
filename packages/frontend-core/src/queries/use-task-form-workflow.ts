@@ -1,6 +1,6 @@
+import { parseRepositoryWorkflowId, type WorkspaceRef } from "@openducktor/contracts";
 import { useQuery } from "@tanstack/react-query";
 import type { CatalogWorkflow, ResolvedTaskCard } from "@openducktor/workflows";
-import type { WorkspaceRef } from "@openducktor/contracts";
 import { optionalWorkspaceWorkflowQueryOptions, type WorkspaceWorkflows } from "./workflows";
 
 const NO_WORKFLOWS: readonly CatalogWorkflow[] = [];
@@ -38,6 +38,31 @@ const newTaskWorkflows = (
   };
 };
 
+function workflowOrigin(
+  chosen: CatalogWorkflow | undefined,
+  workspace: WorkspaceWorkflows | undefined,
+  selectedWorkflowId: string | null,
+  runnerId: string | undefined,
+  fetching: boolean,
+) {
+  const repository = chosen?.origin?.kind === "repository";
+  const source = repository
+    ? workspace?.context.repositorySources?.[chosen.reference.id]
+    : undefined;
+  const needsSource =
+    repository || (selectedWorkflowId && parseRepositoryWorkflowId(selectedWorkflowId));
+  return {
+    source,
+    issues: runnerId ? workspace?.context.repositoryIssues : undefined,
+    error:
+      needsSource && (!runnerId || source?.runnerId !== runnerId)
+        ? "Choose the trusted runner that supplies this repository workflow."
+        : runnerId && fetching
+          ? "Reading workflows from this runner…"
+          : null,
+  };
+}
+
 /**
  * Editing uses the workflow of the task. Creation uses the workflow that the form selected among
  * the enabled workflows of the workspace, or the default workflow when the form selected none.
@@ -48,10 +73,12 @@ export function useTaskFormWorkflow(
   scope: WorkspaceRef | null,
   open: boolean,
   selectedWorkflowId: string | null = null,
+  runnerId?: string,
+  runnerError?: string | null,
 ) {
   const workspace = useQuery({
-    ...optionalWorkspaceWorkflowQueryOptions(scope),
-    enabled: open && task === null && scope !== null,
+    ...optionalWorkspaceWorkflowQueryOptions(scope, runnerId),
+    enabled: open && task === null && scope !== null && !runnerError,
     // Workflow files of the repository change through Git without an event, so each open of the
     // form reads the choices again.
     staleTime: 0,
@@ -64,15 +91,28 @@ export function useTaskFormWorkflow(
         selectionError: null,
       }
     : newTaskWorkflows(workspace.data, selectedWorkflowId);
+  const origin = task
+    ? null
+    : workflowOrigin(
+        workflows.taskWorkflow,
+        workspace.data,
+        selectedWorkflowId,
+        runnerId,
+        workspace.isFetching,
+      );
   const error =
+    runnerError ??
     (task ? null : workspace.error?.message) ??
+    origin?.error ??
     (!scope ? "Select the task workspace before editing." : null);
   return {
     ...workflows,
+    repositorySource: origin?.source,
+    repositoryIssues: runnerError ? undefined : origin?.issues,
     error,
     pending: !error && !workflows.selectionError && !workflows.taskWorkflow,
     retry: async () => {
-      if (!task) await workspace.refetch();
+      if (!task && !runnerError) await workspace.refetch();
     },
   };
 }

@@ -1,5 +1,7 @@
 import {
   type WorkspaceRef,
+  type WorkspaceProviderScope,
+  azureAreaPathsInputSchema,
   type WorkflowCatalog,
   type WorkspaceWorkflowContext,
   type TaskCard,
@@ -109,9 +111,10 @@ export class HostTaskClient {
     return this.invokeFn("workflow_catalog_get", {});
   }
 
-  workspaceWorkflowGet(scope: WorkspaceRef): Promise<WorkspaceWorkflowContext> {
+  workspaceWorkflowGet(scope: WorkspaceProviderScope): Promise<WorkspaceWorkflowContext> {
     return this.invokeFn("workspace_workflow_get", {
       workspaceId: scope.workspaceId,
+      ...(scope.targetRunnerId && { targetRunnerId: scope.targetRunnerId }),
     });
   }
 
@@ -186,10 +189,8 @@ export class HostTaskClient {
     return this.invokeFn("issue_items_import", issueItemsImportInputSchema.parse(input));
   }
 
-  async azureAreaPathsList(scope: WorkspaceRef): Promise<string[]> {
-    return this.invokeFn("azure_area_paths_list", {
-      workspaceId: scope.workspaceId,
-    });
+  async azureAreaPathsList(scope: WorkspaceProviderScope): Promise<string[]> {
+    return this.invokeFn("azure_area_paths_list", azureAreaPathsInputSchema.parse(scope));
   }
 
   async taskCreate(

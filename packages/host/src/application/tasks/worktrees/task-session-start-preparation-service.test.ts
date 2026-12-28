@@ -45,6 +45,7 @@ const createService = (gitOverrides: Partial<MachineGitPort>) => {
   };
   const settingsConfig = createBuildSettingsConfig();
   return createTaskSessionStartPreparationService({
+    placement: { prepare: (_input, work) => work },
     naming: disabledNamingService,
     runnerId: TEST_RUNNER_ID,
     taskWorkflows: builtinTaskWorkflows,
@@ -216,15 +217,16 @@ const createNewWorktreeService = (
   };
   const settingsConfig = createBuildSettingsConfig();
   return createTaskSessionStartPreparationService({
+    placement: {
+      prepare: (input, work) =>
+        Effect.sync(() => {
+          calls.push({ type: "reserve", ...input });
+        }).pipe(Effect.andThen(work)),
+    },
     naming: disabledNamingService,
     taskWorkflows: builtinTaskWorkflows,
     taskStore: createTaskStoreTestDouble({
       getTask: () => Effect.succeed(task({ status: "ready_for_dev" })),
-      assignTaskRunner: (input) =>
-        Effect.sync(() => {
-          calls.push({ type: "assignTaskRunner", ...input });
-          return input.runnerId;
-        }),
     }),
     runnerId: TEST_RUNNER_ID,
     gitPort,
@@ -276,9 +278,9 @@ describe("task session preparation in a new worktree", () => {
     const prepared = await Effect.runPromise(service.prepare(buildPreparation));
 
     expect(prepared.workingDirectory).toBe(worktreePath);
-    // The task runs on the runner of its first worktree.
+    // The dispatch starts only after the task has a reservation.
     expect(calls).toContainEqual({
-      type: "assignTaskRunner",
+      type: "reserve",
       workspaceId: "repo",
       taskId: "task-1",
       runnerId: TEST_RUNNER_ID,
@@ -286,6 +288,7 @@ describe("task session preparation in a new worktree", () => {
     expect(calls).toContainEqual({ type: "runWorktreeActions", worktreePath });
     const types = callTypes(calls);
     expect(types.filter((type) => type === "runWorktreeActions")).toHaveLength(1);
+    expect(types.indexOf("reserve")).toBeLessThan(types.indexOf("createWorktree"));
     expect(types.indexOf("copyConfiguredPaths")).toBeGreaterThan(types.indexOf("createWorktree"));
     expect(types.indexOf("runWorktreeActions")).toBeGreaterThan(
       types.indexOf("copyConfiguredPaths"),

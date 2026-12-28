@@ -44,6 +44,8 @@ type QueryMethod = keyof AgentRuntimeQueryPort;
 type LoadSessionHistory = AgentRuntimeQueryPort["loadSessionHistory"];
 type StagedHandoffHistoryInput = Parameters<LoadSessionHistory>[0] & AgentMessageTarget;
 type AgentRuntimeQueryService = AgentRuntimeQueryPort & {
+  /** Recovery must inspect native input before applying its journal cursor. */
+  loadVerificationHistory: LoadSessionHistory;
   loadInheritedHistory: ReadInheritedHistory<Parameters<LoadSessionHistory>[0]>;
   loadStagedHandoffHistory: (input: StagedHandoffHistoryInput) => ReturnType<LoadSessionHistory>;
 };
@@ -133,6 +135,7 @@ export const createAgentRuntimeQueryService = (
           native: dependencies.reads.loadSessionHistory(input, access),
           turns: Effect.result(
             readHistoryTurns(dependencies.sessionTurns, {
+              runnerId: input.runnerId,
               runtimeKind: input.runtimeKind,
               externalSessionId: input.externalSessionId,
             }),
@@ -176,6 +179,12 @@ export const createAgentRuntimeQueryService = (
     loadRuntimeCatalog: (input) =>
       read("loadRuntimeCatalog", input, () => dependencies.reads.loadRuntimeCatalog(input)),
     searchFiles: (input) => read("searchFiles", input, () => dependencies.reads.searchFiles(input)),
+    loadVerificationHistory: (input) =>
+      read("loadSessionHistory", input, (access) =>
+        dependencies.reads
+          .loadSessionHistory(input, access)
+          .pipe(Effect.map((value) => value.history)),
+      ),
     loadSessionHistory: (input) =>
       readHistory(input).pipe(Effect.flatMap((result) => visibleHistory(input, result))),
     loadInheritedHistory: (input, source) =>

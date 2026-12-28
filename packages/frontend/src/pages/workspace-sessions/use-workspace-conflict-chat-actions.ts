@@ -33,8 +33,8 @@ export function useWorkspaceConflictChatActions(input: {
     | undefined;
 }): ReturnType<typeof useAgentMessageSendPolicy> {
   const { workspace, record, actions, onActionsReady } = input;
-  const runtime = useRuntimeAvailabilityContext();
-  const readModel = useAgentSessionReadModelState();
+  const runtime = useRuntimeAvailabilityContext(record.runnerId);
+  const readModel = useAgentSessionReadModelState(record.runnerId);
   const assertCanSubmit = useAgentMessageSendPolicy();
   const blockedReason =
     workspaceConflictRecipientBlockedReason(record) ??

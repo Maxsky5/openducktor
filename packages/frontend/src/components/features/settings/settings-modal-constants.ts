@@ -10,6 +10,7 @@ import {
   MessageSquareText,
   Palette,
   Radio,
+  Server,
   SlidersHorizontal,
   Workflow,
 } from "lucide-react";
@@ -18,6 +19,7 @@ export type SettingsSectionId =
   | "keyboard-shortcuts"
   | "general"
   | "remote-access"
+  | "runners"
   | "git"
   | "runtimes"
   | "repositories"
@@ -54,6 +56,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<{
   { id: "keyboard-shortcuts", label: "Keyboard shortcuts", icon: Keyboard },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "remote-access", label: "Remote control", icon: Radio },
+  { id: "runners", label: "Runners", icon: Server },
   { id: "git", label: "Git", icon: FolderGit2 },
   { id: "runtimes", label: "Agent runtimes", icon: Cpu },
   { id: "repositories", label: "Repositories", icon: FolderGit2 },

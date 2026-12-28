@@ -72,13 +72,19 @@ const findTarget = (machine: TestMachine, sessionDirectories: string[], repoPath
 /** Removes the worktree and the source branch of a merged close. */
 const removeState = (
   machine: TestMachine,
-  input: { worktreePath: string; repoPath?: string; beforeWorktreeRemoval?: string[] },
+  input: {
+    worktreePath: string;
+    repoPath?: string;
+    beforeWorktreeRemoval?: string[];
+    environment?: Record<string, string>;
+  },
 ) =>
   cleanupOn(machine).removeMergedCloseState({
     workspaceId: "repo",
     repoPath: input.repoPath ?? "/repo",
     worktreePath: input.worktreePath,
     beforeWorktreeRemoval: input.beforeWorktreeRemoval ?? [],
+    environment: input.environment,
     sourceBranch: "odt/task-1",
     targetBranch: "main",
   });
@@ -237,12 +243,16 @@ describe("merged close state removal", () => {
           gitPort: createDirectMergeGitPort({ calls, branches: sourceBranchAt("/repo") }),
           filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo", taskWorktree])),
         },
-        { worktreePath: taskWorktree, beforeWorktreeRemoval: ["make clean"] },
+        {
+          worktreePath: taskWorktree,
+          beforeWorktreeRemoval: ["make clean"],
+          environment: { MODE: "test" },
+        },
       ),
     );
 
     expect(calls.slice(0, 2)).toMatchObject([
-      { command: "make", args: ["clean"], options: { cwd: taskWorktree } },
+      { command: "make", args: ["clean"], options: { cwd: taskWorktree, env: { MODE: "test" } } },
       { type: "removeWorktree", repoPath: "/repo", worktreePath: taskWorktree },
     ]);
   });

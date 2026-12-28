@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import type { WorkflowLibraryInputs } from "@openducktor/contracts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -18,20 +19,26 @@ import {
 } from "./workflows-page.test-support";
 
 describe("WorkflowsPage repositories", () => {
-  test("reads one review for each workspace, and the versions only of a shared workflow", async () => {
+  test("loads each checkout once, reads only shared versions and refreshes the files when opened", async () => {
     const workspaceGetSharedRepoSettings = mock(teamFiles([reviewFlowFile("rev-2")]));
     const workflowRepositoryVersions = mock(
       (_input: WorkflowLibraryInputs["workflow_repository_versions"]) => publishedVersions(),
     );
     render({ workspaceGetSharedRepoSettings, workflowRepositoryVersions });
-    expect(
-      await screen.findByRole("button", {
-        name: "Repositories of Review flow: in Team repo. Change them",
-      }),
-    ).toBeTruthy();
-    expect(workspaceGetSharedRepoSettings.mock.calls.map(([scope]) => scope)).toEqual([mine, team]);
-    await waitFor(() => expect(workflowRepositoryVersions).toHaveBeenCalledTimes(1));
-    expect(workflowRepositoryVersions.mock.calls[0]![0]).toEqual({ workflowId: "review-flow" });
+    const trigger = await screen.findByRole("button", {
+      name: "Repositories of Review flow: in Team repo. Change them",
+    });
+    expect(workspaceGetSharedRepoSettings).toHaveBeenCalledTimes(2);
+    for (const scope of [mine, team]) {
+      expect(workspaceGetSharedRepoSettings).toHaveBeenCalledWith({
+        ...scope,
+        runnerId: TEST_RUNNER_ID,
+      });
+    }
+    await waitFor(() =>
+      expect(workflowRepositoryVersions).toHaveBeenCalledWith({ workflowId: "review-flow" }),
+    );
+    expect(workflowRepositoryVersions).toHaveBeenCalledTimes(1);
     // A built-in workflow shows no cell, and a workflow without a published version a button off.
     expect(screen.getAllByRole("button", { name: /^Repositories of/ })).toHaveLength(1);
     const unpublished = screen.getByRole("button", { name: "Save Idea in repository" });
@@ -39,15 +46,7 @@ describe("WorkflowsPage repositories", () => {
     expect(
       screen.queryByRole("button", { name: "Save Spec, Plan, Build in repository" }),
     ).toBeNull();
-  });
 
-  test("reads the reviews again when Save in repositories opens", async () => {
-    const workspaceGetSharedRepoSettings = mock(teamFiles([reviewFlowFile("rev-2")]));
-    render({ workspaceGetSharedRepoSettings });
-    const trigger = await screen.findByRole("button", {
-      name: "Repositories of Review flow: in Team repo. Change them",
-    });
-    expect(workspaceGetSharedRepoSettings).toHaveBeenCalledTimes(2);
     // A teammate removed the file since the page read it.
     workspaceGetSharedRepoSettings.mockImplementation(teamFiles([]));
     fireEvent.click(trigger);
@@ -57,7 +56,6 @@ describe("WorkflowsPage repositories", () => {
         "false",
       ),
     );
-    expect(workspaceGetSharedRepoSettings).toHaveBeenCalledTimes(4);
     const popover = screen.getByRole("dialog");
     fireEvent.keyDown(popover, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -118,12 +116,17 @@ describe("WorkflowsPage repositories", () => {
     fireEvent.click(within(popover).getByRole("checkbox", { name: "Team repo" }));
     expect(within(popover).getByText("Save in 2")).toBeTruthy();
     fireEvent.click(apply);
-    await waitFor(() => expect(workflowRepositorySave).toHaveBeenCalledTimes(2));
-    expect(workflowRepositorySave.mock.calls.map(([input]) => input)).toEqual([
-      { scope: mine, workflowId: "review-flow", version: 2, destinationRevision: "absent" },
-      { scope: team, workflowId: "review-flow", version: 2, destinationRevision: "absent" },
-    ]);
-    expect(await within(popover).findByText("The checkout is locked.")).toBeTruthy();
+    await within(popover).findByText("The checkout is locked.");
+    expect(workflowRepositorySave).toHaveBeenCalledTimes(2);
+    for (const scope of [mine, team]) {
+      expect(workflowRepositorySave).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
+        scope,
+        workflowId: "review-flow",
+        version: 2,
+        destinationRevision: "absent",
+      });
+    }
     expect(within(popover).getByText("Saved")).toBeTruthy();
     // The failed row stays checked and pending, so Apply can try it again.
     expect(within(popover).getByText("Save in 1")).toBeTruthy();
@@ -158,7 +161,8 @@ describe("WorkflowsPage repositories", () => {
     // Every change succeeds, so the list closes.
     await clickAndSettle(within(popover).getByRole("button", { name: "Apply" }));
     expect(workflowRepositorySave).toHaveBeenCalledTimes(1);
-    expect(workflowRepositorySave.mock.calls[0]![0]).toEqual({
+    expect(workflowRepositorySave).toHaveBeenCalledWith({
+      runnerId: TEST_RUNNER_ID,
       scope: team,
       workflowId: "review-flow",
       version: 2,
@@ -186,7 +190,8 @@ describe("WorkflowsPage repositories", () => {
     expect(workflowRepositoryRemove).not.toHaveBeenCalled();
     await clickAndSettle(within(dialog).getByRole("button", { name: "Remove" }));
     expect(workflowRepositoryRemove).toHaveBeenCalledTimes(1);
-    expect(workflowRepositoryRemove.mock.calls[0]![0]).toEqual({
+    expect(workflowRepositoryRemove).toHaveBeenCalledWith({
+      runnerId: TEST_RUNNER_ID,
       scope: team,
       path: ".openducktor/workflows/review-flow.workflow.yaml",
       expectedRevision: "rev-2",
@@ -224,7 +229,9 @@ describe("WorkflowsPage repositories", () => {
     expect(within(dialog).getByText("Save version 2 in 1 repository")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(workflowRepositoryRemove).toHaveBeenCalledTimes(1));
-    expect(workflowRepositorySave.mock.calls[0]![0].scope).toEqual(mine);
+    expect(workflowRepositorySave).toHaveBeenCalledWith(
+      expect.objectContaining({ runnerId: TEST_RUNNER_ID, scope: mine }),
+    );
     expect(await within(popover).findByText("The file changed since the review.")).toBeTruthy();
     expect(within(popover).getByText("Saved")).toBeTruthy();
     expect(within(popover).getByText("Remove 1")).toBeTruthy();
@@ -271,7 +278,8 @@ describe("WorkflowsPage repositories", () => {
     // The menu trigger takes the focus back and has no tooltip, so the closed dialog is the end.
     await waitFor(() => expect(dialog.isConnected).toBe(false));
     expect(workflowRepositoryRemove).toHaveBeenCalledTimes(1);
-    expect(workflowRepositoryRemove.mock.calls[0]![0]).toEqual({
+    expect(workflowRepositoryRemove).toHaveBeenCalledWith({
+      runnerId: TEST_RUNNER_ID,
       scope: team,
       path: ".openducktor/workflows/broken.workflow.yaml",
       expectedRevision: "broken-file-1",

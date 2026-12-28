@@ -28,10 +28,10 @@ import { resolveWorkspaceSelection } from "./workspace-selection-model";
 
 const EMPTY_WORKSPACES: WorkspaceRecord[] = [];
 
-const activeWorkspaceOf = ({ workspaceId, workspaceName, checkout }: WorkspaceRecord) => ({
+const activeWorkspaceOf = ({ workspaceId, workspaceName, checkouts }: WorkspaceRecord) => ({
   workspaceId,
   workspaceName,
-  checkout,
+  checkouts,
 });
 
 export type MobileWorkspacesValue = {
@@ -94,7 +94,7 @@ export function WorkspaceSelectionProvider({ children }: PropsWithChildren): Rea
       const subject = previousName ?? "Your last workspace";
       const next = selection.workspace
         ? `Showing ${selection.workspace.workspaceName}.`
-        : "Open a workspace in the desktop or web app.";
+        : "Open Runners on the Host tab to add a workspace.";
       feedback.show("info", "Workspace closed", {
         description: `${subject} is no longer open on the host. ${next}`,
       });

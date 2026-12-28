@@ -32,6 +32,7 @@ type ClientResult<Method extends keyof HostClientType> = Awaited<
 type HostWirePayload = ClientResult<keyof HostClientType> | JSONType | undefined;
 
 const makeTaskCardPayload = () => ({
+  pendingRunnerId: null,
   runnerId: null,
   workflow: { id: "openducktor-spec-plan-build", revision: 2 },
   workflowSteps: [],
@@ -1177,7 +1178,8 @@ describe("HostClient", () => {
             repo: {
               workspaceId: "repo",
               workspaceName: "Repo",
-              checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
+              environment: {},
+              checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
               branchPrefix: "obp",
               defaultTargetBranch: { remote: "origin", branch: "main" },
               git: {},
@@ -1214,7 +1216,8 @@ describe("HostClient", () => {
         return {
           workspaceId: "repo",
           workspaceName: "Repo",
-          checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
+          environment: {},
+          checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
           defaultTargetBranch: { remote: "origin", branch: "main" },
           agentStudioState: {
             openTaskIds: ["task-1"],
@@ -1263,7 +1266,8 @@ describe("HostClient", () => {
         return {
           workspaceId: "repo",
           workspaceName: "Repo",
-          checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
+          environment: {},
+          checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
           defaultTargetBranch: { remote: "origin", branch: "main" },
           agentStudioState: { openTaskIds: ["task-1"] },
         };
@@ -1309,33 +1313,28 @@ describe("HostClient", () => {
     ]);
   });
 
-  test("workspaceUpdateAgentModelFavorites validates and returns the saved favorites", async () => {
-    const favorites = [
-      {
-        runtimeKind: "codex" as const,
-        runtimeProfileId: "codex:work",
-        providerId: "codex",
-        modelId: "gpt-6.3-astra",
-      },
-    ];
+  test("workspaceUpdateAgentModelFavorites sends only one qualified change", async () => {
+    const target = {
+      runnerId: RUNNER_ID,
+      runtimeKind: "codex" as const,
+      runtimeProfileId: "codex:work",
+      providerId: "codex",
+      modelId: "gpt-6.3-astra",
+    };
+    const change = { target, favorite: true };
     const { client, calls } = createClient((command) => {
-      if (command === "workspace_update_agent_model_favorites") return favorites;
+      if (command === "workspace_update_agent_model_favorites") return [target];
       throw new Error(`Unexpected command: ${command}`);
     });
-    expect(await client.workspaceUpdateAgentModelFavorites(favorites)).toEqual(favorites);
+    expect(await client.workspaceUpdateAgentModelFavorites(change)).toEqual([target]);
     expect(calls).toEqual([
-      { command: "workspace_update_agent_model_favorites", args: { favorites } },
+      { command: "workspace_update_agent_model_favorites", args: { change } },
     ]);
-
     await expect(
-      client.workspaceUpdateAgentModelFavorites([
-        {
-          runtimeKind: "codex",
-          runtimeProfileId: "claude",
-          providerId: "codex",
-          modelId: "gpt-6.3-astra",
-        },
-      ]),
+      client.workspaceUpdateAgentModelFavorites({
+        target: { ...target, runtimeProfileId: "claude" },
+        favorite: false,
+      }),
     ).rejects.toThrow(/Runtime profile .*claude.* does not match runtime .*codex/);
     expect(calls).toHaveLength(1);
   });

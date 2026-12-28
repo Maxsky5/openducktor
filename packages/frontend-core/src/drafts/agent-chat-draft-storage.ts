@@ -10,7 +10,6 @@ import {
   slashCommandDescriptorSchema,
   subagentDescriptorSchema,
 } from "@openducktor/contracts";
-import type { AgentAttachmentKind } from "@openducktor/core";
 import { z } from "zod";
 import {
   type AgentSessionIdentityLike,
@@ -42,13 +41,7 @@ export type AgentChatDraftIdentity =
       newSessionDraftId: string;
     };
 
-type PersistedAgentChatDraftAttachment = {
-  id: string;
-  path: string;
-  name: string;
-  kind: AgentAttachmentKind;
-  mime?: string;
-};
+type PersistedAgentChatDraftAttachment = z.infer<typeof attachmentSchema>;
 
 export type SerializedAgentChatDraftResult =
   | { status: "empty" }
@@ -86,13 +79,16 @@ const nonEmptyStringSchema = z
   .refine((value) => value.trim().length > 0, { message: "String must contain non-whitespace." });
 const attachmentKindSchema = z.enum(ATTACHMENT_KINDS);
 const fileReferenceKindSchema = z.enum(FILE_REFERENCE_KINDS);
-const attachmentSchema = z.object({
+const attachmentMetadata = z.object({
   id: nonEmptyStringSchema,
-  path: nonEmptyStringSchema,
   name: nonEmptyStringSchema,
   kind: attachmentKindSchema,
   mime: z.string().optional(),
 });
+const attachmentSchema = z.union([
+  attachmentMetadata.extend({ path: nonEmptyStringSchema, deviceFileId: z.never().optional() }),
+  attachmentMetadata.extend({ deviceFileId: z.uuid(), path: z.never().optional() }),
+]);
 const fileReferenceSchema = z.object({
   id: nonEmptyStringSchema,
   path: nonEmptyStringSchema,
@@ -256,7 +252,7 @@ export const toAgentChatDraftStorageKey = (identity: AgentChatDraftIdentity): st
   )}:${agentSessionIdentityKey(identity)}`;
 };
 
-const isAgentChatDraftStorageKey = (key: string): boolean =>
+export const isAgentChatDraftStorageKey = (key: string): boolean =>
   key.startsWith(`${AGENT_CHAT_DRAFT_STORAGE_PREFIX}:`) ||
   key.startsWith(`${WORKSPACE_CHAT_DRAFT_STORAGE_PREFIX}:`) ||
   key.startsWith(`${NEW_SESSION_CHAT_DRAFT_STORAGE_PREFIX}:`);
@@ -267,20 +263,10 @@ export const measureAgentChatDraftPayloadBytes = (payload: string): number =>
 const toPersistedAttachment = (
   attachment: AgentChatComposerAttachment,
 ): PersistedAgentChatDraftAttachment | null => {
-  if (!attachment.path) {
-    return null;
-  }
-
-  const persistedAttachment: PersistedAgentChatDraftAttachment = {
-    id: attachment.id,
-    path: attachment.path,
-    name: attachment.name,
-    kind: attachment.kind,
-  };
-  if (attachment.mime) {
-    persistedAttachment.mime = attachment.mime;
-  }
-  return persistedAttachment;
+  const { id, name, kind, mime, path, deviceFileId } = attachment;
+  const metadata = { id, name, kind, ...(mime && { mime }) };
+  if (deviceFileId) return { ...metadata, deviceFileId };
+  return path ? { ...metadata, path } : null;
 };
 
 export const serializeAgentChatDraftPayload = ({
@@ -344,15 +330,12 @@ export const serializeAgentChatDraftPayload = ({
 const parseAttachment = (
   value: z.infer<typeof attachmentSchema>,
 ): AgentChatComposerAttachment | null => {
-  const metadata: NonNullable<Parameters<typeof buildComposerAttachmentFromPath>[1]> = {
-    name: value.name,
-    kind: value.kind,
-  };
-  if (value.mime) {
-    metadata.mime = value.mime;
-  }
+  const { id, name, kind, mime, deviceFileId } = value;
+  const metadata = { name, kind, ...(mime && { mime }) };
+  if (deviceFileId) return { id, ...metadata, deviceFileId };
+  if (!value.path) return null;
   const attachment = buildComposerAttachmentFromPath(value.path, metadata);
-  return attachment ? { ...attachment, id: value.id } : null;
+  return attachment ? { ...attachment, id } : null;
 };
 
 const parseAgentChatDraftPayload = ({
@@ -443,6 +426,25 @@ const parseAgentChatDraftPayload = ({
   };
 };
 
+/** Reads file ownership even for expired drafts. Invalid metadata cannot name another draft. */
+export const storedDeviceFileIds = (raw: string | null): string[] => {
+  if (!raw?.includes('"deviceFileId"')) return [];
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  const parsed = z
+    .object({ draft: z.object({ attachments: z.array(z.unknown()) }) })
+    .safeParse(value);
+  if (!parsed.success) return [];
+  return parsed.data.draft.attachments.flatMap((attachment) => {
+    const ref = z.object({ deviceFileId: z.uuid() }).safeParse(attachment);
+    return ref.success ? [ref.data.deviceFileId] : [];
+  });
+};
+
 const readDraftStoragePayload = (
   storage: Pick<ClientStorage, "getItem">,
   key: string,
@@ -519,16 +521,19 @@ export const writeAgentChatDraftToStorage = ({
   taskId,
   draft,
   updatedAt,
+  beforeRemove,
 }: {
   storage: Pick<ClientStorage, "setItem" | "removeItem">;
   identity: AgentChatDraftIdentity;
   taskId: string | null;
   draft: AgentChatComposerDraft;
   updatedAt: string;
+  beforeRemove?: () => void;
 }): SerializedAgentChatDraftResult => {
   const key = toAgentChatDraftStorageKey(identity);
   const result = serializeAgentChatDraftPayload({ identity, taskId, draft, updatedAt });
   if (result.status !== "serialized") {
+    beforeRemove?.();
     removeDraftStoragePayload(storage, key);
     return result;
   }

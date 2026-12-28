@@ -1,6 +1,6 @@
 import type { RunnerId } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
+import { useLocalImageRunner } from "@openducktor/frontend-core/queries/local-image-runner";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import { type CSSProperties, type ReactElement, useContext } from "react";
@@ -32,13 +32,25 @@ export function MarkdownLocalImage({
   className?: string | undefined;
 }): ReactElement {
   const queryClient = useContext(QueryClientContext);
-  // Prefer the session's owning runner when provided; fall back to the host's embedded runner.
-  const embeddedRunnerId = useEmbeddedRunnerId();
-  const runnerId = explicitRunnerId ?? embeddedRunnerId;
+  const { runnerId, reason } = useLocalImageRunner(explicitRunnerId);
   const image = useQuery(localImageQueryOptions(runnerId, path));
 
+  if (reason !== null || image.isError) {
+    return (
+      <span
+        role="alert"
+        className="my-2 flex items-start gap-2 rounded-lg border border-destructive-border bg-destructive-surface px-3 py-2 text-xs leading-5 text-destructive-surface-foreground"
+        data-citation-skip
+      >
+        <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        <span className="min-w-0 break-words">
+          {reason ?? `Image could not be loaded: ${errorMessage(image.error)}`}
+        </span>
+      </span>
+    );
+  }
   if (image.isPending) {
-    const known = getKnownLocalImageDimensions(path);
+    const known = getKnownLocalImageDimensions(queryClient, runnerId, path);
     const placeholderStyle: CSSProperties | undefined = known
       ? {
           aspectRatio: `${known.width} / ${known.height}`,
@@ -59,20 +71,6 @@ export function MarkdownLocalImage({
       >
         <Skeleton className="size-full rounded-none motion-reduce:animate-none" />
         <span className="sr-only">Loading image…</span>
-      </span>
-    );
-  }
-  if (image.isError) {
-    return (
-      <span
-        role="alert"
-        className="my-2 flex items-start gap-2 rounded-lg border border-destructive-border bg-destructive-surface px-3 py-2 text-xs leading-5 text-destructive-surface-foreground"
-        data-citation-skip
-      >
-        <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-        <span className="min-w-0 break-words">
-          Image could not be loaded: {errorMessage(image.error)}
-        </span>
       </span>
     );
   }

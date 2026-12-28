@@ -46,7 +46,7 @@ export const useSubagentHistoryPreload = (
         preloadStored(target);
         return;
       }
-      if (scope.kind === "conflict" || !isRuntimeReady(target.runtimeKind)) return;
+      if (scope.kind === "conflict" || !isRuntimeReady(target.runtimeKind, target.runnerId)) return;
       const preload = async (): Promise<void> => {
         const ref = await queryClient.fetchQuery(
           runtimeSessionHistoryRefQueryOptions(

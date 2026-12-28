@@ -24,7 +24,10 @@ import {
   OPENCODE_RUNTIME_DESCRIPTOR,
   REMOTE_SUBAGENTS_CAPABILITY,
 } from "@openducktor/contracts";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  testRunnerChoice,
+  TEST_RUNNER_ID,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 /** The modal reads its connection for feedback, as in the app. */
 const render = (ui: ReactElement) => renderWithoutConnection(ui, { wrapper: QueryProvider });
@@ -786,6 +789,38 @@ describe("SessionStartModal", () => {
     );
 
     unmount();
+  });
+
+  test("keeps the runner and explains how to restore a launch", () => {
+    const target = testRunnerChoice();
+    const view = render(
+      <SessionStartModal
+        model={createModel({
+          runnerChoice: { ...target, ready: false, reason: "Runner offline. Reconnect Studio." },
+        })}
+      />,
+    );
+    try {
+      expect(screen.getByText("Runner offline. Reconnect Studio.")).toBeDefined();
+      expect(screen.queryByText("Runtime and model")).toBeNull();
+      view.rerender(
+        <SessionStartModal
+          model={createModel({
+            runnerChoice: target,
+            modelPickerRuntimes: [],
+            selectedRuntimeKind: null,
+            selectedModelSelection: null,
+          })}
+        />,
+      );
+      expect(screen.getByText(/Enable a runtime profile on this runner/)).toBeDefined();
+      expect(screen.queryByText("Loading…")).toBeNull();
+      expect(screen.getByRole("button", { name: "Start session" }).hasAttribute("disabled")).toBe(
+        true,
+      );
+    } finally {
+      view.unmount();
+    }
   });
 
   test("shows runtime-definition errors with a retry and blocks session start", () => {

@@ -1,16 +1,16 @@
+import { useSingleFlightMutation } from "../lib/use-single-flight";
 import type {
   RepoSharedSettingsReview,
   SharedRepoSettingsSaveInput,
   SharedRepoSettingsTrustInput,
   WorkflowLibraryInputs,
-  WorkspaceRef,
+  RunnerWorkspaceRef,
 } from "@openducktor/contracts";
 import { useMemo } from "react";
 import {
   type QueryClient,
   type QueryObserverResult,
   queryOptions,
-  useMutation,
   useQueries,
   useQuery,
   useQueryClient,
@@ -27,14 +27,23 @@ import { workspaceScopeValue } from "./workspace-scope";
  */
 export const sharedRepoFilesQueryKeys = {
   all: ["shared-repo-files"] as const,
-  review: (scope: WorkspaceRef | null) =>
-    ["shared-repo-files", "review", scope && workspaceScopeValue(scope)] as const,
+  review: (scope: RunnerWorkspaceRef | null) =>
+    [
+      "shared-repo-files",
+      "review",
+      scope && workspaceScopeValue(scope),
+      scope?.runnerId ?? null,
+    ] as const,
 };
 
-const sharedRepoSettingsReviewQueryOptions = (scope: WorkspaceRef) =>
+const sharedRepoSettingsReviewQueryOptions = (scope: RunnerWorkspaceRef) =>
   queryOptions({
     queryKey: sharedRepoFilesQueryKeys.review(scope),
-    queryFn: ({ client }) => connectionHost(client).workspaceGetSharedRepoSettings(scope),
+    queryFn: ({ client }) =>
+      connectionHost(client).workspaceGetSharedRepoSettings({
+        runnerId: scope.runnerId,
+        workspaceId: scope.workspaceId,
+      }),
     staleTime: 0,
   });
 
@@ -43,7 +52,7 @@ const sharedRepoSettingsReviewQueryOptions = (scope: WorkspaceRef) =>
  * repository settings. A change of the workflow choices, by trust or a workflow save, arrives as
  * the library change event of the host.
  */
-const invalidateSharedRepoFiles = (queryClient: QueryClient, scope: WorkspaceRef) =>
+const invalidateSharedRepoFiles = (queryClient: QueryClient, scope: RunnerWorkspaceRef) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: sharedRepoFilesQueryKeys.review(scope) }),
     queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.repoConfig(scope.workspaceId) }),
@@ -53,7 +62,7 @@ const invalidateSharedRepoFiles = (queryClient: QueryClient, scope: WorkspaceRef
  * The review of the shared files of a checkout. Each view that opens reads the files again. A null
  * scope reads nothing.
  */
-export const useSharedRepoSettingsReview = (scope: WorkspaceRef | null) =>
+export const useSharedRepoSettingsReview = (scope: RunnerWorkspaceRef | null) =>
   useQuery(
     scope === null
       ? skippedQueryOptions<
@@ -82,7 +91,7 @@ const combineReviewReads = (
  * The reviews of the shared files of several checkouts, in parallel and in the order of `scopes`.
  * Each view that opens reads the files again. The array keeps its identity until a read changes.
  */
-export const useSharedRepoSettingsReviews = (scopes: readonly WorkspaceRef[]) =>
+export const useSharedRepoSettingsReviews = (scopes: readonly RunnerWorkspaceRef[]) =>
   useQueries({
     queries: scopes.map((scope) => sharedRepoSettingsReviewQueryOptions(scope)),
     combine: combineReviewReads,
@@ -102,10 +111,13 @@ export const useSharedRepoSettingsWrites = () => {
         try {
           return await client.workspaceSaveSharedRepoSettings(input);
         } finally {
-          await invalidateSharedRepoFiles(queryClient, input.scope);
+          await invalidateSharedRepoFiles(queryClient, {
+            workspaceId: input.scope.workspaceId,
+            runnerId: input.runnerId,
+          });
         }
       },
-      readReview: (scope: WorkspaceRef) =>
+      readReview: (scope: RunnerWorkspaceRef) =>
         queryClient.fetchQuery(sharedRepoSettingsReviewQueryOptions(scope)),
     }),
     [client, queryClient],
@@ -113,12 +125,17 @@ export const useSharedRepoSettingsWrites = () => {
 };
 
 /** Grants or revokes trust in the shared files of a checkout. The host returns the new review. */
-export const useSetSharedRepoTrust = (scope: WorkspaceRef) => {
+export const useSetSharedRepoTrust = (scope: RunnerWorkspaceRef & { repoPath: string }) => {
   const client = useHostClient();
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSingleFlightMutation({
     mutationFn: (decision: SharedRepoSettingsTrustInput["decision"]) =>
-      client.workspaceSetSharedRepoSettingsTrust({ scope, decision }),
+      client.workspaceSetSharedRepoSettingsTrust({
+        workspaceId: scope.workspaceId,
+        runnerId: scope.runnerId,
+        expectedRepoPath: scope.repoPath,
+        decision,
+      }),
     onSuccess: (review) => {
       queryClient.setQueryData(sharedRepoFilesQueryKeys.review(scope), review);
       return queryClient.invalidateQueries({
@@ -152,14 +169,20 @@ export const useWorkflowRepositoryWrites = () => {
         try {
           return await client.workflowRepositorySave(input);
         } finally {
-          void invalidateSharedRepoFiles(queryClient, input.scope);
+          void invalidateSharedRepoFiles(queryClient, {
+            workspaceId: input.scope.workspaceId,
+            runnerId: input.runnerId,
+          });
         }
       },
       remove: async (input: WorkflowRepositoryRemoveInput) => {
         try {
           await client.workflowRepositoryRemove(input);
         } finally {
-          void invalidateSharedRepoFiles(queryClient, input.scope);
+          void invalidateSharedRepoFiles(queryClient, {
+            workspaceId: input.scope.workspaceId,
+            runnerId: input.runnerId,
+          });
         }
       },
     }),
@@ -174,14 +197,15 @@ export const useWorkflowRepositoryWrites = () => {
 export const useRemoveWorkflowFromRepository = () => {
   const client = useHostClient();
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSingleFlightMutation({
     mutationFn: (input: {
-      readonly scope: WorkspaceRef;
+      readonly scope: RunnerWorkspaceRef;
       readonly path: string;
       readonly revision: string;
     }) =>
       client.workflowRepositoryRemove({
-        scope: input.scope,
+        runnerId: input.scope.runnerId,
+        scope: { workspaceId: input.scope.workspaceId },
         path: input.path,
         expectedRevision: input.revision,
       }),

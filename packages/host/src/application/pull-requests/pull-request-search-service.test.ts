@@ -1,4 +1,5 @@
 import { pullRequestProviderTestDouble } from "../../test-support/pull-request-sync-test-doubles";
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { describe, expect, test } from "bun:test";
 import {
   type GitProviderDescriptor,
@@ -87,6 +88,7 @@ const makeService = ({
       Effect.succeed(
         taskCardFixture({
           artifactSummary: emptyArtifactSummary(),
+          pendingRunnerId: null,
           runnerId: null,
           id: "task-1",
           title: "Task",
@@ -101,10 +103,9 @@ const makeService = ({
   const service = createPullRequestSearchService({
     resolver: Effect.runSync(createGitProviderResolver([provider])),
     taskReader,
-    workspaceSettingsService: {
-      getLocalRepoConfig: () =>
-        Effect.succeed(repoConfigFixture({ git: { provider: { id: "github", enabled: true } } })),
-    },
+    workspaceSettingsService: savedRepoSettingsReads(
+      repoConfigFixture({ git: { provider: { id: "github", enabled: true } } }),
+    ),
   });
   return { service, queries };
 };

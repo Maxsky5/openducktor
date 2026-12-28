@@ -1,3 +1,4 @@
+import { checkStartupSettingsEffect } from "../check-startup-settings";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -68,7 +69,7 @@ test("reports the worker import when a legacy task store exists", async () => {
   config.workspaces.alpha = repoConfigFixture({
     workspaceId: "alpha",
     workspaceName: "Alpha",
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repos/alpha" },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repos/alpha" } }],
   });
   await writeFile(
     path.join(ports.configDir.root, "config.json"),
@@ -104,4 +105,36 @@ describe("loadConfigToImport", () => {
       ),
     ).toBe(preferencesOnly);
   });
+});
+
+test("keeps unavailable legacy stars on the original embedded runner through preflight and migration", async () => {
+  const ports = await makePorts();
+  const root = ports.configDir.root;
+  const configPath = path.join(root, "config.json");
+  const star = {
+    runtimeKind: "codex",
+    runtimeProfileId: "codex:old",
+    providerId: "codex",
+    modelId: "retired",
+  };
+  for (const payload of [
+    { ...createDefaultGlobalConfig(), agentModelFavorites: [star] },
+    { version: 5, agentModelFavorites: [star] },
+  ]) {
+    await writeFile(configPath, JSON.stringify(payload));
+    await Effect.runPromise(checkStartupSettingsEffect("test", { OPENDUCKTOR_CONFIG_DIR: root }));
+    expect(JSON.parse(await readFile(configPath, "utf8"))).toEqual(payload);
+    const opened = await Effect.runPromise(
+      createNodeSharedStorage(ports, builtinTaskWorkflows, undefined, true),
+    );
+    try {
+      const [owner] = await Effect.runPromise(opened.registrations.list());
+      expect(owner?.kind).toBe("embedded");
+      expect(JSON.parse(await readFile(configPath, "utf8")).agentModelFavorites).toEqual([
+        { ...star, runnerId: owner!.runnerId },
+      ]);
+    } finally {
+      await Effect.runPromise(opened.taskDatabase.dispose());
+    }
+  }
 });

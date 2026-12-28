@@ -59,7 +59,8 @@ const REPO_CHECKOUT = testWorkspaceCheckout("/repo", "repo");
 const baseRepoConfig: SettingsRepoConfig = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {
@@ -1300,7 +1301,7 @@ describe("settings git sections", () => {
     );
     const saveSettings = mock(async () => true);
 
-    const ControlledSection = () => {
+    const ControlledSection = ({ checkout }: { checkout: typeof REPO_CHECKOUT | null }) => {
       const [repoConfig, setRepoConfig] = useState(savedConfig);
       const areaPath = repoConfig.git.provider?.settings?.areaPath;
       const providerState: GitProviderState =
@@ -1325,7 +1326,7 @@ describe("settings git sections", () => {
           : { status: "draft" };
       return (
         <RepositoryGitSection
-          selectedCheckout={REPO_CHECKOUT}
+          selectedCheckout={checkout}
           selectedRepoConfig={repoConfig}
           providerState={providerState}
           disabled={false}
@@ -1337,7 +1338,7 @@ describe("settings git sections", () => {
     };
     const rendered = render(
       <QueryProvider connection={connection}>
-        <ControlledSection />
+        <ControlledSection checkout={REPO_CHECKOUT} />
       </QueryProvider>,
     );
 
@@ -1345,6 +1346,9 @@ describe("settings git sections", () => {
       expect(listAreas).toHaveBeenCalledTimes(0);
       await act(async () => azureConnection.resolve({ status: "connected", account: null }));
       await waitFor(() => expect(listAreas).toHaveBeenCalledTimes(1));
+      const selected = { workspaceId: "repo", targetRunnerId: REPO_CHECKOUT.runnerId };
+      expect(getConnection).toHaveBeenCalledWith({ ...selected, repository });
+      expect(listAreas).toHaveBeenCalledWith(selected);
       const areaPicker = screen.getByRole("button", { name: "Area path" });
       expect(areaPicker.hasAttribute("disabled")).toBe(false);
       expect(areaPicker.className).toContain("bg-card");
@@ -1357,6 +1361,27 @@ describe("settings git sections", () => {
       expect(screen.queryByText("Save this area path to use it for work item imports.")).toBeNull();
       expect(saveSettings).not.toHaveBeenCalled();
       expect(getConnection).toHaveBeenCalledTimes(1);
+
+      rendered.rerender(
+        <QueryProvider connection={connection}>
+          <ControlledSection checkout={null} />
+        </QueryProvider>,
+      );
+      await waitFor(() => expect(listAreas).toHaveBeenLastCalledWith({ workspaceId: "repo" }));
+      expect(getConnection).toHaveBeenLastCalledWith({ workspaceId: "repo", repository });
+      expect(screen.getByText("Connected with a personal access token.")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Disconnect" }).hasAttribute("disabled")).toBe(
+        true,
+      );
+      expect(screen.getByLabelText("New personal access token").hasAttribute("disabled")).toBe(
+        true,
+      );
+      expect(screen.getByRole("button", { name: "Detect remote" }).hasAttribute("disabled")).toBe(
+        true,
+      );
+      expect(screen.getByRole("button", { name: "Enter manually" }).hasAttribute("disabled")).toBe(
+        false,
+      );
     } finally {
       rendered.unmount();
       queryClient.clear();
@@ -1900,6 +1925,9 @@ describe("settings git sections", () => {
       fireEvent.change(patInput, { target: { value: "valid-pat" } });
       fireEvent.click(screen.getByRole("button", { name: "Save and validate PAT" }));
       await waitFor(() => expect(replacePat).toHaveBeenCalledTimes(1));
+      expect(replacePat).toHaveBeenCalledWith(
+        expect.objectContaining({ targetRunnerId: REPO_CHECKOUT.runnerId }),
+      );
       expect(screen.getByText("Connected with a personal access token.")).toBeTruthy();
       expect(screen.getByRole("region", { name: "Azure DevOps setup" })).toBe(setupCard);
       await waitFor(() => expect(readProviderContext).toHaveBeenCalledTimes(2));

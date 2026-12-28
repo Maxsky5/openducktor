@@ -307,11 +307,15 @@ function useAttachmentPolicy(
 ) {
   const supportsAttachments =
     !delegated && (handoffSelection?.supportsAttachments ?? model.supportsAttachments);
-  const attachmentSupport = (handoffSelection?.descriptor ?? model.selectedModelDescriptor)
-    ?.attachmentSupport;
+  const descriptor = handoffSelection?.descriptor ?? model.selectedModelDescriptor;
+  const attachmentSupport = descriptor?.attachmentSupport;
+  const waitingForModel = model.canSend === false && !descriptor;
   const defaultAttachmentErrors = useMemo(
-    () => validateComposerAttachments(draft.attachments ?? [], attachmentSupport),
-    [draft.attachments, attachmentSupport],
+    () =>
+      waitingForModel
+        ? {}
+        : validateComposerAttachments(draft.attachments ?? [], attachmentSupport),
+    [draft.attachments, attachmentSupport, waitingForModel],
   );
   const attachmentErrors = useMemo(
     () =>

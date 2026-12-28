@@ -4,7 +4,11 @@ import {
   encodeTerminalProtocolFrame,
   TERMINAL_PROTOCOL_VERSION,
 } from "@openducktor/contracts";
-import { type TerminalService, TerminalServiceError } from "@openducktor/host";
+import {
+  createTerminalClientSession,
+  type TerminalService,
+  TerminalServiceError,
+} from "@openducktor/host";
 import { Effect } from "effect";
 import { runElectronEffect } from "../../effect/electron-boundary";
 import {
@@ -17,16 +21,25 @@ import {
 const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 
 /** A terminal service whose unused operations fail the test. */
+type TerminalOperations = Parameters<typeof createTerminalClientSession>[0]["terminalService"];
 const terminalServiceFake = (
-  operations: Pick<ElectronTerminalService, "attach" | "detach"> & Partial<ElectronTerminalService>,
-): ElectronTerminalService => ({
-  acknowledge: () => Effect.die(new Error("Unexpected terminal acknowledgement.")),
-  resize: () => Effect.die(new Error("Unexpected terminal resize.")),
-  write: () => Effect.die(new Error("Unexpected terminal write.")),
-  observeActivity: () => Effect.die(new Error("Unexpected terminal activity observer.")),
-  observeList: () => Effect.die(new Error("Unexpected terminal list observer.")),
-  ...operations,
-});
+  operations: Pick<TerminalOperations, "attach" | "detach"> & Partial<TerminalOperations>,
+): ElectronTerminalService => {
+  let opened = 0;
+  return (send) =>
+    createTerminalClientSession({
+      send,
+      clientId: `session-${++opened}`,
+      terminalService: {
+        acknowledge: () => Effect.die(new Error("Unexpected terminal acknowledgement.")),
+        resize: () => Effect.die(new Error("Unexpected terminal resize.")),
+        write: () => Effect.die(new Error("Unexpected terminal write.")),
+        observeActivity: () => Effect.die(new Error("Unexpected terminal activity observer.")),
+        observeList: () => Effect.die(new Error("Unexpected terminal list observer.")),
+        ...operations,
+      },
+    });
+};
 
 const makeAttachFrame = (runnerId = RUNNER_ID): Uint8Array =>
   encodeTerminalProtocolFrame({
@@ -58,10 +71,7 @@ describe("Electron terminal IPC", () => {
     const frame = makeAttachFrame();
     await Effect.runPromise(controller.handleFrame(sender, "client-a", frame));
     await Effect.runPromise(controller.detachSender(sender.id));
-    expect(calls).toEqual([
-      "attach:electron:7:client-a:terminal-1",
-      "detach:electron:7:client-a:terminal-1",
-    ]);
+    expect(calls).toEqual(["attach:session-1:terminal-1", "detach:session-1:terminal-1"]);
   });
 
   test("rejects malformed frames at the raw IPC boundary", async () => {
@@ -73,7 +83,7 @@ describe("Electron terminal IPC", () => {
         },
       },
       reportLifecycleFailure: () => undefined,
-      terminalService: terminalServiceFake({
+      openTerminalSession: terminalServiceFake({
         attach: () => Effect.void,
         detach: () => Effect.void,
       }),
@@ -108,7 +118,7 @@ describe("Electron terminal IPC", () => {
       detach: (terminalId, attachmentId) =>
         Effect.suspend(() => {
           attempts.push(attachmentId);
-          if (!attachmentId.includes(":client-c:") && failCleanup) {
+          if (!attachmentId.startsWith("session-3:") && failCleanup) {
             return Effect.fail(
               new TerminalServiceError({
                 code: "close_failed",
@@ -133,19 +143,19 @@ describe("Electron terminal IPC", () => {
       message: expect.stringContaining("client-a: Injected detach failure"),
     });
     expect(attempts).toEqual([
-      "electron:7:client-a:terminal-1",
-      "electron:7:client-b:terminal-1",
-      "electron:7:client-c:terminal-1",
+      "session-1:terminal-1",
+      "session-2:terminal-1",
+      "session-3:terminal-1",
     ]);
 
     failCleanup = false;
     await Effect.runPromise(controller.detachSender(sender.id));
     expect(attempts).toEqual([
-      "electron:7:client-a:terminal-1",
-      "electron:7:client-b:terminal-1",
-      "electron:7:client-c:terminal-1",
-      "electron:7:client-a:terminal-1",
-      "electron:7:client-b:terminal-1",
+      "session-1:terminal-1",
+      "session-2:terminal-1",
+      "session-3:terminal-1",
+      "session-1:terminal-1",
+      "session-2:terminal-1",
     ]);
   });
 
@@ -185,7 +195,7 @@ describe("Electron terminal IPC", () => {
         reported.push(cause);
         markReported();
       },
-      terminalService: terminalServiceFake({
+      openTerminalSession: terminalServiceFake({
         attach: () => Effect.void,
         detach: (terminalId, attachmentId) =>
           Effect.suspend(() => {
@@ -222,7 +232,7 @@ describe("Electron terminal IPC", () => {
     failDetach = false;
     destroy();
     await detachRetried;
-    expect(attempts).toEqual(["electron:7:client-a:terminal-1", "electron:7:client-a:terminal-1"]);
+    expect(attempts).toEqual(["session-1:terminal-1", "session-1:terminal-1"]);
   });
 
   test("releases a destroyed sender after failed cleanup and keeps cleanup available", async () => {
@@ -257,7 +267,7 @@ describe("Electron terminal IPC", () => {
         },
       },
       reportLifecycleFailure: (senderId, cause) => reportFailure({ senderId, cause }),
-      terminalService: terminalServiceFake({
+      openTerminalSession: terminalServiceFake({
         attach: (input) =>
           Effect.sync(() => {
             sink = input.sink;
@@ -316,7 +326,7 @@ describe("Electron terminal IPC", () => {
       },
       "client-a",
     );
-    expect(attempts).toEqual(["electron:7:client-a:terminal-1", "electron:7:client-a:terminal-1"]);
+    expect(attempts).toEqual(["session-1:terminal-1", "session-1:terminal-1"]);
   });
 
   test("keeps a failed client available across concurrent sender and client teardown", async () => {
@@ -336,7 +346,7 @@ describe("Electron terminal IPC", () => {
         detach: (terminalId, attachmentId) =>
           Effect.gen(function* () {
             attempts.push(attachmentId);
-            if (attachmentId.includes(":client-a:") && failFirst) {
+            if (attachmentId.startsWith("session-1:") && failFirst) {
               failFirst = false;
               startDetach();
               yield* Effect.promise(() => blockedDetach);
@@ -366,9 +376,9 @@ describe("Electron terminal IPC", () => {
 
     expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
     expect([...attempts].sort()).toEqual([
-      "electron:7:client-a:terminal-1",
-      "electron:7:client-a:terminal-1",
-      "electron:7:client-b:terminal-1",
+      "session-1:terminal-1",
+      "session-1:terminal-1",
+      "session-2:terminal-1",
     ]);
     await Effect.runPromise(controller.detachSender(sender.id));
     expect(attempts).toHaveLength(3);
@@ -430,7 +440,7 @@ describe("Electron terminal IPC", () => {
       ]);
 
       await Effect.runPromise(controller.handleFrame(sender, "client-a", frame));
-      expect([...attachments]).toEqual(["electron:7:client-a:terminal-1"]);
+      expect([...attachments]).toEqual(["session-2:terminal-1"]);
       await Effect.runPromise(controller.detachSender(sender.id));
       expect([...attachments]).toEqual([]);
     },

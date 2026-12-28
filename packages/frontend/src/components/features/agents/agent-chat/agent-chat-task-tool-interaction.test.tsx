@@ -1,3 +1,4 @@
+import { checkoutBinding } from "@openducktor/contracts";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import { expect, test } from "bun:test";
 import { fireEvent, render, waitFor } from "@testing-library/react";
@@ -48,11 +49,13 @@ function renderTaskCard() {
       abbreviation: null,
       tileColor: null,
       isActive: true,
-      checkout: {
-        ...testWorkspaceRecordCheckout("/repo-a"),
-        defaultWorktreeBasePath: "/tmp/worktrees",
-        effectiveWorktreeBasePath: "/tmp/worktrees",
-      },
+      checkouts: [
+        checkoutBinding({
+          ...testWorkspaceRecordCheckout("/repo-a"),
+          defaultWorktreeBasePath: "/tmp/worktrees",
+          effectiveWorktreeBasePath: "/tmp/worktrees",
+        }),
+      ],
     },
     commitWorkspaceProviderSetup: async () => {
       throw new Error("Not used");

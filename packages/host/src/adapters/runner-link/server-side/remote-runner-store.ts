@@ -42,8 +42,8 @@ export const createRemoteWorkspaceCheckouts = (runner: RunnerPort): WorkspaceChe
     create: (checkout) => call("checkouts.create", { checkout: checkoutInput(checkout) }),
     forget: (workspaceId) => call("checkouts.forget", { workspaceId }).pipe(Effect.asVoid),
     readTrust: (workspaceId) => call("checkouts.readTrust", { workspaceId }),
-    updateTrust: (workspaceId, change) =>
-      call("checkouts.updateTrust", { workspaceId, change }).pipe(Effect.asVoid),
+    updateTrust: (workspaceId, change, expectedRepoPath) =>
+      call("checkouts.updateTrust", { workspaceId, change, expectedRepoPath }).pipe(Effect.asVoid),
     readPendingRemovalWorktree: (workspaceId) =>
       call("checkouts.readPendingRemovalWorktree", { workspaceId }),
     setPendingRemovalWorktree: (workspaceId, worktreePath) =>
@@ -83,7 +83,11 @@ export const createRemoteRunnerSettings = (runner: RunnerPort) => {
         reviewedProfiles: profileEdit.reviewedProfiles,
       },
       defaults: { ...defaults },
-      checkouts: checkouts.map(checkoutInput),
+      checkouts: checkouts.map((item) => ({
+        ...checkoutInput(item),
+        expectedRepoPath: item.expectedRepoPath,
+        overrides: item.overrides,
+      })),
     });
   return {
     readValues,

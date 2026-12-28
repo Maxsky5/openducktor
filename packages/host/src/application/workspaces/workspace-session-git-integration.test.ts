@@ -186,11 +186,13 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     const config = repoConfigSchema.parse({
       workspaceId: "fairnest",
       workspaceName: "Test",
-      checkout: {
-        runnerId: TEST_RUNNER_ID,
-        repoPath,
-        worktreeBasePath: path.join(root, "worktrees"),
-      },
+      environment: {},
+      checkouts: [
+        {
+          runnerId: TEST_RUNNER_ID,
+          checkout: { repoPath, worktreeBasePath: path.join(root, "worktrees") },
+        },
+      ],
       defaultTargetBranch: { remote: null, branch: "main" },
       branchPrefix: "odt",
       worktreeCopyPaths: [".env"],
@@ -528,6 +530,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
 
     expect(
       await invokeHostCommand(h.router, "workspace_session_worktrees_list", {
+        runnerId: TEST_RUNNER_ID,
         workspaceId: "fairnest",
       }),
     ).toEqual({
@@ -1266,6 +1269,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       const catalogRequestId = crypto.randomUUID();
       await Effect.runPromise(
         importer.list({
+          runnerId: TEST_RUNNER_ID,
           workspaceId: "fairnest",
           catalogRequestId,
           runtimeKind: "opencode",
@@ -1275,6 +1279,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       );
       const { session } = await Effect.runPromise(
         importer.importSession({
+          runnerId: TEST_RUNNER_ID,
           workspaceId: "fairnest",
           catalogRequestId,
           runtimeKind: "opencode",

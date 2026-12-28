@@ -1,12 +1,21 @@
 import { encodeHostChannelBytesFrame, encodeHostChannelFrame } from "@openducktor/contracts";
-import type { RunnerStreamHeader, RunnerStreamRequest } from "@openducktor/contracts/runner-link";
+import {
+  RUNNER_STREAM_LIMIT,
+  type RunnerStreamHeader,
+  type RunnerStreamRequest,
+} from "@openducktor/contracts/runner-link";
 import type { RunnerStream } from "../../ports/runner-stream-port";
 import type { LinkTransportEnd } from "../../ports/link-transport-port";
 
-const WINDOW = 64 * 1024;
-const MAX_STREAMS = 32;
-const BULK_LIMIT = 4 * WINDOW;
-const INTERACTIVE_LIMIT = 8 * WINDOW;
+/** The largest body of one data frame, and the receive window of a terminal stream. */
+const CHUNK = 64 * 1024;
+/**
+ * The file transfers of a link share this receive window, so a transfer continues while its next
+ * credit is on the way. A slow link queues up to one window in front of terminal and session data.
+ */
+const BULK_WINDOW = 8 * CHUNK;
+const BULK_LIMIT = 4 * CHUNK;
+const INTERACTIVE_LIMIT = 8 * CHUNK;
 
 type Write = { bytes: Uint8Array; offset: number; done: PromiseWithResolvers<void> };
 type Open = Extract<RunnerStreamHeader, { type: "open" }>;
@@ -16,7 +25,8 @@ type State = {
   ready: PromiseWithResolvers<RunnerStream> | null;
   readCredit: number;
   writeCredit: number;
-  buffer: Uint8Array | null;
+  /** The data that arrived and that no reader took. The window of the stream bounds it. */
+  chunks: Uint8Array[];
   buffered: number;
   reader: PromiseWithResolvers<Uint8Array | null> | null;
   writer: Write | null;
@@ -24,6 +34,8 @@ type State = {
   localEnd: boolean;
   failure: Error | null;
 };
+
+const isTerminal = ({ open }: State) => open.purpose === "terminal";
 
 /** The link holds at most one window of unread data per stream. Writes wait on the producer. */
 export const createRunnerStreams = (transport: LinkTransportEnd) => {
@@ -44,25 +56,26 @@ export const createRunnerStreams = (transport: LinkTransportEnd) => {
     state.writer?.done.reject(error);
     state.writer = null;
     state.ready?.reject(error);
-    state.buffer = null;
+    state.chunks = [];
+    state.buffered = 0;
     if (notify) send({ type: "reset", streamId: state.open.streamId, reason: error.message });
   };
   const finish = (state: State) => {
     if (state.localEnd && state.remoteEnd && !state.buffered) streams.delete(state.open.streamId);
   };
+  const canSend = (state: State) =>
+    state.writer !== null &&
+    state.writeCredit > 0 &&
+    transport.bufferedAmount() < (isTerminal(state) ? INTERACTIVE_LIMIT : BULK_LIMIT);
   const drain = () => {
     scheduled = false;
     // One chunk per ready writer per turn. Leave room for terminal traffic above the bulk limit.
     const ready = [...writers];
     for (const state of ready) {
       const { writer, open } = state;
-      if (!writer || !state.writeCredit) continue;
-      if (
-        transport.bufferedAmount() >= (open.purpose === "terminal" ? INTERACTIVE_LIMIT : BULK_LIMIT)
-      )
-        continue;
+      if (!writer || !canSend(state)) continue;
       writers.delete(state);
-      const size = Math.min(state.writeCredit, WINDOW, writer.bytes.length - writer.offset);
+      const size = Math.min(state.writeCredit, CHUNK, writer.bytes.length - writer.offset);
       send(
         { type: "data", streamId: open.streamId },
         writer.bytes.subarray(writer.offset, writer.offset + size),
@@ -75,11 +88,29 @@ export const createRunnerStreams = (transport: LinkTransportEnd) => {
         writer.done.resolve();
       } else writers.add(state);
     }
+    // A transport that took every byte reports no drain. Other events run between the turns.
+    if ([...writers].some(canSend)) {
+      scheduled = true;
+      setImmediate(drain);
+    }
   };
   const schedule = () => {
     if (scheduled || !writers.size) return;
     scheduled = true;
     queueMicrotask(drain);
+  };
+  const streamsLike = (terminal: boolean) =>
+    [...streams.values()].filter((state) => isTerminal(state) === terminal).length;
+  /** Tops up the credit of a stream for each chunk that its reader took. */
+  const grant = (state: State) => {
+    if (state.remoteEnd) return;
+    // Each transfer gets the same share of the window, in whole chunks and at least one.
+    const share = isTerminal(state) ? 1 : Math.floor(BULK_WINDOW / CHUNK / streamsLike(false));
+    const window = Math.max(1, share) * CHUNK;
+    const bytes = window - state.readCredit - state.buffered;
+    if (bytes < (state.reader ? 1 : CHUNK)) return;
+    state.readCredit += bytes;
+    send({ type: "credit", streamId: state.open.streamId, bytes });
   };
   const allocate = (
     requestId: number,
@@ -88,16 +119,14 @@ export const createRunnerStreams = (transport: LinkTransportEnd) => {
   ) => {
     if (transport.isClosed()) throw new Error("The runner link is closed.");
     if (streams.has(streamId)) throw new Error("Duplicate runner stream ID.");
-    // A group of stalled file transfers must leave room to open a terminal.
-    const limit = resource.purpose === "terminal" ? MAX_STREAMS : MAX_STREAMS - 1;
-    if (streams.size >= limit)
+    if (streamsLike(resource.purpose === "terminal") >= RUNNER_STREAM_LIMIT)
       throw new Error("Too many active runner streams. Close an unused stream and try again.");
     const state: State = {
       open: { type: "open", streamId, requestId, purpose: resource.purpose },
       ready,
       readCredit: 0,
       writeCredit: 0,
-      buffer: null,
+      chunks: [],
       buffered: 0,
       reader: null,
       writer: null,
@@ -108,21 +137,17 @@ export const createRunnerStreams = (transport: LinkTransportEnd) => {
         async read() {
           if (state.failure) throw state.failure;
           if (state.reader) throw new Error("Runner stream already has a reader.");
-          if (state.buffer && state.buffered) {
-            const bytes = state.buffer.subarray(0, state.buffered);
-            state.buffer = null;
-            state.buffered = 0;
+          const chunk = state.chunks.shift();
+          if (chunk) {
+            state.buffered -= chunk.length;
+            grant(state);
             finish(state);
-            return bytes;
+            return chunk;
           }
           if (state.remoteEnd) return null;
           const reader = Promise.withResolvers<Uint8Array | null>();
           state.reader = reader;
-          const bytes = WINDOW - state.readCredit;
-          if (bytes > 0) {
-            state.readCredit += bytes;
-            send({ type: "credit", streamId, bytes });
-          }
+          grant(state);
           return reader.promise;
         },
         async write(bytes) {
@@ -187,7 +212,8 @@ export const createRunnerStreams = (transport: LinkTransportEnd) => {
       }
       if (state.ready) return invalid();
       if (header.type === "credit") {
-        if (state.writeCredit + header.bytes > WINDOW) return invalid();
+        if (state.writeCredit + header.bytes > (isTerminal(state) ? CHUNK : BULK_WINDOW))
+          return invalid();
         state.writeCredit += header.bytes;
         schedule();
         return;
@@ -206,8 +232,7 @@ export const createRunnerStreams = (transport: LinkTransportEnd) => {
         state.reader.resolve(body);
         state.reader = null;
       } else {
-        state.buffer ??= new Uint8Array(WINDOW);
-        state.buffer.set(body, state.buffered);
+        state.chunks.push(body);
         state.buffered += body.length;
       }
     },

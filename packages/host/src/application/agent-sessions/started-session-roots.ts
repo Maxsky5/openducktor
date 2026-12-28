@@ -1,3 +1,5 @@
+import { Effect } from "effect";
+import { HostInvariantError } from "../../effect/host-errors";
 import type {
   AgentSessionAuthorizedRoot,
   AgentSessionLiveRef,
@@ -21,7 +23,7 @@ export const createStartedSessionRoots = () => {
   const active = new Map<string, SessionActivation>();
   const entries = new Map<
     string,
-    { binding: AgentSessionLiveRegistration; root: AgentSessionAuthorizedRoot }
+    { binding: AgentSessionLiveRegistration; root: AgentSessionAuthorizedRoot; mayName: boolean }
   >();
   const read = (scope: RunnerWorkspaceRef) =>
     [...entries.values()]
@@ -35,8 +37,29 @@ export const createStartedSessionRoots = () => {
         active.set(agentSessionRefKey(ref), session);
       },
     },
+    mayNameWorkspaceSession: (ref: AgentSessionLiveRef) =>
+      entries.get(agentSessionRefKey(ref))?.mayName === true,
+    excludeHandoff: (ref: AgentSessionLiveRef) => {
+      const entry = entries.get(agentSessionRefKey(ref));
+      if (entry) entry.mayName = false;
+    },
+    identifyStart: (ref: AgentSessionLiveRef, sideChat: AgentSessionAuthorizedRoot["sideChat"]) =>
+      Effect.gen(function* () {
+        const entry = entries.get(agentSessionRefKey(ref));
+        if (!sideChat) {
+          if (entry) entry.mayName = entry.root.sessionScope.kind === "repository";
+          return;
+        }
+        if (!entry)
+          return yield* new HostInvariantError({
+            invariant: "sideChat.admittedRoot",
+            message:
+              "The runtime did not admit its new side chat. Check its history before starting another chat.",
+          });
+        entry.root = { ...entry.root, sideChat };
+      }),
     accept: (binding: AgentSessionLiveRegistration, root: AgentSessionAuthorizedRoot) => {
-      entries.set(agentSessionRefKey(root), { binding, root });
+      entries.set(agentSessionRefKey(root), { binding, root, mayName: false });
     },
     merge: (saved: AgentSessionAuthorizedRoot[], scope: RunnerWorkspaceRef) => {
       const keys = new Set(saved.map(agentSessionRefKey));

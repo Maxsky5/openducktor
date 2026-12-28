@@ -1,5 +1,8 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testLaunchWorkspace,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { expect, test } from "bun:test";
 import {
   DEFAULT_AGENT_RUNTIMES,
@@ -95,7 +98,7 @@ const renderImport = (
       <ClientConnectionProvider connection={connection}>
         <RuntimeDefinitionsContext value={runtimeContext}>
           <WorkspaceSessionImportDialog
-            workspaceId="workspace"
+            workspace={testLaunchWorkspace("/repo", "workspace")}
             onClose={() => {
               closed++;
             }}
@@ -108,7 +111,9 @@ const renderImport = (
   return { ...view, calls, releases, opened, client, closed: () => closed };
 };
 const choose = async (view: ReturnType<typeof renderImport>, label: string) => {
-  fireEvent.click(view.getByRole("button", { name: "Runtime" }));
+  const runtime = view.getByRole("button", { name: "Runtime" });
+  await waitFor(() => expect(runtime).toHaveProperty("disabled", false));
+  fireEvent.click(runtime);
   fireEvent.click(await view.findByRole("option", { name: new RegExp(label) }));
 };
 

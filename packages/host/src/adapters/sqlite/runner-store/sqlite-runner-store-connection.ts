@@ -85,7 +85,9 @@ export const openRunnerStoreConnection = (
       directoryOperation: "runnerStore.createDirectory",
     },
     (session) =>
-      applyMigrations(session, runnerMigrationsFolder, storePath, "exact").pipe(
+      applyMigrations(session, runnerMigrationsFolder, storePath, "exact", [
+        { originalIndex: 1, originalDate: 1797195134816, currentIndex: 2 },
+      ]).pipe(
         Effect.mapError((cause) => migrationFailure(storePath, cause)),
         Effect.andThen(ensureRunnerIdentity(session)),
       ),

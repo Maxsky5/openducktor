@@ -1,3 +1,4 @@
+import { QueryProvider } from "@/test-utils/query-provider";
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -12,11 +13,13 @@ const settingsModal = { openSettings: () => {} };
 
 /** The header in the sheet that gives its title the dialog context. */
 const TaskDetailsSheetHeader = (props: Omit<HeaderProps, "workspaceId">) => (
-  <SettingsModalContext value={settingsModal}>
-    <Sheet>
-      <ProductionTaskDetailsSheetHeader workspaceId="workspace-1" {...props} />
-    </Sheet>
-  </SettingsModalContext>
+  <QueryProvider>
+    <SettingsModalContext value={settingsModal}>
+      <Sheet>
+        <ProductionTaskDetailsSheetHeader workspaceId="workspace-1" {...props} />
+      </Sheet>
+    </SettingsModalContext>
+  </QueryProvider>
 );
 
 describe("TaskDetailsSheetHeader", () => {

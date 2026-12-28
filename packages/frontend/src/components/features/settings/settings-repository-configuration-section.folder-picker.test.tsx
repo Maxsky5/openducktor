@@ -12,7 +12,8 @@ import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-f
 const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): SettingsRepoConfig => ({
   workspaceId: "repo",
   workspaceName: "Repo",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -167,7 +168,9 @@ test("resolveFolderPickerInitialPath falls back to the effective worktree path w
   expect(
     resolveFolderPickerInitialPath(
       createRepoConfig({
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath: "   " },
+        checkouts: [
+          { runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo", worktreeBasePath: "   " } },
+        ],
       }),
       "/effective/worktrees",
     ),

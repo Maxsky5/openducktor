@@ -1,3 +1,5 @@
+import { findCatalogModel, type AgentModelSelection } from "@openducktor/core";
+import { runtimeCatalogQueryKeys, type CachedRuntimeCatalog } from "../queries/runtime-catalog";
 import {
   formatSessionId,
   isAcceptedUserMessage,
@@ -21,12 +23,13 @@ import {
 import { isOutcomeUnknown } from "../lib/command-outcome";
 import { admitSideChat, cachedSideChats, sideChatInventoryOptions } from "../queries/side-chats";
 import { type AgentChatComposerDraft } from "../drafts/agent-chat-composer-draft";
-import {
-  draftHasMeaningfulContent,
-  resolveDraftToUserMessageParts,
-} from "../drafts/agent-chat-composer-message-parts";
+import { draftHasMeaningfulContent } from "../drafts/agent-chat-composer-message-parts";
 import { resolveDraftSessionReferences } from "../drafts/session-link-paste";
-import { createAgentChatSendAttachmentStager } from "./send/agent-chat-send-draft";
+import {
+  createAgentChatSendAttachmentStager,
+  readSubmissionFiles,
+  resolveAgentChatSendDraftParts,
+} from "./send/agent-chat-send-draft";
 import type { AgentMessageQueuesStore } from "./agent-message-queues-store";
 import { sideChatIdentity } from "./side-chat-model";
 import { agentChatKey } from "../lib/agent-session-identity";
@@ -38,12 +41,15 @@ type Delivery =
 
 type Start = {
   runnerId: RunnerId;
+  childId: string;
+  hasQuestion: boolean;
   parent: AgentChatRef;
   submissionId: string;
   // The live stream can settle delivery before the start command returns.
   phase: "requesting" | "recovering" | "opened";
   delivery: Delivery;
   stopRecovery?: () => void;
+  completeSnapshot?: boolean;
   confirm: (() => void) | undefined;
   open: (chat: SideChat) => void;
 };
@@ -56,7 +62,7 @@ export const sideChatStarts = perConnection(() =>
 function recoverChild(
   connection: ClientConnection,
   start: Start,
-  recipient: AgentSessionIdentityLike,
+  recipient: AgentSessionIdentityLike | null,
 ) {
   if (start.stopRecovery) return;
   const { queryClient } = connection;
@@ -64,13 +70,21 @@ function recoverChild(
   const openIfPresent = () => {
     const chat = cachedSideChats(queryClient, start.parent).find(
       (candidate) =>
+        candidate.id === start.childId &&
         agentChatKey(candidate.parent) === parentKey &&
-        matchesAgentSessionIdentity(sideChatIdentity(candidate), recipient),
+        sideChatIdentity(candidate).runnerId === start.runnerId &&
+        (!recipient || matchesAgentSessionIdentity(sideChatIdentity(candidate), recipient)),
     );
     if (!chat) return false;
     start.stopRecovery?.();
+    delete start.stopRecovery;
+    if (!recipient)
+      start.delivery = start.hasQuestion
+        ? { kind: "removed" }
+        : { kind: "accepted", recipient: sideChatIdentity(chat) };
     start.phase = "opened";
     start.open(chat);
+    settleStart(connection, start);
     return true;
   };
   if (openIfPresent()) return;
@@ -82,15 +96,28 @@ function recoverChild(
     if (event.type === "removed") {
       start.stopRecovery?.();
       delete start.stopRecovery;
-    } else openIfPresent();
+    } else if (
+      !openIfPresent() &&
+      start.completeSnapshot &&
+      event.action.type === "success" &&
+      !event.action.manual &&
+      !recipient
+    ) {
+      start.delivery = { kind: "removed" };
+      settleStart(connection, start);
+    }
   });
 }
 
 function settleStart(connection: ClientConnection, start: Start) {
   const { phase, delivery } = start;
-  if (phase === "requesting" || delivery.kind === "pending") return;
+  if (phase === "requesting") return;
+  if (delivery.kind === "pending") {
+    if (phase === "recovering" && start.completeSnapshot) recoverChild(connection, start, null);
+    return;
+  }
   if (delivery.kind === "removed") start.stopRecovery?.();
-  else if (phase === "recovering") recoverChild(connection, start, delivery.recipient);
+  else if (phase === "recovering") return recoverChild(connection, start, delivery.recipient);
   if (delivery.kind === "queued") return;
 
   const starts = sideChatStarts(connection);
@@ -101,7 +128,7 @@ function settleStart(connection: ClientConnection, start: Start) {
 }
 
 function deliveryFromEvent(
-  { parent, runnerId, submissionId, phase, delivery }: Start,
+  { parent, runnerId, submissionId, delivery }: Start,
   envelope: AgentSessionLiveEnvelope,
 ): Delivery | undefined {
   if (delivery.kind === "accepted") return;
@@ -122,7 +149,7 @@ function deliveryFromEvent(
         (queue) => matches(queue.target) && queue.entries.some(submitted),
       );
       if (queue) return { kind: "queued", recipient: queue.target };
-      if (recipient || phase === "recovering") return { kind: "removed" };
+      if (recipient && envelope.isConnectionSnapshot) return { kind: "removed" };
       return;
     }
     case "submission_acknowledged": {
@@ -155,8 +182,19 @@ export function observeSideChatDelivery(
 ) {
   for (const start of sideChatStarts(connection).getState().values()) {
     const delivery = deliveryFromEvent(start, envelope);
-    if (!delivery) continue;
-    start.delivery = delivery;
+    if (delivery) {
+      start.stopRecovery?.();
+      delete start.stopRecovery;
+      start.delivery = delivery;
+    } else if (
+      start.phase === "recovering" &&
+      envelope.type === "snapshot" &&
+      envelope.isConnectionSnapshot &&
+      envelope.workspaceId === start.parent.workspaceId &&
+      envelope.runnerId === start.runnerId
+    ) {
+      start.completeSnapshot = true;
+    } else continue;
     settleStart(connection, start);
   }
 }
@@ -164,7 +202,8 @@ export function observeSideChatDelivery(
 async function prepareQuestion(
   connection: ClientConnection,
   parent: AgentChatRef,
-  expectedActive: HandoffNativeSession,
+  expectedActive: HandoffNativeSession & AgentSessionIdentityLike,
+  model: AgentModelSelection | null | undefined,
   draft: AgentChatComposerDraft,
   submissionId: string,
 ) {
@@ -182,10 +221,31 @@ async function prepareQuestion(
     queryClient: connection.queryClient,
     draft,
   });
-  const parts = await resolveDraftToUserMessageParts(
-    question,
-    createAgentChatSendAttachmentStager(connection.stageAttachment),
+  const { runnerId, runtimeKind, runtimeProfileId, workingDirectory } = expectedActive;
+  const cached = connection.queryClient.getQueryData<CachedRuntimeCatalog>(
+    runtimeCatalogQueryKeys.catalog({
+      runnerId,
+      workspaceId: parent.workspaceId,
+      runtimeKind,
+      runtimeProfileId,
+      workingDirectory,
+    }),
   );
+  const descriptor =
+    cached?.models?.status === "available"
+      ? findCatalogModel(cached.models.catalog, model ?? null)
+      : null;
+  const parts = await resolveAgentChatSendDraftParts({
+    draft: await readSubmissionFiles(connection, runnerId, question),
+    reusablePrompts: [],
+    modelDescriptor: descriptor,
+    supportsAttachments: !!descriptor?.attachmentSupport,
+    stageAttachment: createAgentChatSendAttachmentStager(connection.stageAttachment, runnerId),
+    onInvalidAttachment: (reason) => {
+      throw new Error(reason);
+    },
+  });
+  if (!parts) throw new Error("Enter a question before starting the side chat.");
   return { submissionId, parts };
 }
 
@@ -193,6 +253,7 @@ export async function startSideChat({
   connection,
   parent,
   expectedActive,
+  model,
   open,
   draft,
   confirm,
@@ -201,6 +262,7 @@ export async function startSideChat({
   connection: ClientConnection;
   parent: AgentChatRef;
   expectedActive: HandoffNativeSession & AgentSessionIdentityLike;
+  model?: AgentModelSelection | null | undefined;
   open: (chat: SideChat) => void;
   draft?: AgentChatComposerDraft | undefined;
   confirm?: (() => void) | undefined;
@@ -211,6 +273,8 @@ export async function startSideChat({
   if (starts.getState().has(key)) throw new Error("A side chat is already starting.");
   const start: Start = {
     runnerId: expectedActive.runnerId,
+    childId: crypto.randomUUID(),
+    hasQuestion: !!draft && draftHasMeaningfulContent(draft),
     parent,
     open,
     confirm,
@@ -220,22 +284,26 @@ export async function startSideChat({
   };
   starts.setState(new Map(starts.getState()).set(key, start), true);
   const input: SideChatStart = {
+    sideChatId: start.childId,
     parent,
     expectedActive: {
       ...handoffNativeSessionOf(expectedActive),
       runtimeProfileId: expectedActive.runtimeProfileId,
     },
   };
+  let issued = false;
   try {
-    if (draft && draftHasMeaningfulContent(draft)) {
+    if (draft && start.hasQuestion) {
       input.question = await prepareQuestion(
         connection,
         parent,
         expectedActive,
+        model,
         draft,
         start.submissionId,
       );
     }
+    issued = true;
     const { sideChat, delivery } = await connection.host.client.sideChatStart(input);
     const recipient = sideChatIdentity(sideChat);
     if (
@@ -254,8 +322,13 @@ export async function startSideChat({
   } catch (cause) {
     if (start.phase === "opened") throw cause;
     start.phase = "recovering";
-    if (start.delivery.kind !== "accepted" && !(input.question && isOutcomeUnknown(cause)))
-      start.delivery = { kind: "removed" };
+    if (issued && isOutcomeUnknown(cause)) {
+      starts.setState(new Map(starts.getState()), true);
+      connection.feedback.show("warning", "Side chat result unknown", {
+        description:
+          "Reconnect the original runner to check this start. Do not send the question again.",
+      });
+    } else if (start.delivery.kind !== "accepted") start.delivery = { kind: "removed" };
     throw cause;
   } finally {
     settleStart(connection, start);

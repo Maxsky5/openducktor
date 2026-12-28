@@ -1,3 +1,8 @@
+import {
+  testRunnersList,
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckouts,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import { afterEach, describe, expect, mock, test } from "bun:test";
@@ -27,10 +32,6 @@ import {
 } from "@/test-utils/workspace-provider-setup-fixture";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { OpenRepositoryModal, type OpenRepositoryModalView } from "./open-repository-modal";
-import {
-  TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
-} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { runnersListQueryOptions } from "@openducktor/frontend-core/queries/runners";
 
 const allowTransition = (apply: () => Promise<boolean>): void => {
@@ -49,7 +50,7 @@ const record = (input: Omit<LocalWorkspaceDetails, "defaultTargetBranch">): Work
   abbreviation: null,
   tileColor: null,
   isActive: true,
-  checkout: testWorkspaceRecordCheckout(input.repoPath),
+  checkouts: testWorkspaceRecordCheckouts(input.repoPath),
 });
 
 /** The setup commit creates the workspace with `createWorkspace`. */
@@ -121,9 +122,7 @@ const createModalConnection = (client: Partial<HostClient> = {}) => {
   });
   connection.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
   // The folder picker lists the folders of the embedded runner.
-  connection.queryClient.setQueryData(runnersListQueryOptions().queryKey, {
-    runners: [{ runnerId: TEST_RUNNER_ID, embedded: true }],
-  });
+  connection.queryClient.setQueryData(runnersListQueryOptions().queryKey, testRunnersList());
   connection.queryClient.setQueryData(filesystemQueryKeys.directory(TEST_RUNNER_ID), {
     currentPath: "/repo",
     currentPathIsGitRepo: true,
@@ -214,6 +213,55 @@ const chooseRepository = async () => {
 };
 
 describe("OpenRepositoryModal", () => {
+  test("requires a credential-free URL and checks the runner destination again after an interrupted clone", async () => {
+    let folder: string | null = null;
+    let owner: WorkspaceRecord | null = null;
+    const begin = mock<HostClient["workspaceProviderSetupBegin"]>(async (source) => {
+      if (source.kind === "clone") folder = source.destination;
+      throw new Error("Connection interrupted. Inspect the new folder.");
+    });
+    renderModal({
+      client: {
+        workspaceProviderSetupBegin: begin,
+        filesystemResolvePath: async (runnerId, path) =>
+          runnerId === TEST_RUNNER_ID && path === folder ? path : null,
+        workspaceResolvePath: async ({ runnerId, repoPath }) =>
+          owner && runnerId === TEST_RUNNER_ID && repoPath === folder
+            ? { kind: "open", workspace: owner }
+            : { kind: "new" },
+        workspaceCatalogGet: async () => ({
+          catalogRevision: 1,
+          openWorkspaces: [],
+          closedWorkspaces: [],
+          incompleteRemovals: [],
+        }),
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Clone a repository" }));
+    fireEvent.change(screen.getByLabelText("New destination folder"), {
+      target: { value: "/work/project" },
+    });
+    const url = screen.getByLabelText("Git URL");
+    fireEvent.change(url, { target: { value: "https://name:secret@example.com/org/project.git" } });
+    const clone = screen.getByRole("button", { name: "Clone on This computer" });
+    expect(clone.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(url, { target: { value: "git@github.com:org/project.git" } });
+    fireEvent.click(clone);
+    await screen.findByText(/Connection interrupted/);
+    expect(begin).toHaveBeenCalledWith({
+      kind: "clone",
+      destination: "/work/project",
+      runnerId: TEST_RUNNER_ID,
+      repository: { provider: "github", url: "git@github.com:org/project.git" },
+    });
+    fireEvent.click(clone);
+    await screen.findByText(/\/work\/project already exists/);
+    owner = record({ workspaceId: "project", workspaceName: "Project", repoPath: "/work/project" });
+    fireEvent.click(clone);
+    await screen.findByText(/destination belongs to an existing workspace/);
+    expect(begin).toHaveBeenCalledTimes(1);
+  });
   test("offers cancellation during sign-in startup and keeps cleanup failures open", async () => {
     const startup =
       Promise.withResolvers<Awaited<ReturnType<HostClient["workspaceProviderSetupSignIn"]>>>();
@@ -489,7 +537,9 @@ describe("OpenRepositoryModal", () => {
     await act(async () => {
       await transitions[1]?.apply();
     });
-    expect(reopenWorkspace.mock.calls).toEqual([[{ workspaceId: "old" }]]);
+    expect(reopenWorkspace.mock.calls).toEqual([
+      [{ workspaceId: "old", runnerId: TEST_RUNNER_ID }],
+    ]);
     expect(onOpenChange.mock.calls).toEqual([[false]]);
   });
 
@@ -511,7 +561,12 @@ describe("OpenRepositoryModal", () => {
     expect(screen.getByText("Reopen a workspace")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Choose repository folder" }));
     fireEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
-    await waitFor(() => expect(reopenWorkspace).toHaveBeenCalledWith({ workspaceId: "old" }));
+    await waitFor(() =>
+      expect(reopenWorkspace).toHaveBeenCalledWith({
+        workspaceId: "old",
+        runnerId: TEST_RUNNER_ID,
+      }),
+    );
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 

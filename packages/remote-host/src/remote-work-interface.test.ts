@@ -1,9 +1,14 @@
-import { createFilesystemAdapter } from "../../host/src/adapters/filesystem/filesystem-adapter";
+import {
+  createFilesystemAdapter,
+  openMediaFileStream,
+} from "../../host/src/adapters/filesystem/filesystem-adapter";
 import { createWorkspaceTextFileService } from "../../host/src/application/filesystem/workspace-text-file-service";
 import { prepareWorkspaceFileDownload } from "../../host/src/application/filesystem/workspace-file-download";
+import { initGitRepository } from "../../host/src/test-support/git-repository-fixture";
+import { createRunnerFixture, register } from "./runner-network.test-support";
+import { HostOperationError } from "@openducktor/host";
+import { testRunnerServices } from "./test-support/runner-services";
 import { invokeHostCommand } from "../../host/src/test-support/invoke-host-command";
-import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
-import { createLocalAttachmentAdapter } from "@openducktor/host";
 import { mkdtemp, rm, open, writeFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -30,7 +35,6 @@ import {
   REMOTE_CONNECTION_HEADER,
   REMOTE_SHARED_REPO_FILES_CAPABILITY,
   REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
-  REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
   REMOTE_SUBAGENTS_CAPABILITY,
   REMOTE_MODEL_SELECTION_CAPABILITY,
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
@@ -84,12 +88,10 @@ const fixture = async ({
   barrier,
   cards = [],
   mediaRoot,
-  runnerFeatures = { subagents: true, modelSelection: true, sessionDraftTools: true },
 }: {
   barrier?: MutationBarrier;
   cards?: TaskCard[];
   mediaRoot?: string;
-  runnerFeatures?: { subagents: boolean; modelSelection: boolean; sessionDraftTools: boolean };
 } = {}) => {
   const gitPort = {
     readCheckout: (root) =>
@@ -128,16 +130,19 @@ const fixture = async ({
     ...router,
     dispatch: commands.dispatch,
     hostInstanceId: "host-a",
-    runnerFeatures,
     hostSettings: {
       readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),
       saveRemoteAccessSettings: () => Effect.void,
     },
-    terminalService: terminal.service,
+    ...testRunnerServices(terminal.service),
+    streamMedia: ((runnerId, range, write) =>
+      Effect.promise(async (signal) => {
+        expect(runnerId).toBe(TEST_RUNNER_ID);
+        const file = await Effect.runPromise(openMediaFileStream({ ...range, signal }));
+        for await (const bytes of file) await write(bytes);
+      })) satisfies ReturnType<typeof testRunnerServices>["streamMedia"],
     taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
     notificationStream: notifications,
-    localAttachmentService: createLocalAttachmentService(createLocalAttachmentAdapter()),
-    localAttachments: createLocalAttachmentAdapter(),
     taskAssetReadService: {
       read: () => Effect.succeed(null),
       readBatch: () => Effect.succeed({ kind: "missing", assetIds: [] }),
@@ -235,74 +240,160 @@ const fixture = async ({
   };
 };
 
-test("streams only authorized file ranges while the remote channel is open", async () => {
-  const rootPath = await realpath(await mkdtemp(path.join(os.tmpdir(), "odt-media-")));
-  const f = await fixture({ mediaRoot: rootPath });
+// The server and runner migrate separate stores and open a Git checkout over a real link.
+test("streams authorized media ranges from the owning runner while the channel is open", async () => {
+  const { root, connect, server, controller, configuration } = await createRunnerFixture();
+  const base = configuration.publicEndpoint.replace(/\/$/, "");
   const origin = "https://app.openducktor.dev";
   const relativePath = "video.webm";
-  const file = path.join(rootPath, relativePath);
   const size = 64 * 1024 * 1024;
-  try {
-    const handle = await open(file, "w");
-    try {
-      await handle.write(Buffer.from("start"), 0, 5, 0);
-      await handle.write(Buffer.from("finish"), 0, 6, size - 6);
-    } finally {
-      await handle.close();
-    }
-    const { result } = await f.negotiate({
-      ...hello,
-      clientKind: "browser",
-      optionalCapabilities: [MEDIA_PREVIEW_CAPABILITY],
+  const pair = async () => {
+    const response = await fetch(`${base}/connections`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({
+        ...hello,
+        clientKind: "browser",
+        pairingCode: (await Effect.runPromise(controller.startPairing())).pairing!.code,
+        optionalCapabilities: [MEDIA_PREVIEW_CAPABILITY],
+      }),
     });
-    const channel = await f.channel(result.connectionId, { origin });
-    const args = { runnerId: TEST_RUNNER_ID, rootPath, relativePath, mediaPreview: true };
-    const command = "filesystem_read_text_file";
-    const reply = await channel.request({ method: "invoke", command, args });
-    expect(reply.header.type).toBe("result");
-    const metadata = JSON.parse(reply.body ?? "");
-    expect(metadata).toMatchObject({ kind: "media", size, mime: "video/webm" });
-    expect(metadata).not.toHaveProperty("base64");
-    const url = mediaPreviewUrl(f.base, metadata.streamId);
-    const read = (range: string) => fetch(url, { headers: { origin, range } });
-    expect((await fetch(url, { headers: { origin: "http://localhost:56789" } })).status).toBe(404);
-    const other = await f.negotiate();
-    expect(
-      (await fetch(url, { headers: { origin, ...f.headers(other.result.connectionId) } })).status,
-    ).toBe(403);
-    const head = await fetch(url, { method: "HEAD", headers: { origin } });
-    expect(head.headers.get("accept-ranges")).toBe("bytes");
-    expect(head.headers.get("content-length")).toBe(String(size));
-    const first = await read("bytes=0-4");
-    expect(first.status).toBe(206);
-    expect(first.headers.get("content-range")).toBe(`bytes 0-4/${size}`);
-    expect(first.headers.get("content-length")).toBe("5");
-    expect(first.headers.get("content-type")).toBe("video/webm");
-    expect(await first.text()).toBe("start");
-    expect(await (await read("bytes=-6")).text()).toBe("finish");
-    expect(await (await read(`bytes=${size - 3}-`)).text()).toBe("ish");
-    expect(await (await read(`bytes=${size - 3}-${size + 90}`)).text()).toBe("ish");
-    for (const range of [`bytes=${size}-`, "bytes=-0", "bytes=5-1", "bytes=0-1,4-5", "bytes=-"]) {
-      const bad = await read(range);
-      expect(bad.status).toBe(416);
-      expect(bad.headers.get("content-range")).toBe(`bytes */${size}`);
-    }
-    const full = await fetch(url, { headers: { origin } });
-    expect(full.status).toBe(200);
-    expect(full.headers.get("content-length")).toBe(String(size));
-    await full.body?.cancel();
-    await writeFile(file, "new version");
-    expect((await read("bytes=0-4")).status).toBe(410);
-    const replacement = await channel.request({ method: "invoke", command, args });
-    expect(JSON.parse(replacement.body ?? "").streamId).not.toBe(metadata.streamId);
-    expect((await read("bytes=0-4")).status).toBe(410);
-    const serverClosed = f.nextChannelClose();
-    await channel.close();
-    await serverClosed;
-    expect((await read("bytes=0-4")).status).toBe(404);
+    const admission = remoteNegotiationResultSchema.parse(await response.json());
+    if (admission.status !== "accepted") throw new Error(admission.failure.message);
+    return admission;
+  };
+  const rootPath = await realpath(await mkdtemp(path.join(root, "media-")));
+  const file = path.join(rootPath, relativePath);
+  const { runnerId } = await connect("player");
+  initGitRepository(rootPath, "main");
+  await register(server, runnerId, rootPath);
+  const { link } = await Effect.runPromise(server.runners.registry.resolve({ runnerId }));
+  const transfers = spyOn(link, "exchange");
+  const handle = await open(file, "w");
+  try {
+    await handle.write(Buffer.from("start"), 0, 5, 0);
+    await handle.write(Buffer.from("finish"), 0, 6, size - 6);
   } finally {
+    await handle.close();
+  }
+  const channel = await openRemoteChannelClient(base, await pair(), { origin });
+  const args = { runnerId, rootPath, relativePath, mediaPreview: true };
+  const command = "filesystem_read_text_file";
+  const reply = await channel.request({ method: "invoke", command, args });
+  expect(reply.header.type).toBe("result");
+  const metadata = JSON.parse(reply.body ?? "");
+  expect(metadata).toMatchObject({ kind: "media", size, mime: "video/webm" });
+  expect(metadata).not.toHaveProperty("base64");
+  const url = mediaPreviewUrl(base, metadata.streamId);
+  const read = (range: string) => fetch(url, { headers: { origin, range } });
+  expect((await fetch(url, { headers: { origin: "http://localhost:56789" } })).status).toBe(404);
+  const other = await pair();
+  expect(
+    (
+      await fetch(url, {
+        headers: {
+          origin,
+          [REMOTE_CONNECTION_HEADER]: other.connectionId,
+          authorization: `Bearer ${other.connectionToken}`,
+        },
+      })
+    ).status,
+  ).toBe(403);
+  const head = await fetch(url, { method: "HEAD", headers: { origin } });
+  expect(head.headers.get("accept-ranges")).toBe("bytes");
+  expect(head.headers.get("content-length")).toBe(String(size));
+  const first = await read("bytes=0-4");
+  expect(first.status).toBe(206);
+  expect(first.headers.get("content-range")).toBe(`bytes 0-4/${size}`);
+  expect(first.headers.get("content-length")).toBe("5");
+  expect(first.headers.get("content-type")).toBe("video/webm");
+  expect(await first.text()).toBe("start");
+  expect(transfers).toHaveBeenCalledWith(
+    expect.objectContaining({ purpose: "media", start: 0, end: 4 }),
+    expect.any(Function),
+  );
+  transfers.mockRestore();
+  // A suffix larger than one receive window must still reach the last byte.
+  const tail = await (await read("bytes=-131072")).arrayBuffer();
+  expect(tail.byteLength).toBe(131072);
+  expect(Buffer.from(tail).subarray(-6).toString()).toBe("finish");
+  expect(await (await read(`bytes=${size - 3}-`)).text()).toBe("ish");
+  expect(await (await read(`bytes=${size - 3}-${size + 90}`)).text()).toBe("ish");
+  for (const range of [`bytes=${size}-`, "bytes=-0", "bytes=5-1", "bytes=0-1,4-5", "bytes=-"]) {
+    const bad = await read(range);
+    expect(bad.status).toBe(416);
+    expect(bad.headers.get("content-range")).toBe(`bytes */${size}`);
+  }
+  const full = await fetch(url, { headers: { origin } });
+  expect(full.status).toBe(200);
+  expect(full.headers.get("content-length")).toBe(String(size));
+  await full.body?.cancel();
+  await writeFile(file, "new version");
+  expect((await read("bytes=0-4")).status).toBe(410);
+  const replacement = await channel.request({ method: "invoke", command, args });
+  expect(JSON.parse(replacement.body ?? "").streamId).not.toBe(metadata.streamId);
+  expect((await read("bytes=0-4")).status).toBe(410);
+  await channel.close();
+}, 10000);
+
+test("runner links distinguish invalid authorization from a temporary admission failure", async () => {
+  const f = await fixture();
+  const unavailable = new HostOperationError({
+    operation: "runners.authenticate",
+    message: "private diagnostics",
+  });
+  const errors: unknown[] = [];
+  const work = createRemoteWorkInterface(
+    {
+      ...f.services,
+      runnerNetwork: {
+        ...f.services.runnerNetwork,
+        listen: () => ({
+          close() {},
+          admit: () => Effect.fail(unavailable),
+          redeem: () => Effect.fail(unavailable),
+        }),
+      },
+    },
+    { ...f.options, reportFailure: (error) => errors.push(error) },
+  );
+  try {
+    const headers = { host: "machine.test", authorization: "Bearer " + "x".repeat(43) };
+    for (const request of [
+      new Request(`${f.base}/runner/register`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({
+          serverId: f.services.runnerNetwork.serverId,
+          runnerId: TEST_RUNNER_ID,
+          displayName: "Laptop",
+          platform: "darwin",
+          appVersion: "test",
+        }),
+      }),
+      new Request(`${f.base}/runner/link`, { headers: { ...headers, upgrade: "websocket" } }),
+    ]) {
+      const response = await work.handle(request, f.server);
+      expect(response?.status).toBe(503);
+      expect(await response?.text()).not.toContain(unavailable.message);
+    }
+    for (const extra of [
+      { origin: "https://machine.test" },
+      { authorization: "" },
+      { [REMOTE_CONNECTION_HEADER]: "connection" },
+    ]) {
+      const response = await work.handle(
+        new Request(`${f.base}/runner/link`, {
+          headers: { ...headers, upgrade: "websocket", ...extra },
+        }),
+        f.server,
+      );
+      expect(response?.status).toBe(401);
+    }
+    expect(errors).toEqual([unavailable, unavailable]);
+  } finally {
+    work.close();
     await f.close();
-    await rm(rootPath, { recursive: true, force: true });
   }
 });
 
@@ -353,7 +444,10 @@ test("streams downloads to a native client that requested them", async () => {
     expect(emptyRange.headers.get("content-range")).toBe("bytes */0");
     await writeFile(path.join(rootPath, "notes.txt"), "changed");
     expect((await fetch(url)).status).toBe(410);
+    const serverClosed = f.nextChannelClose();
     await channel.close();
+    await serverClosed;
+    expect((await fetch(url)).status).toBe(404);
   } finally {
     await f.close();
     await rm(rootPath, { recursive: true, force: true });
@@ -488,31 +582,15 @@ test("accepts a hello at the byte limit and refuses one extra UTF-8 byte", async
   }
 });
 
-test.each([
-  { subagents: false, modelSelection: true, sessionDraftTools: true },
-  { subagents: true, modelSelection: false, sessionDraftTools: false },
-])("negotiates only the supported runner features %o", async (features) => {
-  const f = await fixture({ runnerFeatures: features });
+test("negotiates the server APIs independently of the runners that connect later", async () => {
+  const f = await fixture();
   try {
     const optionalCapabilities = [REMOTE_SUBAGENTS_CAPABILITY, REMOTE_MODEL_SELECTION_CAPABILITY];
-    const supported = features.subagents
-      ? REMOTE_SUBAGENTS_CAPABILITY
-      : REMOTE_MODEL_SELECTION_CAPABILITY;
-    const missing = features.subagents
-      ? REMOTE_MODEL_SELECTION_CAPABILITY
-      : REMOTE_SUBAGENTS_CAPABILITY;
     const { result } = await f.negotiate({ ...hello, optionalCapabilities });
-    expect(result.host.protocols[0].capabilities).toContain(supported);
-    expect(result.host.protocols[0].capabilities).not.toContain(missing);
-    expect(result.missingOptionalCapabilities).toEqual([missing]);
-    expect(
-      result.host.protocols[0].capabilities.includes(REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY),
-    ).toBe(features.sessionDraftTools);
-    const required = await f.negotiate({
-      ...hello,
-      requiredCapabilities: [...hello.requiredCapabilities, missing],
-    });
-    expect(required.result.failure.missingCapabilities[0].name).toBe(missing);
+    expect(result.missingOptionalCapabilities).toEqual([]);
+    expect(result.host.protocols[0].capabilities).toEqual(
+      expect.arrayContaining(optionalCapabilities),
+    );
   } finally {
     await f.close();
   }
@@ -620,6 +698,7 @@ test("negotiates across app releases and refuses bypass, origins, missing capabi
       expect(f.mutations).toEqual(["dark"]);
       for (const command of [
         "open_external_url",
+        "usage_sources_list",
         "workspace_processes_list",
         "workspace_process_stop",
       ])
@@ -702,6 +781,7 @@ test("task lists share workflow projections only on admissions that ask for them
     removeWorktreeOnClose: null,
     labels: ["priority"],
     runnerId: TEST_RUNNER_ID,
+    pendingRunnerId: null,
     artifactSummary: {},
     createdAt: "2026-11-28T00:00:00.000Z",
     updatedAt: "2026-11-28T00:00:00.000Z",
@@ -1472,7 +1552,6 @@ test.each(["pending", "transferring"])(
     const controller = createRemoteAccessController(
       {
         ...f.services,
-        localAttachments: createLocalAttachmentAdapter(),
         taskAssetReadService: {
           ...f.services.taskAssetReadService,
           read: () =>

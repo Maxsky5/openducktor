@@ -35,8 +35,10 @@ export type RunnerLinkServerSide = {
   onHostEvent(envelope: HostEventEnvelope): void;
   /** The runner starts or ends a batch of live changes. The batch holds the host events between. */
   onHostEventBatch(boundary: "start" | "end"): void;
-  /** Applies one session fact of the runner journal. It handles its own failures. */
-  applySessionFact(fact: SessionFact): Effect.Effect<void>;
+  applySessionFact(
+    fact: SessionFact,
+    cursor: number,
+  ): Effect.Effect<void, import("../effect/host-errors").HostError>;
 };
 
 /** Sends requests to the other end of a runner link. */

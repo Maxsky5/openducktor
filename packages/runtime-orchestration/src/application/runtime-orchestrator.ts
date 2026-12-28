@@ -12,7 +12,7 @@ import {
   type RuntimeSettingsApplication,
 } from "@openducktor/contracts";
 import type { Duration } from "effect";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import {
   type RuntimeLifecycleBusyError,
   RuntimeSettingsError,
@@ -72,6 +72,8 @@ type RuntimeSettingsChangeSession<E> = {
 export type RuntimeOrchestrator<E> = {
   /** Starts every enabled profile in the background. Never waits for a runtime to become ready. */
   initialize(): Effect.Effect<void>;
+  /** Waits until each start of `initialize` ended. A failed start stays in the runtime status. */
+  awaitStartup(): Effect.Effect<void>;
   status(profileId: RuntimeProfileId): Effect.Effect<HostRuntimeStatus | null>;
   /** Statuses of the default profiles (legacy projection). */
   statuses(): Effect.Effect<HostRuntimeStatus[]>;
@@ -309,7 +311,9 @@ export const createRuntimeOrchestrator = <E>({
       });
     });
 
+  const startup: Fiber.Fiber<void>[] = [];
   return {
+    awaitStartup: () => Effect.suspend(() => Effect.asVoid(Fiber.awaitAll(startup))),
     initialize: () =>
       Effect.gen(function* () {
         const saved = yield* Effect.result(settings.readRuntimeProfiles());
@@ -325,7 +329,7 @@ export const createRuntimeOrchestrator = <E>({
             yield* registry.configure(profile);
             continue;
           }
-          yield* Effect.forkDetach(startProfile(profile));
+          startup.push(yield* Effect.forkDetach(Effect.asVoid(startProfile(profile))));
         }
       }),
     status: (profileId) => registry.status(profileId),

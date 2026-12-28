@@ -44,6 +44,7 @@ export const RUNTIME_HOST_OPERATIONS = {
   "runtimeHost.previewSettingsChange": {
     input: z.strictObject({ change: runtimeProfileChangeSchema }),
     result: runtimeLifecycleImpactSchema.nullable(),
+    access: "read",
   },
   /**
    * Reserves the profiles of a change while the call runs, and sends `reserved` with the ID of the
@@ -63,6 +64,7 @@ export const RUNTIME_HOST_OPERATIONS = {
       z.strictObject({ type: z.literal("accepted") }),
       z.strictObject({ type: z.literal("impact_changed"), impact: runtimeLifecycleImpactSchema }),
     ]),
+    access: "read",
   },
   /** Applies an accepted change after the settings write, while the reservation still holds. */
   "runtimeHost.applySettingsChange": {

@@ -92,6 +92,7 @@ const createFakeGitPort = ({
 }: FakeGitPortInput = {}): MachineGitPort =>
   ({
     isBranchIncluded: () => Effect.die(new Error("unexpected branch inclusion")),
+    clone: () => Effect.die(new Error("unexpected clone")),
     isMergeIncluded: () => Effect.die(new Error("unexpected merge inclusion")),
     renameCheckedOutBranch: () => Effect.die(new Error("unexpected branch rename")),
     restoreDeletedBranch: () => Effect.die(new Error("unexpected branch restore")),
@@ -652,7 +653,7 @@ const createConfig = (): GlobalConfig =>
     version: 4,
     workspaces: {
       repo: repoConfigFixture({
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/canonical/repo" },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/canonical/repo" } }],
         worktreeCopyPaths: [".env"],
       }),
     },
@@ -1269,7 +1270,7 @@ describe("createGitService", () => {
       workspaceSettings: {
         getLocalRepoConfig: (workspace) =>
           workspace === "known"
-            ? Effect.succeed(repoConfigFixture({ workspaceId: "known", checkout: null }))
+            ? Effect.succeed(repoConfigFixture({ workspaceId: "known", checkouts: [] }))
             : Effect.fail(
                 new HostValidationError({
                   field: "workspaceId",
@@ -1283,7 +1284,7 @@ describe("createGitService", () => {
 
     expect((await failure("unknown")).message).toBe("Workspace is not configured: unknown");
     expect((await failure("known")).message).toBe(
-      "Workspace known has no checkout on its runner. Retry the workspace removal, or add the workspace again.",
+      "Workspace known has no checkout on the selected runner. Attach its checkout in Settings before continuing.",
     );
   });
   test("returns file diffs from an authorized worktree", async () => {
@@ -1396,8 +1397,10 @@ describe("createGitWorktreeCreationService", () => {
       calls,
     });
     const checkouts = createWorkspaceCheckoutsTestDouble(
-      Object.values(config.workspaces).flatMap(({ workspaceId, checkout }) =>
-        checkout ? [{ workspaceId, repoPath: checkout.repoPath, worktreeBasePath: null }] : [],
+      Object.values(config.workspaces).flatMap(({ workspaceId, checkouts }) =>
+        checkouts.flatMap(({ checkout }) =>
+          checkout ? [{ workspaceId, repoPath: checkout.repoPath, worktreeBasePath: null }] : [],
+        ),
       ),
     );
     return createGitWorktreeCreationService({

@@ -1,3 +1,5 @@
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { RunnerLabel } from "@/features/runners/runner-field";
 import { useRouter } from "expo-router";
 import { workspaceSessionRoute } from "@/navigation/routes";
 import { Touchable } from "@/ui/touchable";
@@ -42,6 +44,7 @@ export const ArchivedChatRow = memo(function ArchivedChatRow({
   failure: Error | null;
   onRestore: (record: WorkspaceSession) => void;
 }): ReactElement {
+  const owner = useRunnerSelection(undefined, record);
   const title = workspaceSessionTitle(record);
   const router = useRouter();
   const route = workspaceSessionRoute(workspaceId, record);
@@ -63,6 +66,7 @@ export const ArchivedChatRow = memo(function ArchivedChatRow({
           <Text numberOfLines={2} style={styles.title}>
             {title}
           </Text>
+          <RunnerLabel runnerId={record.runnerId} />
           <View style={styles.detail}>
             <RuntimeIcon runtimeKind={record.runtimeKind} size={13} />
             <Text numberOfLines={1} ellipsizeMode="middle" style={styles.detailText}>
@@ -80,7 +84,7 @@ export const ArchivedChatRow = memo(function ArchivedChatRow({
           variant="outline"
           command
           loading={restoring}
-          disabled={busy}
+          disabled={busy || !owner.ready}
           accessibilityLabel={`Restore ${title}`}
           onPress={restore}
         />

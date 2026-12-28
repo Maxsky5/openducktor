@@ -52,20 +52,20 @@ export type TaskStoreListTasksInput = {
   /** Read these tasks for a committed change event. */
   taskIds?: readonly string[];
 };
-type PullRequestSyncCandidate = {
+type PullRequestSyncCandidate = Pick<TaskRecord, "runnerId" | "pendingRunnerId"> & {
   id: string;
   pullRequest: PullRequest;
   status: string;
   /** Null follows the global setting. */
   removeWorktreeOnClose: boolean | null;
 };
-type PullRequestLinkCandidate = {
+type PullRequestLinkCandidate = Pick<TaskRecord, "runnerId" | "pendingRunnerId"> & {
   id: string;
   targetBranch: GitTargetBranch | null;
 };
 export type TaskMergeCandidate = Pick<
   TaskRecord,
-  "id" | "status" | "targetBranch" | "targetBranchError"
+  "id" | "status" | "targetBranch" | "targetBranchError" | "runnerId" | "pendingRunnerId"
 >;
 export type TaskReference = Pick<TaskCard, "id" | "title">;
 /**
@@ -112,7 +112,10 @@ export type TaskReader = {
     taskId: string;
   }): Effect.Effect<Pick<TaskMetadataPayload, "directMerge" | "pullRequest">, TaskStoreError>;
   /** Read every task ID in listTasks order, including all closed tasks. */
-  listTaskIds(input: { workspaceId: string }): Effect.Effect<string[], TaskStoreError>;
+  listTaskIds(input: {
+    workspaceId: string;
+    runnerId?: string;
+  }): Effect.Effect<string[], TaskStoreError>;
   listTasks(input: TaskStoreListTasksInput): Effect.Effect<TaskRecord[], TaskStoreError>;
 };
 export type DecideTaskTransition<E> = (
@@ -262,18 +265,15 @@ type PullRequestRepository = {
     pullRequest: PullRequest | null;
   }): Effect.Effect<boolean, TaskStoreError>;
 };
+export type TaskPlacement = { workspaceId: string; taskId: string; runnerId: string };
 type DirectMergeRepository = {
   /** Read the IDs of the tasks that have a recorded direct merge, without loading metadata. */
   listDirectMergeTaskIds(input: { workspaceId: string }): Effect.Effect<string[], TaskStoreError>;
-  /**
-   * Sets the runner of a task that has none yet: the runner of its first session or worktree. A
-   * task with a runner keeps it. Returns the runner of the task after the call.
-   */
-  assignTaskRunner(input: {
-    workspaceId: string;
-    taskId: string;
-    runnerId: string;
-  }): Effect.Effect<string, TaskStoreError>;
+  reserveTaskRunner(input: TaskPlacement): Effect.Effect<"owned" | "reserved", TaskStoreError>;
+  settleTaskRunner(
+    input: TaskPlacement,
+    outcome: "prepared" | "absent",
+  ): Effect.Effect<boolean, TaskStoreError>;
   setDirectMerge(input: {
     workspaceId: string;
     taskId: string;
@@ -298,9 +298,11 @@ export type TaskWorktreeDirectories = {
 export type TaskOwnershipReader = {
   /** Reads every task, open or closed, with administrative access for workspace removal. */
   listTaskDirectoriesForWorktreeOwnership(input: {
+    runnerId?: string | undefined;
     workspaces: readonly { workspaceId: string }[];
   }): Effect.Effect<(TaskWorktreeDirectories & { workspaceId: string })[], TaskStoreError>;
   listOpenTasksForWorktreeOwnership(input: {
+    runnerId?: string | undefined;
     workspaces: readonly { workspaceId: string }[];
   }): Effect.Effect<(TaskWorktreeDirectories & { workspaceId: string })[], TaskStoreError>;
 };

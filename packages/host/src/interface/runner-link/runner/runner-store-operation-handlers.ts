@@ -1,3 +1,6 @@
+import { Effect } from "effect";
+import { verifyCheckoutGrant } from "../../../application/workspaces/checkout-review";
+import type { RepositoryFilesPort } from "../../../ports/repository-files-port";
 import type {
   BRANCH_CLAIM_OPERATIONS,
   CHECKOUT_OPERATIONS,
@@ -25,14 +28,23 @@ export type NodeRunnerStorePorts = {
  */
 export const createRunnerStoreOperationHandlers = (
   { checkouts, taskBranchClaims: branchClaims }: Omit<NodeRunnerStorePorts, "runnerSettings">,
-  gitPort: Pick<MachineGitPort, "listBranches">,
+  gitPort: Pick<MachineGitPort, "listBranches" | "clone">,
+  files: RepositoryFilesPort,
+  inspectPlacement: import("../../../application/runner-steps/git/worktree-start").MachineWorktreeStart["inspectPlacement"],
 ): OperationHandlers<typeof CHECKOUT_OPERATIONS & typeof BRANCH_CLAIM_OPERATIONS> => ({
+  "placement.inspect": (input) => inspectPlacement(input),
+  "checkouts.clone": ({ url, destination }) =>
+    Effect.map(gitPort.clone(url, destination), (repoPath) => ({ repoPath })),
   "checkouts.read": ({ workspaceId }) => checkouts.read(workspaceId),
   "checkouts.findByRepoPath": ({ repoPath }) => checkouts.findByRepoPath(repoPath),
   "checkouts.create": ({ checkout }) => checkouts.create(checkout),
   "checkouts.forget": ({ workspaceId }) => checkouts.forget(workspaceId),
   "checkouts.readTrust": ({ workspaceId }) => checkouts.readTrust(workspaceId),
-  "checkouts.updateTrust": ({ workspaceId, change }) => checkouts.updateTrust(workspaceId, change),
+  "checkouts.updateTrust": ({ workspaceId, change, expectedRepoPath }) =>
+    Effect.gen(function* () {
+      if (change.kind === "trust") yield* verifyCheckoutGrant(files, expectedRepoPath, change);
+      yield* checkouts.updateTrust(workspaceId, change, expectedRepoPath);
+    }),
   "checkouts.readPendingRemovalWorktree": ({ workspaceId }) =>
     checkouts.readPendingRemovalWorktree(workspaceId),
   "checkouts.setPendingRemovalWorktree": ({ workspaceId, worktreePath }) =>

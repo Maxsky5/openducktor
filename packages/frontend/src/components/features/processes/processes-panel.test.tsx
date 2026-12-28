@@ -19,18 +19,18 @@ import { ProcessesFloatingWindow, ProcessesRailButton } from "./processes-surfac
 import { TaskServerPortsMenu } from "./task-server-links";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const workspace = createWorkspaceRecordFixture({
   workspaceId: "repo",
   workspaceName: "Repo",
-  checkout: testWorkspaceRecordCheckout("/repo"),
+  checkouts: testWorkspaceRecordCheckouts("/repo"),
 });
 const otherWorkspace = createWorkspaceRecordFixture({
   workspaceId: "other",
   workspaceName: "Other",
-  checkout: testWorkspaceRecordCheckout("/other"),
+  checkouts: testWorkspaceRecordCheckouts("/other"),
 });
 
 const processes = (): WorkspaceProcessList => ({

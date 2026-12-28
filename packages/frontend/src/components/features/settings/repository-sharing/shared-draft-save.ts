@@ -8,8 +8,9 @@ import {
   type SharedRepoSettingsFile,
   type SharedRepoSettingsSaveInput,
   type SharedSettingsFileState,
-  type WorkspaceRef,
+  type RunnerWorkspaceRef,
 } from "@openducktor/contracts";
+import { isOutcomeUnknown } from "@openducktor/frontend-core/lib/command-outcome";
 import { dropBlankLines } from "@/state/read-models/settings-read-model";
 import { EMPTY_SHARED_SETTINGS } from "./repository-sharing-model";
 import { rebaseSharedDraft } from "./shared-draft-merge";
@@ -17,7 +18,7 @@ import { sharedFieldLabel } from "./shared-setting-text";
 
 /** The edits of the shared settings file of one checkout, and the file that they started from. */
 export type SharedDraft = {
-  readonly scope: WorkspaceRef;
+  readonly scope: RunnerWorkspaceRef;
   readonly baseRevision: string;
   readonly baseText: string;
   readonly file: SharedRepoSettingsFile;
@@ -26,7 +27,7 @@ export type SharedDraft = {
 /** The host writes that a save uses. */
 export type SharedDraftWrites = {
   readonly save: (input: SharedRepoSettingsSaveInput) => Promise<SharedFileSaveResult>;
-  readonly readReview: (scope: WorkspaceRef) => Promise<RepoSharedSettingsReview>;
+  readonly readReview: (scope: RunnerWorkspaceRef) => Promise<RepoSharedSettingsReview>;
 };
 
 export const isDraftChanged = (draft: SharedDraft): boolean =>
@@ -81,12 +82,19 @@ export const saveSharedDraft = async (
   draft: SharedDraft,
 ): Promise<void> => {
   const text = formatSharedSettingsFile(savedFileOf(draft.file));
-  const { scope } = draft;
+  const { workspaceId, runnerId } = draft.scope;
+  const scope = { workspaceId };
   try {
-    await writes.save({ scope, expectedRevision: draft.baseRevision, file: valuesOf(text) });
+    await writes.save({
+      scope,
+      runnerId,
+      expectedRevision: draft.baseRevision,
+      file: valuesOf(text),
+    });
     return;
   } catch (error: unknown) {
-    const latest = (await writes.readReview(scope)).settings;
+    if (isOutcomeUnknown(error)) throw error;
+    const latest = (await writes.readReview(draft.scope)).settings;
     // The file did not change, so the save failed for another cause.
     if (revisionOf(latest) === draft.baseRevision) throw error;
     if (latest.state === "unreadable")
@@ -95,6 +103,7 @@ export const saveSharedDraft = async (
     if (rebase.kind === "conflict") throw conflictError(rebase.fields);
     await writes.save({
       scope,
+      runnerId,
       expectedRevision: latest.revision,
       file: valuesOf(rebase.text),
     });
@@ -103,7 +112,7 @@ export const saveSharedDraft = async (
 
 /** A draft of the file of a review: the file values, or an empty file when the checkout has none. */
 export const newSharedDraft = (
-  scope: WorkspaceRef,
+  scope: RunnerWorkspaceRef,
   settings: SharedSettingsFileState,
 ): SharedDraft | null => {
   if (settings.state === "valid") {

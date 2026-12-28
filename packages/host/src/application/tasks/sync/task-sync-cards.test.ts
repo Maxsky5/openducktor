@@ -65,7 +65,10 @@ describe("committed task cards", () => {
         taskService: base,
         mergeDetection: noMergeDetection,
         taskEventStream: stream,
-        settingsConfig: { readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()) },
+        settingsConfig: {
+          readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()),
+          readWorkspaceCatalogSnapshot: () => Effect.die("Unexpected task sync loop"),
+        },
         workspaceSettingsService: {
           getWorkspaceCatalog: () =>
             Effect.succeed({
@@ -74,7 +77,6 @@ describe("committed task cards", () => {
               closedWorkspaces: [],
               incompleteRemovals: [],
             }),
-          listWorkspaces: () => Effect.succeed([]),
         },
         publicationReporter: { report: () => Effect.void },
         onBackgroundFailure: () => Effect.void,
@@ -190,7 +192,10 @@ describe("committed task cards", () => {
         openPullRequestPass: () => Effect.die("Unexpected pull request sync"),
         syncSessionPullRequests: () => Effect.void,
         taskService: { ...base, listTasks: readCards },
-        settingsConfig: { readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()) },
+        settingsConfig: {
+          readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()),
+          readWorkspaceCatalogSnapshot: () => Effect.die("Unexpected task sync loop"),
+        },
         workspaceSettingsService: {
           getWorkspaceCatalog: () =>
             Effect.succeed({
@@ -199,7 +204,6 @@ describe("committed task cards", () => {
               closedWorkspaces: [],
               incompleteRemovals: [],
             }),
-          listWorkspaces: () => Effect.succeed([]),
         },
         mergeDetection: noMergeDetection,
         taskEventStream: {

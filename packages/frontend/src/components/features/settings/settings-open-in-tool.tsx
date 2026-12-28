@@ -1,3 +1,5 @@
+import { useRunners } from "@openducktor/frontend-core/queries/runners";
+import { useShellPlatform } from "@/lib/shell-platform";
 import { type SystemSettings, systemOpenInToolIdSchema } from "@openducktor/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactElement, useId } from "react";
@@ -19,12 +21,23 @@ type SettingsOpenInToolProps = {
   onUpdateSystem: (updater: (current: SystemSettings) => SystemSettings) => void;
 };
 
-export function SettingsOpenInTool({
+export function SettingsOpenInTool(props: SettingsOpenInToolProps): ReactElement | null {
+  const { remoteConnection } = useShellPlatform();
+  const runners = useRunners();
+  const local = runners.data?.runners.find(
+    (row) => row.kind === "embedded" && row.status === "online",
+  );
+  if (remoteConnection || (!runners.isPending && !local)) return null;
+  return <LocalToolPreference {...props} runnerId={local?.runnerId ?? null} />;
+}
+
+function LocalToolPreference({
   system,
   disabled,
   onUpdateSystem,
-}: SettingsOpenInToolProps): ReactElement {
-  const toolsQuery = useQuery(openInToolsQueryOptions());
+  runnerId,
+}: SettingsOpenInToolProps & { runnerId: string | null }) {
+  const toolsQuery = useQuery(openInToolsQueryOptions(runnerId));
   const labelId = useId();
   const descriptionId = useId();
   const preferredToolId = system.preferredOpenInToolId;

@@ -73,6 +73,8 @@ export type SessionStartModalModel = {
   onContinueInBackground: () => void;
   onEditChoices: () => void;
   open: boolean;
+  runnerChoice?: import("../../queries/runners").RunnerChoice;
+  checkoutError?: string | null;
   /** The checkout of the workspace on the runner that runs the session. */
   workspace?: WorkspaceCheckoutRef | null | undefined;
   requestId?: string | undefined;
@@ -162,6 +164,23 @@ const selectedRuntimeCatalog = (model: SessionStartModalModel) => {
   );
 };
 
+export function runnerRuntimeNotice(model: SessionStartModalModel): string | null {
+  const runner = model.runnerChoice?.runner;
+  if (
+    !runner ||
+    !model.runnerChoice?.ready ||
+    model.selectedStartMode === "reuse" ||
+    model.modelPickerRuntimes.length ||
+    model.isSelectionCatalogLoading ||
+    model.selectionCatalogError ||
+    !model.hasRuntimeSettingsSnapshot ||
+    model.isRuntimeDefinitionsLoading ||
+    model.runtimeDefinitionsError
+  )
+    return null;
+  return `No runtime is available on ${runner.displayName}. Enable a runtime profile on this runner in Settings.`;
+}
+
 /** The first cause that blocks Start, in the order that the user can fix the causes. */
 const sessionStartBlockedReason = (
   model: SessionStartModalModel,
@@ -170,6 +189,8 @@ const sessionStartBlockedReason = (
   speedBlockedReason: string | null,
 ): string | null => {
   if (model.isStarting) return null;
+  if (model.runnerChoice?.reason) return model.runnerChoice.reason;
+  if (model.checkoutError) return model.checkoutError;
   const reuse = model.selectedStartMode === "reuse";
   const needsSource = reuse || model.selectedStartMode === "fork";
   if (model.isRuntimeDefinitionsLoading) return "Loading the runtimes…";
@@ -188,6 +209,8 @@ const sessionStartBlockedReason = (
   if (model.showTargetBranchSelector && !model.selectedTargetBranch) {
     return "Choose a target branch to start.";
   }
+  const notice = runnerRuntimeNotice(model);
+  if (notice) return notice;
   if (!reuse && (!model.selectedRuntimeKind || !model.selectedModelSelection)) {
     return "Choose a model to start.";
   }

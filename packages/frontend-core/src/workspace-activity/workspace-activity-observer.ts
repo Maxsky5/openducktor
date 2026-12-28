@@ -1,11 +1,15 @@
 import type {
   AgentSessionLiveEnvelope,
   RunnerId,
+  RunnerSummary,
   RunnerWorkspaceRef,
   WorkspaceRecord,
 } from "@openducktor/contracts";
 import { errorMessage } from "../lib/errors";
-import { requireWorkspaceCheckoutRef } from "../workspaces/workspace-runner";
+import {
+  workspaceCheckoutMissingMessage,
+  onlineWorkspaceRunners,
+} from "../workspaces/workspace-runner";
 import {
   applyWorkspaceActivityEnvelope,
   emptyWorkspaceActivityProjection,
@@ -24,7 +28,7 @@ import {
 
 type WorkspaceActivityWorkspace = Pick<
   WorkspaceRecord,
-  "workspaceId" | "workspaceName" | "checkout"
+  "workspaceId" | "workspaceName" | "checkouts"
 >;
 
 /**
@@ -51,7 +55,10 @@ export type WorkspaceActivityArchivedSessionsPort = {
 };
 
 export type WorkspaceActivityObserver = {
-  syncWorkspaces(workspaces: readonly WorkspaceActivityWorkspace[]): void;
+  syncWorkspaces(
+    workspaces: readonly WorkspaceActivityWorkspace[],
+    runners: readonly RunnerSummary[],
+  ): void;
   /** Report the health of the shared workspace session record stream. */
   setSessionRecordsError(message: string | null): void;
   subscribe(listener: () => void): () => void;
@@ -70,12 +77,25 @@ export type WorkspaceSessionLiveSnapshot = {
   sessionRecordsError: string | null;
 };
 
-type Observation = {
-  /** The runner of the observed checkout. A new runner starts a new observation. */
-  runnerId: RunnerId | null;
-  cancelled: boolean;
-  stop: (() => void) | null;
+type Source = {
+  instanceId: string | null;
   projection: WorkspaceActivityProjection;
+  stop?: () => void;
+};
+type Observation = {
+  sources: Map<RunnerId, Source>;
+  projection: WorkspaceActivityProjection;
+};
+
+const combined = (sources: Map<string, Source>): WorkspaceActivityProjection => {
+  const active = Array.from(sources.values(), (entry) => entry.projection);
+  if (active.length === 1) return active[0]!;
+  return {
+    sessions: new Map(active.flatMap((row) => [...row.sessions])),
+    faults: new Map(active.flatMap((row) => [...row.faults])),
+    hasSnapshot: active.every((row) => row.hasSnapshot),
+    unavailableReason: active.find((row) => row.unavailableReason)?.unavailableReason ?? null,
+  };
 };
 
 /**
@@ -151,60 +171,77 @@ export const createWorkspaceActivityObserver = ({
     if (!observation) {
       return;
     }
-    observation.cancelled = true;
-    observation.stop?.();
     observations.delete(workspaceId);
+    for (const source of observation.sources.values()) source.stop?.();
     cache.delete(workspaceId);
   };
 
-  const startObservation = (workspace: WorkspaceActivityWorkspace): void => {
-    const observation: Observation = {
-      runnerId: workspace.checkout?.runnerId ?? null,
-      cancelled: false,
-      stop: null,
-      projection: emptyWorkspaceActivityProjection(),
+  const startObservation = (workspaceId: string): Observation => {
+    const row: Observation = { sources: new Map(), projection: emptyWorkspaceActivityProjection() };
+    observations.set(workspaceId, row);
+    const settled = () => {
+      if (observations.get(workspaceId) === row) emit();
     };
-    observations.set(workspace.workspaceId, observation);
+    void archivedSessions.load(workspaceId).then(settled, settled);
+    return row;
+  };
 
-    // The load outcome is read back from the port, which reports both the
-    // archived keys and a failed read, so neither is kept here.
-    const settleArchived = (): void => {
-      if (!observation.cancelled) {
-        emit();
-      }
-    };
-    void archivedSessions.load(workspace.workspaceId).then(settleArchived, settleArchived);
-
-    const receive = (envelope: AgentSessionLiveEnvelope): void => {
-      if (observation.cancelled) {
-        return;
-      }
-      const projection = applyWorkspaceActivityEnvelope(observation.projection, envelope);
-      if (projection === observation.projection) {
-        return;
-      }
-      observation.projection = projection;
-      emit();
-    };
-    try {
-      const { runnerId, workspaceId } = requireWorkspaceCheckoutRef(workspace);
-      observation.stop = observe({ runnerId, workspaceId }, receive);
-    } catch (cause) {
-      if (observation.cancelled) {
-        return;
-      }
-      observation.projection = {
-        ...observation.projection,
-        unavailableReason: errorMessage(cause),
-      };
-      emit();
+  const syncSources = (
+    workspace: WorkspaceActivityWorkspace,
+    row: Observation,
+    runners: readonly RunnerSummary[],
+  ): boolean => {
+    const { workspaceId } = workspace;
+    let changed = false;
+    const online = onlineWorkspaceRunners(workspace, runners);
+    for (const [id, source] of row.sources) {
+      if (
+        online.some(
+          ({ runnerId, instanceId }) => id === runnerId && source.instanceId === instanceId,
+        )
+      )
+        continue;
+      row.sources.delete(id);
+      source.stop?.();
+      changed = true;
     }
+    for (const { runnerId, instanceId } of online) {
+      if (row.sources.has(runnerId)) continue;
+      changed = true;
+      const source: Source = { instanceId, projection: emptyWorkspaceActivityProjection() };
+      row.sources.set(runnerId, source);
+      try {
+        source.stop = observe({ runnerId, workspaceId }, (envelope) => {
+          if (observations.get(workspaceId) !== row || row.sources.get(runnerId) !== source) return;
+          const next = applyWorkspaceActivityEnvelope(source.projection, envelope);
+          if (next === source.projection) return;
+          source.projection = next;
+          row.projection = combined(row.sources);
+          emit();
+        });
+      } catch (cause) {
+        source.projection = { ...source.projection, unavailableReason: errorMessage(cause) };
+      }
+    }
+    if (!online.length) {
+      const reason = workspace.checkouts.length
+        ? "Runner offline. Reconnect a workspace runner."
+        : workspaceCheckoutMissingMessage(workspace.workspaceName);
+      if (row.projection.unavailableReason === reason) return changed;
+      row.projection = { ...emptyWorkspaceActivityProjection(), unavailableReason: reason };
+      return true;
+    }
+    if (changed) row.projection = combined(row.sources);
+    return changed;
   };
 
   return {
     // Reusable after dispose. React StrictMode mounts, tears down, then mounts
     // the same observer again, so a disposed observer must observe again.
-    syncWorkspaces(workspaces: readonly WorkspaceActivityWorkspace[]): void {
+    syncWorkspaces(
+      workspaces: readonly WorkspaceActivityWorkspace[],
+      runners: readonly RunnerSummary[],
+    ): void {
       stopArchivedSubscription ??= archivedSessions.subscribe(emit);
       const nextWorkspaceIds = new Set(workspaces.map((workspace) => workspace.workspaceId));
       let changed = false;
@@ -215,15 +252,9 @@ export const createWorkspaceActivityObserver = ({
         }
       }
       for (const workspace of workspaces) {
-        const current = observations.get(workspace.workspaceId);
-        if (current && current.runnerId === (workspace.checkout?.runnerId ?? null)) {
-          continue;
-        }
-        if (current) {
-          stopObservation(workspace.workspaceId);
-        }
-        startObservation(workspace);
-        changed = true;
+        const current =
+          observations.get(workspace.workspaceId) ?? startObservation(workspace.workspaceId);
+        if (syncSources(workspace, current, runners)) changed = true;
       }
       if (changed) {
         emit();

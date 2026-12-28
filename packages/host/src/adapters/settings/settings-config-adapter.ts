@@ -27,6 +27,8 @@ export const createSettingsConfigAdapter = ({
   sharedSettings,
 }: CreateSettingsConfigAdapterInput): SettingsConfigPort => {
   const serialize = createSerialLane().run;
+  const changePreferences: SharedSettingsDatabase["withPreferenceWrite"] = (change) =>
+    serialize(sharedSettings.withPreferenceWrite(change));
   const readPreferences = () => readHostPreferences(configPath);
   const withRepoPreferences = (read: ReturnType<SharedSettingsDatabase["readRepoConfig"]>) =>
     Effect.gen(function* () {
@@ -38,7 +40,7 @@ export const createSettingsConfigAdapter = ({
         ...preferences.workspaceUi[repo.workspaceId],
       });
     });
-  const applyConfigChange: SettingsConfigPort["applyConfigChange"] = (change, workspaceIds) =>
+  const applyConfigChange: SettingsConfigPort["applyConfigChange"] = (change, workspaceIds, bind) =>
     serialize(
       Effect.gen(function* () {
         const preferences = yield* readPreferences();
@@ -46,6 +48,7 @@ export const createSettingsConfigAdapter = ({
           (current, catalog) =>
             serverConfigSchema.parse(change(composeServerConfig(current, preferences), catalog)),
           workspaceIds,
+          bind,
         );
         const shared = result.changed ? ("saved" as const) : ("unchanged" as const);
         const edit = preferenceEdit(
@@ -58,14 +61,16 @@ export const createSettingsConfigAdapter = ({
         // The transaction can wait for another host. Read the file again so that this change
         // writes only the preferences that it changed and keeps the edits of the other host.
         const persisted = yield* Effect.result(
-          Effect.gen(function* () {
-            const latest = yield* readPreferences();
-            const next = edit(latest);
-            if (jsonValuesEqual(latest, next))
-              return { preferences: "unchanged" as const, saved: latest };
-            yield* writePreferences(configPath, next);
-            return { preferences: "saved" as const, saved: next };
-          }),
+          sharedSettings.withPreferenceWrite(
+            Effect.gen(function* () {
+              const latest = yield* readPreferences();
+              const next = edit(latest);
+              if (jsonValuesEqual(latest, next))
+                return { preferences: "unchanged" as const, saved: latest };
+              yield* writePreferences(configPath, next);
+              return { preferences: "saved" as const, saved: next };
+            }),
+          ),
         );
         if (persisted._tag === "Failure") {
           if (!result.changed) return yield* Effect.fail(persisted.failure);
@@ -130,7 +135,7 @@ export const createSettingsConfigAdapter = ({
         ),
       ),
     updatePreferences: (change) =>
-      serialize(
+      changePreferences(
         Effect.gen(function* () {
           const current = yield* readPreferences();
           const next = yield* Effect.try({
@@ -144,7 +149,7 @@ export const createSettingsConfigAdapter = ({
         }),
       ),
     updateWorkspacePreferences: (workspaceId, change) =>
-      serialize(
+      changePreferences(
         Effect.gen(function* () {
           const shared = yield* sharedSettings.readRepoConfig(workspaceId);
           if (shared === null)

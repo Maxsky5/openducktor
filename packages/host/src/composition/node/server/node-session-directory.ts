@@ -1,5 +1,7 @@
+import { observeOnlineRunner } from "../../../application/runners/observe-online-runner";
+import { workspaceNotConfigured } from "../../../application/workspaces/shared-repo-settings-reads";
+import { onlineCheckoutIds, withRunner } from "../../../ports/runner-registry-port";
 import { randomUUID } from "node:crypto";
-import { isAbsolute, sep } from "node:path";
 import type {
   AgentMessageQueueSnapshot,
   AgentMessageSubmitInput,
@@ -15,13 +17,11 @@ import {
   createSessionDirectory,
   type SessionDirectoryError,
 } from "../../../application/session-directory/session-directory-service";
-import type { WorkingDirectoryEntry } from "../../../application/session-directory/session-message-parts";
 import { createSessionTools } from "../../../application/session-directory/session-tools";
-import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-service";
+import { openWorkspacesFromSnapshot } from "../../../application/workspaces/workspace-catalog-model";
 import type { HostError } from "../../../effect/host-errors";
 import type { HostEventBusPort } from "../../../events/host-event-bus";
 import { createSessionDirectoryCommandHandlers } from "../../../interface/commands/session-directory-command-handlers";
-import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import type { WorkspaceWorkflowPort } from "../../../ports/task-workflow-port";
 import type { WorkspaceSessionStorePort } from "../../../ports/workspace-session-store-port";
@@ -31,14 +31,13 @@ type TaskSessions = ReturnType<typeof createNodeTaskSessionServices>;
 
 type ServerServices = {
   /** The runner of the sessions, which has their live state and their files. */
-  readonly runnerId: string;
+  readonly registry: import("../../../ports/runner-registry-port").RunnerRegistryPort;
   readonly eventBus: HostEventBusPort | undefined;
-  readonly workspaceSettingsService: Pick<
-    WorkspaceSettingsService,
-    "getLocalRepoConfig" | "listWorkspaces"
-  >;
   readonly workspaceWorkflows: Pick<WorkspaceWorkflowPort, "catalog">;
-  readonly settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
+  readonly settingsConfig: Pick<
+    SettingsConfigPort,
+    "readGlobalConfig" | "readRepoConfig" | "readWorkspaceCatalogSnapshot"
+  >;
   readonly readWorkflowRolePolicy: (
     scope: WorkflowRolePolicyScope,
   ) => Effect.Effect<WorkflowRolePolicy, HostError>;
@@ -50,8 +49,10 @@ type ServerServices = {
   };
   /** The files of the runner. */
   readonly filesystem: Pick<
-    FilesystemPort,
-    "canonicalize" | "exists" | "stat" | "join" | "relative"
+    ReturnType<
+      typeof import("../../../adapters/runner-link/server-side/remote-file-ports").createRemoteFilesystemPort
+    >,
+    "findEntry"
   >;
   readonly taskSessions: Pick<
     TaskSessions,
@@ -72,24 +73,42 @@ type ServerServices = {
  * the live session channel of the event bus.
  */
 export const createNodeSessionDirectory = (services: ServerServices) => {
-  const { runnerId, taskSessions, live, filesystem } = services;
+  const { registry, taskSessions, live, filesystem } = services;
   const { taskService, agentRuntimeQueries, agentSessionCommandService } = taskSessions;
-  const liveSnapshots = (workspaceId: string) => live.list({ runnerId, workspaceId });
+  const liveSnapshots = (workspaceId: string) =>
+    onlineCheckoutIds(registry, workspaceId).pipe(
+      Effect.flatMap((ids) =>
+        Effect.forEach(
+          ids,
+          (runnerId) => {
+            const scope = { runnerId, workspaceId };
+            return observeOnlineRunner(registry, scope, live.list(scope));
+          },
+          { concurrency: "unbounded" },
+        ),
+      ),
+      Effect.map((lists) => lists.flatMap((list) => list ?? [])),
+    );
   const directory = createSessionDirectory({
     workspaceScope: (workspaceId) =>
-      services.workspaceSettingsService
-        .getLocalRepoConfig(workspaceId)
+      services.settingsConfig
+        .readRepoConfig(workspaceId)
         .pipe(
-          Effect.map(({ workspaceId: id, workspaceName }) => ({ workspaceId: id, workspaceName })),
-        ),
-    workspaceScopes: () =>
-      services.workspaceSettingsService
-        .listWorkspaces()
-        .pipe(
-          Effect.map((workspaces) =>
-            workspaces.map(({ workspaceId, workspaceName }) => ({ workspaceId, workspaceName })),
+          Effect.flatMap((saved) =>
+            saved
+              ? Effect.succeed({ workspaceId, workspaceName: saved.workspaceName })
+              : Effect.fail(workspaceNotConfigured(workspaceId)),
           ),
         ),
+    workspaceScopes: () =>
+      services.settingsConfig.readWorkspaceCatalogSnapshot().pipe(
+        Effect.map((snapshot) =>
+          openWorkspacesFromSnapshot(snapshot).map(({ workspaceId, workspaceName }) => ({
+            workspaceId,
+            workspaceName,
+          })),
+        ),
+      ),
     listTaskReferences: (scope) => taskService.listTaskReferences(scope),
     listTaskSessions: (scope) =>
       taskService.agentSessionsListForTasks({ ...scope, rootsOnly: true }),
@@ -103,22 +122,6 @@ export const createNodeSessionDirectory = (services: ServerServices) => {
     liveSnapshots,
   });
   const historyInput = createRuntimeHistoryInput(services);
-  // A path names an entry of the working directory: a path that leaves it, also through a link,
-  // names nothing.
-  const findEntry = (workingDirectory: string, path: string) =>
-    Effect.gen(function* () {
-      const root = yield* filesystem.canonicalize(workingDirectory);
-      const candidate = isAbsolute(path) ? path : filesystem.join(root, path);
-      if (!(yield* filesystem.exists(candidate))) return null;
-      const entryPath = filesystem.relative(root, yield* filesystem.canonicalize(candidate));
-      if (entryPath === "" || entryPath.startsWith("..") || isAbsolute(entryPath)) return null;
-      const stats = yield* filesystem.stat(candidate);
-      const entry: WorkingDirectoryEntry = {
-        path: entryPath.split(sep).join("/"),
-        directory: stats.isDirectory,
-      };
-      return entry;
-    });
   const sessionTools = createSessionTools({
     loadCatalog: ({ runnerId, workspaceId, runtimeKind, runtimeProfileId, workingDirectory }) =>
       agentRuntimeQueries.loadRuntimeCatalog({
@@ -128,13 +131,15 @@ export const createNodeSessionDirectory = (services: ServerServices) => {
         workingDirectory,
         ...(runtimeProfileId && { runtimeProfileId }),
       }),
-    findEntry,
+    onTarget: (target, work) =>
+      registry.resolve(target).pipe(Effect.flatMap((connection) => withRunner(connection, work))),
+    findEntry: filesystem.findEntry,
     directory,
     readHistory: (target) =>
       historyInput(target).pipe(Effect.flatMap(agentRuntimeQueries.loadSessionHistory)),
     findTaskStatus: (scope) =>
       taskService.findTask(scope).pipe(Effect.map((task) => task?.status ?? null)),
-    liveSnapshots,
+    liveSnapshots: (target) => live.list(target),
     reattach: ({ address, target }) =>
       address.kind === "task"
         ? agentSessionCommandService
@@ -144,7 +149,7 @@ export const createNodeSessionDirectory = (services: ServerServices) => {
             .startChat({ workspaceId: address.workspaceId, sessionId: address.workspaceSessionId })
             .pipe(Effect.asVoid),
     submit: services.messageDelivery.submit,
-    queues: (workspaceId) => services.messageDelivery.listQueues({ runnerId, workspaceId }),
+    queues: (target) => services.messageDelivery.listQueues(target),
     liveEvents: (listener) =>
       services.eventBus?.subscribe("openducktor://agent-session-live-event", (envelope) => {
         if (envelope.channel === "openducktor://agent-session-live-event")

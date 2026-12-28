@@ -26,6 +26,7 @@ import type { RuntimeProfileValidation } from "./settings-runtime-profiles-model
 
 type RuntimeProfileEditorSlice = RuntimeProfileEnvironmentSlice & {
   readonly supportsRuntimeProfiles: boolean;
+  readonly runnerId?: string | null;
 };
 
 type ProfileEditorProps = {
@@ -163,6 +164,7 @@ export function RuntimeProfileEditor({
             ) : null}
 
             <RuntimeProfileExecutableField
+              runnerId={runtimeProfiles.runnerId}
               baseId={baseId}
               profile={profile}
               definition={definition}
@@ -181,8 +183,10 @@ export function RuntimeProfileEditor({
           </div>
           {supportsRuntimeProfiles ? (
             <RuntimeProfileLoginFolderField
+              runnerId={runtimeProfiles.runnerId}
               baseId={baseId}
               profile={profile}
+              isDefault={isDefault}
               definition={definition}
               disabled={disabled}
               onLoginFolderChange={(loginFolder) =>

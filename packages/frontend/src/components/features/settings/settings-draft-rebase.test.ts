@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { expect, test } from "bun:test";
 import {
   applyCustomAgentRoleEdits,
@@ -73,7 +74,7 @@ test("keeps edits of a removed workspace by ID while refreshing saved fields", (
 
   expect(rebased.workspaces.removed).toMatchObject({
     workspaceId: "removed",
-    checkout: { repoPath: "/repos/shared" },
+    checkouts: [{ checkout: { repoPath: "/repos/shared" } }],
     workspaceName: "",
     branchPrefix: "UNSAVED",
   });
@@ -286,4 +287,29 @@ test("keeps saved custom role order when a clean snapshot refreshes", () => {
   expect(retainSettingsSnapshotUpdateTargets(baseline, structuredClone(baseline), fresh)).toEqual(
     fresh,
   );
+});
+
+test("keeps an edited checkout on its reviewed folder and refreshes other bindings by runner", () => {
+  const baseline = createSettingsSnapshotFixture({
+    workspaces: { repo: createRepoSettingsConfigFixture("repo", "/reviewed") },
+  });
+  const draft = structuredClone(baseline);
+  draft.workspaces.repo!.checkouts[0]!.checkout!.worktreeBasePath = "/new-worktrees";
+  const second = { runnerId: crypto.randomUUID(), checkout: { repoPath: "/second" } };
+  const latest = createSettingsSnapshotFixture({
+    workspaces: { repo: createRepoSettingsConfigFixture("repo", "/moved") },
+  });
+  latest.workspaces.repo!.checkouts.unshift(second);
+  const rebased = rebaseSettingsDraft(baseline, draft, latest);
+  const before = retainSettingsSnapshotUpdateTargets(baseline, draft, latest);
+  expect(rebased.workspaces.repo?.checkouts).toEqual([
+    second,
+    draft.workspaces.repo!.checkouts[0]!,
+  ]);
+  expect(diffSettingsSnapshot(before, rebased).workspaces?.repo?.checkout).toEqual({
+    runnerId: TEST_RUNNER_ID,
+    expectedRepoPath: "/reviewed",
+    worktreeBasePath: { type: "set", value: "/new-worktrees" },
+  });
+  expect(latest.workspaces.repo!.checkouts[1]?.checkout?.repoPath).toBe("/moved");
 });

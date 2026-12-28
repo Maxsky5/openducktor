@@ -102,6 +102,7 @@ export const taskHandoffLinksSql = sql<string>`(
     from ${runtimeHandoffs}
     where ${and(
       eq(runtimeHandoffs.workspaceId, taskSessions.workspaceId),
+      eq(runtimeHandoffs.runnerId, taskSessions.runnerId),
       eq(runtimeHandoffs.taskId, taskSessions.taskId),
       eq(runtimeHandoffs.taskRole, taskSessions.role),
       eq(runtimeHandoffs.firstRuntime, taskSessions.runtimeKind),
@@ -153,6 +154,7 @@ const saveWorkspaceBinding = (
     const scope = and(
       eq(workspaceSessions.workspaceId, chat.workspaceId),
       eq(workspaceSessions.id, chat.sessionId),
+      eq(workspaceSessions.runnerId, link.runnerId),
     );
     const source = yield* tx.execute(
       (db) => db.select().from(workspaceSessions).where(scope),
@@ -223,6 +225,7 @@ const saveTaskBinding = (
             and(
               match,
               eq(taskSessions.role, chat.role),
+              eq(taskSessions.runnerId, link.runnerId),
               eq(taskSessions.runtimeKind, link.from.runtimeKind),
               eq(taskSessions.runtimeProfileId, sourceProfileId),
               eq(taskSessions.externalSessionId, link.from.externalSessionId),
@@ -278,6 +281,7 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
           const { chat, link, acceptedAt, model, contextPrefix } = input;
           const rows = yield* readRows(tx, chatScope(chat));
           const last = rows.at(-1);
+          if (last && last.runnerId !== link.runnerId) return yield* staleSource();
           if (
             last?.targetRuntime === link.to.runtimeKind &&
             last.targetSessionId === link.to.externalSessionId
@@ -343,6 +347,7 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
       ),
     ),
   prefix: (input: {
+    runnerId: string;
     workspaceId: string;
     runtimeKind: HandoffLink["to"]["runtimeKind"];
     externalSessionId: string;
@@ -355,6 +360,7 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
           session,
           and(
             eq(runtimeHandoffs.workspaceId, input.workspaceId),
+            eq(runtimeHandoffs.runnerId, input.runnerId),
             eq(runtimeHandoffs.targetRuntime, input.runtimeKind),
             input.candidate
               ? eq(runtimeHandoffs.contextPrefix, input.candidate)
@@ -370,6 +376,13 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
             session,
             input,
             and(
+              sql`(exists (
+                select 1 from ${workspaceSessions} where ${workspaceSessions.workspaceId}=${sideChats.workspaceId}
+                  and ${workspaceSessions.id}=${sideChats.workspaceSessionId} and ${workspaceSessions.runnerId}=${input.runnerId}
+              ) or exists (
+                select 1 from ${tasks} where ${tasks.workspaceId}=${sideChats.workspaceId}
+                  and ${tasks.id}=${sideChats.taskId} and ${tasks.runnerId}=${input.runnerId}
+              ))`,
               sql`json_extract(${sideChats.copy}, '$.context.member.runtimeKind') = ${input.runtimeKind}`,
               input.candidate
                 ? and(

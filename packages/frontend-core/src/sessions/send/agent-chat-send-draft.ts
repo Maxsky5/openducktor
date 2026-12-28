@@ -1,3 +1,7 @@
+import { loadDraftFile } from "../../drafts/draft-files";
+import { errorMessage } from "../../lib/errors";
+import type { ClientConnection } from "../../connection/client-connection";
+import { runnersListQueryOptions } from "../../queries/runners";
 import type { ReusablePrompt } from "@openducktor/contracts";
 import {
   serializeAgentUserMessagePartsToText,
@@ -30,16 +34,22 @@ export type AgentChatSendDraftInput = {
   modelDescriptor: AgentModelCatalog["models"][number] | null | undefined;
   supportsAttachments: boolean;
   stageAttachment: StageAgentChatSendAttachment;
+  onInvalidAttachment?: (reason: string) => void;
 };
 
 export type AgentChatSendDraftParts = AgentUserMessagePart[] | Promise<AgentUserMessagePart[]>;
 
 /** Stages a picked device file on the host, or keeps the host path that a draft already has. */
 export const createAgentChatSendAttachmentStager =
-  (stage: AttachmentStager): StageAgentChatSendAttachment =>
+  (stage: AttachmentStager, runnerId: string | null): StageAgentChatSendAttachment =>
   async (attachment) => {
     if (attachment.file) {
-      return stage(attachment.file);
+      if (!runnerId) throw new Error("Select an online runner before sending files.");
+      try {
+        return await stage(attachment.file, runnerId);
+      } catch (cause) {
+        throw new Error(`Could not upload "${attachment.name}". ${errorMessage(cause)}`, { cause });
+      }
     }
     if (attachment.path) {
       return attachment.path;
@@ -59,6 +69,7 @@ export const resolveAgentChatSendDraftParts = ({
   modelDescriptor,
   supportsAttachments,
   stageAttachment,
+  onInvalidAttachment,
 }: AgentChatSendDraftInput): AgentChatSendDraftParts | null => {
   if (literal) {
     if (draft.attachments?.length)
@@ -77,10 +88,11 @@ export const resolveAgentChatSendDraftParts = ({
   );
 
   if ((draft.attachments ?? []).length > 0) {
-    if (!supportsAttachments) {
-      return null;
-    }
-    if (draftHasSlashCommandSegment(draft)) {
+    const first = draft.attachments![0]!;
+    if (!supportsAttachments || draftHasSlashCommandSegment(draft)) {
+      onInvalidAttachment?.(
+        `${first.name} cannot be sent with ${supportsAttachments ? "a slash command" : "this runtime"}. Remove the file or change the message.`,
+      );
       return null;
     }
 
@@ -88,7 +100,9 @@ export const resolveAgentChatSendDraftParts = ({
       draft.attachments ?? [],
       modelDescriptor?.attachmentSupport,
     );
-    if (Object.keys(attachmentErrors).length > 0) {
+    const invalid = draft.attachments?.find((item) => attachmentErrors[item.id]);
+    if (invalid) {
+      onInvalidAttachment?.(`${invalid.name}: ${attachmentErrors[invalid.id]}`);
       return null;
     }
   }
@@ -97,8 +111,37 @@ export const resolveAgentChatSendDraftParts = ({
     return null;
   }
 
-  return (
-    reusablePromptMessageParts ??
-    resolveDraftToUserMessageParts(draft, async (attachment) => stageAttachment(attachment))
-  );
+  return reusablePromptMessageParts ?? resolveDraftToUserMessageParts(draft, stageAttachment);
 };
+
+/** Resolve every device reference before starting the first upload. */
+export async function readSubmissionFiles<T extends OutgoingComposerDraft>(
+  connection: ClientConnection,
+  runnerId: string | null,
+  draft: T,
+): Promise<T> {
+  if (!draft.attachments?.length) return draft;
+  const attachments = await Promise.all(
+    draft.attachments.map(async (attachment) => {
+      if (attachment.path) {
+        if (attachment.legacyPath) {
+          const { runners } =
+            await connection.queryClient.ensureQueryData(runnersListQueryOptions());
+          if (
+            !runnerId ||
+            !runners.some((row) => row.kind === "embedded" && row.runnerId === runnerId)
+          ) {
+            throw new Error(
+              `"${attachment.name}" belongs to the original runner. Choose that runner or add the file again.`,
+            );
+          }
+        }
+        return attachment;
+      }
+      const file = await loadDraftFile(attachment);
+      const { source: _source, deviceFileId: _id, ...metadata } = attachment;
+      return { ...metadata, file };
+    }),
+  );
+  return { ...draft, attachments };
+}

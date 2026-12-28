@@ -669,12 +669,18 @@ describe("electron shell bridge", () => {
     await bridge.notifications.openSystemSettings();
     await bridge.openExternalUrl("https://openducktor.local/docs");
     await expect(
-      bridge.resolveLocalAttachmentPreview("brief.md", new AbortController().signal),
+      bridge.resolveLocalAttachmentPreview(
+        { runnerId: "00000000-0000-4000-8000-000000000001", path: "brief.md" },
+        new AbortController().signal,
+      ),
     ).resolves.toEqual({ kind: "url", src: "file:///tmp/brief.md" });
 
     expect(electronApi.notifications.openSystemSettings).toHaveBeenCalledTimes(1);
     expect(electronApi.openExternalUrl).toHaveBeenCalledWith("https://openducktor.local/docs");
-    expect(electronApi.resolveLocalAttachmentPreviewSrc).toHaveBeenCalledWith("brief.md");
+    expect(electronApi.resolveLocalAttachmentPreviewSrc).toHaveBeenCalledWith({
+      runnerId: "00000000-0000-4000-8000-000000000001",
+      path: "brief.md",
+    });
   });
 
   test("reconstructs structured host failures in the renderer realm", async () => {
@@ -772,7 +778,7 @@ test("the remote theme client keeps every other host command", async () => {
   expect(await client.runtimeDefinitionsList()).toEqual([]);
 });
 
-test.each(["read", "write"])(
+test.each(["read", "read-runner", "write"])(
   "remote theme %s updates local chrome only after host success",
   async (action) => {
     let finish!: () => void;
@@ -784,7 +790,10 @@ test.each(["read", "write"])(
       theme: "dark",
       agentRuntimes: DEFAULT_AGENT_RUNTIMES,
     });
-    const host = createHostClient(async (command, _args, schema) => {
+    const targetRunnerId = action === "read-runner" ? TEST_RUNNER_ID : undefined;
+    const host = createHostClient(async (command, args, schema) => {
+      if (command === "workspace_get_settings_snapshot")
+        expect(args).toEqual(targetRunnerId ? { targetRunnerId } : undefined);
       await pending;
       if (failure) throw failure;
       return schema.parse(command === "workspace_get_settings_snapshot" ? snapshot : undefined);
@@ -792,7 +801,9 @@ test.each(["read", "write"])(
     const applyTheme = mock(async () => {});
     const client = withElectronNativeTheme(host, applyTheme);
     const run = () =>
-      action === "read" ? client.workspaceGetSettingsSnapshot() : client.setTheme("dark");
+      action === "write"
+        ? client.setTheme("dark")
+        : client.workspaceGetSettingsSnapshot(targetRunnerId);
     const result = run();
     expect(applyTheme).not.toHaveBeenCalled();
     finish();

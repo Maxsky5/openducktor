@@ -40,7 +40,7 @@ export const listRuntimeSessionOwners = (
   filter?: RuntimeOwnerFilter,
 ) =>
   Effect.gen(function* () {
-    if (workspaceIds.length === 0 || filter?.externalSessionIds.length === 0) return [];
+    if (workspaceIds.length === 0 || filter?.externalSessionIds?.length === 0) return [];
     const rows = yield* session.execute(
       (db) =>
         union(
@@ -62,11 +62,11 @@ export const listRuntimeSessionOwners = (
               and(
                 inArray(workspaceSessions.workspaceId, sqliteValues([...workspaceIds])),
                 isNotNull(workspaceSessions.externalSessionId),
-                filter && eq(workspaceSessions.runtimeKind, filter.runtimeKind),
+                filter?.runtimeKind && eq(workspaceSessions.runtimeKind, filter.runtimeKind),
                 filter?.runnerId === undefined
                   ? undefined
                   : eq(workspaceSessions.runnerId, filter.runnerId),
-                filter &&
+                filter?.externalSessionIds &&
                   inArray(
                     workspaceSessions.externalSessionId,
                     sqliteValues(filter.externalSessionIds),
@@ -91,11 +91,11 @@ export const listRuntimeSessionOwners = (
             .where(
               and(
                 inArray(taskSessions.workspaceId, sqliteValues([...workspaceIds])),
-                filter && eq(taskSessions.runtimeKind, filter.runtimeKind),
+                filter?.runtimeKind && eq(taskSessions.runtimeKind, filter.runtimeKind),
                 filter?.runnerId === undefined
                   ? undefined
                   : eq(taskSessions.runnerId, filter.runnerId),
-                filter &&
+                filter?.externalSessionIds &&
                   inArray(taskSessions.externalSessionId, sqliteValues(filter.externalSessionIds)),
               ),
             ),
@@ -123,11 +123,11 @@ export const listRuntimeSessionOwners = (
             .where(
               and(
                 inArray(runtimeHandoffs.workspaceId, sqliteValues([...workspaceIds])),
-                filter && eq(runtimeHandoffs.sourceRuntime, filter.runtimeKind),
+                filter?.runtimeKind && eq(runtimeHandoffs.sourceRuntime, filter.runtimeKind),
                 filter?.runnerId === undefined
                   ? undefined
                   : eq(runtimeHandoffs.runnerId, filter.runnerId),
-                filter &&
+                filter?.externalSessionIds &&
                   inArray(runtimeHandoffs.sourceSessionId, sqliteValues(filter.externalSessionIds)),
               ),
             ),

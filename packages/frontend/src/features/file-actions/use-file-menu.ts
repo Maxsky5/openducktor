@@ -1,3 +1,4 @@
+import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import {
   type AppPlatform,
   SYSTEM_OPEN_IN_TOOL_KINDS,
@@ -69,16 +70,19 @@ const withTarget = async (
 export function useFileMenu(source: FileMenuSource) {
   const { remoteConnection, resolveMediaSource } = useShellPlatform();
   // A remote host refuses commands that open an app on its machine.
-  const opensLocalApps = !remoteConnection;
+  const runnerId = source.kind === "file" ? source.target.runnerId : source.runnerId;
+  const runner = useRunners().data?.runners.find((row) => row.runnerId === runnerId);
+  const opensLocalApps =
+    !remoteConnection && runner?.kind === "embedded" && runner.status === "online";
   const host = useHostClient();
-  const tools = useOpenInTools({ enabled: opensLocalApps });
+  const tools = useOpenInTools({ runnerId, enabled: opensLocalApps });
   // The header of each file tab holds this hook, so it watches only the one setting that it reads.
   const preferredToolId = useQuery({
     ...settingsSnapshotQueryOptions(),
     enabled: opensLocalApps,
     select: (settings) => settings.system.preferredOpenInToolId,
   }).data;
-  const platform = useQuery({ ...platformQueryOptions(), enabled: opensLocalApps });
+  const platform = useQuery({ ...platformQueryOptions(runnerId), enabled: opensLocalApps });
   const canDownload = useFileDownloadSupport();
 
   const deleted = source.kind === "file" && source.deleted === true;

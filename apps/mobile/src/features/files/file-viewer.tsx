@@ -1,4 +1,5 @@
 import type { FileActionTarget } from "@openducktor/frontend-core/files/file-actions";
+import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { isMarkdownFile } from "@openducktor/frontend-core/lib/markdown-file";
 import { workspaceFilePreviewQueryOptions } from "@openducktor/frontend-core/queries/filesystem";
@@ -91,7 +92,11 @@ export function FileViewer({
   } else if (content.kind === "image") {
     body = <ImagePreview uri={content.uri} path={relativePath} />;
   } else if (isMarkdownFile(relativePath)) {
-    body = <MarkdownFile path={relativePath} contents={content.contents} />;
+    body = (
+      <LocalImageRunnerContext value={runnerId}>
+        <MarkdownFile path={relativePath} contents={content.contents} />
+      </LocalImageRunnerContext>
+    );
   } else {
     body = <CodeLines path={relativePath} contents={content.contents} />;
   }

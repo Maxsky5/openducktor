@@ -212,7 +212,7 @@ describe("session facts over the runner link", () => {
     ]);
 
     await Effect.runPromise(
-      h.link.serverEnd.awaitJournalApplied(h.link.runnerEnd.journal.lastCursor()),
+      Effect.flatMap(h.link.runnerEnd.journal.lastCursor(), h.link.serverEnd.awaitJournalApplied),
     );
 
     expect(await Effect.runPromise(h.turns.listTurns(h.ref))).toMatchObject([
@@ -299,9 +299,9 @@ describe("session facts over the runner link", () => {
     expect(await Effect.runPromise(h.turns.listTurns(h.ref))).toMatchObject([
       { userMessageId: "user-1", end: { outcome: "interrupted" } },
     ]);
-    const sealedAt = h.link.runnerEnd.journal.lastCursor();
+    const sealedAt = await Effect.runPromise(h.link.runnerEnd.journal.lastCursor());
     await h.emit(h.event({ type: "session_error", message: "Late" }, 6_000));
-    expect(h.link.runnerEnd.journal.lastCursor()).toBe(sealedAt);
+    expect(await Effect.runPromise(h.link.runnerEnd.journal.lastCursor())).toBe(sealedAt);
     expect(h.linkFailures).toEqual([
       "The sealed session fact journal refused a session_activity fact.",
     ]);

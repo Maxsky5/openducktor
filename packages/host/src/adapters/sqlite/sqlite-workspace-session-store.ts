@@ -17,7 +17,6 @@ import type {
   WorkspaceSessionStorePort,
   WorkspaceSessionStoreRef,
   WorkspaceSessionStoreScope,
-  RuntimeOwnershipScope,
 } from "../../ports/workspace-session-store-port";
 import {
   readWorkspaceSet,
@@ -48,21 +47,6 @@ import {
   withActivityTimestamps,
   withPullRequestMergeAction,
 } from "./sqlite-workspace-session-record-changes";
-
-const claimScope = (
-  session: HostDatabaseSession,
-  target: WorkspaceSessionStoreScope,
-  scope: RuntimeOwnershipScope | undefined,
-) =>
-  scope === undefined
-    ? Effect.fail(
-        new HostValidationError({
-          field: "ownershipScope",
-          message:
-            "Check the current workspace session ownership scope before saving a native conversation.",
-        }),
-      )
-    : assertRuntimeOwnershipScope(session, scope, target);
 
 export const createSqliteWorkspaceSessionStore = ({
   contextProvider,
@@ -156,13 +140,13 @@ export const createSqliteWorkspaceSessionStore = ({
     );
 
   return {
-    listForWorktreeOwnership: ({ workspaces }) =>
+    listForWorktreeOwnership: ({ workspaces, runnerId }) =>
       readWorkspaceSet(
         workspacesProvider,
         workspaces,
         "ownership",
         "workspaceSessionStore.worktreeOwners",
-        ({ session, workspaceIds }) => readWorktreeOwnershipChats(session, workspaceIds),
+        ({ session, workspaceIds }) => readWorktreeOwnershipChats(session, workspaceIds, runnerId),
       ),
     listLiveSessionRoots: ({ workspaces }) =>
       readWorkspaceSet(
@@ -204,8 +188,13 @@ export const createSqliteWorkspaceSessionStore = ({
                 field: "externalSessionId",
                 message: "An imported session requires a native conversation ID.",
               });
-            const workspaceIds = yield* claimScope(transaction, input, input.ownershipScope);
+            const workspaceIds = yield* assertRuntimeOwnershipScope(
+              transaction,
+              input.ownershipScope,
+              input,
+            );
             const owners = yield* listRuntimeSessionOwners(transaction, workspaceIds, {
+              runnerId: record.runnerId,
               runtimeKind: record.runtimeKind,
               externalSessionIds: [record.externalSessionId],
             }).pipe(
@@ -290,7 +279,7 @@ export const createSqliteWorkspaceSessionStore = ({
       withDatabase(input, "workspaceSessionStore.listArchived", (session) =>
         readArchivedWorkspaceSessions(session, input.workspaceId),
       ),
-    findByRuntimeSession: ({ workspaces, runtimeKind, externalSessionId }) =>
+    findByRuntimeSession: ({ workspaces, runnerId, runtimeKind, externalSessionId }) =>
       readWorkspaceSet(
         workspacesProvider,
         workspaces,
@@ -306,6 +295,7 @@ export const createSqliteWorkspaceSessionStore = ({
                   .where(
                     and(
                       inArray(workspaceSessions.workspaceId, sqliteValues(workspaceIds)),
+                      eq(workspaceSessions.runnerId, runnerId),
                       eq(workspaceSessions.runtimeKind, runtimeKind),
                       eq(workspaceSessions.externalSessionId, externalSessionId),
                     ),
@@ -326,8 +316,13 @@ export const createSqliteWorkspaceSessionStore = ({
           Effect.gen(function* () {
             const record = yield* validateRecord(input.session);
             if (record.externalSessionId !== null) {
-              const workspaceIds = yield* claimScope(transaction, input, input.ownershipScope);
+              const workspaceIds = yield* assertRuntimeOwnershipScope(
+                transaction,
+                input.ownershipScope,
+                input,
+              );
               const owners = yield* listRuntimeSessionOwners(transaction, workspaceIds, {
+                runnerId: record.runnerId,
                 runtimeKind: record.runtimeKind,
                 externalSessionIds: [record.externalSessionId],
               }).pipe(
@@ -370,8 +365,13 @@ export const createSqliteWorkspaceSessionStore = ({
                 message: "Only an active draft can bind a runtime session.",
               });
             }
-            const workspaceIds = yield* claimScope(transaction, input, input.ownershipScope);
+            const workspaceIds = yield* assertRuntimeOwnershipScope(
+              transaction,
+              input.ownershipScope,
+              input,
+            );
             const owner = (yield* listRuntimeSessionOwners(transaction, workspaceIds, {
+              runnerId: current.runnerId,
               runtimeKind: current.runtimeKind,
               externalSessionIds: [input.externalSessionId],
             }).pipe(

@@ -55,13 +55,14 @@ export const useSessionMentionScope = (
   workspaceId: string | null,
   current: SessionDirectorySearchContext | null,
   workingDirectory?: string,
+  runnerId?: string | null,
 ): SessionMentionScope | null => {
   const available = useSessionMentionsAvailable();
   const models = useHostCapability(REMOTE_SUBAGENTS_CAPABILITY);
   const workspace = use(WorkspaceScopeContext)?.workspaces.find(
     (item) => item.workspaceId === workspaceId,
   );
-  const checkout = useWorkspaceCheckout(workspace);
+  const checkout = useWorkspaceCheckout(workspace, runnerId);
   const kind = current?.kind ?? null;
   const taskId = current?.kind === "task" ? current.taskId.trim() : null;
   const externalSessionId =

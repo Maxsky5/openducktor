@@ -41,6 +41,7 @@ const taskLaneOrderBy = [
 export const listTaskIdsInDatabase = (
   session: HostDatabaseSession,
   workspaceId: string,
+  runnerId?: string,
 ): Effect.Effect<string[], SqliteTaskStoreReadError> =>
   session
     .execute(
@@ -48,7 +49,14 @@ export const listTaskIdsInDatabase = (
         database
           .select({ id: tasks.id })
           .from(tasks)
-          .where(eq(tasks.workspaceId, workspaceId))
+          .where(
+            and(
+              eq(tasks.workspaceId, workspaceId),
+              runnerId
+                ? sql`coalesce(${tasks.runnerId},${tasks.pendingRunnerId}) = ${runnerId}`
+                : undefined,
+            ),
+          )
           .orderBy(...taskLaneOrderBy),
       "sqliteTaskStore.listTaskIds.selectTasks",
     )
@@ -132,6 +140,8 @@ export const mergeCandidates = (
             workspaceId: tasks.workspaceId,
             id: tasks.id,
             status: tasks.status,
+            runnerId: tasks.runnerId,
+            pendingRunnerId: tasks.pendingRunnerId,
             workflowId: tasks.workflowId,
             workflowVersion: tasks.workflowVersion,
             workflowPublishedAtMs: taskVersionPublishedAtMs,
@@ -148,7 +158,13 @@ export const mergeCandidates = (
     return yield* Effect.forEach(checked, (row) =>
       Effect.gen(function* () {
         const targetBranch = yield* taskTargetBranchFromRow(row, workspaceId);
-        return { id: row.id, status: row.status, targetBranch };
+        return {
+          id: row.id,
+          status: row.status,
+          runnerId: row.runnerId,
+          pendingRunnerId: row.pendingRunnerId,
+          targetBranch,
+        };
       }),
     );
   });

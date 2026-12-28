@@ -257,6 +257,8 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
     owners,
     tasks: db.store,
     turns,
+    onRunner: (id, work) =>
+      id === runnerId ? work : Effect.die(new Error("Unexpected subagent runner.")),
     awaitJournal: () => Effect.void,
     persist: (write) => {
       background.push(write);

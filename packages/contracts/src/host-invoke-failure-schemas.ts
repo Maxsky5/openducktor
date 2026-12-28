@@ -1,4 +1,5 @@
 import { failedBackgroundOperationSchema } from "./background-operation-schemas";
+import { runnerFailureSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { startupOperationSnapshotSchema } from "./session-startup-schemas";
 import { runtimeQueryFailureSchema } from "./runtime-query-failure-schemas";
@@ -43,6 +44,11 @@ export const agentSessionResumeFailureSchema = z
 export type AgentSessionResumeFailure = z.infer<typeof agentSessionResumeFailureSchema>;
 
 export const hostInvokeFailureSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("runner"),
+    startupProgress: startupOperationSnapshotSchema.optional(),
+    runnerFailure: runnerFailureSchema,
+  }),
   z.strictObject({
     kind: z.literal("session_startup"),
     startupProgress: startupOperationSnapshotSchema,

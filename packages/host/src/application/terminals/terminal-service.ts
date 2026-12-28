@@ -1,3 +1,5 @@
+import { requireShared } from "../workspaces/shared-repo-settings-reads";
+import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-model";
 import {
   type TerminalCloseRequest,
   type TerminalContext,
@@ -99,20 +101,21 @@ export type TerminalService = {
   dispose(): Effect.Effect<void, TerminalServiceError>;
 };
 
-type CreateTerminalServiceInput = TerminalTargetServices & {
-  /** The runner that runs the terminals: the embedded runner. */
-  runnerId: string;
-  /** The workspace admission of each terminal start and write. */
-  processStartAdmission: ProcessStartAdmissionPort;
-  ptyPort: TerminalPtyPort;
-  launchEnvironment: TerminalLaunchEnvironmentPort;
-  now?: () => Date;
-  idFactory?: () => string;
-  hostInstanceIdFactory?: () => string;
-  scheduleTitleSettlement?: TerminalTitleSettlementScheduler;
-};
+type CreateTerminalServiceInput = TerminalTargetServices &
+  Pick<WorkspaceSettingsService, "readRepoSettings"> & {
+    runnerId: string;
+    /** The workspace admission of each terminal start and write. */
+    processStartAdmission: ProcessStartAdmissionPort;
+    ptyPort: TerminalPtyPort;
+    launchEnvironment: TerminalLaunchEnvironmentPort;
+    now?: () => Date;
+    idFactory?: () => string;
+    hostInstanceIdFactory?: () => string;
+    scheduleTitleSettlement?: TerminalTitleSettlementScheduler;
+  };
 
 export const createTerminalService = ({
+  readRepoSettings,
   runnerId,
   processStartAdmission,
   filesystem,
@@ -139,6 +142,22 @@ export const createTerminalService = ({
     }
     const engine = createTerminalSessionEngine(engineInput);
     const launch = createTerminalLaunchPolicy({ filesystem, environment: launchEnvironment });
+    const variables = (context: TerminalContext) =>
+      "workspaceId" in context
+        ? readRepoSettings(context.workspaceId).pipe(
+            Effect.flatMap((read) => requireShared(read, ["environment"])),
+            Effect.map((repo) => repo.environment),
+            Effect.mapError(
+              (cause) =>
+                new TerminalServiceError({
+                  code: "invalid_input",
+                  operation: "create",
+                  message: cause.message,
+                  cause,
+                }),
+            ),
+          )
+        : Effect.succeed({});
     const admission = createTerminalAdmission({
       countLive: engine.countLive,
       countLiveForContext: engine.countLiveForContext,
@@ -211,7 +230,11 @@ export const createTerminalService = ({
         "create",
         Effect.gen(function* () {
           yield* reservation.bind(context);
-          const plan = yield* launch.shell({ runnerId, workingDir, context }, DEFAULT_GRID);
+          const plan = yield* launch.shell(
+            { runnerId, workingDir, context },
+            DEFAULT_GRID,
+            yield* variables(context),
+          );
           return yield* engine.startShell(newSummary(context, plan.cwd, plan.cwd, "user"), plan);
         }),
       );
@@ -225,7 +248,12 @@ export const createTerminalService = ({
         "start_command",
         Effect.gen(function* () {
           yield* reservation.bind(request.context);
-          const plans = yield* launch.command(request, DEFAULT_GRID, request.commandLines);
+          const plans = yield* launch.command(
+            request,
+            DEFAULT_GRID,
+            request.commandLines,
+            request.environment,
+          );
           return yield* engine.startCommand(
             newSummary(request.context, request.label, plans.shell.cwd, request.startedBy),
             request,

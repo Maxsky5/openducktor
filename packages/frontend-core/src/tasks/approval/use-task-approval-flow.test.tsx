@@ -1,6 +1,6 @@
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
   testRunnerWorkspace,
 } from "../../test-support/runner-fixture";
 import { createWireTaskCardFixture } from "../../test-support/shared-test-fixtures";
@@ -202,7 +202,8 @@ const registerDependencySpies = (): void => {
       workspaceId: "workspace-repo",
       blockedSharedSettings: null,
       workspaceName: "Repo",
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+      environment: {},
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
       branchPrefix: "odt/",
       defaultTargetBranch: { remote: "origin", branch: "main" },
       git: {},
@@ -327,7 +328,7 @@ const createUseTaskApprovalFlowArgs = (
   activeWorkspace: {
     workspaceId: "workspace-repo",
     workspaceName: "Repo",
-    checkout: testWorkspaceRecordCheckout("/repo"),
+    checkouts: testWorkspaceRecordCheckouts("/repo"),
   },
   tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
   gitProviderContext: null,
@@ -350,7 +351,7 @@ const mountApprovalFlow = (getArgs: () => Parameters<typeof useTaskApprovalFlow>
 const createWorkspace = (suffix: "a" | "b") => ({
   workspaceId: `workspace-${suffix}`,
   workspaceName: `Repository ${suffix.toUpperCase()}`,
-  checkout: testWorkspaceRecordCheckout(`/repo-${suffix}`),
+  checkouts: testWorkspaceRecordCheckouts(`/repo-${suffix}`),
 });
 
 const expectApprovalModal = (): TaskApprovalApprovalModalModel => {
@@ -661,7 +662,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [
             createTaskCardFixture({
@@ -727,7 +728,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [
             createTaskCardFixture({
@@ -783,7 +784,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [
             createTaskCardFixture({
@@ -1010,7 +1011,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1042,7 +1043,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1080,7 +1081,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1191,7 +1192,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1234,7 +1235,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1275,7 +1276,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [
             createTaskCardFixture({
@@ -1340,7 +1341,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1384,7 +1385,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1441,7 +1442,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1495,7 +1496,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [
             createTaskCardFixture({ id: "TASK-1", title: "Task 1" }),
@@ -1580,7 +1581,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1666,7 +1667,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1723,7 +1724,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1790,7 +1791,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1845,7 +1846,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1895,7 +1896,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1947,7 +1948,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -2006,7 +2007,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -2074,7 +2075,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -2137,7 +2138,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -2189,7 +2190,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [
             createTaskCardFixture({
@@ -2258,7 +2259,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: requestPullRequestGenerationMock,
@@ -2315,7 +2316,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: requestPullRequestGenerationMock,
@@ -2382,7 +2383,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [
             createTaskCardFixture({ id: "TASK-1", title: "Task 1" }),
@@ -2468,7 +2469,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: requestPullRequestGenerationMock,
@@ -2531,7 +2532,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -2595,7 +2596,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,

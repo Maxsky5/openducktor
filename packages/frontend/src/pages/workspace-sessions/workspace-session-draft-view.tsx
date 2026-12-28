@@ -1,3 +1,4 @@
+import { RunnerPicker } from "@/components/features/runners/runner-picker";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { MessageCirclePlus, RefreshCw, Trash2 } from "lucide-react";
 import { type ReactElement, useLayoutEffect, useRef } from "react";
@@ -122,7 +123,7 @@ function DraftWorkspaceHeading({
   const fallbackWorkspace: WorkspacePickerWorkspace = {
     workspaceId: workspace.workspaceId,
     workspaceName: workspace.workspaceName,
-    checkout: workspace.checkout,
+    checkouts: workspace.checkouts,
     abbreviation: workspaceTile.abbreviation,
     tileColor: workspaceTile.tileColor,
   };
@@ -256,6 +257,12 @@ function DraftComposerStage({
               onSwitchWorkspace={onSwitchWorkspace}
             />
 
+            <RunnerPicker
+              choice={controller.choice}
+              onSelect={controller.selectRunner}
+              disabled={isStarting}
+              className="mb-4 w-full max-w-sm self-center px-4"
+            />
             <DraftStatusBanners
               repoConfigError={controller.banners.repoConfigError}
               onRetryRepoConfig={controller.banners.onRetryRepoConfig}
@@ -270,11 +277,13 @@ function DraftComposerStage({
 
         {!showingTranscript ? (
           <div className="-mt-1.5 px-4">
-            <DraftConfigurationBar
-              optionsModel={controller.optionsModel}
-              mcpControl={controller.mcpControl}
-              disabled={isStarting}
-            />
+            {controller.choice.ready ? (
+              <DraftConfigurationBar
+                optionsModel={controller.optionsModel}
+                mcpControl={controller.mcpControl}
+                disabled={isStarting}
+              />
+            ) : null}
           </div>
         ) : null}
       </div>

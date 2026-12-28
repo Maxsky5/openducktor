@@ -71,6 +71,7 @@ const runHookCommandsAllowFailure = (
   systemCommands: SystemCommandPort,
   hooks: readonly string[],
   cwd: string,
+  environment?: Readonly<Record<string, string>>,
 ): Effect.Effect<{ hook: string; output: string } | null, never> =>
   Effect.gen(function* () {
     for (const hook of hooks) {
@@ -87,6 +88,7 @@ const runHookCommandsAllowFailure = (
       const commandResult = yield* Effect.result(
         systemCommands.runCommandAllowFailure(command, args, {
           cwd,
+          ...(environment && { env: environment }),
           timeoutMs: WORKFLOW_HOOK_TIMEOUT_MS,
         }),
       );
@@ -111,9 +113,14 @@ const runHookCommandsAllowFailure = (
  * commands of the runner, in the worktree.
  */
 export const createWorktreeHooks = (systemCommands: SystemCommandPort): WorktreeHooksPort => ({
-  runBeforeRemovalHooks: ({ worktreePath, commands }) =>
+  runBeforeRemovalHooks: ({ worktreePath, commands, environment }) =>
     Effect.gen(function* () {
-      const failure = yield* runHookCommandsAllowFailure(systemCommands, commands, worktreePath);
+      const failure = yield* runHookCommandsAllowFailure(
+        systemCommands,
+        commands,
+        worktreePath,
+        environment,
+      );
       if (failure !== null) {
         return yield* new HostValidationError({
           field: "hooks.beforeWorktreeRemoval",
@@ -128,6 +135,7 @@ export const createWorktreeHooks = (systemCommands: SystemCommandPort): Worktree
 export type BeforeWorktreeRemovalScript = {
   commands: readonly string[];
   worktreeHooks: WorktreeHooksPort;
+  environment?: Readonly<Record<string, string>> | undefined;
 };
 
 /** Runs the before worktree removal script in the worktree. A failed command fails the removal. */
@@ -140,5 +148,9 @@ export const runBeforeWorktreeRemovalScript = (
     if (commands.length === 0) {
       return;
     }
-    yield* script.worktreeHooks.runBeforeRemovalHooks({ worktreePath, commands });
+    yield* script.worktreeHooks.runBeforeRemovalHooks({
+      worktreePath,
+      commands,
+      environment: script.environment,
+    });
   });

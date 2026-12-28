@@ -1,3 +1,4 @@
+import { readRunnerId } from "../../ports/runner-registry-port";
 import {
   SUBAGENT_RESEND_WARNING,
   type AgentChatRef,
@@ -247,10 +248,14 @@ export function createSubagentHistory(
   const turnsFor = (session: AgentSessionTurnSessionKey) => readHistoryTurns(deps.turns, session);
   const parentHistory = (chat: AgentChatRef) =>
     Effect.gen(function* () {
-      const { active, links } = yield* deps.resolveOwner(chat);
-      const members = [...links.map(({ from }) => from), active];
+      const { active, links, record } = yield* deps.resolveOwner(chat);
+      const runnerId = record?.runnerId ?? (yield* readRunnerId(deps.runnerId));
+      const members = [
+        ...links.map(({ from, runnerId }) => ({ ...from, runnerId })),
+        { ...active, runnerId },
+      ];
       const turns = yield* Effect.forEach(members, turnsFor);
-      return { parent: conversation(chat, deps.runnerId, active), parentTurns: turns.flat() };
+      return { parent: conversation(chat, runnerId, active), parentTurns: turns.flat() };
     });
   const restore = (saved: SavedSubagent, source = parentHistory(saved.link.parent)) =>
     Effect.gen(function* () {

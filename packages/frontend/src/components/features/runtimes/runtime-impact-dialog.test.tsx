@@ -33,6 +33,7 @@ describe("RuntimeImpactDialog", () => {
   test("shows a session that waits on background tasks as Running in the Background style", () => {
     const view = render(
       <RuntimeImpactDialog
+        runner={undefined}
         open
         title="Restart Claude Code"
         confirmLabel="Restart"

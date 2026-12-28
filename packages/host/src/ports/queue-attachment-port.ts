@@ -17,6 +17,7 @@ export type QueueAttachments = {
   /** Deletes the files of the entry that `parts` does not name, and the empty folder. */
   prune(entry: QueueEntryRef, parts: readonly Part[]): Effect.Effect<void, HostError>;
   removeWorkspace(workspaceId: string): Effect.Effect<void, HostError>;
+  list(): Effect.Effect<QueueEntryRef[], HostError>;
   /** Deletes the folders and files that no saved entry names. */
   sweep(
     saved: readonly { entry: QueueEntryRef; parts: readonly Part[] }[],

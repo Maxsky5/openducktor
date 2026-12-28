@@ -1,6 +1,6 @@
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
@@ -81,7 +81,7 @@ const createArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   activeWorkspace: {
     workspaceId: "workspace-repo",
     workspaceName: "Repo",
-    checkout: testWorkspaceRecordCheckout(),
+    checkouts: testWorkspaceRecordCheckouts(),
   },
   buildTools: createBuildToolsFixture(),
   selection: {

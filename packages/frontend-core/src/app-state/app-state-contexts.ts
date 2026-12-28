@@ -1,3 +1,5 @@
+import { HostRuntimeStatusContext } from "../sessions/session-contexts";
+
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type {
   AgentRuntimes,
@@ -105,8 +107,29 @@ export type RuntimeAvailabilityContextValue = Omit<
   allRuntimeDefinitions: RuntimeDescriptor[];
 };
 
-export const useRuntimeAvailabilityContext = (): RuntimeAvailabilityContextValue => {
-  const runtimeContext = useRuntimeDefinitionsContext();
+export const useRuntimeAvailabilityContext = (
+  runnerId?: string | null,
+): RuntimeAvailabilityContextValue => {
+  const base = useRuntimeDefinitionsContext();
+  const status = use(HostRuntimeStatusContext);
+  const target = runnerId ? status?.forRunner?.(runnerId) : undefined;
+  const runtimeContext = useMemo(() => {
+    if (!target) return base;
+    const profiles = Object.values(target.profilesById ?? {}).filter((profile) => !profile.removed);
+    const availableKinds = new Set(
+      profiles.filter((entry) => entry.status?.enabled).map((entry) => entry.runtimeKind),
+    );
+    return {
+      ...base,
+      availableRuntimeDefinitions: target.isCurrent
+        ? base.runtimeDefinitions.filter((runtime) => availableKinds.has(runtime.kind))
+        : [],
+      isLoadingRuntimeSettings: target.isLoading,
+      hasRuntimeSettingsSnapshot: target.isCurrent,
+      runtimeSettingsError: target.readError ?? target.streamError,
+      refreshRuntimeSettings: target.refresh,
+    };
+  }, [base, target]);
   return useMemo(
     () => ({
       availableRuntimeDefinitions: runtimeContext.availableRuntimeDefinitions,

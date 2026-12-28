@@ -8,7 +8,7 @@ import {
   handleTerminalMetadataFrame,
   type TerminalFrameScheduler,
 } from "@openducktor/frontend-core/terminals/terminal-viewport-policy";
-import { isOutcomeUnknown } from "@openducktor/frontend-core/lib/command-outcome";
+import { unknownOutcomeDetails } from "@openducktor/frontend-core/lib/command-outcome";
 import { createTerminalPageBatcher } from "./terminal-page-batcher";
 import type {
   TerminalPageInbound,
@@ -75,10 +75,12 @@ const STATE_KEYS = [
   "hasSelection",
 ] as const satisfies readonly (keyof TerminalSessionState)[];
 
-const inputFailureNotice = (cause: unknown): TerminalInputNotice =>
-  isOutcomeUnknown(cause)
-    ? { kind: "unknown", guidance: cause.failure.nextAction }
+const inputFailureNotice = (cause: unknown): TerminalInputNotice => {
+  const unknown = unknownOutcomeDetails(cause);
+  return unknown
+    ? { kind: "unknown", guidance: unknown.nextAction }
     : { kind: "not_sent", message: errorMessage(cause) };
+};
 
 /**
  * Connects one terminal page to the shared transport controller. The page draws; this session

@@ -22,7 +22,7 @@ import { loadGithubReviewThreads } from "./threads";
 
 type GithubPullRequestReviewReadInput = {
   githubCli: GithubCli;
-  repoPath: string;
+  repoPath: string | null;
   repository: GithubGitProviderRepository;
   pullRequestNumber: number;
 };

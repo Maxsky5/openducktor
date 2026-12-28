@@ -30,6 +30,7 @@ import type { AgentOperationsContextValue } from "../../types/session-slices";
 import {
   type AgentChatSendDraftInput,
   createAgentChatSendAttachmentStager,
+  readSubmissionFiles,
   resolveAgentChatSendDraftParts,
 } from "./agent-chat-send-draft";
 import { readRuntimeProfileStatus } from "../../lib/runtime-readiness";
@@ -74,6 +75,7 @@ export type AgentChatSendTarget = {
 };
 
 type UseAgentChatSendArgs = {
+  draftRunnerId?: string | null | undefined;
   identity: AgentSessionIdentity | null;
   /** The runtime profile of the session. Its version decides on goals and steering. */
   runtimeProfileId: RuntimeProfileId | null | undefined;
@@ -111,6 +113,7 @@ const EMPTY_MESSAGES: readonly AgentChatMessage[] = [];
  * chat kind only supplies its `target`.
  */
 export function useAgentChatSend({
+  draftRunnerId,
   identity,
   runtimeProfileId,
   workspaceId,
@@ -129,25 +132,34 @@ export function useAgentChatSend({
   decorateParts,
 }: UseAgentChatSendArgs): AgentChatSend {
   const literal = use(SideChatContext)?.kind === "delegated";
-  const { stageAttachment, queryClient } = useClientConnection();
+  const connection = useClientConnection();
+  const { stageAttachment, queryClient, feedback } = connection;
+  const runnerId = identity?.runnerId ?? draftRunnerId ?? null;
+  const onInvalidAttachment = useCallback(
+    (description: string) => feedback.show("warning", "Check the attachment", { description }),
+    [feedback],
+  );
   const stageSendAttachment = useMemo(
-    () => createAgentChatSendAttachmentStager(stageAttachment),
-    [stageAttachment],
+    () => createAgentChatSendAttachmentStager(stageAttachment, runnerId),
+    [stageAttachment, runnerId],
   );
   // A send carries the current session references: links that are still text and chip titles.
   const resolveReferences = useCallback(
-    (draft: OutgoingComposerDraft): Promise<OutgoingComposerDraft> =>
-      literal || !sessionMentionScope?.directory
-        ? Promise.resolve(draft)
-        : resolveDraftSessionReferences({
-            queryClient,
-            scope: sessionMentionScope.directory,
-            draft,
-          }),
-    [queryClient, sessionMentionScope, literal],
+    async (draft: OutgoingComposerDraft): Promise<OutgoingComposerDraft> => {
+      const resolved =
+        literal || !sessionMentionScope?.directory
+          ? draft
+          : await resolveDraftSessionReferences({
+              queryClient,
+              scope: sessionMentionScope.directory,
+              draft,
+            });
+      return readSubmissionFiles(connection, runnerId, resolved);
+    },
+    [queryClient, sessionMentionScope, connection, runnerId, literal],
   );
   const { manageAgentMessageQueue } = useAgentOperationsContext();
-  const runtimeStatus = useHostRuntimeStatusContext();
+  const runtimeStatus = useHostRuntimeStatusContext(identity?.runnerId);
   const sessionRef = useMemo(
     () =>
       identity && workspaceId
@@ -201,6 +213,7 @@ export function useAgentChatSend({
           modelDescriptor: selectedModelDescriptor,
           supportsAttachments,
           stageAttachment: stageSendAttachment,
+          onInvalidAttachment,
         });
         if (!parts) {
           throw new Error(
@@ -233,6 +246,7 @@ export function useAgentChatSend({
     reusablePrompts,
     identity,
     stageSendAttachment,
+    onInvalidAttachment,
     supportsAttachments,
   ]);
 
@@ -252,6 +266,7 @@ export function useAgentChatSend({
       const activity = target.activity.begin(target.activityKey);
       try {
         const resolvedDraft = await resolveReferences(draft);
+        if (!isCurrentRecipient()) return false;
         const resolvedParts = await resolveAgentChatSendDraftParts({
           literal,
           draft: resolvedDraft,
@@ -262,6 +277,7 @@ export function useAgentChatSend({
             (steersTurn ? runningTurnModel : selectedModelDescriptor),
           supportsAttachments: handoff?.selection?.supportsAttachments ?? supportsAttachments,
           stageAttachment: stageSendAttachment,
+          onInvalidAttachment,
         });
         if (!resolvedParts || !isCurrentRecipient()) return false;
         const parts = !literal && decorateParts ? decorateParts(resolvedParts) : resolvedParts;
@@ -306,6 +322,7 @@ export function useAgentChatSend({
       selectedModelDescriptor,
       sendAgentMessage,
       stageSendAttachment,
+      onInvalidAttachment,
       supportsAttachments,
       target,
       handoff,

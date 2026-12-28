@@ -1,3 +1,4 @@
+import type { RunnerWorkspaceRef } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import type { RuntimeProfileDbWritePlan } from "./runtime-profile-store-port";
 import type {
@@ -6,7 +7,7 @@ import type {
   RunnerSettingsValues,
   SettingsConfigError,
 } from "./settings-config-port";
-import type { WorkspaceCheckoutRecord } from "./workspace-checkouts-port";
+import type { ReviewedCheckout } from "./workspace-checkouts-port";
 
 /** The settings that a runner keeps in its runner store. */
 export type RunnerSettingsPort = {
@@ -19,14 +20,24 @@ export type RunnerSettingsPort = {
   commitSettings(input: {
     readonly plan?: RuntimeProfileDbWritePlan | undefined;
     readonly defaults: Readonly<Record<string, RunnerRuntimeValues>>;
-    readonly checkouts: readonly WorkspaceCheckoutRecord[];
+    readonly checkouts: readonly ReviewedCheckout[];
   }): Effect.Effect<{ readonly moved: boolean }, SettingsConfigError>;
 };
 
-/**
- * The read of the settings values of a runner for the server. The runner adds the worktree bases of
- * each checkout, which only it resolves.
- */
+/** The server keeps bindings even when a runner cannot supply its checkout values. */
+export type RunnerInventory = {
+  readonly bindingsByWorkspace: ReadonlyMap<string, readonly RunnerWorkspaceRef[]>;
+  readonly values: ReadonlyMap<string, ReportedRunnerSettingsValues>;
+  readonly selected: ReportedRunnerSettingsValues | null;
+};
+
+/** The settings read of one runner. */
 export type RunnerSettingsReadPort = {
   readValues(): Effect.Effect<ReportedRunnerSettingsValues, SettingsConfigError>;
+};
+
+/** The settings reads of the server, which joins the values of its runners. */
+export type ServerRunnerSettingsReadPort = RunnerSettingsReadPort & {
+  /** Joins the bindings of one workspace, or the full settings inventory. */
+  readInventory(workspaceId?: string): Effect.Effect<RunnerInventory, SettingsConfigError>;
 };

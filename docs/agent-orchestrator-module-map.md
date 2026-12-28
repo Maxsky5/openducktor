@@ -47,7 +47,7 @@ Owns durable record reads, root admission from durable records or explicit start
 
 Rules:
 
-- `WorkspaceActivityProvider` owns one live transport subscription for each open workspace. `packages/frontend-core/src/workspace-activity/workspace-session-live-source.ts` feeds its envelopes to both activity and the workspace session controller. It also keeps the existing list, Git, and history-coverage updates. Do not add another transport subscription or poll.
+- `WorkspaceActivityProvider` owns one live transport subscription for each online runner with a checkout of an open workspace. `packages/frontend-core/src/workspace-activity/workspace-session-live-source.ts` feeds its envelopes to both activity and the workspace session controller. It also keeps the existing list, Git, and history-coverage updates. Do not add another transport subscription or poll.
 - A controller registers on that stream before it calls `agentSessionLiveAttach`. The host returns the repository snapshot to that caller only. The host-client attachment helper orders that snapshot and the changes received during the read. Switching workspaces needs no new attachment. An explicit read-model retry can attach again and restart a failed shared observation. Closing a workspace releases even an observation that is still opening.
 - The shared source returns its stop callback at once. Disposal closes the old connection before a replacement opens, also while the old transport is still opening.
 - A streamed connection snapshot installs a new controller sequence bound, including when a host restart resets the sequence. It keeps `historyReplayGap` and drops buffered changes from the lost coverage. It replaces any pending initial read, so that read's later result or failure cannot replace recovered state. If the connection snapshot arrives during startup, no additional initial snapshot read is needed.
@@ -55,8 +55,8 @@ Rules:
 - A live snapshot cannot create a root. A root enters through an OpenDucktor start registration or a durable task or workspace session record.
 - A live event can add a descendant only when its parent already exists in the collection.
 - The session store keeps the newest snapshot of each live session, also when no root exists for it yet. Each store commit that adds a session that is not live applies its kept snapshot and places the descendants of that session. A commit that removes a session never brings it back from a kept snapshot. This sends no host request.
-- A workspace chat shows the activity of a session that a snapshot reports while task records load or after they fail. Only a live-stream failure hides that activity. While the live stream is down, its failure stays the public read-model failure, also during a retry. A task-record failure shows after the stream recovers. A field that no source has given yet shows its loading state.
-- On reload, the host reads exact root references from durable task and workspace session records. Runtime adapters read only those roots and their verified descendants.
+- A chat shows the activity that its runner reports while task records load or after they fail. If the live stream fails, the activity stays unknown until a new snapshot from that runner arrives. A task-record failure shows after the stream recovers. A retry or disconnect on one runner keeps the subscriptions and history of other runners available.
+- On reload, the server checks the open workspace and its saved runner binding before it reads the session roots. It does not request checkout data from the runners for this check. Runtime adapters read only those roots and their verified descendants.
 - Runtime state cannot prove task ownership. Only an explicit workflow start or durable task record can attach a session to a task.
 - The browser and Electron use one host channel WebSocket for all host events.
 - Each snapshot carries the host `sequence` of the last state change that it covers. Drop older `snapshot`, `session_upsert`, and `session_removed` envelopes. Deliver an older `task_session_records_updated` without its `liveSession`. Deliver transcript and other changes in stream order.
@@ -81,7 +81,9 @@ A replay gap or unknown coverage makes loaded history `unverified`. The snapshot
 
 A remote connection that drops holds the live changes of each repository. When the host replay has every missed change of a repository, the transport delivers them in order without a new attachment, so loaded transcripts stay current. A replay gap or another host instance attaches again with `historyReplayGap`.
 
-Mobile loses its live stream while the phone sleeps, so it sets `keepActiveTranscriptsCurrent` on `AgentStudioStateProvider`. While the app resumes without a live connection, the transcript of a session that worked when the connection closed shows the loader until the reconnect delivers the missed changes or makes the transcript stale. Each open workspace then reads the history of its active sessions, which work or wait for input, and of the stale transcripts among its six most recent read ones. It reads one history at a time while the runtime of the session is ready. It does not retry a failed read, and it reads a session again only after its history loaded and went stale again.
+Mobile loses its live stream while the phone sleeps, so it sets `keepActiveTranscriptsCurrent` on `AgentStudioStateProvider`. While the app resumes without a live connection, the transcript of a session that worked when the connection closed shows the loader until the reconnect delivers the missed changes or makes the transcript stale. Each open workspace then reads the history of its active sessions, which work or wait for input, and of the stale transcripts among its six most recent read ones.
+
+The history keeper reads one session at a time when its runner and runtime are ready. A change to the task list or another runner keeps the current read and the list of attempted reads. The keeper does not retry a failed read. It reads a session again only after its history loaded and went stale again.
 
 TanStack Query owns native history reads and their cancellation. The session store owns the merge with live messages. A late read cannot replace newer live text or tool results, restore removed responses or answered questions, or drop known tool timing. An unchanged merge keeps the message objects and transcript revision. Failed reads keep an actionable error and wait for a retry.
 
@@ -109,30 +111,31 @@ One command module owns session control. Task and workspace policy adapters supp
 
 Files: `packages/host/src/application/agent-sessions/session-fact-producer.ts`, `agent-session-turn-recorder.ts`, `session-fact-consumer.ts`, `packages/host/src/infrastructure/runner-link/runner-session-journal.ts`, `server-session-journal.ts`, `packages/host/src/composition/node/runner/session-fact-runner-services.ts`, `packages/host/src/interface/runner-link/runner/session-fact-operation-handlers.ts`, and `packages/host/src/adapters/runner-link/server-side/remote-session-facts.ts`.
 
-The runner detects the durable facts of its live sessions, and the server saves them. A live publication never waits for the server.
+The runner records facts before live publication. A live publication waits for the local journal write. It can proceed without a server acknowledgement.
 
-- `session-fact-producer.ts` reads the ordered live stream at the persistence hook of the live publisher. It tracks parent links, new input requests, status changes, and the latest final message, and keeps no transcript. It reports the activity of each root session, and the turn recorder reports each accepted message and each turn end. The accepted message carries the text that names a chat.
-- The runner journal sends each fact at once with the next cursor. [Runner protocol](remote-host-protocol.md#runner-protocol) gives the frame format.
-- The server journal applies the facts one at a time, in cursor order. A failed fact also counts as applied. `session-fact-consumer.ts` saves task and Workspace Session activity, the turns, and the accepted message of a chat with its title jobs. A failed save is a fault of its session: the server logs it and the runner publishes the fault.
-- After a task activity save, the runner publishes the committed session list through `task_session_records_updated`, without its live observers. Workspace saves use the existing updated-record event of the server.
+- `session-fact-producer.ts` reads the ordered live stream at the persistence hook of the live publisher. It tracks parent links, new input requests, status changes, and the latest final message, and keeps no transcript. It reports the activity of each root session, and the turn recorder reports each accepted message and each turn end. Only the first accepted input with visible text in a new root Workspace Session can carry bounded naming text.
+- The runner stores each fact with its next cursor in `runner.sqlite`. It keeps unacknowledged facts across disconnects and restarts. [Runner protocol](remote-host-protocol.md#runner-protocol) gives the frame format.
+- The server applies facts in order. `session-fact-consumer.ts` checks the runner before it reads session history and again in the transaction. `session-fact-commit.ts` commits the session and queue changes with the [server cursor](host-database.md#runner-registration-and-replay). The server then publishes updates, starts title jobs and acknowledges the cursor. A failed fact stops replay and keeps the runner in recovery.
+- After a task activity save, the server publishes the committed session list through `task_session_records_updated`. A Workspace Session save uses its record update event.
 - The send path still saves the accepted message and goal on the server after `live.sendUserMessage`, so the caller gets the typed failure. A later fact of the same message saves the same values.
 - A history read waits until the server applied the facts that the runner journaled before the read.
-- The host shutdown seals the journal after the runtimes stop, and the server applies the last fact before the database closes.
+- Embedded shutdown drains the journal. A standalone runner continues when its server stops and replays its pending facts on reconnect.
 
 ## Message queues
 
 Files: `packages/host/src/application/agent-sessions/agent-message-delivery-service.ts`, `agent-message-send-outcome.ts`, `agent-message-queue-registry.ts`, `agent-message-queue-model.ts`, `agent-message-session-conditions.ts`, `agent-session-live-change-publisher.ts`, `packages/host/src/composition/node/server/node-message-delivery.ts`, `packages/frontend-core/src/sessions/agent-message-queues-store.ts`, `handlers/message-queue-actions.ts`, `packages/frontend-core/src/sessions/send/use-agent-chat-send.ts`, `packages/frontend-core/src/sessions/send/agent-chat-send-draft.ts`, `agent-chat-message-queue.tsx`, `agent-chat-queued-message-stack.tsx`, `agent-chat-queued-message-editor.tsx`, `packages/frontend-core/src/drafts/agent-chat-queued-message-drafts.ts`, `pages/agents/session-actions/use-agent-studio-send-target.ts`, and `packages/frontend-core/src/lib/use-async-activity-tracker.ts`.
 
-The server owns each message queue, its order, its pause, and its automatic delivery. It saves each queue in the server database, as [Session message queues](host-database.md#session-message-queues) tells. The server reads each live change of the runner when it forwards the host event to its clients, one event at a time in their order. The runner sends the live changes of one adapter batch in one host event batch. The queues read the changes of a batch at its end. A failed or interrupted turn pauses its queue with the earlier changes of its batch, before the server sends the failure to the clients. So a pause applies before a release of the same batch. The server fills the queues of each live snapshot, and the result of a resume tells it that a recovered queue can deliver. A queue update has no live sequence, because the runner owns that sequence. Its revision orders it. [Queue and steering](runtime-integration-guide.md#queue-and-steering) states the adapter contract. The renderer store only projects the queue snapshots of the host.
+The server owns each message queue, its order, its pause, and its automatic delivery. It saves each queue in the server database, as [Session message queues](host-database.md#session-message-queues) tells. `packages/host/src/interface/runner-link/server/runner-host-events.ts` checks the source of each event and forwards the events in order. The runner sends the live changes of one adapter batch in one host event batch. The queues read the changes of a batch at its end. A failed or interrupted turn pauses its queue with the earlier changes of its batch, before the server sends the failure to the clients. So a pause applies before a release of the same batch. The server fills the queues of each live snapshot. After a reconnect, `packages/host/src/application/runners/runner-recovery.ts` waits for journal replay, live events and attachment checks. It puts the runner online and releases queues only for sessions on the current connection. A queue update has no live sequence, because the runner owns that sequence. Its revision orders it. [Queue and steering](runtime-integration-guide.md#queue-and-steering) states the adapter contract. The renderer store only projects the queue snapshots of the host.
 
 - A send goes to the end of the queue when the queue has messages or the adapter reports active work. Otherwise it starts a new turn.
 - An explicit steer sends one message and does not change the queue. When steering is not available, it tries a new turn. An issued steer never turns into a new turn.
-- Only a `session_idle` event with `turnOutcome: "completed"` delivers the next queued message. Pending blocking input stops steering and automatic delivery until the user answers.
+- A completed turn or a restored session triggers a release check. Automatic delivery needs a matching completed predecessor, current live state and a conditional claim on the saved queue head. A pending question or approval blocks steering and automatic delivery.
 - An interrupted or failed turn, an agent error, a stop, a failed steer, or a session that left its runtime pauses a queue that has messages. Only the user can resume it.
 - A `turn_error` with `usageLimit` pauses the queue with the internal `usage_limit` cause. The first turn end after the failed turn of the stop decides the pause. A completed turn releases it, with the guards of Resume queue, and the next message goes out. A failed or interrupted turn, a stop, or another cause replaces it with an ordinary pause. This applies to the auto-resume and to a manual Resume.
-- A message with an unknown result stays in the `acceptance_unknown` state until a live `user_message` with its message ID or `submissionId` arrives or the user confirms Dismiss. Dismiss removes the entry without sending it. The remaining queue stays paused. This entry blocks only its queue: the session operation owner keeps no lock for a submission that the queue holds.
+- An uncertain send stays in `acceptance_unknown` until a committed acceptance matches its message ID or `submissionId` or the user confirms Dismiss. Dismiss removes the entry without sending it. The remaining queue stays paused. This entry blocks only its queue: the session operation owner keeps no lock for a submission that the queue holds.
 - A queued message uses the session's accepted settings when delivery starts. Queued messages do not store a model choice.
-- `agent-message-send-outcome.ts` classifies the result of each send once. Every queue path reads that outcome, and `settle` ends every send.
+- `agent-message-send-outcome.ts` classifies the result of each send once. Every queue path reads that outcome, and `settle` ends every send. If the runner disconnects before it can publish or retain the result, the queue still uses the original send outcome.
+- After an edit removes the last attachment, the host commits the text, checks the saved references and removes unused copies from the runner.
 - `agent-message-session-conditions.ts` reads running work, blocking input, and runtime loss from each published session, also from a refresh snapshot.
 - `agent-session-live-change-publisher.ts` publishes adapter changes in order, in one host event batch. `server-message-queue-live.ts` gives the changes of each batch to the queues. The queues read each change that the renderer received, also when a later publication fails.
 - `node-message-delivery.ts` runs automatic delivery in a fiber set. Host shutdown interrupts it before the runtimes stop.
@@ -477,9 +480,10 @@ Git status supplies the effective conflict directory but uses the comparison bra
 
 ## Side chats
 
-The host stores the logical parent and child in `side_chats`. Both ends use `handoffChatKey`. A side chat has its own managed session, queue, permissions and draft. Reserve `parentExternalSessionId` for native subagents.
+The host stores the logical parent and child in `side_chats`. Both ends use `handoffChatKey`. A side chat stays on its parent's runner. It has its own managed session, queue, permissions and draft. Reserve `parentExternalSessionId` for native subagents.
 
 - `side-chat-commands.ts` checks the parent and selects a native fork or a bounded copy before it creates the child. A failed fork ends the start.
+- A start ID lets the server reconcile a provisional child after a lost reply. `side-chat-acceptance.ts` checks first-message evidence in native history before it replaces a copied context boundary with a receipt. A mismatch preserves the queue and the replay cursor.
 - `side-chat-context.ts` fixes the end of a copy when the child opens. The first send checks that range and replaces it with a receipt for the hidden context. A later handoff reads the inherited text from the verified child input.
 - `side-chat-delivery.ts` records the first accepted message and uses the workspace naming model to name the side chat from the visible question. Without a model, the host uses the shortened question. The host can discard an unused child only when no delivery is pending.
 - Users can rename a used, writable side chat or regenerate its name. `side-chat-naming.ts` reads the first visible child question from runtime history. Regeneration needs the workspace naming model. The host keeps the current name if generation fails or the user changes it during generation.
@@ -567,6 +571,7 @@ Rules:
 
 - A model choice is the exact `runtimeKind`, `providerId`, and `modelId` tuple.
 - Choose either the selected session or the new-session draft.
+- After a runtime handoff, a task chat or side chat keeps the draft of its first session on that runner. The composer and the offline view use the same draft key. A workspace chat keeps its workspace session ID.
 - A canceled send restores the submitted draft through its original persistence adapter. Check the version after the submitted draft was cleared and reject restoration after newer edits. Restore an inactive draft without changing the active composer.
 - A summary can provide identity and selected model. Only loaded session state can provide status, messages, pending input, or context.
 - Use one prompt-input runtime state for commands, skills, and file search.
@@ -703,13 +708,13 @@ Rules:
 
 1. Mount one session controller for each open workspace and read its tasks through the shared Query key.
 2. Read each workspace's task and workspace session records through their shared Query keys.
-3. At the same time, use the workspace activity observer's generic host-event subscription, then request a repository live snapshot for the controller. This step does not wait for step 2. Host observation already follows admitted workspaces and does not depend on this client attachment.
+3. At the same time, use the workspace activity observer's host-event subscription for each online checkout. Request a live snapshot from each runner for the controller. This step does not wait for step 2. Host observation already follows admitted workspaces and does not depend on this client attachment.
 4. Runtime adapters read exact saved roots and verified descendants. Apply the durable records that are loaded before and after the live projection, then commit once. The store commit of a record that loads later applies the kept snapshot of the root that it adds.
 5. Derive rows, activity, pending input, current context usage, and counters from that commit.
 6. Apply ordered changes on the same channel. After a browser reconnect, apply the replayed changes. Attach again only after a replay gap or a host change.
 7. Load history or missing context only for the selected session.
 
-The read model is ready when the task records of the current task list and the first host snapshot are both applied. Each live field shows when its source has it, before the read model is ready. Workspace record failures remain visible through `workspaceSessionRecordsError`. They do not stop the shared observer or fail task-session startup. History does not block startup.
+The read model for a runner is ready after the controller applies the current task records and the first live snapshot from that runner. Each live field shows when its source has it, before the read model is ready. Workspace record failures remain visible through `workspaceSessionRecordsError`. They do not stop the shared observer or fail task-session startup. History does not block startup.
 
 ## Regression tests
 

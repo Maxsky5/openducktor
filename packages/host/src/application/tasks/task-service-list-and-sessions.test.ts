@@ -405,14 +405,7 @@ describe("createTaskService list and session reads", () => {
   });
   test("upserts an agent session after validating a repository working directory", async () => {
     const calls: unknown[] = [];
-    const taskStore = {
-      ...createAgentSessionTaskStore(calls),
-      assignTaskRunner: (input: { workspaceId: string; taskId: string; runnerId: string }) =>
-        Effect.sync(() => {
-          calls.push({ assignTaskRunner: input });
-          return input.runnerId;
-        }),
-    };
+    const taskStore = createAgentSessionTaskStore(calls);
     const service = createSessionTaskService({
       taskWorkflows: builtinTaskWorkflows,
       taskStore,
@@ -447,8 +440,6 @@ describe("createTaskService list and session reads", () => {
           workspaces: [{ workspaceId: "repo", workspaceName: "Repo" }],
         },
       },
-      // The first session record gives the task its runner.
-      { assignTaskRunner: { workspaceId: "repo", taskId: "task-1", runnerId: TEST_RUNNER_ID } },
     ]);
   });
   test("reports a failed workspace read before a failed session folder check", async () => {
@@ -534,7 +525,10 @@ describe("createTaskService list and session reads", () => {
     const selected = {
       ...foreign,
       workspaceId: "selected",
-      checkout: { ...foreign.checkout!, effectiveWorktreeBasePath: "/worktrees/selected" },
+      checkouts: foreign.checkouts.map((binding) => ({
+        ...binding,
+        checkout: { ...binding.checkout!, effectiveWorktreeBasePath: "/worktrees/selected" },
+      })),
     };
     const service = createSessionTaskService({
       taskStore: createAgentSessionTaskStore(calls),
@@ -551,11 +545,15 @@ describe("createTaskService list and session reads", () => {
           repoConfigFixture({
             workspaceId: selected.workspaceId,
             workspaceName: selected.workspaceName,
-            checkout: {
-              runnerId: TEST_RUNNER_ID,
-              repoPath: "/repo",
-              worktreeBasePath: selected.checkout.effectiveWorktreeBasePath,
-            },
+            checkouts: [
+              {
+                runnerId: TEST_RUNNER_ID,
+                checkout: {
+                  repoPath: "/repo",
+                  worktreeBasePath: selected.checkouts[0]!.checkout.effectiveWorktreeBasePath,
+                },
+              },
+            ],
           }),
         ),
         getWorkspaceCatalog: () =>

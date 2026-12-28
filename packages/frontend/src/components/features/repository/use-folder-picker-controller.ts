@@ -3,9 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useReducer } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { directoryListingQueryOptions } from "@openducktor/frontend-core/queries/filesystem";
-import { useEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 
 export type FolderPickerCommonProps = {
+  runnerId?: string | null | undefined;
   title: string;
   description: string;
   confirmLabel: string;
@@ -59,6 +60,7 @@ export type FolderPickerController = {
 };
 
 export function useFolderPickerController({
+  runnerId: requestedRunnerId,
   open,
   onOpenChange,
   initialPath,
@@ -66,6 +68,7 @@ export function useFolderPickerController({
   selectionMode,
   onConfirm,
 }: {
+  runnerId?: string | null | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialPath: string | undefined;
@@ -77,11 +80,11 @@ export function useFolderPickerController({
   const { requestedPath, manualPath, filterText, selectedFilePath, submitError, isSubmitting } =
     state;
 
-  // The picker lists the folders of the runner of the host process.
-  const runnerId = useEmbeddedRunnerId();
+  const target = useRunnerSelection(undefined, null, requestedRunnerId);
+  const runnerId = target.ready ? target.runnerId : null;
   const listingQuery = useQuery({
     ...directoryListingQueryOptions(runnerId, requestedPath, selectionMode === "file"),
-    enabled: open,
+    enabled: open && !!runnerId,
   });
   const listing = listingQuery.data ?? null;
   const listedFilePath = hasFile(listing, selectedFilePath) ? selectedFilePath : null;
@@ -94,7 +97,7 @@ export function useFolderPickerController({
     dispatch({ type: "fileSelectionCleared" });
   }, [listedFilePath, listing, selectedFilePath]);
 
-  const isInitialLoad = listingQuery.isPending && !listing;
+  const isInitialLoad = target.isPending || (!!runnerId && listingQuery.isPending && !listing);
   const isRefreshing = listingQuery.isFetching && Boolean(listing);
   const loadError = listingQuery.error ? errorMessage(listingQuery.error) : null;
   const readyListing =
@@ -109,7 +112,7 @@ export function useFolderPickerController({
   const filteredEntries = useMemo(() => filterEntries(listing, filterText), [listing, filterText]);
 
   const loadDirectory = (path?: string | null): void => {
-    if (!path) {
+    if (!runnerId || !path) {
       return;
     }
     if (path === requestedPath) {
@@ -144,7 +147,7 @@ export function useFolderPickerController({
     }
   };
 
-  const activeError = submitError ?? loadError;
+  const activeError = submitError ?? target.reason ?? loadError;
   const helperMessage = getRepoHint(listing, requireGitRepo);
 
   return {

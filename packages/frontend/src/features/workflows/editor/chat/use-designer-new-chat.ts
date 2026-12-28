@@ -53,6 +53,7 @@ export function useDesignerNewChat({
   );
   const launch = useNewSessionDraftLaunch({
     checkout,
+    workspaceId,
     draftId: newChat.draftId,
     launchDraftId,
     composer: newChat.composer,
@@ -82,8 +83,16 @@ export function useDesignerNewChat({
     () => store.getState().newChatComposer(workspaceId, newChat.generation),
     [store, workspaceId, newChat.generation],
   );
-  const pullRequestSource = useMemo(() => ({ workspace: { workspaceId } }), [workspaceId]);
-  const sessionMentionScope = useSessionMentionScope(workspaceId, null);
+  const pullRequestSource = useMemo(
+    () => ({ workspace: { workspaceId, targetRunnerId: checkout.runnerId } }),
+    [workspaceId, checkout.runnerId],
+  );
+  const sessionMentionScope = useSessionMentionScope(
+    workspaceId,
+    null,
+    undefined,
+    checkout.runnerId,
+  );
   const composerModel = useNewDraftComposerModel({
     displayedSessionKey: `workflow-designer-new-chat:${workspaceId}:${newChat.generation}`,
     pullRequestSource,

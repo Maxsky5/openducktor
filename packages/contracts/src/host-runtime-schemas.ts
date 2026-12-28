@@ -102,6 +102,7 @@ export type HostRuntimeSnapshot = z.infer<typeof hostRuntimeSnapshotSchema>;
 export const hostRuntimeChangedEventSchema = z
   .object({
     type: z.literal("runtime_changed"),
+    runnerId: z.uuid().optional(),
     hostInstanceId: nonEmptyStringSchema,
     status: hostRuntimeStatusSchema,
   })
@@ -110,6 +111,7 @@ export type HostRuntimeChangedEvent = z.infer<typeof hostRuntimeChangedEventSche
 
 export const hostRuntimeProfileChangedEventSchema = z.strictObject({
   type: z.literal("runtime_profile_changed"),
+  runnerId: z.uuid().optional(),
   hostInstanceId: nonEmptyStringSchema,
   profile: runtimeProfileEntrySchema,
 });
@@ -119,6 +121,7 @@ export type HostRuntimeProfileChangedEvent = z.infer<typeof hostRuntimeProfileCh
 export const hostRuntimeImpactChangedEventSchema = z
   .object({
     type: z.literal("runtime_impact_changed"),
+    runnerId: z.uuid().optional(),
     runtimeKinds: z.array(runtimeKindSchema).min(1),
     runtimeProfileIds: z.array(runtimeProfileIdSchema).min(1).optional(),
   })
@@ -128,6 +131,7 @@ export type HostRuntimeImpactChangedEvent = z.infer<typeof hostRuntimeImpactChan
 export const hostMcpBridgeChangedEventSchema = z
   .object({
     type: z.literal("mcp_bridge_changed"),
+    runnerId: z.uuid().optional(),
     hostInstanceId: nonEmptyStringSchema,
     status: hostMcpBridgeStatusSchema,
   })
@@ -270,7 +274,11 @@ export const settingsSnapshotSaveResultSchema = z.discriminatedUnion("type", [
     usageRefreshError: z.string().min(1).optional(),
   }),
   z
-    .object({ type: z.literal("runtime_impact_changed"), impact: runtimeLifecycleImpactSchema })
+    .object({
+      type: z.literal("runtime_impact_changed"),
+      runnerId: z.uuid().optional(),
+      impact: runtimeLifecycleImpactSchema,
+    })
     .strict(),
 ]);
 export type SettingsSnapshotSaveResult = z.infer<typeof settingsSnapshotSaveResultSchema>;

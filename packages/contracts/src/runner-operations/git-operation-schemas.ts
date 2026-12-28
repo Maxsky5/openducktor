@@ -80,26 +80,32 @@ export const GIT_OPERATIONS = {
       targetRef: z.string(),
     }),
     result: boundGitPublicationSchema,
+    access: "read",
   },
   "git.isGitRepository": {
     input: z.strictObject({ path: z.string() }),
     result: z.boolean(),
+    access: "read",
   },
   "git.readCheckout": {
     input: z.strictObject({ directory: z.string(), readContext }),
     result: gitCheckoutSchema.nullable(),
+    access: "read",
   },
   "git.isRegisteredWorktree": {
     input: z.strictObject({ ...repoPath, worktreePath: z.string(), readContext }),
     result: z.boolean(),
+    access: "read",
   },
   "git.listWorktrees": {
     input: z.strictObject(repoPath),
     result: z.array(z.object({ worktreePath: z.string(), branch: z.string().nullable() })),
+    access: "read",
   },
   "git.referenceExists": {
     input: z.strictObject({ ...workingDir, reference: z.string() }),
     result: z.boolean(),
+    access: "read",
   },
   /** Tells if a commit has every commit of a local branch. */
   "git.isBranchIncluded": {
@@ -110,18 +116,22 @@ export const GIT_OPERATIONS = {
       commitOid: z.string().regex(/^[0-9a-f]{40,64}$/i),
     }),
     result: z.boolean(),
+    access: "read",
   },
   "git.listRemotes": {
     input: z.strictObject(workingDir),
     result: z.array(z.object({ name: z.string(), url: z.string() })),
+    access: "read",
   },
   "git.listRemoteEndpoints": {
     input: z.strictObject(workingDir),
     result: z.array(z.object({ name: z.string(), fetchUrls: paths, pushUrls: paths })),
+    access: "read",
   },
   "git.listBranches": {
     input: z.strictObject(workingDir),
     result: z.array(gitBranchSchema),
+    access: "read",
   },
   "git.readBranchRefs": {
     input: z.strictObject(repoPath),
@@ -135,14 +145,17 @@ export const GIT_OPERATIONS = {
         z.object({ kind: z.literal("detached") }),
       ]),
     }),
+    access: "read",
   },
   "git.getCurrentBranch": {
     input: z.strictObject({ ...workingDir, readContext }),
     result: gitCurrentBranchSchema,
+    access: "read",
   },
   "git.getStatus": {
     input: z.strictObject({ ...workingDir, readContext }),
     result: z.array(gitFileStatusSchema),
+    access: "read",
   },
   /**
    * The runner reports the events of `gitMergeBranchEventSchema` that the flags ask for. The
@@ -172,6 +185,7 @@ export const GIT_OPERATIONS = {
         worktreePath: z.string().nullable(),
       }),
     ),
+    access: "read",
   },
   "git.pushBranch": {
     input: z.strictObject({

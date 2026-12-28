@@ -1,5 +1,5 @@
 import { createWireTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
@@ -32,7 +32,7 @@ const alpha = createWorkspaceRecordFixture({ workspaceId: "alpha", workspaceName
 const beta = createWorkspaceRecordFixture({
   workspaceId: "beta",
   workspaceName: "Beta",
-  checkout: testWorkspaceRecordCheckout("/beta"),
+  checkouts: testWorkspaceRecordCheckouts("/beta"),
   isActive: false,
 });
 

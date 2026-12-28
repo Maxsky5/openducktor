@@ -14,6 +14,7 @@ type InlineFolderPickerOptions = Omit<
 };
 
 export function useInlineFolderPickerController({
+  runnerId,
   initialPath,
   requireGitRepo = false,
   selectionMode = "directory",
@@ -25,6 +26,7 @@ export function useInlineFolderPickerController({
     onOpenChange: (open) => {
       if (!open) onCancel?.();
     },
+    runnerId,
     initialPath,
     requireGitRepo,
     selectionMode,

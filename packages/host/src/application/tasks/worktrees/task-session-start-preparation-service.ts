@@ -1,3 +1,5 @@
+import { checkTaskPlacement } from "./task-placement";
+import { readRunnerId, type RunnerIdSource } from "../../../ports/runner-registry-port";
 import { taskWorktreeSetupSettings } from "../../workspaces/shared-setting-needs";
 import { requireShared, type RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import { startupStep } from "../../agent-sessions/session-startup-progress";
@@ -63,8 +65,8 @@ export type TaskSessionStartPreparationService = ReturnType<
 export type TaskSessionStartPreparationDependencies = {
   gitPort?: GitPort;
   taskStore: TaskStorePort;
-  /** The embedded runner. A task gets it with its first worktree. */
-  runnerId: string;
+  placement: Pick<import("./task-placement").TaskPlacementCoordinator, "prepare">;
+  runnerId: RunnerIdSource;
   taskWorkflows: TaskWorkflowResolver;
   settingsConfig?: SettingsConfigPort;
   workspaceSettingsService?: WorkspaceSettingsService;
@@ -80,6 +82,7 @@ export type TaskSessionStartPreparationDependencies = {
 export const createTaskSessionStartPreparationService = ({
   gitPort,
   taskStore,
+  placement,
   runnerId,
   taskWorkflows,
   settingsConfig,
@@ -138,6 +141,8 @@ export const createTaskSessionStartPreparationService = ({
         const dependencies = yield* requireStartDependencies();
         // The caller holds the task lifecycle, so the task stays the same during the preparation.
         const task = yield* taskStore.getTask({ workspaceId: input.workspaceId, taskId });
+        const selectedId = yield* readRunnerId(runnerId);
+        yield* checkTaskPlacement(task, selectedId);
         const workflow = taskWorkflows.forTask(task);
         const descriptor = yield* resolveRuntimeDescriptorForTaskSession(
           dependencies.runtimeDefinitionsService,
@@ -215,13 +220,16 @@ export const createTaskSessionStartPreparationService = ({
                   );
                 }
                 const worktree = yield* Effect.fromResult(worktreeRead);
+                const target = { workspaceId: input.workspaceId, taskId, runnerId: selectedId };
                 if (worktree.exists) {
                   const isMainCheckout =
                     normalizePathForComparison(worktreePath) ===
                     normalizePathForComparison(canonicalRepoPath);
                   yield* startupStep(
                     existingCheckoutStepMeta(worktreePath, isMainCheckout, "Reuse task worktree"),
-                    Effect.fromResult(worktree.checkout),
+                    Effect.fromResult(worktree.checkout).pipe(
+                      Effect.flatMap(() => placement.prepare(target, Effect.void)),
+                    ),
                   );
                 } else {
                   const setupConfig = yield* requireNewWorktreeSettings(repoSettings, task);
@@ -237,14 +245,17 @@ export const createTaskSessionStartPreparationService = ({
                     { naming, branchRefs: Effect.fromResult(worktree.branchRefs) },
                     { repoConfig: setupConfig, task },
                   );
-                  const newWorktree = yield* prepareNewTaskWorktree(
-                    { taskStore, worktreeStart, runnerId },
-                    setupConfig,
-                    task,
-                    canonicalRepoPath,
-                    worktreePath,
-                    branch,
-                    startPoint,
+                  const newWorktree = yield* placement.prepare(
+                    target,
+                    prepareNewTaskWorktree(
+                      { worktreeStart },
+                      setupConfig,
+                      task,
+                      canonicalRepoPath,
+                      worktreePath,
+                      branch,
+                      startPoint,
+                    ),
                   );
                   rollback = () =>
                     Effect.scoped(
@@ -289,6 +300,8 @@ export const createTaskSessionStartPreparationService = ({
           workspaceId: prepared.workspaceId,
           taskId: prepared.task.id,
         });
+        const selectedId = yield* readRunnerId(runnerId);
+        yield* checkTaskPlacement(task, selectedId);
         const workflow = taskWorkflows.forTask(task);
         const startEvent = workflow.roleStartEvent(prepared.role);
         if (startEvent === undefined) {

@@ -121,12 +121,17 @@ describe("workspace tool runner services", () => {
     const tools = await openWorkspaceTools();
     const attachments = createRemoteLocalAttachments(tools.link.runner);
 
-    const staged = z.object({ path: z.string() }).parse(
-      await tools.invoke("workspace_stage_local_attachment", {
-        name: "notes.txt",
-        base64Data: Buffer.from("notes").toString("base64"),
-      }),
-    );
+    const staged = z
+      .object({ path: z.string() })
+      .parse(
+        (
+          await run(
+            tools.link.exchange({ purpose: "attachment", name: "notes.txt", size: 5 }, (stream) =>
+              stream.write(Buffer.from("notes")),
+            ),
+          )
+        ).result,
+      );
     expect(path.dirname(staged.path)).toBe(root);
     expect(await run(attachments.resolve({ path: staged.path }))).toEqual(staged);
     expect(

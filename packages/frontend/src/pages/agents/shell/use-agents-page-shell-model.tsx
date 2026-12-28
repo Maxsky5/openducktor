@@ -1,8 +1,13 @@
+import { useRunnerSelection, type RunnerChoice } from "@openducktor/frontend-core/queries/runners";
+import type { AgentChatDraftIdentity } from "@openducktor/frontend-core/drafts/agent-chat-draft-storage";
+import { currentBranchQueryOptions } from "@openducktor/frontend-core/queries/git";
+import { useQuery } from "@tanstack/react-query";
 import {
   useSessionChildTabs,
   type SessionChildTabs,
 } from "@/features/session-panels/session-child-tabs";
 import { useTaskRuntimeHandoff } from "@openducktor/frontend-core/sessions/send/use-task-runtime-handoff";
+import { taskDraftSession } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
 import { TaskSessionShortcuts } from "@/features/shortcuts/task-session-shortcuts";
 import { type ResolvedTaskCard as TaskCard, roleDefaultPanel } from "@openducktor/workflows";
 import type { BrowserTabOwner, WorkspaceRecord } from "@openducktor/contracts";
@@ -30,7 +35,6 @@ import {
 import { useAgentSessionSummaries } from "@openducktor/frontend-core/sessions/session-store-hooks";
 import { useAgentStudioTerminals } from "../terminals/use-agent-studio-terminals";
 import type { useAgentStudioOrchestrationController } from "../use-agent-studio-orchestration-controller";
-import { useWorkspaceRepositorySettings } from "@/state/queries/use-workspace-repository-settings";
 import { useAgentsPageBuildTools } from "./use-agents-page-build-tools";
 import type { AgentsPageModalContentModel } from "./agents-page-modal-content";
 import { useAgentStudioGitConflictHeaderModel } from "./use-agent-studio-git-conflict-header-model";
@@ -46,13 +50,14 @@ import { taskSessionFileContext } from "./task-session-file-context";
 import type { SessionFileContext } from "@/features/file-tabs/session-file-tabs-context";
 import type { FileTabsLeaveController } from "@/features/file-tabs/use-file-tabs-leave-controller";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
-import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import {
   type PageToolDetails,
   usePageToolDetails,
 } from "@/features/session-panels/page-tool-details";
 
 type AgentsPageShellModel = {
+  owner: RunnerChoice;
+  draftIdentity: AgentChatDraftIdentity | null;
   childTabs: SessionChildTabs;
   renderSideChat: ReturnType<typeof useAgentsPageOrchestrationShellModel>["renderSideChat"];
   sideChatController: ReturnType<typeof useAgentsPageOrchestrationShellModel>["sideChatController"];
@@ -84,7 +89,7 @@ type AgentsPageShellModel = {
   toolDetails: PageToolDetails;
 };
 
-function useTaskChildTabs(
+function useSelectedTaskChat(
   activeWorkspace: AgentsPageShellModel["activeWorkspace"],
   view: ReturnType<typeof useAgentsPageRouteSessionModel>["selection"]["view"],
 ) {
@@ -99,24 +104,27 @@ function useTaskChildTabs(
       : null,
     selectedSession.identity,
   );
-  return useSessionChildTabs(
+  const childTabs = useSessionChildTabs(
     handoff?.chat ?? null,
     selectedSession.identity,
     selectedTask?.status === "closed",
     handoff?.links,
   );
+  const { identity } = selectedSession;
+  const first = handoff?.chat.first;
+  const workspaceId = activeWorkspace?.workspaceId;
+  const draftIdentity = useMemo(
+    () => (workspaceId && identity ? { ...taskDraftSession(identity, first), workspaceId } : null),
+    [first, identity, workspaceId],
+  );
+  return { childTabs, draftIdentity };
 }
 
 export function useAgentsPageShellModel(): AgentsPageShellModel {
   const isActive = useSessionViewActive();
-  const { activeBranch, branches, activeWorkspace } = useWorkspaceBranchState();
+  const { activeWorkspace } = useWorkspaceBranchState();
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
-  const workspaceCheckout = useWorkspaceCheckout(activeWorkspace);
-  const workspaceRepoPath = workspaceCheckout?.repoPath ?? null;
-  const { allRuntimeDefinitions: runtimeDefinitions } = useRuntimeAvailabilityContext();
-  const { repoSettings, repoSettingsError, loadRepoSettings, gitProvider, isLoadingRepoSettings } =
-    useWorkspaceRepositorySettings({ activeWorkspaceId });
-  const providerReadError = gitProviderReadError(gitProvider.error);
+
   const {
     tasksAreCurrent,
     isForegroundLoadingTasks,
@@ -155,15 +163,28 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
 
   const routeSession = useAgentsPageRouteSessionModel({
     activeWorkspaceId,
-    workspaceRepoPath,
+    workspace: activeWorkspace,
     tasks,
     tasksAreCurrent,
     isForegroundLoadingTasks,
     sessions,
-    repoSettings,
-    isLoadingRepoSettings,
   });
   const { navigationPersistenceError, retryNavigationPersistence, selection } = routeSession;
+
+  const { workspaceCheckout, repository } = routeSession;
+  const identity = selection.view.selectedSession.identity;
+  const owner = useRunnerSelection(
+    activeWorkspace,
+    selection.view.selectedTask,
+    identity?.runnerId,
+  );
+  const { allRuntimeDefinitions: runtimeDefinitions } = useRuntimeAvailabilityContext(
+    owner.runnerId,
+  );
+  const workspaceRepoPath = workspaceCheckout?.repoPath ?? null;
+  const { repoSettings, repoSettingsError, loadRepoSettings, gitProvider } = repository;
+  const providerReadError = gitProviderReadError(gitProvider.error);
+  const { data: activeBranch } = useQuery(currentBranchQueryOptions(workspaceCheckout));
 
   const taskActions = useAgentStudioShellTaskActions({
     selectedTask: selection.view.selectedTask,
@@ -174,7 +195,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
     cancelLinkMergedPullRequest,
   });
 
-  const childTabs = useTaskChildTabs(activeWorkspace, selection.view);
+  const { childTabs, draftIdentity } = useSelectedTaskChat(activeWorkspace, selection.view);
   const agentOperations = useMemo(
     () => ({
       sendAgentMessage,
@@ -206,7 +227,6 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
   } = useAgentsPageOrchestrationShellModel({
     sideChats: childTabs.sideChats,
     activeWorkspaceId,
-    branches: branches ?? EMPTY_BRANCHES,
     runtimeDefinitions,
     repoSettings,
     gitProviderContext: gitProvider.context,
@@ -224,6 +244,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
     activeWorkspace,
     selection.view.selectedTask,
     selection.view.taskId,
+    workspaceCheckout?.runnerId ?? null,
   );
   const { canShowPullRequestReview, hasLinkedPullRequest } = orchestration.pullRequestReview;
   const displayedSessionKey =
@@ -234,13 +255,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
     children: childTabs,
     owner: taskOwner,
     selectionKey: orchestrationSelection.view.role ?? JSON.stringify(null),
-    defaultRightSelection:
-      orchestrationSelection.view.selectedTask && orchestrationSelection.view.role
-        ? roleDefaultPanel(
-            orchestrationSelection.view.role,
-            orchestrationSelection.view.selectedTask.taskWorkflow,
-          )
-        : undefined,
+    defaultRightSelection: defaultTaskPanel(orchestrationSelection.view),
     // CI Checks needs a linked pull request that the provider can review.
     unavailableKinds:
       canShowPullRequestReview && hasLinkedPullRequest ? NO_KINDS : WITHOUT_CI_CHECKS,
@@ -250,7 +265,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
   });
   const buildTools = useAgentsPageBuildTools({
     activeWorkspace,
-    activeBranch,
+    activeBranch: activeBranch ?? null,
     selectedView: orchestrationSelection.view,
     isDiffsActive: isActive && panels.right.activeKind === "diffs",
     isPanelOpen: isActive && isAnyPanelVisible(panels),
@@ -354,6 +369,8 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
   const unavailable = unavailableTaskId(selection.view, tasksAreCurrent, isForegroundLoadingTasks);
   return useMemo(
     () => ({
+      owner,
+      draftIdentity,
       childTabs,
       renderSideChat,
       sideChatController,
@@ -388,6 +405,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
       chatArtifactLinkOwner,
       chatFileLinkOwner,
       childTabs,
+      draftIdentity,
       fileContext,
       gitProvider.error,
       gitProvider.retry,
@@ -398,6 +416,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
       orchestration.chatSettingsLoadError,
       orchestration.retryChatSettingsLoad,
       orchestration.sessionMcpControl,
+      owner,
       panels,
       renderSideChat,
       retryNavigationPersistence,
@@ -414,11 +433,19 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
   );
 }
 
+function defaultTaskPanel({
+  selectedTask,
+  role,
+}: ReturnType<typeof useAgentsPageRouteSessionModel>["selection"]["view"]) {
+  return selectedTask && role ? roleDefaultPanel(role, selectedTask.taskWorkflow) : undefined;
+}
+
 /** The terminals, panel owner, and browser tabs of the selected task. */
 const useSelectedTaskTools = (
   activeWorkspace: WorkspaceRecord | null,
   selectedTask: TaskCard | null,
   taskId: string,
+  runnerId: string | null,
 ) => {
   const workspaceId = activeWorkspace?.workspaceId ?? null;
   const terminals = useAgentStudioTerminals({
@@ -431,7 +458,7 @@ const useSelectedTaskTools = (
     () => (workspaceId && taskId ? { kind: "task", workspaceId, taskId } : null),
     [workspaceId, taskId],
   );
-  const browser = useBrowserPanelModel(taskOwner);
+  const browser = useBrowserPanelModel(taskOwner, runnerId);
   return { terminals, taskOwner, browser };
 };
 
@@ -441,7 +468,6 @@ const isAnyPanelVisible = (panels: SessionPanelsModel): boolean =>
 
 const NO_KINDS: ReadonlySet<ToolTabKind> = new Set();
 const WITHOUT_CI_CHECKS: ReadonlySet<ToolTabKind> = new Set(["ci_checks"]);
-const EMPTY_BRANCHES: Parameters<typeof useAgentsPageOrchestrationShellModel>[0]["branches"] = [];
 
 function useAgentStudioArtifactLinkOwner(
   documentsModel: ReturnType<

@@ -1,4 +1,4 @@
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../test-support/runner-fixture";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckouts } from "../test-support/runner-fixture";
 import "../test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
 import type { GitCheck, PathCheck, TaskStoreCheck } from "@openducktor/contracts";
@@ -14,7 +14,7 @@ import { useDiagnosticsChecks } from "./use-diagnostics-checks";
 const WORKSPACE: ActiveWorkspace = {
   workspaceId: "repo-a",
   workspaceName: "Repo A",
-  checkout: testWorkspaceRecordCheckout("/repo-a"),
+  checkouts: testWorkspaceRecordCheckouts("/repo-a"),
 };
 
 const GIT: GitCheck = {
@@ -72,9 +72,13 @@ const renderChecks = (
   refreshHostRuntimeStatus: () => Promise<void>,
   wrapper: (props: PropsWithChildren) => ReactElement,
 ) =>
-  renderHook(() => useDiagnosticsChecks({ activeWorkspace, refreshHostRuntimeStatus }), {
-    wrapper,
-  });
+  renderHook(
+    () =>
+      useDiagnosticsChecks({ runnerId: TEST_RUNNER_ID, activeWorkspace, refreshHostRuntimeStatus }),
+    {
+      wrapper,
+    },
+  );
 
 describe("useDiagnosticsChecks", () => {
   test("reads PATH, Git, and the task store of the workspace from the host", async () => {

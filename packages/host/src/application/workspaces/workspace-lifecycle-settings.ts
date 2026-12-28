@@ -1,15 +1,19 @@
+import { readRunnerId, type RunnerIdSource } from "../../ports/runner-registry-port";
 import type {
   ServerCatalogRepo,
   ServerConfigEdit,
   ServerRepoConfig,
 } from "../../ports/settings-config-port";
-import { type WorkspacePathResolution, type WorkspaceRemovalRecord } from "@openducktor/contracts";
+import {
+  type WorkspacePathResolution,
+  type WorkspaceRemovalRecord,
+  checkoutForRunner,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
-import { checkoutRepoPath } from "../../domain/workspace-checkout";
-import { checkoutConfigOf, joinRepoConfig, serverConfigSchema } from "../../config/server-settings";
+import { serverConfigSchema } from "../../config/server-settings";
 import type { WorkspaceCheckoutsPort } from "../../ports/workspace-checkouts-port";
 import { HostValidationError } from "../../effect/host-errors";
-import type { RunnerSettingsReadPort } from "../../ports/runner-settings-port";
+import type { ServerRunnerSettingsReadPort } from "../../ports/runner-settings-port";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import { readCatalogWithCheckouts } from "./runner-settings-reads";
 import {
@@ -39,14 +43,14 @@ type WorkspaceLifecycleSettingsMethods = Pick<
 export const createWorkspaceLifecycleSettingsMethods = (
   settingsConfig: SettingsConfigPort,
   {
-    runnerId,
+    runnerId: runner,
     checkouts,
     runnerSettings,
     filesystem,
   }: {
-    readonly runnerId: string;
+    readonly runnerId: RunnerIdSource;
     readonly checkouts: WorkspaceCheckoutsPort;
-    readonly runnerSettings: RunnerSettingsReadPort;
+    readonly runnerSettings: ServerRunnerSettingsReadPort;
     readonly filesystem: Parameters<typeof validateGitRepoPath>[0];
   },
 ): WorkspaceLifecycleSettingsMethods => {
@@ -89,28 +93,6 @@ export const createWorkspaceLifecycleSettingsMethods = (
     },
     reopenWorkspace(workspaceId) {
       return Effect.gen(function* () {
-        const [before, saved] = yield* Effect.all(
-          [settingsConfig.readConfig([workspaceId]), checkouts.read(workspaceId)],
-          { concurrency: 2 },
-        );
-        const checkout = yield* Effect.try({
-          try: () => {
-            const workspace = requireConfiguredWorkspace(before, workspaceId);
-            requireNoRemoval(workspace);
-            return checkoutRepoPath(joinRepoConfig(workspace, checkoutConfigOf(runnerId, saved)));
-          },
-          catch: (cause) =>
-            cause instanceof HostValidationError
-              ? cause
-              : new HostValidationError({ message: String(cause), cause }),
-        });
-        const canonicalRepoPath = yield* validateGitRepoPath(filesystem, checkout);
-        if (canonicalRepoPath !== checkout)
-          return yield* new HostValidationError({
-            message: `Workspace repository path resolved to a different location: ${canonicalRepoPath}.`,
-            field: "repoPath",
-            details: { expectedRepoPath: checkout, canonicalRepoPath },
-          });
         yield* edit(workspaceId, (config) => {
           const workspace = requireConfiguredWorkspace(config, workspaceId);
           requireNoRemoval(workspace);
@@ -135,10 +117,11 @@ export const createWorkspaceLifecycleSettingsMethods = (
     },
     resolveWorkspacePath(rawRepoPath) {
       return Effect.gen(function* () {
+        const runnerId = yield* readRunnerId(runner);
         const canonical = yield* filesystem.canonicalize(rawRepoPath);
         const snapshot = yield* readCatalogWithCheckouts(settingsConfig, runnerSettings);
         const matches = snapshot.workspaces.filter(
-          (workspace) => workspace.checkout?.repoPath === canonical,
+          (workspace) => checkoutForRunner(workspace, runnerId)?.repoPath === canonical,
         );
         if (matches.length > 1)
           return yield* new HostValidationError({
@@ -160,15 +143,13 @@ export const createWorkspaceLifecycleSettingsMethods = (
     },
     beginWorkspaceRemoval(input) {
       return Effect.gen(function* () {
-        const pendingWorktree = yield* checkouts.readPendingRemovalWorktree(input.workspaceId);
         const saved = yield* edit(input.workspaceId, (config, catalog) => {
           const workspace = requireConfiguredWorkspace(config, input.workspaceId);
           if (workspace.removal) {
             if (
               workspace.removal.removeTaskWorktrees &&
               !input.removeTaskWorktrees &&
-              workspace.removal.phase === "worktrees" &&
-              pendingWorktree === null
+              workspace.removal.phase === "worktrees"
             ) {
               config.workspaces[input.workspaceId] = {
                 ...workspace,
@@ -196,8 +177,8 @@ export const createWorkspaceLifecycleSettingsMethods = (
     readPendingRemovalWorktree: (workspaceId) => checkouts.readPendingRemovalWorktree(workspaceId),
     recordWorkspaceRemovalProgress(input) {
       return Effect.gen(function* () {
-        // The checkout is gone once the removal reaches the task store.
-        if ((yield* checkouts.read(input.workspaceId)) !== null)
+        // Only a worktree operation has a pending path on its runner.
+        if (input.phase === "worktrees")
           yield* checkouts.setPendingRemovalWorktree(input.workspaceId, input.pendingWorktreePath);
         yield* edit(input.workspaceId, (config) => {
           const workspace = requireConfiguredWorkspace(config, input.workspaceId);

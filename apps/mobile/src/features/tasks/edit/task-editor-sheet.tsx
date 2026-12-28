@@ -1,3 +1,5 @@
+import { MenuSelect } from "@/ui/form-rows";
+import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import { workflowDocumentPlaceholder } from "@openducktor/workflows";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type { WorkspaceRecord } from "@openducktor/contracts";
@@ -324,6 +326,7 @@ export function TaskEditorSheet({
                 {controller.workspacePicker ? (
                   <TaskWorkspaceField picker={controller.workspacePicker} />
                 ) : null}
+                <WorkflowSource controller={controller} />
               </>
             ) : (
               <EditIntro controller={controller} taskId={task?.id ?? null} />
@@ -332,7 +335,13 @@ export function TaskEditorSheet({
                 save then closes the sheet. See react-native-screens#5202 under Design system in the
                 mobile README. */}
             <View collapsable={false} style={[styles.body, isFormDisabled && styles.disabled]}>
-              <EditorContent controller={controller} imageContext={imageContext} images={images} />
+              <LocalImageRunnerContext value={task?.runnerId ?? null}>
+                <EditorContent
+                  controller={controller}
+                  imageContext={imageContext}
+                  images={images}
+                />
+              </LocalImageRunnerContext>
             </View>
             {controller.footerError ? (
               <Callout
@@ -408,6 +417,43 @@ const taskImageContext = (workspace: WorkspaceRecord, task: TaskCard | null) =>
         issue: task.sourceIssue ? { providerId: task.sourceIssue.providerId } : null,
       }
     : null;
+
+function WorkflowSource({ controller }: { controller: EditorController }) {
+  const { workflowSources: source, workflowRead } = controller;
+  if (!source || (!source.runnerCount && !source.runnerId)) return null;
+  const problem = source.reason || workflowRead.repositoryIssues?.join(" ") || workflowRead.error;
+  return (
+    <FormField
+      label="Workflow source"
+      note={
+        source.runnerId
+          ? "Select the runner for this task at launch."
+          : "Choose a trusted checkout to include its workflows."
+      }
+      error={problem}
+      trailing={
+        source.runnerId && !source.reason ? (
+          <Button
+            label="Refresh"
+            size="sm"
+            variant="plain"
+            disabled={controller.isBusy}
+            onPress={() => void workflowRead.retry()}
+          />
+        ) : null
+      }
+    >
+      <MenuSelect
+        title="Workflow source"
+        placeholder="Choose a workflow source"
+        disabled={controller.isBusy}
+        selected={source.value}
+        onSelect={source.select}
+        choices={source.options}
+      />
+    </FormField>
+  );
+}
 
 /** The text under the title of Edit Task, then its sections. */
 function EditIntro({

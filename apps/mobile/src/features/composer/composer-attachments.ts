@@ -1,5 +1,9 @@
+import {
+  readAttachmentValidationError,
+  type AgentAttachmentKind,
+  type AgentModelAttachmentSupport,
+} from "@openducktor/core";
 import { LOCAL_ATTACHMENT_BYTE_LIMIT } from "@openducktor/contracts";
-import type { AgentAttachmentKind, AgentModelAttachmentSupport } from "@openducktor/core";
 import {
   buildComposerAttachmentFromDeviceFile,
   CHAT_ATTACHMENT_PICKER_TYPES,
@@ -45,11 +49,20 @@ export const resolveAttachmentPickers = ({
   runtimeSupportsAttachments,
   support,
   steerSupport,
+  selectingModel = false,
 }: {
   runtimeSupportsAttachments: boolean;
+  selectingModel?: boolean | undefined;
   support: AgentModelAttachmentSupport | null | undefined;
   steerSupport?: AgentModelAttachmentSupport | undefined;
 }): AttachmentPickers => {
+  if (selectingModel)
+    return {
+      library: true,
+      documentTypes: ATTACHMENT_KINDS.map((kind) => CHAT_ATTACHMENT_PICKER_TYPES[kind]),
+      kinds: [...ATTACHMENT_KINDS],
+      unavailableReason: null,
+    };
   if (!runtimeSupportsAttachments) {
     return {
       library: false,
@@ -96,7 +109,11 @@ const LIMIT_MIB = Math.round(LOCAL_ATTACHMENT_BYTE_LIMIT / (1024 * 1024));
  * Turns picked files into draft attachments. A file of another type, or a file over the host
  * size limit, stays out with its reason. The model checks of the composer policy still apply.
  */
-export const intakePickedFiles = (files: readonly DeviceFileReference[]): PickedFilesIntake => {
+export const intakePickedFiles = (
+  files: readonly DeviceFileReference[],
+  support?: AgentModelAttachmentSupport | null,
+  steerSupport?: AgentModelAttachmentSupport,
+): PickedFilesIntake => {
   const attachments: AgentChatComposerAttachment[] = [];
   const rejected: RejectedAttachment[] = [];
   for (const file of files) {
@@ -110,6 +127,14 @@ export const intakePickedFiles = (files: readonly DeviceFileReference[]): Picked
     }
     const attachment = buildComposerAttachmentFromDeviceFile(file);
     if (attachment) {
+      // The action picker can still change. Keep a file that either Queue or Steer accepts.
+      if (support || steerSupport) {
+        const blocked = readAttachmentValidationError(attachment, support ?? steerSupport);
+        if (blocked && (!steerSupport || readAttachmentValidationError(attachment, steerSupport))) {
+          rejected.push({ name, reason: `${name}: ${blocked}` });
+          continue;
+        }
+      }
       attachments.push(attachment);
       continue;
     }

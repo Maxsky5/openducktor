@@ -1,9 +1,13 @@
 import type { GitPort } from "../../../ports/git-port";
 import { mergedPullRequestHasBranch } from "../../pull-requests/merged-pull-request-branch";
+import {
+  checkoutForRunner,
+  type AgentSessionRecord,
+  type RepoConfig,
+} from "@openducktor/contracts";
 import { backgroundStep } from "../../operation-progress/background-operation-progress";
 import { requireShared, type RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import { CLEANUP_COMMAND_SETTINGS } from "../../workspaces/shared-setting-needs";
-import type { AgentSessionRecord, RepoConfig } from "@openducktor/contracts";
 import type { TaskWorkflowRole } from "@openducktor/workflows";
 import { Effect } from "effect";
 import { HostDependencyError, HostValidationError } from "../../../effect/host-errors";
@@ -40,7 +44,7 @@ export const findMergedCloseTarget = (
   dependencies: { taskCleanup: Pick<TaskCleanupPort, "findMergedCloseTarget"> },
   taskStore: Pick<TaskStorePort, "getTaskMetadata">,
   scope: { workspaceId: string; repoPath: string; taskId: string; sourceBranch: string },
-  repoConfig: Pick<RepoConfig, "workspaceId" | "checkout">,
+  repoConfig: Pick<RepoConfig, "workspaceId" | "checkouts">,
 ) =>
   Effect.gen(function* () {
     const { workspaceId, taskId } = scope;
@@ -51,7 +55,7 @@ export const findMergedCloseTarget = (
       workspaceId,
       taskId,
       repoPath: scope.repoPath,
-      checkoutRepoPath: repoConfig.checkout?.repoPath ?? null,
+      checkoutRepoPath: checkoutForRunner(repoConfig)?.repoPath ?? null,
       sessionDirectories: newestSessionDirectories(metadata.agentSessions),
       sourceBranch: scope.sourceBranch,
     });
@@ -130,6 +134,7 @@ type MergedCloseCleanup = {
   /** The target that `findMergedCloseTarget` finds, or null. */
   readonly cleanupTarget: string | null;
   readonly beforeWorktreeRemoval: readonly string[];
+  readonly environment?: Record<string, string>;
 };
 
 /**
@@ -163,15 +168,15 @@ export const readMergedCloseCleanup = (
       scope,
       repoSettings.local,
     );
-    const beforeWorktreeRemoval = removesTarget
-      ? // A merged close deletes the source branch of the pull request, so it needs only the
-        // commands.
-        (yield* requireShared(repoSettings, CLEANUP_COMMAND_SETTINGS)).hooks.beforeWorktreeRemoval
-      : [];
+    const commands = removesTarget
+      ? yield* requireShared(repoSettings, CLEANUP_COMMAND_SETTINGS)
+      : null;
     const removed: MergedCloseCleanup = {
       removeWorktree,
       cleanupTarget,
-      beforeWorktreeRemoval,
+      beforeWorktreeRemoval: commands?.hooks.beforeWorktreeRemoval ?? [],
+      ...(commands &&
+        Object.keys(commands.environment).length > 0 && { environment: commands.environment }),
     };
     return removed;
   });
@@ -243,6 +248,7 @@ export const cleanupMergedTaskState = (
       repoPath,
       worktreePath: checkedTarget ?? null,
       beforeWorktreeRemoval: [...cleanup.beforeWorktreeRemoval],
+      ...(cleanup.environment && { environment: cleanup.environment }),
       sourceBranch,
       targetBranch,
     });

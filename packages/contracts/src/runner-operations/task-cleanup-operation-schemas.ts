@@ -1,3 +1,4 @@
+import { workspaceEnvironmentSchema } from "../config-schemas";
 import { z } from "zod";
 import { gitTargetBranchSchema } from "../git-schemas";
 import { taskRecordDataSchema } from "../task-schemas";
@@ -186,6 +187,7 @@ const taskWorktreeRemovalSchema = z.strictObject({
   worktreePaths: paths,
   force: z.boolean(),
   beforeWorktreeRemoval: paths,
+  environment: workspaceEnvironmentSchema.optional(),
   operation: taskCleanupOperationSchema,
 });
 /** The removal of the worktrees of a task cleanup. */
@@ -233,6 +235,7 @@ const mergedCloseRemovalSchema = z.strictObject({
   repoPath: z.string(),
   worktreePath: z.string().nullable(),
   beforeWorktreeRemoval: paths,
+  environment: workspaceEnvironmentSchema.optional(),
   sourceBranch: z.string(),
   targetBranch: z.string(),
 });
@@ -285,23 +288,32 @@ export const TASK_CLEANUP_OPERATIONS = {
   "taskCleanup.readTaskWorktrees": {
     input: taskWorktreesRequestSchema,
     result: taskWorktreesSchema,
+    access: "read",
   },
   "taskCleanup.readTaskWorktree": {
     input: taskWorktreeRefSchema,
     result: taskWorktreeSummarySchema.nullable(),
+    access: "read",
   },
-  "taskCleanup.readTaskCheckout": { input: taskWorktreeRefSchema, result: taskCheckoutReadSchema },
+  "taskCleanup.readTaskCheckout": {
+    input: taskWorktreeRefSchema,
+    result: taskCheckoutReadSchema,
+    access: "read",
+  },
   "taskCleanup.inspect": {
     input: taskCleanupInspectionRequestSchema,
     result: taskCleanupInspectionSchema,
+    access: "read",
   },
   "taskCleanup.inspectImplementationReset": {
     input: implementationResetRequestSchema,
     result: implementationResetSchema,
+    access: "read",
   },
   "taskCleanup.readResetSessions": {
     input: resetSessionsRequestSchema,
     result: resetSessionsSchema,
+    access: "read",
   },
   /**
    * Lists the worktrees that a Delete, a Reset Task, a Close, or a Reset Implementation removes, in
@@ -310,6 +322,7 @@ export const TASK_CLEANUP_OPERATIONS = {
   "taskCleanup.previewRemovedWorktrees": {
     input: removedWorktreesRequestSchema,
     result: z.array(removedWorktreeSchema),
+    access: "read",
   },
   /** When the caller asks for events, the runner reports each removal. */
   "taskCleanup.removeWorktrees": {
@@ -338,6 +351,7 @@ export const TASK_CLEANUP_OPERATIONS = {
   "taskCleanup.findMergedCloseTarget": {
     input: mergedCloseTargetRequestSchema,
     result: mergedCloseTargetSchema,
+    access: "read",
   },
   "taskCleanup.removeMergedCloseState": {
     input: mergedCloseRemovalSchema,
@@ -351,5 +365,6 @@ export const TASK_CLEANUP_OPERATIONS = {
   "taskCleanup.resolveOwnerPaths": {
     input: worktreeOwnerPathsRequestSchema,
     result: worktreeOwnerPathsSchema,
+    access: "read",
   },
 } satisfies Record<string, RunnerLinkOperationSchema>;

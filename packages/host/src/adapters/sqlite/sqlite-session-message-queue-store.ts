@@ -1,5 +1,6 @@
+import { createSqliteAgentSessionTurnStore } from "./sqlite-agent-session-turn-store";
 import { agentMessageTargetSchema } from "@openducktor/contracts";
-import { and, eq, exists, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 import {
   ACCEPTANCE_UNKNOWN_ERROR,
@@ -9,16 +10,13 @@ import {
   sessionMessageQueueEntries as entries,
   sessionMessageQueues as queues,
 } from "./sqlite-session-message-queue-schema";
-import {
-  taskSessions,
-  workspaceSessions,
-  type HostDatabaseSession,
-} from "./sqlite-host-database-schema";
+import { type HostDatabaseSession } from "./sqlite-host-database-schema";
 import { findSideChatBySession } from "./sqlite-side-chat-links";
 import type { SqliteHostDatabaseManager } from "./sqlite-task-repository-context";
 import {
   invalidQueue,
   queueIdentityFilter,
+  readSavedQueue,
   operation,
   readEntries,
   readEntry,
@@ -54,13 +52,14 @@ const recoverDispatches = (session: HostDatabaseSession) =>
           })
           .where(
             and(
-              or(isNull(queues.pauseCause), ne(queues.pauseCause, "acceptance_unknown")),
+              isNull(queues.pauseCause),
               exists(
                 db
                   .select({ id: entries.submissionId })
                   .from(entries)
                   .where(
                     and(
+                      eq(entries.runnerId, queues.runnerId),
                       eq(entries.workspaceId, queues.workspaceId),
                       eq(entries.runtimeKind, queues.runtimeKind),
                       eq(entries.workingDirectory, queues.workingDirectory),
@@ -75,6 +74,24 @@ const recoverDispatches = (session: HostDatabaseSession) =>
     );
   });
 
+const queueOwner = (queue: typeof queues.$inferSelect) =>
+  agentMessageTargetSchema.parse({
+    runnerId: queue.runnerId,
+    workspaceId: queue.workspaceId,
+    runtimeKind: queue.runtimeKind,
+    workingDirectory: queue.workingDirectory,
+    externalSessionId: queue.externalSessionId,
+    sessionScope:
+      queue.ownerKind === "workflow"
+        ? {
+            kind: queue.ownerKind,
+            workspaceId: queue.workspaceId,
+            taskId: queue.taskId,
+            role: queue.taskRole,
+          }
+        : { kind: queue.ownerKind, workspaceId: queue.workspaceId },
+  });
+
 export const createSqliteSessionMessageQueueStore = (
   database: Pick<SqliteHostDatabaseManager, "withHostDatabase" | "withDatabase">,
 ): SessionMessageQueueStorePort => ({
@@ -84,47 +101,13 @@ export const createSqliteSessionMessageQueueStore = (
         session.transaction(operation, (tx) =>
           Effect.gen(function* () {
             yield* recoverDispatches(tx);
-            const rows = yield* tx.execute(
-              (db) =>
-                db
-                  .select({
-                    queue: queues,
-                    // The runner of the session that owns the queue.
-                    runnerId: sql<string | null>`coalesce(
-                      (select ${taskSessions.runnerId} from ${taskSessions}
-                        where ${taskSessions.workspaceId} = ${queues.workspaceId}
-                          and ${taskSessions.taskId} = ${queues.taskId}
-                          and ${taskSessions.runtimeKind} = ${queues.runtimeKind}
-                          and ${taskSessions.externalSessionId} = ${queues.externalSessionId}
-                        limit 1),
-                      (select ${workspaceSessions.runnerId} from ${workspaceSessions}
-                        where ${workspaceSessions.workspaceId} = ${queues.workspaceId}
-                          and ${workspaceSessions.id} = ${queues.workspaceSessionId}))`,
-                  })
-                  .from(queues),
-              operation,
-            );
-            return yield* Effect.forEach(rows, ({ queue, runnerId }) =>
+            const rows = yield* tx.execute((db) => db.select().from(queues), operation);
+            return yield* Effect.forEach(rows, (queue) =>
               Effect.gen(function* () {
                 const pending = yield* readEntries(tx, queue);
                 const recovered = yield* Effect.try({
                   try: () => ({
-                    target: agentMessageTargetSchema.parse({
-                      runnerId,
-                      workspaceId: queue.workspaceId,
-                      runtimeKind: queue.runtimeKind,
-                      workingDirectory: queue.workingDirectory,
-                      externalSessionId: queue.externalSessionId,
-                      sessionScope:
-                        queue.ownerKind === "workflow"
-                          ? {
-                              kind: queue.ownerKind,
-                              workspaceId: queue.workspaceId,
-                              taskId: queue.taskId,
-                              role: queue.taskRole,
-                            }
-                          : { kind: queue.ownerKind, workspaceId: queue.workspaceId },
-                    }),
+                    target: queueOwner(queue),
                     entries: pending.map(readEntry),
                     pause: readPause(queue),
                   }),
@@ -153,12 +136,80 @@ export const createSqliteSessionMessageQueueStore = (
         ),
       )
       .pipe(Effect.mapError(storageError)),
+  attachmentParts: ({ runnerId, workspaceId, submissionId }) =>
+    database
+      .withHostDatabase(operation, (session) =>
+        session
+          .execute(
+            (db) =>
+              db
+                .select()
+                .from(entries)
+                .where(
+                  and(
+                    eq(entries.runnerId, runnerId),
+                    eq(entries.workspaceId, workspaceId),
+                    eq(entries.submissionId, submissionId),
+                  ),
+                ),
+            operation,
+          )
+          .pipe(
+            Effect.flatMap(([entry]) =>
+              Effect.try({ try: () => (entry ? readEntry(entry).parts : []), catch: invalidQueue }),
+            ),
+          ),
+      )
+      .pipe(Effect.mapError(storageError)),
+  read: (key) =>
+    database
+      .withHostDatabase(operation, (session) =>
+        session.readTransaction(operation, (tx) =>
+          readSavedQueue(tx, key).pipe(
+            Effect.flatMap(({ row, state }) =>
+              Effect.try({
+                try: () => (row ? { target: queueOwner(row), ...state } : null),
+                catch: invalidQueue,
+              }),
+            ),
+          ),
+        ),
+      )
+      .pipe(Effect.mapError(storageError)),
+  commitReceipt: (accepted, write) =>
+    database
+      .withHostDatabase(operation, (session) =>
+        session.transaction(operation, () =>
+          createSqliteAgentSessionTurnStore(database)
+            .recordTurnStart({
+              runnerId: accepted.ref.runnerId,
+              workspaceId: accepted.ref.workspaceId,
+              runtimeKind: accepted.ref.runtimeKind,
+              externalSessionId: accepted.ref.externalSessionId,
+              userMessageId: accepted.userMessageId,
+              userMessageHash: accepted.userMessageHash,
+              startedAt: new Date(accepted.startedAtMs).toISOString(),
+              model: accepted.model ?? undefined,
+            })
+            .pipe(Effect.andThen(write)),
+        ),
+      )
+      .pipe(Effect.mapError(storageError)),
+  claim: (write, permit) =>
+    database
+      .withDatabase(
+        { workspaceId: write.target.sessionScope.workspaceId },
+        operation,
+        ({ session }) => session.transaction(operation, (tx) => saveQueue(tx, write, permit)),
+      )
+      .pipe(Effect.mapError(storageError)),
   write: (write) =>
     database
       .withDatabase(
         { workspaceId: write.target.sessionScope.workspaceId },
         operation,
-        ({ session }) => session.transaction(operation, (tx) => saveQueue(tx, write)),
+        ({ session }) =>
+          session.transaction(operation, (tx) => saveQueue(tx, write)).pipe(Effect.asVoid),
       )
       .pipe(Effect.mapError(storageError)),
 });

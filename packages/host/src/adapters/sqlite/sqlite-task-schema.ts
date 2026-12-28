@@ -25,9 +25,14 @@ export const tasks = sqliteTable(
     workflowVersion: integer("workflow_version"),
     /** The runner of the first session or worktree of the task. Null before either exists. */
     runnerId: text("runner_id").references(() => runners.runnerId),
+    pendingRunnerId: text("pending_runner_id").references(() => runners.runnerId),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.id] }),
+    check(
+      "chk_task_placement",
+      sql`${column(table.pendingRunnerId)} is null or ${column(table.runnerId)} is null`,
+    ),
     check("chk_tasks_status", sql`length(trim(${column(table.status)})) > 0`),
     check("chk_tasks_issue_type", sql`length(trim(${column(table.issueType)})) > 0`),
     check("chk_tasks_priority", sql`${column(table.priority)} between 0 and 4`),

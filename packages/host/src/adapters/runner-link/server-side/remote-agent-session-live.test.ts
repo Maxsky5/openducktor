@@ -154,8 +154,13 @@ const remoteLive = async ({
   const relay = createWorkStartGuardRelay(link.runner);
   return {
     published,
+    close: link.close,
     relay,
-    remote: createRemoteAgentSessionLive(link.runner, relay, capabilities ?? link.capabilities),
+    remote: createRemoteAgentSessionLive(
+      link.runner,
+      relay,
+      Effect.succeed(capabilities ?? link.capabilities),
+    ),
     policies: createRemoteRolePolicies(link.runner),
   };
 };
@@ -328,6 +333,23 @@ describe("remote live sessions", () => {
       { type: "task_session_records_updated", taskId: "task-1", liveSession: { ref } },
       { type: "session_operation_updated", observation },
     ]);
+  });
+
+  test("returns a typed failure if the runner disconnects before retention", async () => {
+    const { remote, close } = await remoteLive({});
+    close();
+    const failure = await Effect.runPromise(
+      Effect.flip(
+        remote.retainOperation({
+          ref,
+          kind: "submission",
+          pending: false,
+          nativeOutcome: "uncertain",
+        }),
+      ),
+    );
+    expect(failure).toBeInstanceOf(HostOperationError);
+    expect(failure.message).toMatch(/closed/i);
   });
 
   test("reports native progress of a send before its result", async () => {

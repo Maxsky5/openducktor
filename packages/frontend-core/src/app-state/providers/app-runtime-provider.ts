@@ -1,3 +1,4 @@
+import { useRunnerSelection } from "../../queries/runners";
 import {
   DEFAULT_AGENT_RUNTIMES,
   type RuntimeDescriptor,
@@ -37,6 +38,7 @@ export function AppRuntimeProvider({
   const [activeWorkspace, setActiveWorkspace] =
     useState<ActiveWorkspaceContextValue["activeWorkspace"]>(null);
   const queryClient = useQueryClient();
+  const selection = useRunnerSelection();
   const {
     data: runtimeDefinitions = [],
     error,
@@ -48,7 +50,11 @@ export function AppRuntimeProvider({
     error: settingsSnapshotError,
     isFetching: isFetchingRuntimeSettings,
     refetch: refetchRuntimeSettings,
-  } = useQuery(settingsSnapshotQueryOptions());
+  } = useQuery(
+    settingsSnapshotQueryOptions(
+      selection.ready && selection.list?.runners.length !== 1 ? selection.runnerId : null,
+    ),
+  );
 
   const activeWorkspaceValue = useMemo<ActiveWorkspaceContextValue>(
     () => ({

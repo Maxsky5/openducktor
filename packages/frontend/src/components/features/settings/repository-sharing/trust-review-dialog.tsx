@@ -1,3 +1,5 @@
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import {
   isSharedCommandSetting,
   SHARED_SCALAR_SETTING_NAMES,
@@ -7,12 +9,12 @@ import {
   type SharedSettingTarget,
   type SharedSettingValue,
   type SharedWorkflowFileReview,
-  type WorkspaceRef,
 } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useSetSharedRepoTrust } from "@openducktor/frontend-core/queries/shared-repo-files";
 import { FolderGit2, Loader2, ShieldCheck, TriangleAlert } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
+import { checkoutReviewProblems } from "@openducktor/frontend-core/queries/checkout-review";
 import { ConfirmCloseButton, ConfirmHeader } from "@/components/features/confirm/confirm-parts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -113,6 +115,17 @@ function SettingsCard({
 }
 
 function CommandItem({ item }: { item: SharedCommand }): ReactElement {
+  if (item.setting === "environment")
+    return (
+      <li className="grid gap-1.5 px-3 py-2.5">
+        <span className="text-xs font-medium">Workspace environment</span>
+        {Object.entries(item.values).map(([name, value]) => (
+          <code key={name} className="whitespace-pre-wrap break-all text-xs">
+            {name}={JSON.stringify(value)}
+          </code>
+        ))}
+      </li>
+    );
   const actions = item.setting === "actions";
   return (
     <li className="grid gap-1.5 px-3 py-2.5">
@@ -177,6 +190,70 @@ function WorkflowsCard({
   );
 }
 
+function trustReviewText(
+  opening: boolean,
+  workspaceName: string,
+  runnerName: string,
+  review: RepoSharedSettingsReview,
+) {
+  const commandsOnly = review.trust === "commands_changed";
+  if (opening) {
+    const files = [];
+    if (review.settings.state !== "missing") files.push(".openducktor.json");
+    if (review.workflows.length) files.push("shared workflows");
+    return {
+      title: commandsOnly ? "Review commands" : "Do you trust this repository?",
+      description: `${workspaceName} contains ${files.join(" and ")}. Repository commands can run on ${runnerName}.`,
+      confirm: "Trust and open",
+    };
+  }
+  if (commandsOnly)
+    return {
+      title: `Trust the new commands of ${workspaceName}?`,
+      description:
+        "The repository commands changed. OpenDucktor runs them only after you trust them.",
+      confirm: "Trust commands",
+    };
+  return {
+    title: `Trust ${workspaceName}?`,
+    description:
+      "OpenDucktor then uses the settings and workflows of this repository and can run its commands.",
+    confirm: "Trust repository",
+  };
+}
+
+function ReviewedFiles({
+  review,
+  names,
+}: {
+  review: RepoSharedSettingsReview;
+  names: SharedSettingNames;
+}) {
+  return (
+    <>
+      <SettingsCard rows={sharedSettingRows(review)} names={names} />
+      <CommandsCard items={review.commands.items} />
+      <WorkflowsCard repoPath={review.repoPath} workflows={review.workflows} />
+      {review.settings.state === "valid" ? (
+        <details className="text-xs">
+          <summary className="cursor-pointer">Complete settings file</summary>
+          <pre className="mt-2 overflow-auto whitespace-pre-wrap break-all">
+            {JSON.stringify(review.settings.values, null, 2)}
+          </pre>
+        </details>
+      ) : null}
+      {review.workflows.map((workflow) =>
+        workflow.state === "valid" ? (
+          <details key={workflow.path} className="text-xs">
+            <summary className="cursor-pointer">Review {workflow.label}</summary>
+            <pre className="mt-2 overflow-auto whitespace-pre-wrap break-all">{workflow.text}</pre>
+          </details>
+        ) : null,
+      )}
+    </>
+  );
+}
+
 /**
  * What trust applies: the settings of the repository with their values, its commands, and its
  * workflow files. The trust names the reviewed revision and commands, so a file that changed
@@ -184,6 +261,7 @@ function WorkflowsCard({
  */
 export function TrustReviewDialog({
   open,
+  opening,
   scope,
   workspaceName,
   review,
@@ -191,7 +269,8 @@ export function TrustReviewDialog({
   onOpenChange,
 }: {
   open: boolean;
-  scope: WorkspaceRef;
+  opening?: { refreshing: boolean; retry: () => void };
+  scope: WorkspaceCheckoutRef;
   workspaceName: string;
   review: RepoSharedSettingsReview;
   /** The labels that the settings show in place of IDs. */
@@ -199,7 +278,19 @@ export function TrustReviewDialog({
   onOpenChange: (open: boolean) => void;
 }): ReactElement {
   const trust = useSetSharedRepoTrust(scope);
-  const commandsOnly = review.trust === "commands_changed";
+  const runner = useRunners().data?.runners.find((row) => row.runnerId === scope.runnerId);
+  const runnerName = runner?.displayName ?? scope.runnerId;
+  const { title, description, confirm } = trustReviewText(
+    !!opening,
+    workspaceName,
+    runnerName,
+    review,
+  );
+  const [inspecting, setInspecting] = useState(false);
+  const expanded = !opening || inspecting;
+  const problems = checkoutReviewProblems(review);
+  const pending = trust.isPending || !!opening?.refreshing;
+  const decline = () => trust.mutate({ kind: "decline" }, { onSuccess: () => onOpenChange(false) });
   const setOpen = (next: boolean) => {
     if (trust.isPending) return;
     trust.reset();
@@ -221,17 +312,7 @@ export function TrustReviewDialog({
         onOpenAutoFocus={focusDialogContent}
         closeButton={<ConfirmCloseButton />}
       >
-        <ConfirmHeader
-          icon={ShieldCheck}
-          title={
-            commandsOnly ? `Trust the new commands of ${workspaceName}?` : `Trust ${workspaceName}?`
-          }
-          description={
-            commandsOnly
-              ? "The repository commands changed. OpenDucktor runs them only after you trust them."
-              : "OpenDucktor then uses the settings and workflows of this repository and can run its commands."
-          }
-        >
+        <ConfirmHeader icon={ShieldCheck} title={title} description={description}>
           <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             <FolderGit2 aria-hidden="true" className="size-3.5 shrink-0" />
             <code className="truncate font-mono" title={review.repoPath}>
@@ -240,13 +321,31 @@ export function TrustReviewDialog({
           </div>
         </ConfirmHeader>
         <DialogBody className="flex min-h-0 flex-col gap-3 overflow-y-auto px-6 pb-6">
-          <SettingsCard rows={sharedSettingRows(review)} names={names} />
-          <CommandsCard items={review.commands.items} />
-          <WorkflowsCard repoPath={review.repoPath} workflows={review.workflows} />
+          {problems.map((problem) => (
+            <div key={problem.path} role="alert" className="text-sm text-destructive">
+              {problem.message} {problem.nextAction}
+            </div>
+          ))}
+          {opening && problems.length ? (
+            <Button type="button" disabled={pending} variant="outline" onClick={opening.retry}>
+              Read files again
+            </Button>
+          ) : null}
+          {opening ? (
+            <Button
+              type="button"
+              variant="outline"
+              aria-expanded={expanded}
+              onClick={() => setInspecting(!expanded)}
+            >
+              {expanded ? "Hide review" : "Review settings and commands"}
+            </Button>
+          ) : null}
+          {expanded ? <ReviewedFiles review={review} names={names} /> : null}
           <Alert variant="warning" role="note">
             <TriangleAlert aria-hidden="true" />
             <AlertDescription>
-              Trust only repositories that you know. Commands run on your computer.
+              Trust only repositories that you know. Commands run on {runnerName}.
             </AlertDescription>
           </Alert>
           {trust.error ? (
@@ -260,14 +359,14 @@ export function TrustReviewDialog({
           <Button
             type="button"
             variant="outline"
-            disabled={trust.isPending}
-            onClick={() => setOpen(false)}
+            disabled={pending}
+            onClick={opening ? decline : () => setOpen(false)}
           >
-            Cancel
+            {opening ? "Open without trusting" : "Cancel"}
           </Button>
           <Button
             type="button"
-            disabled={trust.isPending}
+            disabled={pending || problems.length > 0}
             aria-busy={trust.isPending}
             onClick={grant}
           >
@@ -276,7 +375,7 @@ export function TrustReviewDialog({
             ) : (
               <ShieldCheck data-icon="inline-start" />
             )}
-            {commandsOnly ? "Trust commands" : "Trust repository"}
+            {confirm}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -20,8 +20,7 @@ export type WorkspacePickerWorkspace = Pick<
   "workspaceId" | "workspaceName" | "abbreviation" | "tileColor"
 > &
   Partial<Pick<WorkspaceRecord, "iconDataUrl">> & {
-    /** The repository folder on this computer, or null when the workspace has none. */
-    checkout: { repoPath: string } | null;
+    checkouts: readonly { checkout: { repoPath: string } | null }[];
   };
 
 const ALL_WORKSPACES_VALUE = "workspace-picker:all";
@@ -83,17 +82,23 @@ export function WorkspacePickerList({
           ) : null}
           {workspaces.map((workspace) => {
             const errorCount = errorCountByWorkspaceId[workspace.workspaceId] ?? 0;
-            const repoPath = workspace.checkout?.repoPath ?? null;
+            const repoPaths = workspace.checkouts.flatMap((item) =>
+              item.checkout ? [item.checkout.repoPath] : [],
+            );
             return (
               <WorkspacePickerRow
                 key={workspace.workspaceId}
                 value={workspace.workspaceId}
                 keywords={[
                   workspace.workspaceName,
-                  ...(repoPath?.split("/").filter(Boolean) ?? []),
+                  ...repoPaths.flatMap((path) => path.split(/[\\/]/u).filter(Boolean)),
                 ]}
                 label={workspace.workspaceName}
-                detail={sharedNames.has(workspace.workspaceName) ? repoPath : null}
+                detail={
+                  sharedNames.has(workspace.workspaceName)
+                    ? repoPaths.join(" · ") || workspace.workspaceId
+                    : null
+                }
                 error={errorCount > 0 ? `${errorCount} error${errorCount > 1 ? "s" : ""}` : null}
                 icon={<WorkspaceTile workspace={workspace} size="xs" className="shadow-none" />}
                 checked={value === workspace.workspaceId}

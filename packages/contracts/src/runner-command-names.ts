@@ -8,6 +8,9 @@ import { RUNNER_COMMAND_INPUT_SCHEMAS } from "./runner-command-input-schemas";
  * accept a top-level `runnerId`.
  */
 export type RunnerCommandName = keyof typeof RUNNER_COMMAND_INPUT_SCHEMAS;
+export const isRunnerCommand = (command: string): command is RunnerCommandName =>
+  Object.hasOwn(RUNNER_COMMAND_INPUT_SCHEMAS, command);
+
 // SAFETY: the keys of `RUNNER_COMMAND_INPUT_SCHEMAS` are exactly the runner command names.
 const commandNames = Object.keys(RUNNER_COMMAND_INPUT_SCHEMAS) as RunnerCommandName[];
 export const RUNNER_COMMAND_NAMES: readonly RunnerCommandName[] = commandNames;
@@ -47,6 +50,19 @@ export const SERVER_RUN_RUNNER_COMMANDS = [
   "agent_session_workflow_start",
   "subagent_result_resend",
   "subagent_stop",
+  "agent_session_workflow_launch",
+  "workspace_session_worktrees_list",
+  "workspace_session_external_list",
+  "workspace_session_external_release",
+  "workspace_session_import",
+  "workspace_session_launch",
+  "workspace_checkout_attach",
+  "workspace_get_shared_repo_settings",
+  "workspace_save_shared_repo_settings",
+  "workspace_set_shared_repo_settings_trust",
+  "workspace_stage_local_attachment",
+  "workflow_repository_remove",
+  "workflow_repository_save",
   "workspace_provider_setup_begin",
   "workspace_resolve_path",
 ] as const satisfies readonly RunnerCommandName[];

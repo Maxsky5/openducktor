@@ -33,7 +33,7 @@ import {
   type WorkspaceCreationModelSurface,
   useWorkspaceCreationWithRecommendedDefault,
 } from "./use-workspace-creation-models";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const views = new Set<ReturnType<typeof render>>();
 afterEach(() => {
@@ -47,7 +47,7 @@ const record = (input: Omit<LocalWorkspaceDetails, "defaultTargetBranch">): Work
   abbreviation: input.abbreviation ?? null,
   tileColor: input.tileColor ?? null,
   isActive: true,
-  checkout: testWorkspaceRecordCheckout(input.repoPath),
+  checkouts: testWorkspaceRecordCheckouts(input.repoPath),
 });
 
 const catalog: AgentModelCatalog = {
@@ -542,7 +542,8 @@ describe("workspace creation", () => {
         wrapper: providerSetupWrapper({
           workspaceProviderSetupBegin: async (input) => {
             const ref = await begin(input);
-            if (input.repoPath === "/early-provider-check") ownedId = ref.setupId;
+            if (input.kind === "folder" && input.repoPath === "/early-provider-check")
+              ownedId = ref.setupId;
             return ref;
           },
           workspaceProviderSetupDetect,

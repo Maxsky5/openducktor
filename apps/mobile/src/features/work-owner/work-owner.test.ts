@@ -1,6 +1,6 @@
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 
@@ -29,7 +29,7 @@ const workspace: WorkspaceRecord = {
   abbreviation: null,
   tileColor: null,
   isActive: true,
-  checkout: testWorkspaceRecordCheckout("/repos/repo"),
+  checkouts: testWorkspaceRecordCheckouts("/repos/repo"),
 };
 
 // SAFETY: The resolution reads only the ID and title of a task.

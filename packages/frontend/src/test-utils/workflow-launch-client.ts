@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 
 import { type AgentUserMessagePart } from "@openducktor/core";
@@ -118,6 +119,7 @@ export const createWorkflowLaunchClient = (args: FixtureArgs): WorkflowLaunchCli
 
 export const createSessionStartWorkflowRunner = (args: FixtureArgs): RunSessionStartWorkflow => {
   const runnerArgs: Parameters<typeof createRunner>[0] = {
+    runnerId: TEST_RUNNER_ID,
     workspaceId: args.workspaceId ?? "workspace-1",
     client: createWorkflowLaunchClient(args),
     sendAgentMessage: async (session, parts, options) =>

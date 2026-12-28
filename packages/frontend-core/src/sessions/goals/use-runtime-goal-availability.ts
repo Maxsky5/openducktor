@@ -16,9 +16,10 @@ const MISSING_RUNTIME: AgentDeliveryAvailability = {
 export const useRuntimeGoalAvailability = (
   runtimeKind: RuntimeKind | null,
   runtimeProfileId?: RuntimeProfileId | null,
+  runnerId?: string | null,
 ): AgentDeliveryAvailability | null => {
-  const { allRuntimeDefinitions } = useRuntimeAvailabilityContext();
-  const runtimeStatus = useHostRuntimeStatusContext();
+  const { allRuntimeDefinitions } = useRuntimeAvailabilityContext(runnerId);
+  const runtimeStatus = useHostRuntimeStatusContext(runnerId);
   const version = runtimeKind
     ? (readRuntimeProfileStatus(runtimeStatus, runtimeKind, runtimeProfileId)?.version ?? null)
     : null;
@@ -31,7 +32,10 @@ export const useRuntimeGoalAvailability = (
 
 /** Tells if the runtime of a selected session has goals. Without a session, it has none. */
 export const useSessionGoalsAvailable = (
-  session: Pick<AgentSessionState, "runtimeKind" | "runtimeProfileId"> | null,
+  session: Pick<AgentSessionState, "runtimeKind" | "runtimeProfileId" | "runnerId"> | null,
 ): boolean =>
-  useRuntimeGoalAvailability(session?.runtimeKind ?? null, session?.runtimeProfileId)?.available ===
-  true;
+  useRuntimeGoalAvailability(
+    session?.runtimeKind ?? null,
+    session?.runtimeProfileId,
+    session?.runnerId,
+  )?.available === true;

@@ -37,6 +37,7 @@ type TaskCleanupRemoval = {
   targets: TaskCleanupTargets;
   /** The commands that run in each existing worktree right before its removal. */
   beforeWorktreeRemoval: readonly string[];
+  environment?: Record<string, string>;
   /** False makes a worktree with uncommitted changes fail the cleanup. */
   force: boolean;
 };
@@ -115,6 +116,7 @@ export const planTaskCleanup = (
       removal: {
         targets: { repoPath, worktreePaths, branchNames },
         beforeWorktreeRemoval: repoConfig.hooks.beforeWorktreeRemoval,
+        environment: repoConfig.environment,
         force: input.force ?? true,
       },
     };
@@ -194,6 +196,10 @@ export const runTaskCleanup = (
               worktreePaths: [...worktreePaths],
               force: removal.force,
               beforeWorktreeRemoval: [...removal.beforeWorktreeRemoval],
+              ...(removal.environment &&
+                Object.keys(removal.environment).length > 0 && {
+                  environment: removal.environment,
+                }),
               operation,
             },
             {

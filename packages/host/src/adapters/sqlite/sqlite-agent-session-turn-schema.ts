@@ -1,20 +1,23 @@
 import { sql } from "drizzle-orm";
 import { check, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { workspaces } from "./sqlite-host-settings-schema";
+import { runners, workspaces } from "./sqlite-host-settings-schema";
 import { column, enumCheck } from "./sqlite-schema-sql";
 
 const TURN_OUTCOMES = ["completed", "interrupted", "failed"] as const;
 
 /**
  * One turn of a runtime session as the host saw it live: a user message that the runtime
- * accepted, and the end of the run when it is the last message of the run. A runtime session ID
- * is unique for its runtime, so the runtime identity and the user message ID name a turn. Each row
+ * accepted, and the end of the run when it is the last message of the run. The runner,
+ * runtime, native session and user message ID name a turn. Each row
  * keeps the runtime and model of its turn, so turns of several runtime sessions can form one
  * conversation.
  */
 export const agentSessionTurns = sqliteTable(
   "agent_session_turns",
   {
+    runnerId: text("runner_id")
+      .notNull()
+      .references(() => runners.runnerId),
     runtimeKind: text("runtime_kind").notNull(),
     externalSessionId: text("external_session_id").notNull(),
     userMessageId: text("user_message_id").notNull(),
@@ -37,7 +40,9 @@ export const agentSessionTurns = sqliteTable(
     delegation: text("delegation", { mode: "json" }),
   },
   (table) => [
-    primaryKey({ columns: [table.runtimeKind, table.externalSessionId, table.userMessageId] }),
+    primaryKey({
+      columns: [table.runnerId, table.runtimeKind, table.externalSessionId, table.userMessageId],
+    }),
     index("idx_agent_session_turns_workspace").on(table.workspaceId),
     check(
       "chk_agent_session_turns_delegation",

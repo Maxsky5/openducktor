@@ -25,7 +25,10 @@ import {
   emptyWorkspaceProviderDraft,
   parseWorkspaceProviderDraft,
 } from "./workspace-provider-draft";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const github = {
   id: "github",
@@ -94,10 +97,11 @@ function fixture(
   const client = createHostClient(async (command, args, schema) => {
     switch (command) {
       case "runners_list":
-        return schema.parse({ runners: [{ runnerId: TEST_RUNNER_ID, embedded: true }] });
+        return schema.parse(testRunnersList());
       case "workspace_provider_setup_begin":
         ref.setupId = crypto.randomUUID();
-        ref.repoPath = workspaceProviderSetupBeginSchema.parse(args).repoPath;
+        const setup = workspaceProviderSetupBeginSchema.parse(args);
+        ref.repoPath = setup.kind === "folder" ? setup.repoPath : setup.destination;
         ref.revision = 0;
         return schema.parse(ref);
       case "workspace_provider_setup_detect":

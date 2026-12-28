@@ -84,6 +84,7 @@ const start = (
   } = {},
 ) => {
   return startSessionWorkflow({
+    runnerId: TEST_RUNNER_ID,
     workspaceId: "workspace",
     request: input.request ?? baseRequest,
     decision: input.decision ?? freshDecision,
@@ -136,6 +137,7 @@ test("submits the captured identity, model, edited text, and target branch in on
   });
   expect(launch).toHaveBeenCalledTimes(1);
   expect(sentRequest(launch)).toEqual({
+    runnerId: TEST_RUNNER_ID,
     workspaceId: "workspace",
     taskId: "task",
     policy: {
@@ -582,6 +584,7 @@ test("a transport error does not launch again or resend", async () => {
   let thrown: unknown;
   try {
     await startSessionWorkflow({
+      runnerId: TEST_RUNNER_ID,
       workspaceId: "workspace",
       request: baseRequest,
       decision: freshDecision,

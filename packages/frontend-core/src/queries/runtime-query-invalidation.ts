@@ -57,30 +57,16 @@ export const invalidateRuntimeProfileQueries = async (
   runtimeKind: RuntimeKind,
   runtimeProfileId: RuntimeProfileId,
   state: "ready" | "stopped",
+  runnerId: string,
 ): Promise<void> => {
   const filters = {
     predicate: (query: { queryKey: QueryKey }) =>
-      runtimeCatalogQueryKeys.matchesCatalogRuntimeProfile(query.queryKey, runtimeProfileId) ||
-      workspaceSessionExternalQueryKeys.matchesRuntimeProfile(query.queryKey, runtimeProfileId) ||
-      agentSessionHistoryQueryKeys.matchesRuntimeKind(query.queryKey, runtimeKind) ||
-      agentSessionTodosQueryKeys.matchesRuntimeKind(query.queryKey, runtimeKind) ||
-      agentSessionContextQueryKeys.matchesRuntimeKind(query.queryKey, runtimeKind),
-  };
-  await queryClient.cancelQueries(filters);
-  await queryClient.invalidateQueries({
-    ...filters,
-    refetchType: state === "ready" ? "active" : "none",
-  });
-};
-
-export const invalidateRuntimeKindQueries = async (
-  queryClient: QueryClient,
-  runtimeKind: RuntimeKind,
-  state: "ready" | "stopped",
-): Promise<void> => {
-  const filters = {
-    predicate: (query: { queryKey: QueryKey }) =>
-      RUNTIME_KIND_MATCHERS.some((matches) => matches(query.queryKey, runtimeKind)),
+      query.queryKey.includes(runnerId) &&
+      (runtimeCatalogQueryKeys.matchesCatalogRuntimeProfile(query.queryKey, runtimeProfileId) ||
+        workspaceSessionExternalQueryKeys.matchesRuntimeProfile(query.queryKey, runtimeProfileId) ||
+        agentSessionHistoryQueryKeys.matchesRuntimeKind(query.queryKey, runtimeKind) ||
+        agentSessionTodosQueryKeys.matchesRuntimeKind(query.queryKey, runtimeKind) ||
+        agentSessionContextQueryKeys.matchesRuntimeKind(query.queryKey, runtimeKind)),
   };
   await queryClient.cancelQueries(filters);
   await queryClient.invalidateQueries({

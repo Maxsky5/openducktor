@@ -80,7 +80,7 @@ export function LiveSessionTranscript({
   const session = matchesAgentSessionIdentity(deferredSession, identity)
     ? deferredSession
     : liveSession;
-  const readModel = useAgentSessionReadModelStateContext();
+  const readModel = useAgentSessionReadModelStateContext(identity.runnerId);
   const { loadAgentSessionHistory, loadEarlierAgentSessionHistory } = useAgentOperationsContext();
   const onLoadEarlier = useCallback(() => {
     if (!gateOpen) return;

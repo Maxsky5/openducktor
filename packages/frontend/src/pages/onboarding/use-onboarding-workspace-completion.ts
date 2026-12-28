@@ -1,3 +1,4 @@
+import { requireSelectedRunner } from "@openducktor/frontend-core/queries/runners";
 import type { SettingsSnapshot, WorkspaceRef } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
@@ -27,7 +28,11 @@ export const useOnboardingWorkspaceCompletion = ({
         queryClient.fetchQuery(repoTaskDataQueryOptions(scope)),
       ];
       if (settingsSnapshot.appearance.horizontalScrollbarVisibility === "system") {
-        destinationQueries.push(queryClient.fetchQuery(platformQueryOptions()));
+        destinationQueries.push(
+          requireSelectedRunner(queryClient).then((id) =>
+            queryClient.fetchQuery(platformQueryOptions(id)),
+          ),
+        );
       }
 
       // Query keeps failed reads as errors for Kanban to report after the workspace already exists.

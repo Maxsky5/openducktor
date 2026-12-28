@@ -1,3 +1,4 @@
+import { readRunnerId, type RunnerIdSource } from "../../ports/runner-registry-port";
 import {
   type AgentChatRef,
   type HandoffNativeSession,
@@ -34,7 +35,7 @@ export const conversation = (
 });
 
 export function createSubagentParents(deps: {
-  runnerId: string;
+  runnerId: RunnerIdSource;
   tasks: Pick<TaskReader, "getTaskMetadata">;
   resolveOwner: RuntimeHandoffCommandDependencies["resolveOwner"];
   hasPendingHandoff: (chat: AgentChatRef) => boolean;
@@ -51,6 +52,7 @@ export function createSubagentParents(deps: {
         } satisfies AgentChatRef;
       }
       const { role, taskId } = owner;
+      const runnerId = yield* readRunnerId(deps.runnerId);
       const { agentSessions } = yield* deps.tasks
         .getTaskMetadata({ workspaceId, taskId })
         .pipe(Effect.mapError((cause) => toHostOperationError(cause, "subagent.parent")));
@@ -60,7 +62,7 @@ export function createSubagentParents(deps: {
         resolveRuntimeProfileId(ref.runtimeKind, ref.runtimeProfileId) === owner.runtimeProfileId;
       const candidates = agentSessions.filter(
         (item) =>
-          item.runnerId === deps.runnerId &&
+          item.runnerId === runnerId &&
           item.role === role &&
           (matches(item.handoff?.links.at(-1)?.to ?? item) ||
             (includeHistorical &&
@@ -91,9 +93,13 @@ export function createSubagentParents(deps: {
       const owner = yield* deps.resolveOwner(chat);
       yield* owner.requireWritable;
       const { record, active } = owner;
-      if (!record || record.runnerId !== deps.runnerId || deps.hasPendingHandoff(chat))
+      if (
+        !record ||
+        record.runnerId !== (yield* readRunnerId(deps.runnerId)) ||
+        deps.hasPendingHandoff(chat)
+      )
         return yield* stale();
-      const parent = conversation(chat, deps.runnerId, active);
+      const parent = conversation(chat, record.runnerId, active);
       const { target } = parent;
       const current = yield* deps.live.read(target);
       if (

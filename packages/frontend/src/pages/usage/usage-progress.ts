@@ -93,3 +93,46 @@ export const isSummarizing = (progress: UsageIndexProgress): boolean =>
   (progress.phase === "reading" &&
     progress.runtimes.length > 0 &&
     progress.runtimes.every((entry) => entry.done));
+
+/** A new read on one runner can carry only the progress of that runner. */
+export function addRunnerProgress(
+  previous: ReadonlyMap<string, Carried> | undefined,
+  event: UsageIndexProgress,
+) {
+  const carried = new Map(previous);
+  const key = event.runnerId ?? "";
+  carried.set(key, carryProgress(carried.get(key) ?? null, event));
+  const current = Array.from(carried.values(), shownProgress);
+  if (current.length === 1) return { carried, progress: current[0]! };
+  const rows = current.flatMap((read) => read.runtimes);
+  const runtimes = Array.from(
+    Map.groupBy(rows, (entry) => entry.runtime),
+    ([runtime, entries]) => {
+      const done = entries.reduce((sum, row) => sum + row.sessions.done, 0);
+      const total = entries.every((row) => row.sessions.total !== null)
+        ? entries.reduce((sum, row) => sum + (row.sessions.total ?? 0), 0)
+        : null;
+      const progress =
+        entries.reduce(
+          (sum, row) => sum + (total ? (row.sessions.total ?? 0) : 1) * row.progress,
+          0,
+        ) / (total || entries.length);
+      return {
+        runtime,
+        done: entries.every((row) => row.done),
+        progress,
+        sessions: { done, total },
+      };
+    },
+  );
+  const progress: UsageIndexProgress = {
+    startedAt: current[0]!.startedAt,
+    first: current.some((read) => read.first),
+    phase: current.every(isSummarizing) ? "summarizing" : runtimes.length ? "reading" : "preparing",
+    summarized: current.reduce((sum, row) => sum + row.summarized, 0) / current.length,
+    runtimes,
+    sources: current.flatMap((read) => read.sources ?? []),
+    availableSources: current.flatMap((read) => read.availableSources ?? []),
+  };
+  return { carried, progress };
+}

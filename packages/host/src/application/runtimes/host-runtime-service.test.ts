@@ -64,7 +64,7 @@ const configWith = (
       alpha: repoConfigFixture({
         workspaceId: "alpha",
         workspaceName: "Alpha",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
       }),
     },
   });
@@ -271,6 +271,7 @@ const createHarness = (
     };
   };
   const settingsService = createHostRuntimeSettingsService({
+    runnerId: "local",
     settingsChanges: createRuntimeSettingsChanges(orchestrator),
     profileSessions: { countSavedSessions: () => Effect.succeed({}) },
     onProfilesCommitted: options?.onProfilesCommitted,
@@ -656,7 +657,7 @@ describe("host runtime service", () => {
                   firstCommitStarted.resolve();
                   await releaseFirstCommit.promise;
                 }
-                if (commitSeq === harness.service.latestProfileCommitSeq()) {
+                if (commitSeq === harness.service.latestProfileCommitSeq("local")) {
                   appliedEnabledIds.push(
                     committedProfiles
                       .filter((profile) => profile.enabled)

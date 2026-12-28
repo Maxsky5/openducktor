@@ -23,7 +23,11 @@ import {
   createRuntimeDefinitionsContextValue,
   createRuntimeHookHarness as createSharedHookHarness,
 } from "../../test-support/runtime-hook-harness";
-import { useSessionStartModalState } from "./use-session-start-modal-state";
+import { useState } from "react";
+import {
+  useSessionStartModalState,
+  type SessionStartModalIntent,
+} from "./use-session-start-modal-state";
 import {
   ANTIGRAVITY_RUNTIME_DESCRIPTOR,
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -32,9 +36,14 @@ import {
 } from "@openducktor/contracts";
 import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../../test-support/runner-fixture";
 
-type HookArgs = Parameters<typeof useSessionStartModalState>[0];
+type HookArgs = Omit<Parameters<typeof useSessionStartModalState>[0], "intent" | "setIntent">;
+function useStartState(args: HookArgs) {
+  const [intent, setIntent] = useState<SessionStartModalIntent | null>(null);
+  return useSessionStartModalState({ ...args, intent, setIntent });
+}
 type HookHarnessArgs = HookArgs & {
   runtimeDefinitions: RuntimeDescriptor[];
+  loadCatalog?: (ref: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
 };
 
 const CATALOG: AgentModelCatalog = {
@@ -231,13 +240,18 @@ const createHookHarness = (
   initialProps: HookHarnessArgs,
   options?: Parameters<typeof createSharedHookHarness>[2],
 ) => {
-  const { runtimeDefinitions, ...hookProps } = initialProps;
+  const {
+    runtimeDefinitions,
+    loadCatalog: loadRepoRuntimeCatalog = async () => runtimeCatalogFor(CATALOG),
+    ...hookProps
+  } = initialProps;
   const runtimeDefinitionsContextRef = options?.runtimeDefinitionsContextRef ?? {
     current:
       options?.runtimeDefinitionsContext ??
       createRuntimeDefinitionsContextValue({
         runtimeDefinitions,
         availableRuntimeDefinitions: runtimeDefinitions,
+        loadRepoRuntimeCatalog,
       }),
   };
   const hostRuntimeStatusContext =
@@ -245,7 +259,7 @@ const createHookHarness = (
     createHostRuntimeStatusContextValue({
       statusByKind: createReadyRuntimeHealthMap(runtimeDefinitions),
     });
-  const harness = createSharedHookHarness(useSessionStartModalState, hookProps, {
+  const harness = createSharedHookHarness(useStartState, hookProps, {
     ...options,
     runtimeDefinitionsContextRef,
     hostRuntimeStatusContext,
@@ -256,8 +270,9 @@ const createHookHarness = (
       runtimeDefinitionsContextRef.current = createRuntimeDefinitionsContextValue({
         runtimeDefinitions: nextProps.runtimeDefinitions,
         availableRuntimeDefinitions: nextProps.runtimeDefinitions,
+        loadRepoRuntimeCatalog,
       });
-      const { runtimeDefinitions: _runtimeDefinitions, ...nextHookProps } = nextProps;
+      const { runtimeDefinitions: _definitions, loadCatalog: _load, ...nextHookProps } = nextProps;
       await harness.update(nextHookProps);
     },
   };
@@ -272,7 +287,6 @@ const createBaseProps = (overrides: Partial<HookHarnessArgs> = {}): HookHarnessA
   ],
   repoSettings: createRepoSettings(),
   runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-  initialCatalog: CATALOG,
   ...overrides,
 });
 
@@ -329,7 +343,7 @@ describe("useSessionStartModalState", () => {
     ["other runtime", "codex", false],
     ["edited choices", "codex", true],
   ] as const)("loads late repository defaults with %s", async (_name, runtimeKind, edited) => {
-    const { initialCatalog: _initialCatalog, ...props } = createBaseProps({
+    const props = createBaseProps({
       repoSettings: null,
       runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
       loadCatalog: async (ref) =>
@@ -444,7 +458,7 @@ describe("useSessionStartModalState", () => {
         },
       }),
     };
-    const { initialCatalog: _initialCatalog, ...props } = createBaseProps({
+    const props = createBaseProps({
       loadCatalog,
     });
     const harness = createHookHarness(props, { hostRuntimeStatusContextRef });
@@ -494,7 +508,7 @@ describe("useSessionStartModalState", () => {
         },
       }),
     };
-    const { initialCatalog: _initialCatalog, ...props } = createBaseProps({
+    const props = createBaseProps({
       loadCatalog,
       runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CLAUDE_RUNTIME_DESCRIPTOR],
     });
@@ -619,7 +633,11 @@ describe("useSessionStartModalState", () => {
         runtimeKind: "opencode",
         value: "session-profile",
       });
-      const harness = createHookHarness(createBaseProps({ initialCatalog: catalog }));
+      const harness = createHookHarness(
+        createBaseProps({
+          loadCatalog: async () => (catalog ? runtimeCatalogFor(catalog) : new Promise(() => {})),
+        }),
+      );
 
       await harness.mount();
       try {
@@ -638,6 +656,7 @@ describe("useSessionStartModalState", () => {
           });
         });
 
+        if (catalog) await harness.waitFor((state) => !state.isCatalogLoading);
         expect(harness.getLatest().selectedStartMode).toBe(startMode);
         expect(harness.getLatest().selection?.modelId).toBe("gpt-5");
         expect(harness.getLatest().runtimeProfileOptions.map((option) => option.value)).toEqual(
@@ -652,11 +671,12 @@ describe("useSessionStartModalState", () => {
   test("a disabled target missing from the catalog requires a deliberate replacement", async () => {
     const harness = createHookHarness(
       createBaseProps({
-        initialCatalog: {
-          ...CATALOG,
-          unlistedDisabledModels: [{ providerId: "openai", modelIds: ["old"] }],
-          disabledProfileName: "Team",
-        },
+        loadCatalog: async () =>
+          runtimeCatalogFor({
+            ...CATALOG,
+            unlistedDisabledModels: [{ providerId: "openai", modelIds: ["old"] }],
+            disabledProfileName: "Team",
+          }),
       }),
     );
     await harness.mount();
@@ -673,6 +693,7 @@ describe("useSessionStartModalState", () => {
           selectedModel: { runtimeKind: "opencode", providerId: "openai", modelId: "old" },
         }),
       );
+      await harness.waitFor((state) => !state.isCatalogLoading);
       expect(harness.getLatest().selection).toBeNull();
       expect(harness.getLatest().disabledModelReason).toContain("disabled in profile “Team”");
       await harness.run((state) =>
@@ -718,6 +739,7 @@ describe("useSessionStartModalState", () => {
       });
     });
 
+    await harness.waitFor((state) => !state.isCatalogLoading);
     expect(harness.getLatest().selection).toBeNull();
 
     await harness.unmount();
@@ -738,7 +760,6 @@ describe("useSessionStartModalState", () => {
         },
       }),
     });
-    delete props.initialCatalog;
     const harness = createHookHarness(props);
 
     await harness.mount();
@@ -796,6 +817,7 @@ describe("useSessionStartModalState", () => {
       });
     });
 
+    await harness.waitFor((state) => !state.isCatalogLoading);
     expect(harness.getLatest().selection?.modelId).toBe("gpt-5");
 
     await harness.run(() => {
@@ -1296,11 +1318,10 @@ describe("useSessionStartModalState", () => {
 
   test("recovers requested runtime selection after runtime definitions load", async () => {
     const loadCatalog = mock(async () => runtimeCatalogFor(CATALOG));
-    const baseProps = createBaseProps({
+    const initialProps = createBaseProps({
       loadCatalog,
       runtimeDefinitions: [],
     });
-    const { initialCatalog: _initialCatalog, ...initialProps } = baseProps;
     const harness = createHookHarness(initialProps);
 
     await harness.mount();
@@ -1339,61 +1360,6 @@ describe("useSessionStartModalState", () => {
       runnerId: TEST_RUNNER_ID,
       workspaceId: "workspace-1",
       runtimeKind: "opencode",
-      workingDirectory: "/repo",
-    });
-
-    await harness.unmount();
-  });
-
-  test("loads the selected runtime catalog instead of reusing the initial catalog", async () => {
-    const loadCatalog = mock(async ({ runtimeKind }: RuntimeWorkingDirectoryRef) => {
-      return runtimeCatalogFor(runtimeKind === "codex" ? CODEX_CATALOG : CATALOG);
-    });
-    const harness = createHookHarness(
-      createBaseProps({
-        loadCatalog,
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
-      }),
-    );
-
-    await harness.mount();
-
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "agent_studio",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-RUNTIME-SWITCH",
-        role: "spec",
-        launchActionId: "spec_initial",
-        postStartAction: "none",
-        title: "Start Spec Session",
-      });
-    });
-
-    expect(
-      harness
-        .getLatest()
-        .modelPickerRuntimes.find((runtime) => runtime.descriptor.kind === "opencode")
-        ?.resource.catalog?.models.map((model) => model.modelName),
-    ).toContain("GPT-5");
-
-    await harness.waitFor((state) =>
-      Boolean(
-        state.modelPickerRuntimes
-          .find((runtime) => runtime.descriptor.kind === "codex")
-          ?.resource.catalog?.models.some((model) => model.modelName === "GPT-5.4 Mini"),
-      ),
-    );
-    expect(
-      harness
-        .getLatest()
-        .modelPickerRuntimes.find((runtime) => runtime.descriptor.kind === "codex")
-        ?.resource.catalog?.models.map((model) => model.modelName),
-    ).not.toContain("GPT-5");
-    expect(loadCatalog).toHaveBeenCalledWith({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "workspace-1",
-      runtimeKind: "codex",
       workingDirectory: "/repo",
     });
 
@@ -1525,7 +1491,6 @@ describe("useSessionStartModalState", () => {
 
   test("shows cached model choices while host status loads", async () => {
     const props = createBaseProps();
-    delete props.initialCatalog;
     const queryClient = new QueryClient();
     queryClient.setQueryData(
       runtimeCatalogQueryKeys.catalog({
@@ -1579,7 +1544,6 @@ describe("useSessionStartModalState", () => {
     const refresh = Promise.withResolvers<AgentRuntimeCatalog>();
     const loadCatalog = mock(async () => refresh.promise);
     const props = createBaseProps({ loadCatalog });
-    delete props.initialCatalog;
     const harness = createHookHarness(props, { queryClient });
 
     try {
@@ -1637,7 +1601,6 @@ describe("useSessionStartModalState", () => {
       throw new Error("Catalog refresh failed");
     });
     const props = createBaseProps({ loadCatalog });
-    delete props.initialCatalog;
     const harness = createHookHarness(props, { queryClient });
 
     try {
@@ -2374,7 +2337,6 @@ describe("useSessionStartModalState", () => {
     const catalogDeferred = Promise.withResolvers<AgentRuntimeCatalog>();
     const loadCatalog = mock(async () => catalogDeferred.promise);
     const props = createBaseProps({ loadCatalog });
-    delete props.initialCatalog;
     const harness = createHookHarness(props);
 
     await harness.mount();
@@ -2578,7 +2540,7 @@ test.each([
       createBaseProps({
         repoSettings: createBuildRepoSettingsForRuntime("antigravity"),
         runtimeDefinitions: [descriptor],
-        initialCatalog: { ...CATALOG, runtime: descriptor },
+        loadCatalog: async () => runtimeCatalogFor({ ...CATALOG, runtime: descriptor }),
       }),
       {
         hostRuntimeStatusContext: createHostRuntimeStatusContextValue({

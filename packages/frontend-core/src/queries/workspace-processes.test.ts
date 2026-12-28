@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import type {
   WorkspaceProcessList,
@@ -36,7 +37,12 @@ const list = (...processRefs: string[]): WorkspaceProcessList => ({
   ],
 });
 
-const request = { workspaceId: "repo", checkoutPath: "/repo", processRefs: ["7:70"] };
+const request = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  checkoutPath: "/repo",
+  processRefs: ["7:70"],
+};
 const issue = { message: "The process changed.", nextAction: "Refresh the list." };
 
 /** The response of the host for the processes of a request that all get one result. */
@@ -57,17 +63,17 @@ const setup = (
   const { queryClient } = createTestClientConnection({
     client: { workspaceProcessStop: mock(stop), workspaceProcessesList: read },
   });
-  queryClient.setQueryData(workspaceProcessQueryKeys.all, list("7:70", "8:80"));
+  queryClient.setQueryData(workspaceProcessQueryKeys.list(TEST_RUNNER_ID), list("7:70", "8:80"));
   return { queryClient };
 };
 
 const cachedRefs = (queryClient: ReturnType<typeof setup>["queryClient"]) =>
   queryClient
-    .getQueryData<WorkspaceProcessList>(workspaceProcessQueryKeys.all)
+    .getQueryData<WorkspaceProcessList>(workspaceProcessQueryKeys.list(TEST_RUNNER_ID))
     ?.groups.flatMap((group) => group.processes.map((process) => process.processRef)) ?? [];
 
 const isOutdated = (queryClient: ReturnType<typeof setup>["queryClient"], processRef: string) =>
-  readProcessActionState(queryClient).outdated.has(processRef);
+  readProcessActionState(queryClient, TEST_RUNNER_ID).outdated.has(processRef);
 
 describe("workspace process queries", () => {
   test("removes every stopped process of one request from the cache", async () => {
@@ -122,7 +128,7 @@ test("keeps a stale row disabled until a later host read lists it", async () => 
   await queryClient.cancelQueries();
   const readStarted = Promise.withResolvers<void>();
   onRead = readStarted.resolve;
-  const read = queryClient.fetchQuery(workspaceProcessesQueryOptions());
+  const read = queryClient.fetchQuery(workspaceProcessesQueryOptions(TEST_RUNNER_ID));
   // The read first resolves the runner of the host process.
   await readStarted.promise;
   release();
@@ -134,8 +140,8 @@ test("keeps a stop pending for the connection until its outcome", async () => {
   const outcome = Promise.withResolvers<WorkspaceProcessStopResult>();
   const { queryClient } = setup(async (stopRequest) => respond(await outcome.promise)(stopRequest));
   const stop = stopWorkspaceProcesses(queryClient, request);
-  expect(readProcessActionState(queryClient).pending.has("7:70")).toBe(true);
+  expect(readProcessActionState(queryClient, TEST_RUNNER_ID).pending.has("7:70")).toBe(true);
   outcome.resolve({ kind: "stopped" });
   await stop;
-  expect(readProcessActionState(queryClient).pending.has("7:70")).toBe(false);
+  expect(readProcessActionState(queryClient, TEST_RUNNER_ID).pending.has("7:70")).toBe(false);
 });

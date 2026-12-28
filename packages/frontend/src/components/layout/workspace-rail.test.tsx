@@ -15,7 +15,7 @@ import { DirtyFileTabs } from "@/test-utils/dirty-file-tabs";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
 import { ProcessesProvider } from "@/components/features/processes/processes-context";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const selectWorkspaceMock = mock(async (_workspaceId: string): Promise<void> => {});
 const reorderWorkspacesMock = mock(async (_workspaceIds: string[]): Promise<void> => {});
@@ -30,7 +30,7 @@ const workspaceRecord = (
   tileColor: options.tileColor ?? null,
   iconDataUrl: options.iconDataUrl,
   isActive: options.isActive ?? false,
-  checkout: options.checkout ?? testWorkspaceRecordCheckout(`/${workspaceId}`),
+  checkouts: options.checkouts ?? testWorkspaceRecordCheckouts(`/${workspaceId}`),
 });
 
 let workspaceState: WorkspaceStateContextValue;
@@ -302,7 +302,7 @@ describe("WorkspaceRail", () => {
       {
         workspace: workspaceRecord("stuck", {
           workspaceName: "Stuck Repo",
-          checkout: testWorkspaceRecordCheckout("/stuck"),
+          checkouts: testWorkspaceRecordCheckouts("/stuck"),
         }),
         record: {
           phase: "attachments",
@@ -334,7 +334,7 @@ describe("WorkspaceRail", () => {
       {
         workspace: workspaceRecord("stuck", {
           workspaceName: "Stuck Repo",
-          checkout: testWorkspaceRecordCheckout("/stuck"),
+          checkouts: testWorkspaceRecordCheckouts("/stuck"),
         }),
         record: {
           phase: "worktrees",

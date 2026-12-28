@@ -82,7 +82,7 @@ export function createSideChatLauncher(
       const segments = yield* context.readSegments(parent, owner);
       const latest = segments.at(-1);
       if (!latest) return yield* stale();
-      const turns = yield* deps.turns.listTurns(active);
+      const turns = yield* deps.turns.listTurns({ ...active, runnerId: checkout.runnerId });
       const selectedModel =
         record.selectedModel ??
         (live.type === "live" ? live.session.model : undefined) ??
@@ -128,6 +128,7 @@ export function createSideChatLauncher(
   const startRuntime = (
     { parent, source, owner, record, systemPrompt, runtimeProfileId, checkout }: Parent,
     { model, fork }: StartContext,
+    id: string,
   ) =>
     Effect.gen(function* () {
       const { workspaceId } = parent;
@@ -151,6 +152,7 @@ export function createSideChatLauncher(
           : undefined;
       const options = {
         ...checkout,
+        sideChat: { id, parent },
         rolePolicy,
         runtimeKind: active.runtimeKind,
         runtimeProfileId,
@@ -226,7 +228,7 @@ export function createSideChatLauncher(
       Effect.gen(function* () {
         const parent = yield* requireParent(input, source);
         const selection = yield* selectContext(parent);
-        const child = yield* startRuntime(parent, selection);
+        const child = yield* startRuntime(parent, selection, id);
         return yield* saveChild(parent, selection, child, id, input.question).pipe(
           Effect.catch((cause) =>
             runtime.releaseSession(child.ref).pipe(Effect.andThen(Effect.fail(cause))),

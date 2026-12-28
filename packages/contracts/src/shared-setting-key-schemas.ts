@@ -9,6 +9,7 @@ export const SHARED_SETTING_NAMES = [
   "agentDefaults",
   "promptOverrides",
   "promptAppends",
+  "environment",
   "actions",
   "beforeWorktreeRemoval",
   "worktreeCopyPaths",
@@ -28,6 +29,7 @@ export type SharedScalarSettingName = (typeof SHARED_SCALAR_SETTING_NAMES)[numbe
 
 /** The shared settings that run commands on the host. Trust covers their exact values. */
 export const SHARED_COMMAND_SETTINGS = [
+  "environment",
   "actions",
   "beforeWorktreeRemoval",
 ] as const satisfies readonly SharedSettingName[];
@@ -51,6 +53,7 @@ export type SharedMapSettingName = (typeof SHARED_MAP_SETTING_NAMES)[number];
 /** The shared settings that hold one value for each key. `actions` holds one action for each ID. */
 export const SHARED_KEYED_SETTING_NAMES = [
   ...SHARED_MAP_SETTING_NAMES,
+  "environment",
   "actions",
 ] as const satisfies readonly SharedSettingName[];
 export type SharedKeyedSettingName = (typeof SHARED_KEYED_SETTING_NAMES)[number];

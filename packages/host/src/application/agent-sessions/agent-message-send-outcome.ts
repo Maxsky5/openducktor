@@ -1,3 +1,4 @@
+import { readRunnerFailure } from "../runners/runner-failure";
 import type { AcceptedAgentInput, AgentSessionUserMessagePart } from "@openducktor/contracts";
 import { goalCommandStartsWork } from "@openducktor/core";
 import { classifySessionMessageSystemCommand } from "./session-message-system-command";
@@ -12,6 +13,9 @@ import {
   messageAcceptedFailure,
 } from "../../ports/agent-session-send-error";
 import { SessionOperationError } from "../../ports/session-operation-error";
+
+/** The agent accepted the message. Keep queue evidence until the journal commits its receipt. */
+export class UncommittedReceiptError extends AgentSessionMessageAcceptedError {}
 
 /** What one send did with a message. Each queue path reads this instead of the error classes. */
 export type SendOutcome =
@@ -62,8 +66,13 @@ export const sendOutcome = (
         if (cause instanceof AgentSessionMessageRejectedError) return { kind: "refused", error };
         if (cause instanceof AgentSessionAcceptanceUnknownError)
           return { kind: "unknown", error, messageId: cause.messageId };
-        if (error.observation.nativeOutcome === "uncertain") return { kind: "unknown", error };
+        if (
+          error.observation.nativeOutcome === "uncertain" ||
+          readRunnerFailure(cause)?.kind === "outcome_unknown"
+        )
+          return { kind: "unknown", error };
       }
+      if (readRunnerFailure(error)?.kind === "outcome_unknown") return { kind: "unknown", error };
       if (error instanceof AgentSessionBusyError) return { kind: "busy", error };
       if (error instanceof AgentSessionAcceptanceUnknownError)
         return { kind: "unknown", error, messageId: error.messageId };

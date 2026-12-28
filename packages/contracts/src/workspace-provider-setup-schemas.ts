@@ -1,3 +1,4 @@
+import { runnerWorkspaceRefSchema } from "./workspace-id-schemas";
 import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import {
@@ -34,11 +35,53 @@ export const workspaceProviderSetupRefSchema = z.strictObject({
   revision: z.number().int().nonnegative(),
 });
 export type WorkspaceProviderSetupRef = z.infer<typeof workspaceProviderSetupRefSchema>;
-/** Starts the setup of a new workspace for a folder of a runner. */
-export const workspaceProviderSetupBeginSchema = z.strictObject({
-  runnerId: runnerIdSchema,
+const folderSource = z.strictObject({
+  kind: z.literal("folder"),
   repoPath: z.string().trim().min(1),
 });
+const cloneSource = z.strictObject({
+  kind: z.literal("clone"),
+  destination: z.string().trim().min(1),
+});
+export const cloneUrlSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((raw) => {
+    if (/[\s\\\0?#]/u.test(raw) || /(?:^|\/)\.{1,2}(?:\/|$)/u.test(raw)) return false;
+    const ssh = /^git@([a-z0-9.-]+):(.+)$/iu.exec(raw);
+    if (ssh) return !ssh[1]?.startsWith("-") && !ssh[2]?.startsWith("/");
+    if (!/^(?:https|ssh):\/\//u.test(raw)) return false;
+    try {
+      const url = new URL(raw);
+      return Boolean(
+        url.hostname &&
+        !url.hostname.startsWith("-") &&
+        url.pathname.length > 1 &&
+        !url.password &&
+        (url.protocol === "ssh:"
+          ? url.username === "git"
+          : !url.username && !raw.slice(8).split("/")[0]?.includes("@")),
+      );
+    } catch {
+      return false;
+    }
+  }, "Use a Git HTTPS or SSH URL without embedded credentials, query or fragment.");
+
+export const cloneRepositorySchema = z.strictObject({
+  provider: z.enum(["github", "gitlab", "azure_devops"]),
+  url: cloneUrlSchema,
+});
+export type CloneRepository = z.infer<typeof cloneRepositorySchema>;
+export const workspaceProviderSetupBeginSchema = z.discriminatedUnion("kind", [
+  folderSource.extend({ runnerId: runnerIdSchema }),
+  cloneSource.extend({ runnerId: runnerIdSchema, repository: cloneRepositorySchema }),
+]);
+export type WorkspaceProviderSetupBegin = z.infer<typeof workspaceProviderSetupBeginSchema>;
+export const workspaceCheckoutAttachSchema = runnerWorkspaceRefSchema.extend({
+  source: z.discriminatedUnion("kind", [folderSource, cloneSource]),
+});
+export type WorkspaceCheckoutAttach = z.infer<typeof workspaceCheckoutAttachSchema>;
 export const workspaceProviderSetupSetSchema = workspaceProviderSetupRefSchema.extend({
   selection: workspaceProviderSetupSelectionSchema,
 });

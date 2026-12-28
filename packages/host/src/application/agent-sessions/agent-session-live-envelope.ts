@@ -58,10 +58,6 @@ export const createAgentSessionLiveEnvelopePublisher = (
         }
         return null;
       }
-      yield* Effect.try({
-        try: () => publish(envelope),
-        catch: (cause) => toAgentSessionLiveEnvelopePublishError(cause, envelope.type),
-      });
       if (persistence) {
         const persisted = yield* Effect.result(persistence.observe(envelope, provenance));
         if (persisted._tag === "Failure") {
@@ -82,6 +78,10 @@ export const createAgentSessionLiveEnvelopePublisher = (
           return persisted.failure;
         }
       }
+      yield* Effect.try({
+        try: () => publish(envelope),
+        catch: (cause) => toAgentSessionLiveEnvelopePublishError(cause, envelope.type),
+      });
       return null;
     });
   return publishEnvelopeResult;

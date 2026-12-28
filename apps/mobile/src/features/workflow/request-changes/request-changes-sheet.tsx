@@ -51,7 +51,7 @@ function RequestChangesContent({
   request: HumanReviewFeedbackRequest | null;
 }): ReactElement {
   const { flow, navigation, tasks, settings, branchesFailure, backgroundAttemptId } =
-    useTaskStartFlow(workspace);
+    useTaskStartFlow(workspace, taskId);
   const task = tasks.find((entry) => entry.id === taskId) ?? null;
   const feedback = flow.humanReviewFeedbackModal;
   const start = flow.sessionStartModal;

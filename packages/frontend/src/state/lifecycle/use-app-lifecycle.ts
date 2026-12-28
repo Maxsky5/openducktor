@@ -21,7 +21,7 @@ type UseAppLifecycleArgs = {
   activeWorkspace: ActiveWorkspace | null;
   openWorkspaces: readonly Pick<
     WorkspaceRecord,
-    "workspaceId" | "workspaceName" | "checkout" | "isActive"
+    "workspaceId" | "workspaceName" | "checkouts" | "isActive"
   >[];
   refreshBranches: (force?: boolean) => Promise<void>;
   refreshTaskStoreCheckForRepo: (scope: WorkspaceRef, force?: boolean) => Promise<TaskStoreCheck>;

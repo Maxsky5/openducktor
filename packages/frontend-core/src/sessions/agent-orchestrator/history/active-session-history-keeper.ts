@@ -1,6 +1,10 @@
 import type { RuntimeKind } from "@openducktor/contracts";
-import { useEffect } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { useIsRuntimeReady } from "../../../lib/use-runtime-readiness";
+import {
+  type SessionReadModelLoadStates,
+  sessionReadModelForRunner,
+} from "../../../types/agent-session-read-model";
 import {
   getAgentSessionActivityStateFromSession,
   isAgentSessionActivityActive,
@@ -29,7 +33,7 @@ type KeeperSessionStore = {
 export type ActiveSessionHistoryKeeperInput = {
   sessionStore: KeeperSessionStore;
   loadHistory: (identity: AgentSessionIdentity) => Promise<AgentSessionState | null>;
-  isRuntimeReady: (runtimeKind: RuntimeKind) => boolean;
+  isRuntimeReady: (runtimeKind: RuntimeKind, runnerId: string) => boolean;
 };
 
 const lastActivityTime = (session: AgentSessionState): string => {
@@ -62,13 +66,13 @@ export const listActiveRootSessions = (
  */
 export const pickNextKeptHistory = (
   sessions: readonly AgentSessionState[],
-  isRuntimeReady: (runtimeKind: RuntimeKind) => boolean,
+  isRuntimeReady: ActiveSessionHistoryKeeperInput["isRuntimeReady"],
   attempted: ReadonlySet<string> = new Set(),
 ): AgentSessionState | null => {
   const needsRead = (session: AgentSessionState): boolean =>
     needsSessionHistoryRead(session) &&
     !attempted.has(agentSessionIdentityKey(session)) &&
-    isRuntimeReady(session.runtimeKind);
+    isRuntimeReady(session.runtimeKind, session.runnerId);
   const active = listActiveRootSessions(sessions).slice(0, KEPT_RECENT_TRANSCRIPTS).find(needsRead);
   if (active) return active;
   const recent = sessions
@@ -83,13 +87,13 @@ export const pickNextKeptHistory = (
 /**
  * Keeps the transcripts of active and recent sessions of one workspace current, so a chat opens
  * on its latest messages. It reads one history at a time and reads again when the store changes,
- * as when a session starts to work or a live gap makes transcripts stale. Returns its stop.
+ * as when a session starts to work or a live gap makes transcripts stale.
  */
 export const startActiveSessionHistoryKeeper = ({
   sessionStore,
   loadHistory,
   isRuntimeReady,
-}: ActiveSessionHistoryKeeperInput): (() => void) => {
+}: ActiveSessionHistoryKeeperInput) => {
   let stopped = false;
   let reading = false;
   // A session reads once until its history loads. A read that ends without it, as when the
@@ -117,28 +121,50 @@ export const startActiveSessionHistoryKeeper = ({
   };
   const unsubscribe = sessionStore.subscribe(readNext);
   readNext();
-  return () => {
+  const stop = () => {
     stopped = true;
     unsubscribe();
   };
+  return { readNext, stop };
 };
 
 /**
- * Runs the history keeper for one workspace while `enabled`, as when its read model is ready.
- * Runtime readiness comes from the host runtime status, as for an open session.
+ * The history keeper waits for the live snapshot and runtime of each session's runner.
  */
 export const useActiveSessionHistoryKeeper = ({
   sessionStore,
   loadHistory,
-  enabled,
+  readModel,
 }: {
   sessionStore: KeeperSessionStore | null;
   loadHistory: ((identity: AgentSessionIdentity) => Promise<AgentSessionState | null>) | null;
-  enabled: boolean;
+  readModel: SessionReadModelLoadStates | null;
 }): void => {
   const isRuntimeReady = useIsRuntimeReady();
+  const ready = readModel?.sessionReadModelLoadState.kind === "ready";
+  const canRead = useEffectEvent(
+    (kind: RuntimeKind, runnerId: string) =>
+      ready &&
+      sessionReadModelForRunner(readModel, runnerId).kind === "ready" &&
+      isRuntimeReady(kind, runnerId),
+  );
+  const readNextRef = useRef<(() => void) | null>(null);
   useEffect(() => {
-    if (!enabled || !sessionStore || !loadHistory) return;
-    return startActiveSessionHistoryKeeper({ sessionStore, loadHistory, isRuntimeReady });
-  }, [enabled, isRuntimeReady, loadHistory, sessionStore]);
+    if (!sessionStore || !loadHistory) return;
+    const keeper = startActiveSessionHistoryKeeper({
+      sessionStore,
+      loadHistory,
+      isRuntimeReady: (kind, runnerId) => canRead(kind, runnerId),
+    });
+    readNextRef.current = keeper.readNext;
+    return () => {
+      readNextRef.current = null;
+      keeper.stop();
+    };
+  }, [loadHistory, sessionStore]);
+
+  // A runner can become ready without a session change. Keep the current read and attempts.
+  useEffect(() => {
+    if (ready) readNextRef.current?.();
+  }, [ready, readModel?.runnerLoadStates, isRuntimeReady]);
 };

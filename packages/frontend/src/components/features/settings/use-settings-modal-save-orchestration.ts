@@ -34,6 +34,7 @@ import { prepareSettingsSnapshotForSave } from "./settings-save/settings-snapsho
 import type { DirtySections } from "./use-settings-modal-dirty-state";
 
 type UseSettingsModalSaveOrchestrationArgs = {
+  runnerId: string | null;
   open: boolean;
   unavailableTargetError?: string | null;
   acknowledgeSave: (partial: boolean, submitted: SettingsSnapshotSaveInput) => void;
@@ -105,6 +106,7 @@ const liveSessionCountForProfile = (
 };
 
 export const useSettingsModalSaveOrchestration = ({
+  runnerId,
   open,
   unavailableTargetError,
   loadedSnapshot,
@@ -134,7 +136,7 @@ export const useSettingsModalSaveOrchestration = ({
     open: openRuntimeReview,
     confirm: confirmRuntimeReview,
     cancel: cancelRuntimeReview,
-  } = useRuntimeImpactReview({ kinds: knownRuntimeKindValues });
+  } = useRuntimeImpactReview({ runnerId, kinds: knownRuntimeKindValues });
 
   const confirmProfileConfirm = useCallback((): void => {
     const resolve = profileConfirmResolverRef.current;

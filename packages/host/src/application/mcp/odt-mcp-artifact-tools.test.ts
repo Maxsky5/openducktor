@@ -120,6 +120,7 @@ beforeEach(async () => {
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
       settingsConfig: {
         readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()),
+        readWorkspaceCatalogSnapshot: () => Effect.die("Unexpected task sync loop"),
       },
       workspaceSettingsService: {
         getWorkspaceCatalog: () =>
@@ -129,7 +130,6 @@ beforeEach(async () => {
             closedWorkspaces: [],
             incompleteRemovals: [],
           }),
-        listWorkspaces: () => Effect.succeed([]),
       },
       publicationReporter: { report: () => Effect.void },
       onBackgroundFailure: () => Effect.void,

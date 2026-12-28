@@ -212,6 +212,21 @@ describe("useComposerPolicy", () => {
     expect(policy.sendDisabled).toBe(true);
   });
 
+  test("lets a draft keep attachments before model selection and validates them before send", async () => {
+    const pdf = createComposerAttachment({
+      name: "brief.pdf",
+      kind: "pdf",
+      path: "/tmp/brief.pdf",
+    });
+    const draft = { ...textDraft("Read the brief"), attachments: [pdf] };
+    const pending = await resolve({ model: model({ canSend: false }), draft });
+    expect(pending.attachmentErrors).toEqual({});
+    expect(pending.sendDisabled).toBe(true);
+    const unknown = await resolve({ model: model({ canSend: true }), draft });
+    expect(unknown.attachmentErrors[pdf.id]).toContain("attachment capability");
+    expect(unknown.sendDisabled).toBe(true);
+  });
+
   test("uses the handoff model for attachments until the user cancels the handoff", async () => {
     const codex: AgentModelCatalog["models"][number] = {
       id: "codex-model",

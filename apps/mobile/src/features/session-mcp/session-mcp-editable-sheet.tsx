@@ -249,7 +249,7 @@ export function SavedUnboundSessionMcpSection({
   record,
   disabled = false,
 }: {
-  workspace: Pick<WorkspaceRecord, "workspaceId" | "checkout">;
+  workspace: Pick<WorkspaceRecord, "workspaceId" | "checkouts">;
   record: WorkspaceSession;
   disabled?: boolean | undefined;
 }): ReactElement | null {
@@ -265,7 +265,7 @@ export function SavedUnboundSessionMcpSection({
   return (
     <View style={styles.recoveryCard}>
       <SessionMcpFormField
-        workspace={workspaceCheckoutRef(workspace)}
+        workspace={workspaceCheckoutRef(workspace, record.runnerId)}
         runtimeKind={record.runtimeKind}
         runtimeProfileId={record.runtimeProfileId}
         target={{ workingDirectory: record.executionTarget.workingDirectory }}

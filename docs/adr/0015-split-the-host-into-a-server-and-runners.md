@@ -119,7 +119,7 @@ A task with a session of a runtime without this capability cannot move to anothe
 
 The server-to-runner protocol is backward and forward compatible from its first version.
 
-- It uses the change rules, the tolerant reads, and the wire baseline check of [remote protocol versioning](../remote-protocol-versioning.md).
+- It uses the change rules and tolerant reads of [remote protocol versioning](../remote-protocol-versioning.md).
 - Both sides read the data of the other side with tolerant reads. Additive changes keep the protocol version.
 - A breaking change adds a protocol version. Each side keeps the handlers of older versions and accepts a range of versions. A user can thus update the server and the runners at different times.
 

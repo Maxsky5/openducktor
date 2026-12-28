@@ -1,4 +1,4 @@
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { resolveWorkspaceSelection } from "./workspace-selection-model";
@@ -9,7 +9,7 @@ const workspace = (workspaceId: string, isActive = false): WorkspaceRecord => ({
   abbreviation: null,
   tileColor: null,
   isActive,
-  checkout: testWorkspaceRecordCheckout(`/repos/${workspaceId}`),
+  checkouts: testWorkspaceRecordCheckouts(`/repos/${workspaceId}`),
 });
 
 describe("workspace selection", () => {

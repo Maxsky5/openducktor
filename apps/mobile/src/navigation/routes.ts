@@ -187,6 +187,7 @@ export const routes = {
   terminal: (owner: WorkOwnerParams | TerminalRouteParams, tabId: string) =>
     ({ pathname: "/work/terminal", params: { ...owner, tabId } }) as const,
   hosts: () => ({ pathname: "/host" }) as const,
+  runners: () => ({ pathname: "/host/runners" }) as const,
   diagnostics: () => ({ pathname: "/host/diagnostics" }) as const,
   // Sheets above the tabs.
   workspaceSwitcher: () => ({ pathname: "/workspace-switcher" }) as const,

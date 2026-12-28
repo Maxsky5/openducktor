@@ -19,7 +19,8 @@ const createSnapshot = (): SettingsSnapshot =>
       repo: {
         workspaceId: "repo",
         workspaceName: "Repo",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+        environment: {},
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
         branchPrefix: "odt",
         defaultTargetBranch: { remote: "origin", branch: "main" },
         git: {},

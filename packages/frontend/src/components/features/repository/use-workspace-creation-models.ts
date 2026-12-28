@@ -3,6 +3,7 @@ import type {
   RuntimeDescriptor,
   RuntimeKind,
   RuntimeProfileId,
+  AgentModelFavoriteEdit,
 } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { useMemo, useState } from "react";
@@ -52,12 +53,15 @@ export function useWorkspaceCreationModels({
 }: {
   checkout: WorkspaceCheckoutRef | null;
   active: boolean;
-  saveAgentModelFavorites: (favorites: AgentModelFavorite[]) => Promise<AgentModelFavorite[]>;
+  saveAgentModelFavorites: (favorites: AgentModelFavoriteEdit) => Promise<AgentModelFavorite[]>;
 }): WorkspaceCreationModelSurface {
-  const runtime = useRuntimeAvailabilityContext();
-  const hostProfiles = useHostRuntimeProfiles();
+  const runtime = useRuntimeAvailabilityContext(checkout?.runnerId);
+  const hostProfiles = useHostRuntimeProfiles(checkout?.runnerId);
   const host = useHostClient();
-  const favoriteState = useAgentModelFavorites({ saveAgentModelFavorites });
+  const favoriteState = useAgentModelFavorites({
+    runnerId: checkout?.runnerId ?? null,
+    saveAgentModelFavorites,
+  });
   const runtimeProfiles = useMemo<RuntimeCatalogProfileTarget[]>(
     () =>
       deriveActiveRuntimeProfileTargets(

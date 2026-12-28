@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { HostRuntimeSnapshot } from "@openducktor/contracts";
 import { createHostMcpBridgeStatusFixture } from "@/test-utils/shared-test-fixtures";
 import { QueryClient } from "@tanstack/react-query";
@@ -16,6 +17,7 @@ export const startHostRuntimeEventsHarness = ({
 } = {}) => {
   let listener: RuntimeChangeListener | null = null;
   const owner = createHostRuntimeStatusOwner({
+    runnerId: TEST_RUNNER_ID,
     queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
     ports: {
       subscribeRuntimeChanges: async (next) => {
@@ -31,7 +33,6 @@ export const startHostRuntimeEventsHarness = ({
         mcpBridge: createHostMcpBridgeStatusFixture(),
       }),
     },
-    onRuntimeGenerationChange: () => {},
   });
   owner.start();
   const emit: RuntimeChangeListener = (event) => {

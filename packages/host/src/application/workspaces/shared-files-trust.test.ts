@@ -23,7 +23,10 @@ describe("readCheckoutTrust", () => {
         {
           readTrust: () => Effect.succeed({ repoPath: trustedPath, commandsDigest: "digest:x" }),
         },
-        { workspaceId: "repo", checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" } },
+        {
+          workspaceId: "repo",
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
+        },
       ),
     );
 

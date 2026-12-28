@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { expect, test } from "bun:test";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import type { AgentSessionTurnRecord } from "../../ports/agent-session-turn-store-port";
@@ -33,6 +34,7 @@ const reply = (messageId: string): AgentSessionHistoryMessage => ({
   parts: [{ ...finish, messageId, partId: `${messageId}:finish` }],
 });
 const turn = (overrides: Partial<AgentSessionTurnRecord>): AgentSessionTurnRecord => ({
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "codex",
   externalSessionId: "session-1",
   userMessageId: "u1",

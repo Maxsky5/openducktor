@@ -1,3 +1,4 @@
+import type { HostCommandInputRecord } from "./host-command-contracts";
 import { z } from "zod";
 
 export const MEDIA_PREVIEW_CAPABILITY = "filesystem.media_stream.v1";
@@ -28,7 +29,28 @@ export const REMOTE_SESSION_PULL_REQUESTS_CAPABILITY = "session.pull_requests.v1
  */
 export const REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY = "session.draft_tools.v1";
 
-export const REMOTE_PROTOCOL_VERSION = 24;
+export const REMOTE_PROTOCOL_VERSION = 25;
+export const REMOTE_RUNNERS_CAPABILITY = "runners.manage.v1";
+export const REMOTE_CHECKOUTS_CAPABILITY = "checkouts.manage.v1";
+export const REMOTE_WORKFLOW_SOURCE_CAPABILITY = "workflow.source.v1";
+export const REMOTE_STREAMS_CAPABILITY = "resources.streams.v1";
+export const REMOTE_PROCESSES_CAPABILITY = "processes.v1";
+export const REMOTE_AGGREGATE_USAGE_CAPABILITY = "usage.aggregate.v1";
+export const USAGE_SOURCES_CAPABILITY = "usage.sources.v1";
+export const REMOTE_RUNNER_FAVORITES_CAPABILITY = "model.runner_favorites.v1";
+export const REMOTE_SIDE_CHAT_START_ID_CAPABILITY = "session.side_chat_start_id.v1";
+
+export const REMOTE_RUNNER_CAPABILITIES = [
+  REMOTE_RUNNERS_CAPABILITY,
+  REMOTE_CHECKOUTS_CAPABILITY,
+  REMOTE_WORKFLOW_SOURCE_CAPABILITY,
+  REMOTE_STREAMS_CAPABILITY,
+  REMOTE_PROCESSES_CAPABILITY,
+  REMOTE_AGGREGATE_USAGE_CAPABILITY,
+  USAGE_SOURCES_CAPABILITY,
+  REMOTE_RUNNER_FAVORITES_CAPABILITY,
+  REMOTE_SIDE_CHAT_START_ID_CAPABILITY,
+] as const;
 export const REMOTE_BASELINE_CAPABILITIES = [
   "host.work.v1",
   "host.channel.v1",
@@ -108,6 +130,8 @@ export const REMOTE_SHARED_REPO_FILES_CAPABILITY = "repository.shared_files.v1";
 export const REMOTE_SESSION_MCP_CAPABILITY = "session.mcp_servers.v1";
 /** The host predicts the next prompt of a session and accepts the `chat.composerPredictions` setting. */
 export const REMOTE_COMPOSER_PREDICTIONS_CAPABILITY = "session.composer_predictions.v1";
+/** The host serves `get_theme`, which reads the theme without a runner. */
+export const REMOTE_THEME_READ_CAPABILITY = "theme.read.v1";
 export const REMOTE_CONNECTION_HEADER = "x-openducktor-connection-id";
 /** A remote host refuses a command reply that is larger than this limit. */
 export const REMOTE_MAX_REPLY_BYTES = 32 * 1024 * 1024;
@@ -154,6 +178,8 @@ export const remoteAuthorizationSchema = z.object({
 
 export const remoteHostDescriptorSchema = z.object({
   shell: z.enum(["electron", "web"]),
+  /** The server that binds runner credentials. A client approval can have a separate host ID. */
+  serverId: z.uuid().optional(),
   appVersion: z.string().min(1),
   hostInstanceId: z.string().min(1),
   /** The stable identity of this host's approval scope. Legacy hosts may omit it. */
@@ -232,40 +258,71 @@ export const remoteNegotiationResultSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("rejected"), failure: remoteFailureSchema }),
 ]);
 
-export const remoteEndpointSchema = z
-  .string()
-  .min(1)
-  .superRefine((value, context) => {
-    try {
-      const url = new URL(value);
-      const host = url.hostname.replace(/\.$/, "");
-      if (
-        !["http:", "https:"].includes(url.protocol) ||
-        url.username ||
-        url.password ||
-        url.search ||
-        url.hash ||
-        url.port === "0" ||
-        host === "localhost" ||
-        host.endsWith(".localhost") ||
-        host.startsWith("127.") ||
-        ["[::1]", "0.0.0.0", "[::]", "[::ffff:0:0]"].includes(host) ||
-        host.startsWith("[::ffff:7f") ||
-        url.pathname.includes("//")
-      ) {
+export const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
+  "127.0.0.1",
+  "localhost",
+  "[::1]",
+  "::1",
+]);
+
+export const isLoopbackHost = (host: string): boolean => {
+  let hostname = host.replace(/\.$/u, "");
+  // URL hostnames use compressed hex; programmatic bind hosts can use dotted IPv4.
+  const mapped = /^(?:\[::ffff:([^\]]+)\]|::ffff:(.+))$/iu.exec(hostname);
+  if (mapped) {
+    hostname = mapped[1] ?? mapped[2] ?? "";
+    if (!/^127(\.\d{1,3}){3}$/u.test(hostname)) {
+      return /^7f[0-9a-f]{2}:[0-9a-f]{1,4}$/iu.test(hostname);
+    }
+  }
+  return (
+    LOOPBACK_HOSTS.has(hostname) ||
+    hostname.endsWith(".localhost") ||
+    (/^127(\.\d{1,3}){3}$/u.test(hostname) &&
+      hostname.split(".").every((octet) => Number(octet) <= 255))
+  );
+};
+
+const endpointSchema = (allowLoopback: boolean) =>
+  z
+    .string()
+    .min(1)
+    .superRefine((value, context) => {
+      try {
+        const url = new URL(value);
+        const host = url.hostname.replace(/\.$/, "");
+        if (
+          !["http:", "https:"].includes(url.protocol) ||
+          url.username ||
+          url.password ||
+          url.search ||
+          url.hash ||
+          url.port === "0" ||
+          (!allowLoopback &&
+            (host === "localhost" ||
+              host.endsWith(".localhost") ||
+              host.startsWith("127.") ||
+              host === "[::1]" ||
+              host.startsWith("[::ffff:7f"))) ||
+          ["0.0.0.0", "[::]", "[::ffff:0:0]"].includes(host) ||
+          url.pathname.includes("//")
+        ) {
+          context.addIssue({
+            code: "custom",
+            message: allowLoopback
+              ? "Enter an HTTP or HTTPS address without credentials, a query, a fragment or a wildcard host."
+              : "Enter an http or https host address that other devices can reach. Do not include a password, query, fragment, wildcard, or loopback address.",
+          });
+        }
+      } catch {
         context.addIssue({
           code: "custom",
-          message:
-            "Enter an http or https host address that other devices can reach. Do not include a password, query, fragment, wildcard, or loopback address.",
+          message: "Enter a full host address, such as https://your-computer.example.",
         });
       }
-    } catch {
-      context.addIssue({
-        code: "custom",
-        message: "Enter a full host address, such as https://your-computer.example.",
-      });
-    }
-  });
+    });
+export const remoteEndpointSchema = endpointSchema(false);
+export const serverEndpointSchema = endpointSchema(true);
 const remoteAccessFieldsSchema = z
   .object({
     listenHost: z
@@ -298,31 +355,34 @@ const remoteAccessFieldsSchema = z
       .optional(),
   })
   .strict();
-export const remoteAccessEnableInputSchema = remoteAccessFieldsSchema.superRefine(
-  (input, context) => {
-    if (input.publicEndpoint !== undefined) {
-      if (input.listenPort === 0)
+const accessInput = (endpoint: typeof remoteEndpointSchema) =>
+  remoteAccessFieldsSchema
+    .extend({ publicEndpoint: endpoint.optional() })
+    .superRefine((input, context) => {
+      if (input.publicEndpoint !== undefined) {
+        if (input.listenPort === 0)
+          context.addIssue({
+            code: "custom",
+            path: ["listenPort"],
+            message: "Use a fixed port with a public host address.",
+          });
+        return;
+      }
+      const host =
+        input.listenHost.includes(":") && !input.listenHost.startsWith("[")
+          ? `[${input.listenHost}]`
+          : input.listenHost;
+      if (!endpoint.safeParse(`http://${host}`).success) {
         context.addIssue({
           code: "custom",
-          path: ["listenPort"],
-          message: "Use a fixed port with a public host address.",
+          path: ["listenHost"],
+          message:
+            "Choose a network address that other devices can reach, or enter a public host address in Advanced.",
         });
-      return;
-    }
-    const host =
-      input.listenHost.includes(":") && !input.listenHost.startsWith("[")
-        ? `[${input.listenHost}]`
-        : input.listenHost;
-    if (!remoteEndpointSchema.safeParse(`http://${host}`).success) {
-      context.addIssue({
-        code: "custom",
-        path: ["listenHost"],
-        message:
-          "Choose a network address that other devices can reach, or enter a public host address in Advanced.",
-      });
-    }
-  },
-);
+      }
+    });
+export const remoteAccessEnableInputSchema = accessInput(remoteEndpointSchema);
+export const serverAccessEnableInputSchema = accessInput(serverEndpointSchema);
 /**
  * The remote control settings in the settings file. `configuration` is the listener of the last
  * enable with the port that it bound, so a restart and the next enable keep the same address.
@@ -338,7 +398,7 @@ export const remoteAccessSettingsSchema = z.strictObject({
 });
 export const DEFAULT_REMOTE_ACCESS_SETTINGS = { enabled: false, configuration: null } as const;
 export const remoteAccessConfigurationSchema = remoteAccessFieldsSchema.extend({
-  publicEndpoint: remoteEndpointSchema,
+  publicEndpoint: serverEndpointSchema,
 });
 export const remoteAccessNetworksSchema = z.array(
   z.object({ name: z.string(), address: z.string().min(1) }),
@@ -416,3 +476,60 @@ export interface RemoteAccessBridge {
   stopPairing(): Promise<RemoteAccessState>;
   subscribeState(listener: (state: RemoteAccessState) => void): Promise<() => void>;
 }
+
+const taskSource = z.object({ repositorySource: z.unknown() });
+
+/** The capability required by each command or field introduced with remote runners. */
+export const runnerCommandCapability = (
+  command: string,
+  args: Readonly<HostCommandInputRecord>,
+): string | undefined => {
+  switch (command) {
+    case "get_theme":
+      return REMOTE_THEME_READ_CAPABILITY;
+    case "runner_rename":
+    case "runner_revoke":
+    case "runner_token_list":
+    case "runner_token_create":
+    case "runner_token_revoke":
+    case "workspace_session_worktrees_list":
+    case "workspace_session_external_list":
+    case "workspace_session_external_release":
+    case "workspace_session_import":
+    case "agent_session_workflow_launch":
+    case "workspace_session_launch":
+      return REMOTE_RUNNERS_CAPABILITY;
+    case "workspace_checkout_attach":
+    case "workspace_provider_setup_begin":
+    case "workspace_get_shared_repo_settings":
+    case "workspace_save_shared_repo_settings":
+    case "workspace_set_shared_repo_settings_trust":
+      return REMOTE_CHECKOUTS_CAPABILITY;
+    case "task_create":
+      return taskSource.safeParse(args.input).data?.repositorySource !== undefined
+        ? REMOTE_WORKFLOW_SOURCE_CAPABILITY
+        : undefined;
+    case "workspace_workflow_get":
+      return args.targetRunnerId !== undefined ? REMOTE_WORKFLOW_SOURCE_CAPABILITY : undefined;
+    case "workflow_repository_remove":
+    case "workflow_repository_save":
+      return REMOTE_WORKFLOW_SOURCE_CAPABILITY;
+    case "workspace_process_stop":
+    case "workspace_processes_list":
+      return REMOTE_PROCESSES_CAPABILITY;
+    case "workspace_stage_local_attachment":
+    case "local_image_read":
+    case "session_html_preview_read":
+      return REMOTE_STREAMS_CAPABILITY;
+    case "usage_report_read":
+      return REMOTE_AGGREGATE_USAGE_CAPABILITY;
+    case "usage_sources_list":
+      return USAGE_SOURCES_CAPABILITY;
+    case "workspace_update_agent_model_favorites":
+      return REMOTE_RUNNER_FAVORITES_CAPABILITY;
+    case "side_chat_start":
+      return args.sideChatId !== undefined ? REMOTE_SIDE_CHAT_START_ID_CAPABILITY : undefined;
+    default:
+      return args.targetRunnerId !== undefined ? REMOTE_RUNNERS_CAPABILITY : undefined;
+  }
+};

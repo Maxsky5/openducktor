@@ -79,7 +79,8 @@ describe("runElectronHostChannelInvoke", () => {
     const response = await runElectronHostChannelInvoke(Effect.fail(error));
     if (!("error" in response)) throw new Error("Expected a host error reply.");
     // The reply crosses the socket as JSON, and the client reads it with the channel schema.
-    expect(hostChannelErrorSchema.parse(JSON.parse(JSON.stringify(response.error)))).toMatchObject({
+    const wire = JSON.stringify(response.error);
+    expect(hostChannelErrorSchema.parse(JSON.parse(wire))).toMatchObject({
       kind: "host",
       response: { message: error.message, failure: error.failure },
     });
@@ -232,7 +233,7 @@ describe("runElectronHostChannelInvoke", () => {
   });
 });
 
-test.each(["set_theme", "workspace_get_settings_snapshot"] as const)(
+test.each(["get_theme", "set_theme", "workspace_get_settings_snapshot"] as const)(
   "%s updates the native theme after success, with Midnight as the dark look",
   async (command) => {
     const nativeTheme: Parameters<typeof createElectronHostDispatch>[2] = { themeSource: "light" };
@@ -244,6 +245,7 @@ test.each(["set_theme", "workspace_get_settings_snapshot"] as const)(
     const router = createEffectHostCommandRouter({
       runnerId: TEST_RUNNER_ID,
       handlers: {
+        get_theme: () => (failure ? Effect.fail(failure) : Effect.succeed(snapshot.theme)),
         set_theme: () => (failure ? Effect.fail(failure) : Effect.void),
         workspace_get_settings_snapshot: () =>
           failure ? Effect.fail(failure) : Effect.succeed(snapshot),

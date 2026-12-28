@@ -9,6 +9,7 @@ import type {
 } from "@openducktor/contracts";
 import type { RuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtime-readiness";
 import type { useRuntimeTranscriptSessionHistory } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-session-history";
+import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { createContext, type PropsWithChildren, type ReactElement, use, useMemo } from "react";
@@ -93,7 +94,11 @@ export function SessionScreenProvider({
   return (
     <SessionRouteContext value={route}>
       <SessionRuntimeReadinessContext value={interaction.runtimeReadiness}>
-        <SessionInteractionContext value={interaction}>{children}</SessionInteractionContext>
+        <SessionInteractionContext value={interaction}>
+          <LocalImageRunnerContext value={target.identity.runnerId}>
+            {children}
+          </LocalImageRunnerContext>
+        </SessionInteractionContext>
       </SessionRuntimeReadinessContext>
     </SessionRouteContext>
   );

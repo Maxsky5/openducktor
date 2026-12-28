@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import {
   pullRequestProviderTestDouble,
   runTaskPullRequestSync,
@@ -6,6 +7,7 @@ import {
   createExistingPathsFilesystemTestDouble,
   createWorkspaceSettingsServiceTestDouble,
 } from "../../test-support/service-test-doubles";
+import type { RunOnCheckout } from "./sync/task-sync-targets";
 import { requireShared } from "../workspaces/shared-repo-settings-reads";
 import { SHARED_SETTING_NAMES } from "@openducktor/contracts";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
@@ -199,6 +201,103 @@ const createClosedLinkService = (persistedProviderId: string) => {
 };
 
 describe("createTaskService Pull Request provider ports", () => {
+  test("syncs only the linked pull requests of each available owner", async () => {
+    const refreshed: number[] = [];
+    const provider = createProvider(
+      giteaDescriptor,
+      createPullRequestPort("gitea", {
+        refresh: ({ linkedPullRequest: linked }) =>
+          Effect.sync(() => {
+            refreshed.push(linked.number);
+            return { ...resolvedPullRequest("gitea"), record: linked };
+          }),
+      }),
+    );
+    const service = createTaskService({
+      gitProviderResolver: Effect.runSync(createGitProviderResolver([provider])),
+      workspaceSettingsService,
+      syncTargets: () =>
+        Effect.succeed(
+          new Map([
+            ["a", <T>(work: T) => work],
+            ["b", null],
+          ]),
+        ),
+      taskStore: {
+        listPullRequestSyncCandidates: () =>
+          Effect.succeed(
+            ["a", "b", null, "a"].map((runnerId, i) => ({
+              ...task({ id: `task-${i}`, runnerId }),
+              pullRequest: { ...linkedPullRequest("gitea"), number: i + 1 },
+            })),
+          ),
+      },
+    });
+    expect(
+      await Effect.runPromise(runTaskPullRequestSync(service, { workspaceId: "repo" })),
+    ).toEqual({
+      changedTaskIds: [],
+      autoCloseFailures: [],
+      deferredTaskIds: ["task-1", "task-2"],
+    });
+    expect(refreshed).toEqual([1, 4]);
+  });
+
+  test("a runner failure keeps the sync of the other runner and is reported", async () => {
+    const failure = new HostOperationError({ operation: "checkout", message: "Folder missing." });
+    const saved: string[] = [];
+    const provider = createProvider(
+      giteaDescriptor,
+      createPullRequestPort("gitea", {
+        refresh: ({ linkedPullRequest: linked }) =>
+          Effect.succeed({
+            ...resolvedPullRequest("gitea"),
+            record: { ...linked, state: "draft" },
+          }),
+      }),
+    );
+    const broken: RunOnCheckout = () => Effect.fail(failure);
+    const valid: RunOnCheckout = (work) => work;
+    const service = createTaskService({
+      gitProviderResolver: Effect.runSync(createGitProviderResolver([provider])),
+      workspaceSettingsService,
+      syncTargets: () =>
+        Effect.succeed(
+          new Map([
+            ["a", broken],
+            ["b", valid],
+          ]),
+        ),
+      taskStore: {
+        listPullRequestSyncCandidates: () =>
+          Effect.succeed(
+            ["a", "b"].map((runnerId) => ({
+              ...task({ id: `task-${runnerId}`, runnerId }),
+              pullRequest: linkedPullRequest("gitea"),
+            })),
+          ),
+        listPullRequestLinkCandidates: () =>
+          Effect.succeed([
+            { id: "task-c", runnerId: "a", pendingRunnerId: null, targetBranch: null },
+          ]),
+        setPullRequest: ({ taskId }) => Effect.sync(() => (saved.push(taskId), true)),
+      },
+    });
+
+    expect(
+      await Effect.runPromise(runTaskPullRequestSync(service, { workspaceId: "repo" })),
+    ).toEqual({
+      changedTaskIds: ["task-b"],
+      autoCloseFailures: [],
+      deferredTaskIds: ["task-a"],
+      runnerFailures: [failure, failure],
+    });
+    expect(
+      await Effect.runPromise(Effect.flip(service.repoPullRequestSync({ workspaceId: "repo" }))),
+    ).toBe(failure);
+    expect(saved).toEqual(["task-b", "task-b"]);
+  });
+
   test("syncs the selected workspace when repository paths and task IDs are identical", async () => {
     const harness = await createSqliteTaskStoreHarness({
       workspaceId: "abcdefghij-one",
@@ -499,7 +598,7 @@ describe("createTaskService Pull Request provider ports", () => {
     });
 
     const failure = await Effect.runPromise(
-      runTaskPullRequestSync(service, { workspaceId: "repo" }).pipe(Effect.flip),
+      service.repoPullRequestSync({ workspaceId: "repo" }).pipe(Effect.flip),
     );
 
     expect(failure).toMatchObject({
@@ -738,11 +837,21 @@ describe("automatic task pull request links", () => {
         listPullRequestSyncCandidates: () => Effect.succeed([]),
         listPullRequestLinkCandidates: () =>
           Effect.succeed([
-            { id: "linked", targetBranch: null },
-            { id: "closed", targetBranch: null },
-            { id: "on-target", targetBranch: null },
-            { id: "ambiguous", targetBranch: null },
-            { id: "detached", targetBranch: null },
+            { id: "linked", runnerId: TEST_RUNNER_ID, pendingRunnerId: null, targetBranch: null },
+            { id: "closed", runnerId: TEST_RUNNER_ID, pendingRunnerId: null, targetBranch: null },
+            {
+              id: "on-target",
+              runnerId: TEST_RUNNER_ID,
+              pendingRunnerId: null,
+              targetBranch: null,
+            },
+            {
+              id: "ambiguous",
+              runnerId: TEST_RUNNER_ID,
+              pendingRunnerId: null,
+              targetBranch: null,
+            },
+            { id: "detached", runnerId: TEST_RUNNER_ID, pendingRunnerId: null, targetBranch: null },
           ]),
         setPullRequest,
       },
@@ -836,6 +945,8 @@ describe("linked pull request reads of the task sync", () => {
               status: "human_review",
               pullRequest,
               removeWorktreeOnClose: null,
+              runnerId: TEST_RUNNER_ID,
+              pendingRunnerId: null,
             })),
           ),
         setPullRequest: ({ taskId }) =>
@@ -895,8 +1006,8 @@ describe("linked pull request reads of the task sync", () => {
     });
 
     expect(await sync.run()).toMatchObject({
-      _tag: "Failure",
-      failure: { changes: { taskIds: ["task-1", "task-2"] }, failure: offline },
+      _tag: "Success",
+      success: { changedTaskIds: ["task-1", "task-2"], runnerFailures: [offline] },
     });
     expect(sync.writes).toEqual(["task-1", "task-2"]);
     // Task 3 is the last one that starts reads, up to two links after it.
@@ -913,7 +1024,10 @@ describe("linked pull request reads of the task sync", () => {
         : Effect.fail(fast),
     );
 
-    expect(await sync.run()).toMatchObject({ _tag: "Failure", failure: slow });
+    expect(await sync.run()).toMatchObject({
+      _tag: "Success",
+      success: { changedTaskIds: [], runnerFailures: [slow] },
+    });
   });
 
   test("a link of another provider sends no request and stops the sync at its task", async () => {
@@ -923,8 +1037,8 @@ describe("linked pull request reads of the task sync", () => {
     );
 
     expect(await sync.run()).toMatchObject({
-      _tag: "Failure",
-      failure: { failure: { field: "pullRequest.providerId" } },
+      _tag: "Success",
+      success: { runnerFailures: [{ field: "pullRequest.providerId" }] },
     });
     expect(sync.writes).toEqual(["task-1"]);
     expect(sync.started).not.toContain(2);
@@ -944,7 +1058,10 @@ describe("linked pull request reads of the task sync", () => {
       return Effect.never.pipe(Effect.onInterrupt(() => Effect.promise(() => stopped.promise)));
     });
 
-    expect(await sync.run()).toMatchObject({ _tag: "Failure" });
+    expect(await sync.run()).toMatchObject({
+      _tag: "Success",
+      success: { runnerFailures: [{ message: "Not found." }] },
+    });
     expect(sync.running.now).toBe(2);
     stopped.resolve();
   });

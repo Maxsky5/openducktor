@@ -1,8 +1,9 @@
-import "@openducktor/frontend-core/test-support/dom-environment";
 import {
+  seedTestRunner,
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
+import "@openducktor/frontend-core/test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
 import { type EffectiveRepoConfig, type GitBranch } from "@openducktor/contracts";
 import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/workspace";
@@ -18,24 +19,28 @@ import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-supp
 setupTestingLibraryFakeTimers();
 
 const main: GitBranch = { name: "main", isCurrent: true, isRemote: false };
-const REPO_CHECKOUT = { runnerId: TEST_RUNNER_ID, repoPath: "/repo" };
+const REPO_CHECKOUTS = [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }];
 
 describe("useWorkspaceRepoSettings", () => {
   test("uses cached settings immediately while the current read runs", async () => {
     const refresh = Promise.withResolvers<EffectiveRepoConfig>();
     const snapshot = effectiveRepoConfigFixture({
-      checkout: REPO_CHECKOUT,
+      checkouts: REPO_CHECKOUTS,
       branchPrefix: "odt",
     });
     const connection = createTestClientConnection({
       client: { workspaceGetRepoConfig: async () => refresh.promise },
     });
-    connection.queryClient.setQueryData(repoConfigQueryOptions("repo").queryKey, snapshot);
+    seedTestRunner(connection.queryClient);
+    connection.queryClient.setQueryData(
+      repoConfigQueryOptions("repo", TEST_RUNNER_ID).queryKey,
+      snapshot,
+    );
     const wrapper = ({ children }: PropsWithChildren) =>
       createElement(ClientConnectionProvider, { connection }, children);
     const workspace = createWorkspaceRecordFixture({
       workspaceId: "repo",
-      checkout: testWorkspaceRecordCheckout("/repo"),
+      checkouts: testWorkspaceRecordCheckouts("/repo"),
     });
     const ready: boolean[] = [];
     const view = renderHook(
@@ -74,12 +79,14 @@ describe("useWorkspaceRepoSettings", () => {
       createElement(ClientConnectionProvider, { connection }, children);
     const workspace = createWorkspaceRecordFixture({
       workspaceId: "repo",
-      checkout: testWorkspaceRecordCheckout("/repo"),
+      checkouts: testWorkspaceRecordCheckouts("/repo"),
     });
     const view = renderHook(() => useWorkspaceRepoSettings(workspace), { wrapper });
     try {
       expect(view.result.current.repoSettingsReady).toBe(false);
-      await act(async () => read.resolve(effectiveRepoConfigFixture({ checkout: REPO_CHECKOUT })));
+      await act(async () =>
+        read.resolve(effectiveRepoConfigFixture({ checkouts: REPO_CHECKOUTS })),
+      );
       await waitFor(() => expect(view.result.current.repoSettings).not.toBeNull());
       expect(view.result.current.repoSettingsReady).toBe(true);
     } finally {
@@ -102,7 +109,7 @@ describe("useWorkspaceRepoSettings", () => {
     const wrapper = ({ children }: PropsWithChildren) =>
       createElement(ClientConnectionProvider, { connection }, children);
     const workspace = createWorkspaceRecordFixture({
-      checkout: testWorkspaceRecordCheckout("/repo"),
+      checkouts: testWorkspaceRecordCheckouts("/repo"),
     });
 
     const { result, unmount } = renderHook(() => useWorkspaceRepoSettings(workspace), { wrapper });

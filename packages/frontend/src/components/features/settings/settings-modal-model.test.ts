@@ -54,7 +54,8 @@ const CODEX_DESCRIPTOR = {
 const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): SettingsRepoConfig => ({
   workspaceId: "repo",
   workspaceName: "Repo",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   defaultModel: {
     runtimeKind: "opencode",
     providerId: "openai",

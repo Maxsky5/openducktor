@@ -25,35 +25,43 @@ import type { RepoSettingsInput } from "@/types/state-slices";
  * data when it starts again, so its notices would close and open on each return to the app.
  */
 function useLastReadError(
-  workspaceId: string | null,
+  scope: { workspaceId: string; targetRunnerId: string } | null,
   read: Pick<UseQueryResult<unknown, Error>, "error" | "isPending">,
 ): Error | null {
-  const [last, setLast] = useState<{ workspaceId: string | null; error: Error } | null>(null);
-  const isRetry = read.isPending && last?.workspaceId === workspaceId;
-  const error = workspaceId === null ? null : (read.error ?? (isRetry ? last.error : null));
+  const [last, setLast] = useState<{ scope: typeof scope; error: Error } | null>(null);
+  const isRetry = read.isPending && last?.scope === scope;
+  const error = scope === null ? null : (read.error ?? (isRetry ? last.error : null));
   if (error !== (last?.error ?? null)) {
-    setLast(error === null ? null : { workspaceId, error });
+    setLast(error === null ? null : { scope, error });
   }
   return error;
 }
 
-export function useWorkspaceRepositorySettings(args: { activeWorkspaceId: string | null }) {
-  const { activeWorkspaceId } = args;
+export function useWorkspaceRepositorySettings(args: {
+  activeWorkspaceId: string | null;
+  runnerId: string | null | undefined;
+}) {
+  const { activeWorkspaceId, runnerId } = args;
   const queryClient = useQueryClient();
-  const repoConfigQuery = useQuery(repoConfigQueryOptionsOrSkip(activeWorkspaceId));
+  const repoConfigQuery = useQuery(
+    repoConfigQueryOptionsOrSkip(runnerId ? activeWorkspaceId : null, runnerId),
+  );
   const repoConfig = repoConfigQuery.data;
   const loadRepoSettings = useCallback(async (): Promise<RepoSettingsInput> => {
-    if (activeWorkspaceId === null)
-      throw new Error("Select a workspace before loading repository settings.");
+    if (activeWorkspaceId === null || !runnerId)
+      throw new Error("Select a runner with a checkout before loading repository settings.");
     const config = await queryClient.fetchQuery({
-      ...repoConfigQueryOptions(activeWorkspaceId),
+      ...repoConfigQueryOptions(activeWorkspaceId, runnerId),
       staleTime: 0,
     });
     return toRepoSettingsInput(config);
-  }, [activeWorkspaceId, queryClient]);
+  }, [activeWorkspaceId, runnerId, queryClient]);
   const activeScope = useMemo(
-    () => (activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null),
-    [activeWorkspaceId],
+    () =>
+      activeWorkspaceId && runnerId
+        ? { workspaceId: activeWorkspaceId, targetRunnerId: runnerId }
+        : null,
+    [activeWorkspaceId, runnerId],
   );
   const providerContextQuery = useQuery(
     repositoryGitProviderContextQueryOptionsOrSkip(activeScope),
@@ -63,7 +71,7 @@ export function useWorkspaceRepositorySettings(args: { activeWorkspaceId: string
     [activeWorkspaceId, repoConfig],
   );
   const gitProviderContext = activeScope !== null ? providerContextQuery.data : undefined;
-  const gitProviderContextError = useLastReadError(activeWorkspaceId, providerContextQuery);
+  const gitProviderContextError = useLastReadError(activeScope, providerContextQuery);
   // This hook follows the provider on each page that can show its failure.
   useEndReadFailureDismissal({
     scope: activeWorkspaceId ?? "",
@@ -73,15 +81,24 @@ export function useWorkspaceRepositorySettings(args: { activeWorkspaceId: string
     isReading: providerContextQuery.isPending,
   });
   const refetchGitProviderContext = providerContextQuery.refetch;
-  const loadGitProviderContext = useCallback((): Promise<RepositoryGitProviderContext> => {
-    if (activeScope === null) {
-      return Promise.reject(new Error("Select a repository before loading Git provider context."));
-    }
-    return queryClient.fetchQuery({
-      ...repositoryGitProviderContextQueryOptions(activeScope),
-      staleTime: 0,
-    });
-  }, [activeScope, queryClient]);
+  const loadGitProviderContext = useCallback(
+    (owner?: string): Promise<RepositoryGitProviderContext> => {
+      const scope =
+        owner && activeWorkspaceId
+          ? { workspaceId: activeWorkspaceId, targetRunnerId: owner }
+          : activeScope;
+      if (scope === null) {
+        return Promise.reject(
+          new Error("Select a repository before loading Git provider context."),
+        );
+      }
+      return queryClient.fetchQuery({
+        ...repositoryGitProviderContextQueryOptions(scope),
+        staleTime: 0,
+      });
+    },
+    [activeScope, activeWorkspaceId, queryClient],
+  );
   const retryGitProviderContext = useCallback((): void => {
     void refetchGitProviderContext();
   }, [refetchGitProviderContext]);
@@ -105,7 +122,7 @@ export function useWorkspaceRepositorySettings(args: { activeWorkspaceId: string
     gitProvider: {
       context: RepositoryGitProviderContext | undefined;
       error: Error | null;
-      load: () => Promise<RepositoryGitProviderContext>;
+      load: (owner?: string) => Promise<RepositoryGitProviderContext>;
       retry: () => void;
     };
     isLoadingRepoSettings: boolean;

@@ -1,12 +1,24 @@
+import { testRunnersList } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { DEFAULT_AGENT_RUNTIMES } from "@openducktor/contracts";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { createOnboardingTestHarness } from "./onboarding-page.test-support";
+import { createOnboardingTestHarness, createCheck } from "./onboarding-page.test-support";
 
 const { cleanup, renderOnboarding } = createOnboardingTestHarness();
 afterEach(cleanup);
 
 describe("OnboardingPage", () => {
+  test("opens runner registration on an empty server before it offers agent setup", async () => {
+    const check = mock(async () => createCheck(DEFAULT_AGENT_RUNTIMES));
+    renderOnboarding({
+      runtimes: DEFAULT_AGENT_RUNTIMES,
+      runners: { ...testRunnersList(), runners: [] },
+      client: { runtimeExecutablesCheck: check, runnerTokenList: async () => [] },
+    });
+    expect(await screen.findByRole("button", { name: "Create registration token" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Configure coding agents" })).toBeNull();
+    expect(check).not.toHaveBeenCalled();
+  });
   test("applies the chosen theme during onboarding and saves it to the host", async () => {
     const setTheme = mock(async () => undefined);
 

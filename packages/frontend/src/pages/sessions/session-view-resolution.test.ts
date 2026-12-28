@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { SessionNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
 import type { ActiveWorkspace } from "@/types/state-slices";
@@ -19,7 +19,7 @@ import type { SessionViewScope } from "./session-view-scope";
 const alpha = createWorkspaceRecordFixture({ workspaceId: "alpha" });
 const beta = createWorkspaceRecordFixture({
   workspaceId: "beta",
-  checkout: testWorkspaceRecordCheckout("/beta"),
+  checkouts: testWorkspaceRecordCheckouts("/beta"),
 });
 const scope: SessionViewScope = [(children) => children];
 const bareTaskSearch = "?workspace=alpha&kind=task";

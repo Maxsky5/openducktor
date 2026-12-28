@@ -10,7 +10,10 @@ import { HostValidationError } from "../../../effect/host-errors";
 import type { GitPort } from "../../../ports/git-port";
 import { GitProviderRepositoryError } from "../../../ports/git-provider-errors";
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import type {
+  GitProviderReadScope,
+  GitProviderWorkspace,
+} from "../../../ports/git-provider-workspace";
 
 const GITHUB_PROVIDER_ID = GITHUB_PROVIDER_DESCRIPTOR.id;
 
@@ -38,11 +41,9 @@ export const createGithubProviderRepositoryAdapter = ({ gitPort }: { gitPort: Gi
       return yield* Effect.fail(mappingError({ repoPath, repository, remoteNames }));
     });
 
-  const getRepository = (repoConfig: GitProviderWorkspace) => configuredRepository(repoConfig);
-
   const getMapping = (repoConfig: GitProviderWorkspace) =>
     Effect.gen(function* () {
-      const repository = yield* getRepository(repoConfig);
+      const repository = yield* configuredRepository(repoConfig);
       const remoteName = yield* matchRemote(repoConfig.repoPath, repository);
       return { repository, remoteName };
     });
@@ -76,12 +77,12 @@ export const createGithubProviderRepositoryAdapter = ({ gitPort }: { gitPort: Gi
         }
         return yield* Effect.fail(detectError(canonicalRepoPath, repositories));
       }),
-    getRepository,
+    getRepository: configuredRepository,
     getMapping,
   } satisfies GitProviderRepositoryPort<GithubGitProviderRepository>;
 };
 
-const configuredRepository = (repoConfig: GitProviderWorkspace) =>
+const configuredRepository = (repoConfig: GitProviderReadScope) =>
   Effect.gen(function* () {
     const provider = repoConfig.git.provider;
     if (provider?.id !== GITHUB_PROVIDER_ID || !provider.enabled) {

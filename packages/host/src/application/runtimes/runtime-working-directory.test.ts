@@ -64,7 +64,7 @@ test("checks real legacy directories when the workspace base is absent and rejec
             repoConfigFixture({
               workspaceId: "workspace",
               workspaceName: "Workspace",
-              checkout: { runnerId: TEST_RUNNER_ID, repoPath: checkoutPath },
+              checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: checkoutPath } }],
             }),
           ),
       }),
@@ -149,7 +149,7 @@ test("accepts registered worktrees outside the managed worktree roots", async ()
             repoConfigFixture({
               workspaceId: "workspace",
               workspaceName: "Workspace",
-              checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+              checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
             }),
           ),
       }),
@@ -252,14 +252,18 @@ test.each(["workflow", "repository"] as const)(
             repoConfigFixture({
               workspaceId,
               workspaceName: workspaceId,
-              checkout:
+              checkouts:
                 workspaceId === "removed"
-                  ? null
-                  : {
-                      runnerId: TEST_RUNNER_ID,
-                      repoPath: "/repo",
-                      worktreeBasePath: `/worktrees/${workspaceId}`,
-                    },
+                  ? []
+                  : [
+                      {
+                        runnerId: TEST_RUNNER_ID,
+                        checkout: {
+                          repoPath: "/repo",
+                          worktreeBasePath: `/worktrees/${workspaceId}`,
+                        },
+                      },
+                    ],
             }),
           );
         },

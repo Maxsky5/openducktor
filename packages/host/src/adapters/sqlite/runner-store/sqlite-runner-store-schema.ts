@@ -3,7 +3,7 @@ import { check, index, integer, primaryKey, sqliteTable, text } from "drizzle-or
 import type { HostValidationError } from "../../../effect/host-errors";
 import type { SqliteDrizzleSession } from "../../../infrastructure/sqlite/sqlite-drizzle-client";
 import { runtimeProfiles } from "../sqlite-runtime-profiles-schema";
-import { column } from "../sqlite-schema-sql";
+import { booleanCheck, column } from "../sqlite-schema-sql";
 
 export { runtimeProfiles, type RuntimeProfileRow } from "../sqlite-runtime-profiles-schema";
 
@@ -35,9 +35,17 @@ export const checkouts = sqliteTable(
     /** The digest of the shared commands that the user trusted. See `SharedFilesTrustRecord`. */
     trustedCommandsDigest: text("trusted_commands_digest"),
     /** The worktree that a stopped workspace removal removes next. */
+    trustDeclined: integer("trust_declined", { mode: "boolean" }).notNull().default(false),
     pendingRemovalWorktreePath: text("pending_removal_worktree_path"),
   },
-  (table) => [index("idx_checkouts_repo_path").on(table.repoPath)],
+  (table) => [
+    index("idx_checkouts_repo_path").on(table.repoPath),
+    check("chk_trust_declined", booleanCheck(table.trustDeclined)),
+    check(
+      "chk_decline_without_grant",
+      sql`${column(table.trustDeclined)} = 0 or (${column(table.trustedRepoPath)} is null and ${column(table.trustedCommandsDigest)} is null)`,
+    ),
+  ],
 );
 
 /**
@@ -59,7 +67,63 @@ export const taskBranchClaims = sqliteTable(
   ],
 );
 
+export const runnerBinding = sqliteTable(
+  "runner_binding",
+  {
+    singletonId: integer("singleton_id").primaryKey().notNull(),
+    serverId: text("server_id").notNull(),
+    serverUrl: text("server_url").notNull(),
+    allowHttp: integer("allow_http", { mode: "boolean" }).notNull(),
+  },
+  (table) => [
+    check("chk_runner_binding_singleton", sql`${column(table.singletonId)} = 1`),
+    check("chk_runner_http", booleanCheck(table.allowHttp)),
+  ],
+);
+
+export const runnerWorkspaceOverrides = sqliteTable("runner_workspace_overrides", {
+  workspaceId: text("workspace_id")
+    .primaryKey()
+    .notNull()
+    .references(() => checkouts.workspaceId, { onDelete: "cascade" }),
+  actionsJson: text("actions_json"),
+  beforeRemovalJson: text("before_removal_json"),
+  copyPathsJson: text("copy_paths_json"),
+  environmentJson: text("environment_json"),
+  localActionsJson: text("local_actions_json"),
+  localDefaultActionId: text("local_default_action_id"),
+  localBeforeRemovalJson: text("local_before_removal_json"),
+  localCopyPathsJson: text("local_copy_paths_json"),
+});
+
+export const runnerJournalState = sqliteTable(
+  "runner_journal_state",
+  {
+    singletonId: integer("singleton_id").primaryKey().notNull(),
+    lastCursor: integer("last_cursor").notNull().default(0),
+  },
+  (table) => [
+    check("chk_runner_journal_singleton", sql`${column(table.singletonId)} = 1`),
+    check("chk_last_cursor", sql`${column(table.lastCursor)} between 0 and 9007199254740991`),
+  ],
+);
+
+export const runnerSessionFacts = sqliteTable(
+  "runner_session_facts",
+  {
+    cursor: integer("cursor").primaryKey().notNull(),
+    factJson: text("fact_json").notNull(),
+  },
+  (table) => [
+    check("chk_fact_cursor", sql`${column(table.cursor)} between 1 and 9007199254740991`),
+  ],
+);
+
 export const runnerStoreSchema = {
+  runnerBinding,
+  runnerWorkspaceOverrides,
+  runnerJournalState,
+  runnerSessionFacts,
   runnerIdentity,
   checkouts,
   taskBranchClaims,

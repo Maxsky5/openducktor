@@ -1,4 +1,9 @@
-import type { AgentModelDefault, RepoAction, RepoConfig } from "./config-schemas";
+import {
+  workspaceEnvironmentSchema,
+  type AgentModelDefault,
+  type RepoAction,
+  type RepoConfig,
+} from "./config-schemas";
 import {
   parsePromptOverrideKey,
   PROMPT_OWNER_KINDS,
@@ -41,6 +46,7 @@ export type SharedSettingValues = {
   readonly defaultModel: AgentModelDefault;
   readonly namingModel: NonNullable<RepoConfig["namingModel"]>;
   readonly actions: RepoAction;
+  readonly environment: string;
   readonly beforeWorktreeRemoval: string[];
   readonly worktreeCopyPaths: string[];
   readonly agentDefaults: AgentModelDefault;
@@ -202,6 +208,7 @@ export const sharedSettingFileValue = (
   target: SharedSettingTarget,
 ): SharedSettingValue | undefined => {
   if (!("entry" in target)) return file[target.name];
+  if (target.name === "environment") return file.environment?.[target.entry];
   if (target.name === "actions") return file.actions?.find(({ id }) => id === target.entry);
   const { workflowId, key } = fileLocationOf(workspaceId, target.name, target.entry);
   const holder = workflowId === null ? file : file.workflowSettings?.[workflowId];
@@ -271,6 +278,14 @@ export const withSharedSettingFileValue = (
   if (!("entry" in target))
     // SAFETY: `value` is the value of `target.name`, the form that SharedSettingValues gives it.
     return withoutUndefined({ ...file, [target.name]: value } as SharedRepoSettingsFile);
+  if (target.name === "environment") {
+    const variable =
+      value === undefined ? undefined : workspaceEnvironmentSchema.valueType.parse(value);
+    return withoutUndefined({
+      ...file,
+      environment: withKey(file.environment, target.entry, variable),
+    });
+  }
   if (target.name === "actions") {
     // SAFETY: `value` is the value of `target.name`, the form that SharedSettingValues gives it.
     const actions = withListAction(

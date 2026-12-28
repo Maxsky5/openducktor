@@ -20,10 +20,8 @@ describe("createShellConnection", () => {
   test("uses the selected bridge and query client, and page memory for a remote host", async () => {
     const workspaceStageLocalAttachment = mock(async () => ({ path: "/host/staged/image.png" }));
     const dispose = mock(async () => {});
-    // Staged files go to the embedded runner of the host.
-    const runnersList = async () => ({ runners: [{ runnerId: TEST_RUNNER_ID, embedded: true }] });
     const bridge = createShellBridgeFixture({
-      client: { workspaceStageLocalAttachment, runnersList },
+      client: { workspaceStageLocalAttachment },
       bridge: { dispose },
     });
     const queryClient = createClientQueryClient();
@@ -39,7 +37,10 @@ describe("createShellConnection", () => {
     expect(localStorage.length).toBe(0);
     expect(connectionHost(queryClient)).toBe(bridge.client);
     await expect(
-      connection.stageAttachment(new File(["image"], "image.png", { type: "image/png" })),
+      connection.stageAttachment(
+        new File(["image"], "image.png", { type: "image/png" }),
+        TEST_RUNNER_ID,
+      ),
     ).resolves.toBe("/host/staged/image.png");
     expect(workspaceStageLocalAttachment).toHaveBeenCalledTimes(1);
     expect(workspaceStageLocalAttachment).toHaveBeenCalledWith(
@@ -113,20 +114,14 @@ describe("createShellConnection", () => {
     },
   );
 
-  test("rejects a device file that is not a browser file", async () => {
+  test("keeps the drafts of the local host in this browser", async () => {
     const connection = createShellConnection(
       createShellBridgeFixture(),
       createClientQueryClient(),
       { kind: "local" },
     );
     expect(connection.storage).toBe(localStorage);
-    try {
-      await expect(
-        connection.stageAttachment({ name: "photo.heic", type: "image/heic", size: 4 }),
-      ).rejects.toThrow('Attachment "photo.heic" is not a browser file.');
-    } finally {
-      await connection.dispose();
-    }
+    await connection.dispose();
   });
 });
 

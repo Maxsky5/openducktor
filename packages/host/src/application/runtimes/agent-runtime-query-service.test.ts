@@ -210,11 +210,12 @@ const harness = async (
     repoConfig: repoConfigFixture({
       workspaceId: "workspace",
       workspaceName: "Workspace",
-      checkout: {
-        runnerId: TEST_RUNNER_ID,
-        repoPath,
-        worktreeBasePath: options.worktreeBasePath,
-      },
+      checkouts: [
+        {
+          runnerId: TEST_RUNNER_ID,
+          checkout: { repoPath, worktreeBasePath: options.worktreeBasePath },
+        },
+      ],
     }),
     taskReader: {
       getTaskMetadata: () =>
@@ -320,7 +321,7 @@ test("a fresh workflow session reads its catalog before native session ownership
     },
   });
   const turnPreparation = createSessionTurnPreparation({
-    supportsSubagents: true,
+    supportsSubagents: Effect.succeed(true),
     taskWorkflows: builtinTaskWorkflows,
     queries: h.service,
     settingsConfig: { readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()) },
@@ -328,7 +329,7 @@ test("a fresh workflow session reads its catalog before native session ownership
       repoConfigFixture({
         workspaceId: "workspace",
         workspaceName: "Workspace",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
       }),
     ),
     taskReader: {

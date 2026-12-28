@@ -1,3 +1,5 @@
+import { TaskRunnerLabel } from "@/features/runners/runner-field";
+import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type { WorkspaceRecord } from "@openducktor/contracts";
@@ -7,7 +9,7 @@ import {
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { isNonRepoWorktreePath } from "@openducktor/frontend-core/git/task/task-worktree-paths";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { repositoryGitProviderContextQueryOptions } from "@openducktor/frontend-core/queries/git-provider-context";
+import { repositoryGitProviderContextQueryOptionsOrSkip } from "@openducktor/frontend-core/queries/git-provider-context";
 import { loadAgentSessionListFromQuery } from "@openducktor/frontend-core/queries/agent-sessions";
 import { taskWorktreeQueryOptions } from "@openducktor/frontend-core/queries/build-runtime";
 import { worktreeBranchQueryOptions } from "@openducktor/frontend-core/queries/git";
@@ -97,14 +99,16 @@ export function TaskDetailsView({
     [card, grouped, taskId],
   );
   const content = (owner: ResolvedTaskOwner) => (
-    <TaskDetailsContent
-      workspace={owner.workspace}
-      task={owner.task}
-      embedded={embedded}
-      confirmClose={confirmClose}
-      onDeleteStarted={() => setDeleting(owner)}
-      onDeleteSettled={() => setDeleting(null)}
-    />
+    <LocalImageRunnerContext value={owner.task.runnerId}>
+      <TaskDetailsContent
+        workspace={owner.workspace}
+        task={owner.task}
+        embedded={embedded}
+        confirmClose={confirmClose}
+        onDeleteStarted={() => setDeleting(owner)}
+        onDeleteSettled={() => setDeleting(null)}
+      />
+    </LocalImageRunnerContext>
   );
   if (resolution.status !== "ready" && deleting) return content(deleting);
   if (resolution.status === "loading") {
@@ -154,7 +158,7 @@ function TaskDetailsContent({
   const screenEndSpace = useScreenEndSpace(theme.space.huge);
   const endSpace = embedded ? tabBarSpace : screenEndSpace;
   const { workspaceId } = workspace;
-  const checkout = useWorkspaceCheckout(workspace);
+  const checkout = useWorkspaceCheckout(workspace, task.runnerId ?? task.pendingRunnerId);
   const {
     refreshTasks,
     unlinkPullRequest,
@@ -165,7 +169,11 @@ function TaskDetailsContent({
   // The list that holds the task.
   const tasks = useRepoTask({ workspaceId }, task.id).tasks ?? EMPTY_TASKS;
   const scope = useTaskWorkspaceScope(workspaceId, { selectOnFocus: !embedded });
-  const provider = useQuery(repositoryGitProviderContextQueryOptions({ workspaceId }));
+  const provider = useQuery(
+    repositoryGitProviderContextQueryOptionsOrSkip(
+      checkout ? { workspaceId, targetRunnerId: checkout.runnerId } : null,
+    ),
+  );
   const providerReadError = gitProviderReadError(provider.error);
   const queryClient = useQueryClient();
   const {
@@ -302,6 +310,7 @@ function TaskDetailsContent({
   const summary = useMemo(
     () => (
       <TaskSummary task={task} pullRequest={summaryPullRequest} accessory={embedded ? menu : null}>
+        <TaskRunnerLabel task={task} />
         <TaskWorkflowRail
           workspaceId={workspaceId}
           taskTitle={task.title}

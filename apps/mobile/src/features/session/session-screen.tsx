@@ -1,4 +1,7 @@
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { UnavailableHistory } from "@/features/runners/unavailable-history";
 import type {
+  AgentChatRef,
   AgentSessionAssociation,
   WorkspaceRecord,
   WorkspaceSession,
@@ -58,7 +61,7 @@ import {
 } from "./session-owner-model";
 import { RouteSessionTitle } from "./header/session-header-title";
 import { readSessionRoute, readSessionRouteTitle, type SessionRoute } from "./session-route";
-import type { SessionTarget } from "./session-target";
+import type { SessionOwner, SessionTarget } from "./session-target";
 import { SessionInteractionProvider } from "./session-interaction-provider";
 import { SessionView } from "./session-view";
 import { PendingTranscriptSkeleton } from "./transcript/transcript-skeleton";
@@ -189,7 +192,7 @@ const useSessionOwnerResolution = ({
   workspaceId: string;
 }) => {
   const association = useSessionSelector(identity, selectAssociation, shallowEqual);
-  const readModel = useAgentSessionReadModelStateContext();
+  const readModel = useAgentSessionReadModelStateContext(identity.runnerId);
   const lookUpChats = !readOnly && association?.kind !== "workflow";
   const activeChats = useQuery({
     ...workspaceSessionListQueryOptions(workspaceId, false),
@@ -269,6 +272,34 @@ function useArchiveSessionExit(
   );
 }
 
+const parentChat = (
+  workspaceId: string,
+  owner: SessionOwner | null,
+  taskChat: AgentChatRef | null | undefined,
+): AgentChatRef | null =>
+  owner?.kind === "chat"
+    ? { workspaceId, kind: "workspace_session", sessionId: owner.record.id }
+    : (taskChat ?? null);
+
+/**
+ * The records of a task load after the session shows. Until then, the session itself is the first
+ * of its chat, so the key stays the same and the screen does not mount again.
+ */
+const unloadedTaskChat = (
+  workspaceId: string,
+  owner: SessionOwner | null,
+  identity: SessionTarget["identity"],
+): AgentChatRef | null =>
+  owner?.kind === "task"
+    ? {
+        workspaceId,
+        kind: "task_session",
+        taskId: owner.taskId,
+        role: owner.role,
+        first: handoffNativeSessionOf(identity),
+      }
+    : null;
+
 function SessionTargetResolver({
   route,
   workspace,
@@ -281,7 +312,8 @@ function SessionTargetResolver({
   const { readOnly, transcriptScope } = route;
   const router = useRouter();
   const chatRef = useMemo(() => ({ workspaceId: workspace.workspaceId }), [workspace]);
-  const checkout = useWorkspaceCheckout(workspace);
+  const runner = useRunnerSelection(workspace, identity);
+  const checkout = useWorkspaceCheckout(workspace, identity.runnerId);
   const { resolution, retry } = useSessionOwnerResolution({
     identity,
     readOnly,
@@ -383,23 +415,23 @@ function SessionTargetResolver({
 
   const { task } = useRepoTask(chatRef, owner?.kind === "task" ? owner.taskId : null);
   if (!target) return <SessionResolutionState resolution={resolution} onRetry={retry} />;
-  const parent =
-    owner?.kind === "chat"
-      ? { ...chatRef, kind: "workspace_session" as const, sessionId: owner.record.id }
-      : (taskHandoff?.chat ?? null);
-  // The records of a task load after the session shows. Until then, the session itself is the first
-  // of its chat, so the key stays the same and the screen does not mount again.
-  const chatKey =
-    parent ??
-    (owner?.kind === "task"
-      ? {
-          ...chatRef,
-          kind: "task_session" as const,
-          taskId: owner.taskId,
-          role: owner.role,
-          first: handoffNativeSessionOf(identity),
-        }
-      : null);
+  const parent = parentChat(workspace.workspaceId, owner, taskHandoff?.chat);
+  const chatKey = parent ?? unloadedTaskChat(workspace.workspaceId, owner, identity);
+  if (runner.isPending)
+    return (
+      <SessionStateScreen>
+        <PendingTranscriptSkeleton label="Loading runner" />
+      </SessionStateScreen>
+    );
+  if (runner.reason)
+    return (
+      <UnavailableHistory
+        target={target}
+        title={task?.title ?? null}
+        reason={runner.reason}
+        parent={parent}
+      />
+    );
   return (
     <SessionInteractionProvider
       key={chatKey ? agentChatKey(chatKey) : target.sessionKey}

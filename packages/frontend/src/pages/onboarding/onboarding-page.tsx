@@ -1,3 +1,6 @@
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { RunnerPicker } from "@/components/features/runners/runner-picker";
+import { SettingsRunnersSection } from "@/components/features/settings/settings-runners-section";
 import { Check, LoaderCircle } from "lucide-react";
 import { type ReactElement, type ReactNode, useCallback, useState } from "react";
 import { flushSync } from "react-dom";
@@ -10,7 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { OnboardingLayout, type OnboardingStage } from "./onboarding-layout";
+import { OnboardingFrame, OnboardingLayout, type OnboardingStage } from "./onboarding-layout";
 import {
   NotificationsStage,
   RuntimeStage,
@@ -26,7 +29,74 @@ type OnboardingPageProps = {
   headerActions?: ReactNode;
 };
 
-export function OnboardingPage({ onComplete, headerActions }: OnboardingPageProps): ReactElement {
+export function OnboardingPage(props: OnboardingPageProps): ReactElement {
+  const [selected, setSelected] = useState<string | null>(null);
+  const target = useRunnerSelection(undefined, null, selected);
+  if (target.isPending)
+    return (
+      <OnboardingFrame className="max-w-4xl" headerActions={props.headerActions}>
+        <p role="status">Loading runners…</p>
+      </OnboardingFrame>
+    );
+  const embedded = target.runner?.kind === "embedded";
+  if (target.ready && target.runner && (selected || (embedded && target.options.length === 1))) {
+    return (
+      <OnboardingSteps
+        key={target.runner.runnerId}
+        {...props}
+        runnerId={target.runner.runnerId}
+        embedded={embedded}
+      />
+    );
+  }
+  return <RunnerSetup headerActions={props.headerActions} onContinue={setSelected} />;
+}
+
+function RunnerSetup({
+  headerActions,
+  onContinue,
+}: {
+  headerActions?: ReactNode;
+  onContinue: (id: string) => void;
+}): ReactElement {
+  const choice = useRunnerSelection();
+  const { runnerId, options, ready } = choice;
+  return (
+    <OnboardingFrame className="max-w-4xl" headerActions={headerActions}>
+      <section className="grid gap-6 py-6">
+        <h1 className="text-3xl font-semibold tracking-tight">
+          {options.length ? "Choose a runner" : "Connect your first runner"}
+        </h1>
+        {options.length ? (
+          <div className="grid items-end gap-4 rounded-xl border border-border bg-card p-5 sm:grid-cols-[1fr_auto]">
+            <RunnerPicker choice={choice} />
+            <Button
+              disabled={!ready || !runnerId}
+              onClick={() => {
+                if (runnerId) {
+                  choice.select(runnerId);
+                  onContinue(runnerId);
+                }
+              }}
+            >
+              Set up workspace
+            </Button>
+          </div>
+        ) : null}
+        <div className="min-w-0 rounded-xl border border-border bg-card shadow-sm">
+          <SettingsRunnersSection />
+        </div>
+      </section>
+    </OnboardingFrame>
+  );
+}
+
+function OnboardingSteps({
+  onComplete,
+  headerActions,
+  runnerId,
+  embedded,
+}: OnboardingPageProps & { runnerId: string; embedded: boolean }): ReactElement {
   const [stage, setStage] = useState<OnboardingStage>("welcome");
   const changeStage = useCallback((nextStage: OnboardingStage): void => {
     if (!document.startViewTransition) {
@@ -52,10 +122,9 @@ export function OnboardingPage({ onComplete, headerActions }: OnboardingPageProp
     (): void => changeStage("notifications"),
     [changeStage],
   );
-  const runtimeSetup = useOnboardingRuntimeSetup({ onContinue: openNotificationsStage });
+  const runtimeSetup = useOnboardingRuntimeSetup({ runnerId, onContinue: openNotificationsStage });
   const notificationSetup = useOnboardingNotificationSetup({
     settingsSnapshot: runtimeSetup.settingsSnapshot,
-    agentRuntimes: runtimeSetup.runtimeDraft,
     onContinue: openWorkspaceStage,
   });
   const workspaceCompletion = useOnboardingWorkspaceCompletion({
@@ -65,7 +134,9 @@ export function OnboardingPage({ onComplete, headerActions }: OnboardingPageProp
 
   return (
     <OnboardingLayout stage={stage} headerActions={headerActions}>
-      {stage === "welcome" ? <WelcomeStage onContinue={() => changeStage("runtimes")} /> : null}
+      {stage === "welcome" ? (
+        <WelcomeStage embedded={embedded} onContinue={() => changeStage("runtimes")} />
+      ) : null}
       {stage === "runtimes" ? (
         <RuntimeStage
           runtimeDraft={runtimeSetup.runtimeDraft}

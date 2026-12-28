@@ -1,3 +1,7 @@
+import {
+  memoryDeviceFiles,
+  type DeviceFileStore,
+} from "@openducktor/frontend-core/platform/device-file";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { TEST_HOST_ID, savedTestAuthorization } from "@openducktor/host-client/remote/test-support";
 import {
@@ -5,7 +9,6 @@ import {
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { toAgentChatDraftStorageKey } from "@openducktor/frontend-core/drafts/agent-chat-draft-storage";
-import type { AttachmentStager } from "@openducktor/frontend-core/platform/device-file";
 import { SAVED_HOSTS_KEY, type SavedHost } from "../device-data/device-records";
 import {
   createMemoryDeviceStore,
@@ -30,7 +33,7 @@ import {
 } from "./lifecycle-controller";
 
 const owners: HostSessionOwner[] = [];
-// The connection logs each failed admission, and the draft store logs each failed upload.
+// The connection logs each failed admission, and the draft store logs each failed file write.
 let consoleError: ReturnType<typeof spyOn<Console, "error">> | undefined;
 
 // Removing the active host releases its connection, so no test leaves an event stream open.
@@ -49,14 +52,13 @@ afterEach(async () => {
   mock.restore();
 });
 
-/** The client logs a failed upload or connection. A test that expects the failure hides that log. */
+/** The client logs a failed file write or connection. A test that expects the failure hides that log. */
 const hideFailureLog = (): void => {
   spyOn(console, "error").mockImplementation(() => {});
 };
 
-/** The default stager fails, as an upload to an unreachable host does. */
-const failingStager: AttachmentStager = async (file) => {
-  throw new Error(`${file.name} could not be uploaded.`);
+const failingWrite: DeviceFileStore["write"] = async (_key, file) => {
+  throw new Error(`${file.name} could not be saved.`);
 };
 
 const stubLifecycle: HostSessionDependencies["startLifecycle"] = () => ({
@@ -70,12 +72,12 @@ const stubLifecycle: HostSessionDependencies["startLifecycle"] = () => ({
 const setup = (
   initial?: Record<string, string>,
   {
-    stageAttachment = failingStager,
+    write = failingWrite,
     startLifecycle = stubLifecycle,
     hostId,
     pairingCode,
   }: {
-    stageAttachment?: AttachmentStager;
+    write?: DeviceFileStore["write"];
     startLifecycle?: HostSessionDependencies["startLifecycle"];
     /** The stable host ID that the simulated host sends. */
     hostId?: string;
@@ -89,6 +91,7 @@ const setup = (
   if (hostId !== undefined) hostOptions.hostId = hostId;
   if (pairingCode !== undefined) hostOptions.pairingCode = pairingCode;
   const host = createSimulatedRemoteHost(hostOptions);
+  const written: string[] = [];
   const staged: string[] = [];
   const appStore = createMemoryDeviceStore(initial);
   const hostStores = createMemoryHostStores();
@@ -102,9 +105,16 @@ const setup = (
     createHostId: () => `host-${++nextId}`,
     appVersion: "mobile-test",
     feedback: createRecordingFeedback(),
+    deviceFiles: {
+      ...memoryDeviceFiles(),
+      write: (key, file) => {
+        written.push(file.name);
+        return write(key, file);
+      },
+    },
     createAttachmentStager: () => async (file) => {
       staged.push(file.name);
-      return stageAttachment(file);
+      throw new Error("Saving a draft must not upload it.");
     },
     startLifecycle,
     createDemoSession: (lifetime) => {
@@ -115,7 +125,7 @@ const setup = (
   const demoLifetimes: AbortSignal[] = [];
   const owner = createHostSessionOwner(dependencies);
   owners.push(owner);
-  return { host, appStore, hostStores, owner, staged, dependencies, demoLifetimes };
+  return { host, appStore, hostStores, owner, staged, written, dependencies, demoLifetimes };
 };
 
 const activeSession = (owner: HostSessionOwner): RemoteHostSession => {
@@ -342,7 +352,7 @@ describe("host session owner", () => {
       const f = await setupDraftLossPairing(kind);
       const confirmDraftLoss = mock(async (cause: DraftSaveBeforeSwitchError) => {
         expect(cause).toBeInstanceOf(DraftSaveBeforeSwitchError);
-        expect(cause.message).toContain("notes.pdf could not be uploaded.");
+        expect(cause.message).toContain("notes.pdf could not be saved.");
         expect(activeSession(f.owner)).toBe(f.previous);
         return true;
       });
@@ -356,7 +366,8 @@ describe("host session owner", () => {
       expect((await f.hostStores.authorization(result.host.id).read(f.endpoint))?.endpoint).toBe(
         f.endpoint,
       );
-      expect(f.staged).toEqual(["notes.pdf"]);
+      expect(f.written).toEqual(["notes.pdf"]);
+      expect(f.staged).toEqual([]);
     },
   );
 
@@ -501,14 +512,14 @@ describe("host session owner", () => {
   });
 
   test("a cancel during the draft save of the current host keeps that host", async () => {
-    const uploadStarted = Promise.withResolvers<void>();
-    const upload = Promise.withResolvers<string>();
+    const writeStarted = Promise.withResolvers<void>();
+    const writing = Promise.withResolvers<void>();
     const { owner, hostStores, appStore } = setup(
       { [SAVED_HOSTS_KEY]: savedRecord("saved-1", ["http://100.64.0.7:14328"]) },
       {
-        stageAttachment: () => {
-          uploadStarted.resolve();
-          return upload.promise;
+        write: () => {
+          writeStarted.resolve();
+          return writing.promise;
         },
       },
     );
@@ -520,9 +531,9 @@ describe("host session owner", () => {
     const controller = new AbortController();
 
     const added = owner.addHost("http://100.64.0.8:14328", { signal: controller.signal });
-    await uploadStarted.promise;
+    await writeStarted.promise;
     controller.abort(new Error("The user closed Add Host."));
-    upload.resolve("/host/staged/notes.pdf");
+    writing.resolve();
     const failure = await added.catch((cause) => cause);
 
     expect(failure.message).toBe("The user closed Add Host.");

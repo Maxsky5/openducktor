@@ -1,7 +1,6 @@
 import type { SideChatStorePort } from "../../../ports/side-chat-store-port";
 import { Effect } from "effect";
 import type { WorkspaceSessionStorePort } from "../../../ports/workspace-session-store-port";
-import type { AgentSessionLiveRef } from "@openducktor/contracts";
 import type { AgentSessionTurnStorePort } from "../../../ports/agent-session-turn-store-port";
 import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-model";
 import { createLiveSessionRootRefsReader } from "./live-session-root-refs";
@@ -53,11 +52,11 @@ export const createNodeWorkspaceSessionPersistence = ({
     sideChats: SideChatStorePort;
     agentSessionTurnStore: AgentSessionTurnStorePort;
   };
-  settings: Pick<WorkspaceSettingsService, "getWorkspaceCatalog" | "readRepoSettings">;
+  settings: Pick<WorkspaceSettingsService, "getLocalRepoConfig" | "readRepoSettings">;
 }) => {
   const readSessionRootRefs = createLiveSessionRootRefsReader({
     store,
-    settings: dependencies.settings,
+    readOpenWorkspace: dependencies.readOpenWorkspace,
   });
   const operationGate = createWorkspaceSessionOperationGate();
   // Title transitions serialize on their own gate, because an observed message
@@ -131,18 +130,6 @@ export const createNodeWorkspaceSessionPersistence = ({
       settings: dependencies.settings,
     },
   });
-  // Saved sessions can receive activity after their task closes.
-  const readOpenWorkspace = (ref: AgentSessionLiveRef) =>
-    dependencies.settings.getWorkspaceCatalog().pipe(
-      Effect.map((catalog) => {
-        const workspace = catalog.openWorkspaces.find(
-          (candidate) =>
-            candidate.workspaceId === ref.workspaceId &&
-            candidate.checkout?.runnerId === ref.runnerId,
-        );
-        return workspace ? { workspaceId: workspace.workspaceId } : null;
-      }),
-    );
   /** Saves the session facts of the runner journal, with the runner parts that it reports to. */
   const createFactConsumer = (
     runner: Pick<SessionFactConsumerDependencies, "reportPersistenceFault">,
@@ -158,7 +145,7 @@ export const createNodeWorkspaceSessionPersistence = ({
           catch: (cause) => toHostOperationError(cause, "agent-session.persist-activity.publish"),
         }),
       workspace: workspacePersistence,
-      readOpenWorkspace,
+      readOpenWorkspace: dependencies.readOpenWorkspace,
       tasks: taskStore,
       turns: sessionTurns,
       log: (message) => faultLog(message).pipe(Effect.ignore),

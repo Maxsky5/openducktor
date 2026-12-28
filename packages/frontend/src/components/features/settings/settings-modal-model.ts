@@ -31,10 +31,10 @@ export const settingsSectionPresentation = (
   interactionDisabled: boolean,
   settingsError: string | null,
 ) => {
-  const shortcuts = section === "keyboard-shortcuts";
+  const independent = section === "keyboard-shortcuts" || section === "runners";
   return {
-    loading: preparing && !shortcuts,
-    sidebarDisabled: interactionDisabled && !settingsError && !shortcuts,
+    loading: preparing && !independent && section !== "runtimes",
+    sidebarDisabled: interactionDisabled && !settingsError && !independent,
   };
 };
 

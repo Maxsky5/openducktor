@@ -10,7 +10,7 @@ import {
   type SERVER_REQUESTS,
 } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
-import type { JSONType } from "zod";
+import { z, type JSONType } from "zod";
 import type { SavedOwnerResolver } from "../../../application/agent-sessions/saved-owner-resolver";
 import type { BrowserOwnerAccess } from "../../../application/browser/browser-owner-access";
 import type { OdtMcpBridgeService } from "../../../application/mcp/odt-mcp-bridge-service";
@@ -22,6 +22,8 @@ import {
   errorMessage,
   type McpHostBridgeError,
 } from "../../../application/mcp/mcp-host-bridge-errors";
+
+const forwardedWorkspace = z.object({ workspaceId: z.string() });
 
 /** The server requests of the MCP host bridge of a runner. */
 export type McpServerRequestHandlers = Pick<
@@ -73,9 +75,32 @@ export const createMcpServerRequestHandlers = ({
 }: CreateMcpServerRequestHandlersInput): McpServerRequestHandlers => {
   const runTool = ({
     toolName,
+    workspaceId,
     body,
     caller,
   }: McpToolInvokeInput): Effect.Effect<unknown, McpHostBridgeError> => {
+    const requested = forwardedWorkspace.safeParse(body).data?.workspaceId ?? null;
+    if (requested !== workspaceId) {
+      // A saved caller can list the sessions of another workspace.
+      if (
+        toolName === "odt_list_sessions" &&
+        requested &&
+        workspaceId &&
+        caller &&
+        !("rejected" in caller)
+      )
+        return savedOwners
+          .resolve({ workspaceId, chain: caller })
+          .pipe(
+            Effect.andThen(() => bridgeService.invokeForwardedSessionTool(toolName, body, caller)),
+          );
+      return Effect.fail(
+        new HostValidationError({
+          field: "workspaceId",
+          message: "The tool request does not match the caller workspace.",
+        }),
+      );
+    }
     if (caller !== null && !odtToolTakesCaller(toolName))
       return Effect.fail(
         new HostValidationError({

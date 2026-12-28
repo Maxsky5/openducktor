@@ -1,9 +1,18 @@
+import { readWire } from "@openducktor/contracts/wire-reader";
+import { runnerFailure } from "../../../application/runners/runner-failure";
+import { hasForeignRunner } from "./resource-scope";
 import {
+  HOST_COMMAND_RESULT_SCHEMAS,
   RUNNER_COMMAND_INPUT_SCHEMAS,
   type RelayedRunnerCommandName,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { HOST_ERRORS, keepOrWrap, type HostError } from "../../../effect/host-errors";
+import {
+  HOST_ERRORS,
+  HostOperationError,
+  keepOrWrap,
+  type HostError,
+} from "../../../effect/host-errors";
 import type { RunnerLinkPort } from "../../../ports/runner-port";
 import { decodeCommandInput } from "../../commands/command-inputs";
 import type { HostCommandArgs, HostCommandResult } from "../../router/host-command-router";
@@ -27,16 +36,23 @@ export const createRunnerCommandRelay = <Name extends RelayedRunnerCommandName>(
   link: Pick<RunnerLinkPort, "relayCommand">,
   commands: readonly Name[],
 ): RunnerCommandRelayHandlers<Name> => {
-  const relay = (command: Name) => (args: HostCommandArgs) => {
-    const relayed = link.relayCommand(command, args ?? {}).pipe(
-      // SAFETY: the runner ran the same command, so its JSON result is the result of the command.
-      Effect.map((result) => result as HostCommandResult<Name>),
-      Effect.mapError((failure) => asHostError(command, failure)),
-    );
-    return decodeCommandInput(RUNNER_COMMAND_INPUT_SCHEMAS[command], args, command).pipe(
-      Effect.andThen(relayed),
-    );
-  };
+  const relay = (command: RelayedRunnerCommandName) => (args: HostCommandArgs) =>
+    Effect.gen(function* () {
+      const input = yield* decodeCommandInput(RUNNER_COMMAND_INPUT_SCHEMAS[command], args, command);
+      const raw = yield* link
+        .relayCommand(command, args ?? {})
+        .pipe(Effect.mapError((failure) => asHostError(command, failure)));
+      const result = readWire(HOST_COMMAND_RESULT_SCHEMAS[command], raw);
+      if (result.status !== "read")
+        return yield* new HostOperationError({
+          operation: command,
+          message: `The runner returned an unreadable result for ${command}. Update the server and runner.`,
+        });
+      if (hasForeignRunner(result.data, input.runnerId))
+        return yield* runnerFailure(input.runnerId, "runner_mismatch");
+      // SAFETY: the command's wire schema validated the corresponding handler result.
+      return result.data as HostCommandResult<Name>;
+    });
   // SAFETY: the entries map each command name to its relay handler.
   return Object.fromEntries(
     commands.map((command) => [command, relay(command)]),

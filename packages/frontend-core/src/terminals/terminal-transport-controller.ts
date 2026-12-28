@@ -345,12 +345,14 @@ export const createTerminalTransportController = (
   };
 
   const connect = (): Promise<void> => establishConnection(true);
-  const stopRecovery = bridge.subscribeRecovery?.((signal) => {
+  const stopRecovery = bridge.subscribeRecovery?.((signal, watchRunners) => {
     const required = terminalChannels.activeTerminals();
     const requiredLists = [...lists.keys()];
     if (required.length === 0 && requiredLists.length === 0) return Promise.resolve();
     return new Promise<void>((resolve, reject) => {
       let established = false;
+      let online: Set<RunnerId> | undefined;
+      const available = (runnerId: RunnerId) => !online || online.has(runnerId);
       const finish = (cause?: unknown) => {
         clearTimeout(timer);
         signal.removeEventListener("abort", aborted);
@@ -366,7 +368,8 @@ export const createTerminalTransportController = (
           return;
         }
         for (const terminal of required) {
-          if (terminalChannels.listeners(terminal).size === 0) continue;
+          if (!available(terminal.runnerId) || terminalChannels.listeners(terminal).size === 0)
+            continue;
           const recovery = recoveries.get(terminalRefKey(terminal));
           if (recovery?.failure) {
             finish(recovery.failure);
@@ -380,7 +383,10 @@ export const createTerminalTransportController = (
           )
             return;
         }
-        if (requiredLists.some((id) => lists.get(id)?.ready === false)) return;
+        for (const id of requiredLists) {
+          const list = lists.get(id);
+          if (list && available(list.runnerId) && !list.ready) return;
+        }
         finish();
       };
       const timer = setTimeout(
@@ -398,7 +404,13 @@ export const createTerminalTransportController = (
         aborted();
         return;
       }
-      void establishConnection(false).then(() => {
+      const coverage = watchRunners?.(({ runners }) => {
+        online = new Set(
+          runners.filter((runner) => runner.status === "online").map((runner) => runner.runnerId),
+        );
+        check();
+      });
+      void Promise.all([establishConnection(false), coverage]).then(() => {
         established = true;
         check();
       }, finish);

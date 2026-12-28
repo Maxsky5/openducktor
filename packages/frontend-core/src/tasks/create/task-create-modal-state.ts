@@ -27,6 +27,7 @@ export type TaskCreateModalState = {
   selectedCreateIssueType: IssueType | null;
   /** The workflow that a new task uses. Null selects the default workflow of the repository. */
   selectedWorkflowId: string | null;
+  workflowRunnerId: string | null;
   /** A check of the form that blocked the save. */
   error: TaskCreateModalError | null;
   documentError: TaskCreateModalError | null;
@@ -62,6 +63,7 @@ export type TaskCreateModalAction =
       /** The workflow step when several workflows take the type, else the details. */
       next: ComposerStep;
     }
+  | { type: "workflowRunnerSelected"; runnerId: string | null }
   | { type: "workflowSelected"; workflowId: string }
   | {
       type: "createWorkspaceChanged";
@@ -95,6 +97,7 @@ export const initialTaskCreateModalState = (
   editSection: task ? initialEditSection : "details",
   composer: startComposer(task, initialTitle),
   selectedCreateIssueType: task?.issueType ?? null,
+  workflowRunnerId: null,
   selectedWorkflowId: task ? null : initialWorkflowId,
   error: null,
   documentError: null,
@@ -139,6 +142,7 @@ export const taskCreateModalReducer = (
         next.step = action.createChoice.step;
         next.selectedCreateIssueType = action.createChoice.issueType;
         next.selectedWorkflowId = action.createChoice.workflowId;
+        next.workflowRunnerId = action.createChoice.workflowRunnerId;
       }
       return next;
     }
@@ -160,6 +164,16 @@ export const taskCreateModalReducer = (
         composer: { ...state.composer, issueType: action.issueType },
         step: action.next,
       };
+    case "workflowRunnerSelected":
+      return {
+        ...state,
+        workflowRunnerId: action.runnerId,
+        selectedWorkflowId: null,
+        selectedCreateIssueType: null,
+        step: "type",
+        error: null,
+        saveFailure: null,
+      };
     case "workflowSelected":
       // The type comes first, and the picker offers only the workflows that take it.
       return { ...state, selectedWorkflowId: action.workflowId };
@@ -172,6 +186,7 @@ export const taskCreateModalReducer = (
         return {
           ...state,
           workspacePick: action.workspace,
+          workflowRunnerId: null,
           step: action.nextStep ?? state.step,
           error: null,
           saveFailure: null,
@@ -179,6 +194,7 @@ export const taskCreateModalReducer = (
       return {
         ...state,
         workspacePick: action.workspace,
+        workflowRunnerId: null,
         step: "type",
         selectedCreateIssueType: null,
         selectedWorkflowId: null,

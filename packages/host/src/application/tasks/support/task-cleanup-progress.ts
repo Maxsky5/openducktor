@@ -1,3 +1,4 @@
+import { taskCleanupRunner } from "../worktrees/task-placement";
 import { Effect } from "effect";
 import { TASK_OPEN_STATE } from "@openducktor/contracts";
 import {
@@ -115,7 +116,7 @@ export const clearTaskResetDelivery = (
   store: Pick<TaskStorePort, "setPullRequest" | "setDirectMerge">,
   completion: Pick<ReturnType<typeof createTaskCompletionState>, "discard">,
   scope: TaskIdInput,
-  current: Pick<TaskRecord, "pullRequest" | "directMerge">,
+  current: Pick<TaskRecord, "pullRequest" | "directMerge" | "runnerId" | "pendingRunnerId">,
   progress: TaskCleanupProgressState,
 ) =>
   Effect.gen(function* () {
@@ -133,6 +134,7 @@ export const clearTaskResetDelivery = (
           () => current.directMerge !== undefined && {},
         );
         if (current.directMerge) progress.completedSteps.push("cleared the merge record");
+        if (!taskCleanupRunner(current)) return;
         yield* backgroundStep(
           { id: "delivery", label: "Clear merge and push progress" },
           completion.discard(scope),

@@ -1,4 +1,4 @@
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { RepoSharedSettingsReview, WorkflowLibraryEntry } from "@openducktor/contracts";
 import { createWorkspaceRecordFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import type { WorkspaceRepository } from "./workflow-repository-model";
@@ -48,12 +48,12 @@ export const invalidFile = (id: string): WorkflowFile => ({
 export const front = createWorkspaceRecordFixture({
   workspaceId: "front",
   workspaceName: "Front",
-  checkout: testWorkspaceRecordCheckout("/front"),
+  checkouts: testWorkspaceRecordCheckouts("/front"),
 });
 export const back = createWorkspaceRecordFixture({
   workspaceId: "back",
   workspaceName: "Back",
-  checkout: testWorkspaceRecordCheckout("/back"),
+  checkouts: testWorkspaceRecordCheckouts("/back"),
 });
 
 export const ready = (

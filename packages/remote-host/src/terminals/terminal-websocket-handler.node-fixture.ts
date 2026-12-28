@@ -7,13 +7,13 @@ import {
   TERMINAL_PROTOCOL_VERSION,
   type TerminalServerMessage,
 } from "@openducktor/contracts";
-import type { TerminalService } from "@openducktor/host";
+import { createTerminalClientSession, type TerminalService } from "@openducktor/host";
 import { Effect } from "effect";
 import { WebSocket } from "ws";
 import { TEST_RUNNER_ID } from "../../../host/src/test-support/runner-id";
 import { hostWebSocketHandler, type HostWebSocketData } from "../host-websocket-handler";
 import { startNodeFetchServer } from "../node-fetch-server";
-import { createSocketData, type TerminalWebSocketService } from "./terminal-websocket-handler";
+import { createSocketData } from "./terminal-websocket-handler";
 
 type Sink = Parameters<TerminalService["attach"]>[0]["sink"];
 type ClientOptions = ConstructorParameters<typeof WebSocket>[2];
@@ -27,8 +27,7 @@ const openTerminal = async (
   options: ClientOptions,
 ) => {
   let detached = 0;
-  const service: TerminalWebSocketService = {
-    runnerId: TEST_RUNNER_ID,
+  const terminalService: Parameters<typeof createTerminalClientSession>[0]["terminalService"] = {
     acknowledge: unexpected,
     attach: ({ sink }) => Effect.sync(() => attached(sink, client)),
     detach: () => Effect.sync(() => void (detached += 1)),
@@ -46,7 +45,8 @@ const openTerminal = async (
     fetch: (_request, current) => {
       const data = createSocketData({
         connectionId: "connection-1",
-        terminalService: service,
+        openTerminalSession: (send) =>
+          createTerminalClientSession({ clientId: "browser:connection-1", terminalService, send }),
         logger: { error: () => Effect.void, info: () => Effect.void, success: () => Effect.void },
         onBackgroundFailure: (cause) => failures.push(cause),
       });

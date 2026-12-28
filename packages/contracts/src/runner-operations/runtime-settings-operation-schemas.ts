@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { runtimeKindSchema } from "../agent-runtime-schemas";
 import { runtimeProfileIdSchema } from "../runtime-profile-schemas";
-import { usageSourceSchema } from "../usage-schemas";
+import {
+  usageSourceSchema,
+  usageReportReadInputSchema,
+  usageReportSchema,
+  usageGranularitySchema,
+} from "../usage-schemas";
 import {
   runtimeMachineValuesSchema,
   runtimeProfileEditSchema,
@@ -33,24 +38,47 @@ export const runtimeProfilePlanSchema = z.object({
 });
 
 export const RUNTIME_PROFILE_OPERATIONS = {
-  "runtimeProfiles.listActive": { input: emptyOperationInputSchema, result: runtimeProfilesSchema },
+  "runtimeProfiles.listActive": {
+    input: emptyOperationInputSchema,
+    result: runtimeProfilesSchema,
+    access: "read",
+  },
   "runtimeProfiles.listRemovedSummaries": {
     input: emptyOperationInputSchema,
     result: z.array(
       z.object({ id: runtimeProfileIdSchema, runtimeKind: runtimeKindSchema, name: z.string() }),
     ),
+    access: "read",
   },
   /** Plans a change of the profiles. The runner keeps nothing of the plan. */
   "runtimeProfiles.planPatch": {
     input: runtimeProfileEditSchema,
     result: runtimeProfilePlanSchema,
+    access: "read",
   },
 } satisfies Record<string, RunnerLinkOperationSchema>;
 
 export const USAGE_OPERATIONS = {
+  "usage.histories": {
+    input: z.strictObject({ runtime: runtimeKindSchema.nullable() }),
+    result: z.array(z.object({ id: usageSourceSchema.shape.id, key: z.string().min(1) })),
+    access: "read",
+  },
+  "usage.read": {
+    input: usageReportReadInputSchema.extend({
+      range: usageReportSchema.shape.range,
+      timeZone: z.string().min(1),
+      granularity: usageGranularitySchema,
+      excludeSourceIds: z.array(usageSourceSchema.shape.id).optional(),
+    }),
+    result: usageReportSchema,
+    cancellable: true,
+    access: "read",
+  },
   "usage.resolveSources": {
     input: z.strictObject({ profiles: runtimeProfilesSchema }),
     result: z.array(usageSourceSchema),
+    access: "read",
   },
   /**
    * Sets the Usage sources of committed profiles. The runner sets them only when `commitSeq` is

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID, seedTestRunner } from "../../test-support/runner-fixture";
 import { workspaceWorkflows, type WorkspaceWorkflows } from "../../queries/workflows";
 import {
   builtinWorkflowCatalogFixture,
@@ -21,7 +22,7 @@ import { describe, expect, mock, test } from "bun:test";
 import type { TaskCreateInput } from "@openducktor/contracts";
 import { HostInvokeError, type HostClient } from "@openducktor/host-client";
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
-import { act } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
 import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import type { TaskCreateWorkspace, TasksStateContextValue } from "../../types/state-slices";
@@ -92,6 +93,86 @@ const twoWorkflowWorkspace = (repositoryReview = false): WorkspaceWorkflows => {
 };
 
 describe("useTaskCreateModalController workflow choice", () => {
+  test("requires a fresh checkout choice for repository workflows without assigning the task", async () => {
+    const runnerId = TEST_RUNNER_ID;
+    const source = { runnerId, revision: "reviewed-file-and-roles" };
+    const review = createReviewTaskWorkflow();
+    const descriptor = {
+      ...taskWorkflowDescriptor(review),
+      origin: {
+        kind: "repository" as const,
+        authoredWorkflowId: "review",
+        workspaceId: activeWorkspace.workspaceId,
+      },
+    };
+    const context = twoWorkflowWorkspace().context;
+    const createTask = mock<TasksStateContextValue["createTask"]>(async () => {});
+    createTask.mockRejectedValueOnce(new Error("Save failed"));
+    const get = mock<HostClient["workspaceWorkflowGet"]>(async (scope) =>
+      scope.targetRunnerId === runnerId
+        ? { ...context, repositorySources: { review: source } }
+        : structuredClone(builtinWorkspaceWorkflowFixture),
+    );
+    const connection = createTestClientConnection({
+      client: {
+        workspaceWorkflowGet: get,
+        workflowCatalogGet: async () => ({
+          ...structuredClone(builtinWorkflowCatalogFixture),
+          roles: [...structuredClone(builtinWorkflowCatalogFixture.roles), ...reviewTaskRoles],
+          workflows: [structuredClone(builtinWorkflowDescriptor), descriptor],
+        }),
+      },
+    });
+    seedTestRunner(connection.queryClient);
+    connection.runnerSelection.select(activeWorkspace.workspaceId, runnerId);
+    const harness = renderController({ connection, createTask, offerWorkflowChoice: true });
+    try {
+      const sources = harness.getController().workflowSources!;
+      expect(sources.runnerId).toBeNull();
+      expect(sources.options.map(({ value }) => value)).toEqual([sources.value, runnerId]);
+      expect(harness.getController().workflowRead.workflowChoices).toHaveLength(1);
+      act(() => harness.getController().workflowSources?.select(runnerId));
+      await waitFor(() =>
+        expect(harness.getController().workflowRead.workflowChoices).toHaveLength(2),
+      );
+      expect(get).toHaveBeenCalledWith({
+        workspaceId: activeWorkspace.workspaceId,
+        targetRunnerId: runnerId,
+      });
+      act(() => harness.getController().workflowSources?.select(sources.value));
+      expect(harness.getController().workflowSources?.runnerId).toBeNull();
+      expect(harness.getController().workflowRead.workflowChoices).toHaveLength(1);
+      act(() => harness.getController().workflowSources?.select(runnerId));
+      await waitFor(() =>
+        expect(harness.getController().workflowRead.workflowChoices).toHaveLength(2),
+      );
+      act(() => harness.getController().selectCreateIssueType("bug"));
+      act(() => harness.getController().selectWorkflow("review"));
+      act(() => harness.getController().updateState({ title: "My task" }));
+      await act(async () => {
+        await harness.getController().submit();
+      });
+      const input = createTask.mock.calls[0]?.[1];
+      expect(input).toMatchObject({ workflowId: "review", repositorySource: source });
+      expect(input).not.toHaveProperty("runnerId");
+      // The failed draft opens again with the runner that offers its workflow.
+      act(() => harness.setOpen(true));
+      expect(harness.getController().workflowSources?.runnerId).toBe(runnerId);
+      await waitFor(() =>
+        expect(harness.getController().workflowRead.workflowChoices).toHaveLength(2),
+      );
+      await act(async () => {
+        await harness.getController().submit();
+      });
+      expect(createTask.mock.calls[1]?.[1]).toMatchObject({
+        workflowId: "review",
+        repositorySource: source,
+      });
+    } finally {
+      harness.unmount();
+      await connection.dispose();
+    }
+  });
   test("offers the types of every workflow, then the workflows that take the picked type", async () => {
     const createTask = mock(async () => {});
     const harness = renderController({

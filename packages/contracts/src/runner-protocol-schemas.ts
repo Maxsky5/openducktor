@@ -1,8 +1,13 @@
+import {
+  runnerIdSchema,
+  RUNNER_SUBAGENTS_CAPABILITY,
+  RUNNER_MODEL_SELECTION_CAPABILITY,
+  RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY,
+} from "./runner-id-schemas";
 import { z } from "zod";
 import { hostCommandInputRecordSchema } from "./host-command-contracts";
 import { HOST_CHANNEL_REPLY_SCHEMAS, hostChannelRequestIdSchema } from "./host-channel-schemas";
-import { MEDIA_PREVIEW_CAPABILITY } from "./remote-host-schemas";
-import { runnerIdSchema } from "./runner-id-schemas";
+import { MEDIA_PREVIEW_CAPABILITY, USAGE_SOURCES_CAPABILITY } from "./remote-host-schemas";
 
 /**
  * The server and each runner talk through the runner protocol. It uses the frames of the host
@@ -13,11 +18,12 @@ import { runnerIdSchema } from "./runner-id-schemas";
 
 /** The runner protocol version of this build. */
 export const RUNNER_PROTOCOL_VERSION = 1;
-export const RUNNER_SUBAGENTS_CAPABILITY = "live.subagents.v1";
-export const RUNNER_MODEL_SELECTION_CAPABILITY = "runtime.model_selection.v1";
+export {
+  RUNNER_SUBAGENTS_CAPABILITY,
+  RUNNER_MODEL_SELECTION_CAPABILITY,
+  RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY,
+};
 export const RUNNER_SIDE_CHATS_CAPABILITY = "live.side_chats.v1";
-/** The runner runs the tools of Workspace Session drafts and serves their release. */
-export const RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY = "session.draft_tools.v1";
 /** The runner serves `git.isBranchIncluded`. */
 export const RUNNER_BRANCH_INCLUDED_CAPABILITY = "git.branch_included.v1";
 /** The runner serves `sessionWorktree.readLeftover`. */
@@ -26,18 +32,27 @@ export const RUNNER_DURABLE_JOURNAL = "journal.durable.v1";
 export const RUNNER_STREAMS = "streams.v1";
 export const RUNNER_CHECKOUTS = "checkout.manage.v1";
 export const RUNNER_PLACEMENT = "placement.inspect.v1";
+export const RUNNER_USAGE_HISTORIES = "usage.histories.v1";
 export const RUNNER_USAGE_WINDOW = "usage.window.v1";
+/** The runner reads `usage.read` without a start, from its earliest activity. */
+export const RUNNER_USAGE_ALL_TIME = "usage.all_time.v1";
 export const RUNNER_SIDE_CHAT_START_ID = "live.side_chat_start_id.v1";
 export const RUNNER_CAPABILITIES = [
   RUNNER_SIDE_CHATS_CAPABILITY,
   RUNNER_BRANCH_INCLUDED_CAPABILITY,
   RUNNER_SESSION_LEFTOVER_CAPABILITY,
+  RUNNER_MODEL_SELECTION_CAPABILITY,
+  RUNNER_SUBAGENTS_CAPABILITY,
+  RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
   RUNNER_DURABLE_JOURNAL,
   RUNNER_STREAMS,
   RUNNER_CHECKOUTS,
   RUNNER_PLACEMENT,
   RUNNER_USAGE_WINDOW,
+  RUNNER_USAGE_ALL_TIME,
+  RUNNER_USAGE_HISTORIES,
+  USAGE_SOURCES_CAPABILITY,
   RUNNER_SIDE_CHAT_START_ID,
 ] as const;
 export const SOLO_USER_ID = "solo";
@@ -115,15 +130,12 @@ export const runnerWelcomeSchema = z.object({
 });
 export type RunnerWelcome = z.infer<typeof runnerWelcomeSchema>;
 
-/**
- * The header of a message that answers a request or carries data of the other end. The answers
- * are the answers of the host channel. An `operation_event` has one event of the running request
- * `id` as its JSON body, and it comes before the answer of that request. A `host_event` has a
- * client host event envelope as its body. A `host_event_batch` frame has no body. A `start` and
- * the next `end` hold the host events of one batch of live changes of the runner. A
- * `journal_frame` has one session fact as its body.
- */
 export const RUNNER_STREAM_COMMAND = "runner.stream";
+/**
+ * One link admits this number of file transfers, and the same number of terminal streams. The two
+ * limits are separate, so transfers always leave room to open a terminal.
+ */
+export const RUNNER_STREAM_LIMIT = 32;
 const mediaRange = z.strictObject({
   rootPath: z.string().min(1),
   relativePath: z.string().min(1),
@@ -174,6 +186,15 @@ export const runnerStreamSchemas = [
 ] as const;
 export type RunnerStreamHeader = z.infer<(typeof runnerStreamSchemas)[number]>;
 
+/**
+ * The header of a message that answers a request or carries data of the other end. The answers
+ * are the answers of the host channel. An `operation_event` has one event of the running request
+ * `id` as its JSON body, and it comes before the answer of that request. A `host_event` has a
+ * client host event envelope as its body. A `host_event_batch` frame has no body. A `start` and
+ * the next `end` hold the host events of one batch of live changes of the runner. A
+ * `journal_frame` has one session fact as its body. A `journal_fault` tells the server why the
+ * runner cannot replay its journal, before the runner closes the link.
+ */
 export const runnerChannelMessageSchema = z.discriminatedUnion("type", [
   ...HOST_CHANNEL_REPLY_SCHEMAS,
   ...runnerStreamSchemas,
@@ -185,6 +206,7 @@ export const runnerChannelMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("journal_frame"),
     cursor: z.number().int().min(1),
   }),
+  z.strictObject({ type: z.literal("journal_fault"), message: z.string().min(1) }),
 ]);
 export type RunnerChannelMessage = z.infer<typeof runnerChannelMessageSchema>;
 

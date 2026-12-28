@@ -161,14 +161,18 @@ const workspace = (): WorkspaceRecord => ({
   abbreviation: null,
   tileColor: null,
   isActive: true,
-  checkout: {
-    runnerId: TEST_RUNNER_ID,
-    repoPath,
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: null,
-    effectiveWorktreeBasePath: join(root, "worktrees"),
-  },
+  checkouts: [
+    {
+      runnerId: TEST_RUNNER_ID,
+      checkout: {
+        repoPath,
+        hasConfig: true,
+        configuredWorktreeBasePath: null,
+        defaultWorktreeBasePath: null,
+        effectiveWorktreeBasePath: join(root, "worktrees"),
+      },
+    },
+  ],
 });
 
 const chat = (): WorktreeOwnershipChat => ({
@@ -217,11 +221,12 @@ const createService = (
           ...createDefaultGlobalConfig(),
           workspaces: {
             repo: repoConfigFixture({
-              checkout: {
-                runnerId: TEST_RUNNER_ID,
-                repoPath,
-                worktreeBasePath: join(root, "worktrees"),
-              },
+              checkouts: [
+                {
+                  runnerId: TEST_RUNNER_ID,
+                  checkout: { repoPath, worktreeBasePath: join(root, "worktrees") },
+                },
+              ],
               branchPrefix: "odt",
             }),
           },

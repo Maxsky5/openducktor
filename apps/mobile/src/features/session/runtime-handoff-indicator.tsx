@@ -1,3 +1,4 @@
+import { useSessionTarget } from "@/features/session/session-target";
 import { RUNTIME_DESCRIPTORS_BY_KIND, type RuntimeKind } from "@openducktor/contracts";
 import { formatRuntimeHandoffLabels } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
@@ -60,7 +61,7 @@ export function RuntimeHandoffIndicator({
   destinationModel?: string | undefined;
   live?: boolean;
 }) {
-  const profiles = useHostRuntimeProfiles();
+  const profiles = useHostRuntimeProfiles(useSessionTarget().identity.runnerId);
   const { sameHarness, compactSourceLabel, compactDestinationLabel } = formatRuntimeHandoffLabels({
     fromKind: direction.from,
     fromProfileId: direction.fromProfileId,

@@ -164,10 +164,12 @@ function emptyStateOf(
 }
 
 function ModelPickerContent({
+  runnerId,
   picker,
   disabled,
   onChoose,
 }: {
+  runnerId: string | null;
   picker: ModelPicker;
   disabled: boolean;
   onChoose: (value: ModelPickerValue) => void;
@@ -185,7 +187,7 @@ function ModelPickerContent({
     [onChoose, valuesByKey],
   );
   // A star change is a host command, so it waits for a live host connection, as Send does.
-  const favoriteState = useModelFavorites();
+  const favoriteState = useModelFavorites(runnerId);
   const gate = useCommandGate();
   const favoriteDisabledReason = gate.open
     ? modelPickerFavoriteDisabledReason(favoriteState)
@@ -273,6 +275,7 @@ function ModelPickerContent({
  * adds or removes a favorite. A choice closes the sheet.
  */
 export function ModelPickerSheet({
+  runnerId,
   visible,
   runtimes,
   selection,
@@ -282,6 +285,7 @@ export function ModelPickerSheet({
   onChoose,
   onClose,
 }: {
+  runnerId: string | null;
   visible: boolean;
   /** One runtime shows its models without a choice of runtime. */
   runtimes: readonly ModelPickerRuntime[];
@@ -321,7 +325,12 @@ export function ModelPickerSheet({
           message="No runtime is available. Open Settings on the host to enable one, then try again."
         />
       ) : (
-        <ModelPickerContent picker={picker} disabled={disabled} onChoose={choose} />
+        <ModelPickerContent
+          runnerId={runnerId}
+          picker={picker}
+          disabled={disabled}
+          onChoose={choose}
+        />
       )}
     </InPlaceSheet>
   );

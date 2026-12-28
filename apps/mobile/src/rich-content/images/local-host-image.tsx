@@ -1,7 +1,7 @@
 import type { RunnerId } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
+import { useLocalImageRunner } from "@openducktor/frontend-core/queries/local-image-runner";
 import { useQuery } from "@tanstack/react-query";
 import { memo, type ReactElement, useCallback, useMemo } from "react";
 import { useResourceFiles } from "@/platform/resource-files-context";
@@ -15,7 +15,7 @@ export type LocalHostImageProps = {
   /** Absolute local path on the host machine, such as `/tmp/shot.png`. */
   path: string;
   alt: string;
-  /** Session runner that owns this file, or null/undefined to fall back to the embedded runner. */
+  /** The runner that owns this file when the image belongs to a session. */
   runnerId?: RunnerId | null | undefined;
   /** False while away from the list viewport so the device cache file can release. */
   visible?: boolean | undefined;
@@ -35,14 +35,13 @@ export const LocalHostImage = memo(function LocalHostImage({
   onPress,
   accessibilityHint,
 }: LocalHostImageProps): ReactElement {
-  const embeddedRunnerId = useEmbeddedRunnerId();
-  const runnerId = explicitRunnerId ?? embeddedRunnerId;
-  const recyclingKey = runnerId ? localImageRecyclingKey(runnerId, path) : `local-image:${path}`;
-  if (!visible) {
-    return <ImagePlaceholder alt={alt} loading={false} recyclingKey={recyclingKey} />;
+  const { runnerId, reason } = useLocalImageRunner(explicitRunnerId);
+  if (visible && reason !== null) {
+    return <Callout tone="destructive" title="The image did not load." message={reason} />;
   }
-  if (runnerId === null) {
-    return <ImagePlaceholder alt={alt} loading recyclingKey={recyclingKey} />;
+  const recyclingKey = runnerId ? localImageRecyclingKey(runnerId, path) : `local-image:${path}`;
+  if (!visible || !runnerId) {
+    return <ImagePlaceholder alt={alt} loading={visible} recyclingKey={recyclingKey} />;
   }
   return (
     <LoadedLocalHostImage

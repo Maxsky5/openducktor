@@ -1,3 +1,4 @@
+import { QueryProvider } from "@/test-utils/query-provider";
 import { createTaskWorkflowActionsFixture } from "@/test-utils/shared-test-fixtures";
 import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { describe, expect, mock, test } from "bun:test";
@@ -53,20 +54,22 @@ const cardProps = (): CardTestProps => ({
 function Card(props: CardTestProps) {
   return (
     <MemoryRouter>
-      <TooltipProvider>
-        <TaskWorkflowActionsContext
-          value={createTaskWorkflowActionsFixture(
-            { onLaunch: props.onLaunch, onOpenSession: props.onOpenSession },
-            {
-              onConfirm: (taskId, action) => {
-                if (action === "reset_implementation") props.onResetImplementation(taskId);
+      <QueryProvider>
+        <TooltipProvider>
+          <TaskWorkflowActionsContext
+            value={createTaskWorkflowActionsFixture(
+              { onLaunch: props.onLaunch, onOpenSession: props.onOpenSession },
+              {
+                onConfirm: (taskId, action) => {
+                  if (action === "reset_implementation") props.onResetImplementation(taskId);
+                },
               },
-            },
-          )}
-        >
-          <KanbanTaskCard {...props} />
-        </TaskWorkflowActionsContext>
-      </TooltipProvider>
+            )}
+          >
+            <KanbanTaskCard {...props} />
+          </TaskWorkflowActionsContext>
+        </TooltipProvider>
+      </QueryProvider>
     </MemoryRouter>
   );
 }

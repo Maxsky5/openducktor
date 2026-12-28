@@ -1,3 +1,5 @@
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import type { LaunchWorkspace } from "@openducktor/frontend-core/sessions/start/use-session-start-target";
 import {
   type SessionMentionScope,
   useSessionMentionScope,
@@ -12,7 +14,6 @@ import {
   isAgentSessionActivityWorking,
 } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 import type {
-  GitBranch,
   ReusablePrompt,
   RuntimeApprovalReplyOutcome,
   RuntimeDescriptor,
@@ -43,8 +44,7 @@ import type {
   AgentApprovalRequest,
   AgentQuestionRequest,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
-import type { AgentOperationsContextValue, RepoSettingsInput } from "@/types/state-slices";
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import type { AgentOperationsContextValue } from "@/types/state-slices";
 import type { AgentStudioSessionQuickActionOption } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
 import type { AgentStudioQueryUpdate as QueryUpdate } from "./query-sync/agent-studio-navigation";
 import type { AgentStudioSelectedSessionState } from "./selected-session/selected-session-state";
@@ -63,8 +63,6 @@ const EMPTY_PENDING_QUESTION_REQUESTS = Object.freeze(new Array<AgentQuestionReq
 
 type UseAgentStudioSessionActionsArgs = {
   activeWorkspaceId: string | null;
-  branches?: GitBranch[];
-  favoriteState: SessionStartModalModel["favoriteState"];
   taskId: string;
   role: AgentRole | null;
   launchActionId: SessionLaunchActionId | null;
@@ -83,8 +81,7 @@ type UseAgentStudioSessionActionsArgs = {
   isActiveTaskReady: boolean;
   selectionForNewSession: AgentModelSelection | null;
   reusablePrompts: ReusablePrompt[];
-  repoSettings: RepoSettingsInput | null;
-  workspaceCheckout: WorkspaceCheckoutRef | null;
+  workspace: LaunchWorkspace | null;
   runSessionStartWorkflow: RunSessionStartWorkflow;
   sendAgentMessage: AgentOperationsContextValue["sendAgentMessage"];
   continueInterruptedTurn: AgentOperationsContextValue["continueInterruptedTurn"];
@@ -199,8 +196,6 @@ const currentTaskSession = (
 
 export function useAgentStudioSessionActions({
   activeWorkspaceId,
-  branches = [],
-  favoriteState,
   taskId,
   role,
   launchActionId,
@@ -217,8 +212,7 @@ export function useAgentStudioSessionActions({
   isActiveTaskReady,
   selectionForNewSession,
   reusablePrompts,
-  repoSettings,
-  workspaceCheckout,
+  workspace,
   runSessionStartWorkflow,
   sendAgentMessage,
   continueInterruptedTurn,
@@ -246,8 +240,6 @@ export function useAgentStudioSessionActions({
     [agentStudioReady, isActiveTaskReady, selectedTask, taskId],
   );
   const sessionStartInput: Parameters<typeof useAgentStudioSessionStartFlow>[0] = {
-    branches,
-    favoriteState,
     taskId,
     role,
     launchActionId,
@@ -258,9 +250,8 @@ export function useAgentStudioSessionActions({
     canStartRole,
     isSessionWorking: sessionState.isSessionWorking,
     selectionForNewSession,
-    repoSettings,
     workspaceId: activeWorkspaceId,
-    workspaceCheckout,
+    workspace,
     runSessionStartWorkflow,
     scheduleQueryUpdate,
   };
@@ -310,12 +301,15 @@ export function useAgentStudioSessionActions({
     isStarting,
   });
   // The composer and the send use this one scope.
+  const runnerChoice = useRunnerSelection(workspace, selectedTask);
   const sessionMentionScope = useSessionMentionScope(
     activeWorkspaceId,
     currentTaskSession(taskId, stableSelectedSessionIdentity),
     stableSelectedSessionIdentity?.workingDirectory,
+    stableSelectedSessionIdentity?.runnerId ?? runnerChoice.runnerId,
   );
   const messageDelivery = useAgentChatSend({
+    draftRunnerId: runnerChoice.ready ? runnerChoice.runnerId : null,
     identity: stableSelectedSessionIdentity,
     runtimeProfileId: selectedSession.runtimeProfileId,
     workspaceId: activeWorkspaceId,

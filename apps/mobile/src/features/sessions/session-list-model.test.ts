@@ -1,6 +1,6 @@
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { describe, expect, test } from "bun:test";
@@ -52,7 +52,7 @@ const minutesAgo = (minutes: number): number => NOW - minutes * 60_000;
 const workspace = (id: string): SessionNavigationWorkspace => ({
   workspaceId: id,
   workspaceName: `Workspace ${id}`,
-  checkout: testWorkspaceRecordCheckout(`/repos/${id}`),
+  checkouts: testWorkspaceRecordCheckouts(`/repos/${id}`),
   abbreviation: null,
   tileColor: null,
   iconDataUrl: null,

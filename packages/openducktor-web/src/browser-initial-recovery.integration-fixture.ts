@@ -226,6 +226,7 @@ for (const { readFails, firstFailure, stopDuringReplay } of [
     if (state.failure) failed.resolve();
   });
   const owner = createHostRuntimeStatusOwner({
+    runnerId: TEST_RUNNER_ID,
     queryClient,
     ports: {
       subscribeRuntimeChanges: bridge.subscribeRuntimeChanges,

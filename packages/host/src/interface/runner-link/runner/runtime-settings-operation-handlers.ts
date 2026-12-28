@@ -16,7 +16,8 @@ import { toPublicUsageSource, type UsageIndexPort } from "../../../ports/usage-i
 export const createRuntimeSettingsOperationHandlers = (
   profiles: ReturnType<typeof createRunnerRuntimeProfileSettings>,
   usageIndex: Pick<UsageIndexPort, "resolveSources">,
-  usageReport: Pick<UsageReportService, "syncCommittedProfiles">,
+  usageReport: Pick<UsageReportService, "syncCommittedProfiles" | "read">,
+  identifyHistories: OperationHandlers<typeof USAGE_OPERATIONS>["usage.histories"],
   /** True when the commit is still the latest runtime profile commit of the server. */
   isLatestCommit: (commitSeq: number) => Effect.Effect<boolean, HostOperationErrorAggregate>,
 ): OperationHandlers<typeof RUNTIME_PROFILE_OPERATIONS & typeof USAGE_OPERATIONS> => ({
@@ -35,6 +36,8 @@ export const createRuntimeSettingsOperationHandlers = (
         defaultProfileMirrors: plan.defaultProfileMirrors,
       })),
     ),
+  "usage.histories": identifyHistories,
+  "usage.read": (input) => usageReport.read(input),
   "usage.resolveSources": ({ profiles: committed }) =>
     usageIndex
       .resolveSources(committed)

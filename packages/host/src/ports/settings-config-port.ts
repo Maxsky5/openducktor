@@ -3,6 +3,10 @@ import type {
   AutopilotSettings,
   GlobalConfig,
   RepoConfig,
+  RepoCheckoutConfig,
+  CheckoutBinding,
+  MachineValues,
+  LocalCheckoutValues,
 } from "@openducktor/contracts";
 import type { ServerAgentRuntimes } from "@openducktor/contracts/runner-link";
 import type { Effect } from "effect";
@@ -30,7 +34,7 @@ type RunnerRuntimeKeys = "enabled" | "executablePath";
 
 export type { ServerAgentRuntimes };
 /** The settings of a workspace that the server keeps: all except its checkout on the runner. */
-export type ServerRepoConfig = Omit<RepoConfig, "checkout">;
+export type ServerRepoConfig = Omit<RepoConfig, "checkouts">;
 /** The settings that the server keeps. The checkouts and the runtime machine values are not in it. */
 export type ServerConfig = Omit<GlobalConfig, "workspaces" | "agentRuntimes"> & {
   agentRuntimes: ServerAgentRuntimes;
@@ -47,7 +51,7 @@ export type ServerConfigEdit = Omit<ServerConfig, "workspaces" | "agentRuntimes"
       readonly [Key in RunnerRuntimeKeys]?: never;
     };
   };
-  workspaces: Record<string, ServerRepoConfig & { readonly checkout?: never }>;
+  workspaces: Record<string, ServerRepoConfig & { readonly checkouts?: never }>;
 };
 
 /** With workspaceIds, current.workspaces contains only those records. Workspace edits also receive the full identity catalog. */
@@ -75,11 +79,13 @@ export type ServerCatalogRepo = Pick<
   "workspaceId" | "workspaceName" | "abbreviation" | "tileColor" | "closed" | "removal"
 >;
 /** A workspace of the catalog with its checkout on the runner. */
-export type WorkspaceCatalogRepo = ServerCatalogRepo & Pick<RepoConfig, "checkout">;
+export type WorkspaceCatalogRepo = ServerCatalogRepo & Pick<RepoConfig, "checkouts">;
 /** The checkout of a workspace on the runner, with the worktree bases that the runner resolved. */
-export type WorkspaceCatalogCheckout = NonNullable<RepoConfig["checkout"]> & CheckoutWorktreeBases;
+export type WorkspaceCatalogCheckout = RepoCheckoutConfig & CheckoutWorktreeBases;
 /** A workspace of a catalog snapshot, whose checkout has the worktree bases of the runner. */
-export type ReportedCatalogRepo = ServerCatalogRepo & { checkout: WorkspaceCatalogCheckout | null };
+export type ReportedCatalogRepo = ServerCatalogRepo & {
+  checkouts: CheckoutBinding<Omit<WorkspaceCatalogCheckout, "runnerId">>[];
+};
 /** Settings observers need global values and workspace identities, not full workspace settings. */
 export type SettingsConfigView = GlobalSettings & {
   workspaces: Record<string, ServerCatalogRepo>;
@@ -127,10 +133,7 @@ export type RunnerRuntimeValues = {
  */
 export type RunnerSettingsValues = {
   readonly runnerId: string;
-  readonly checkouts: ReadonlyMap<
-    string,
-    { readonly repoPath: string; readonly worktreeBasePath: string | null }
-  >;
+  readonly checkouts: ReadonlyMap<string, RunnerCheckoutValues>;
   readonly runtimes: ReadonlyMap<string, RunnerRuntimeValues>;
 };
 
@@ -141,10 +144,14 @@ type CheckoutWorktreeBases = {
 };
 
 /** A checkout as its runner reports it to the server: its values and its worktree bases. */
-export type ReportedCheckoutValues = {
+export type RunnerCheckoutValues = {
+  readonly trustDeclined?: boolean | undefined;
+  readonly overrides?: MachineValues | undefined;
+  readonly local?: LocalCheckoutValues | undefined;
   readonly repoPath: string;
   readonly worktreeBasePath: string | null;
-} & CheckoutWorktreeBases;
+};
+export type ReportedCheckoutValues = RunnerCheckoutValues & CheckoutWorktreeBases;
 
 /** The settings values of a runner, as it reports them to the server. */
 export type ReportedRunnerSettingsValues = Omit<RunnerSettingsValues, "checkouts"> & {
@@ -157,6 +164,9 @@ export type ReportedRunnerSettingsValues = Omit<RunnerSettingsValues, "checkouts
  */
 /** Omit workspaceIds for all workspace configs; pass [] for global settings only. */
 export type SharedSettingsDatabase = {
+  withPreferenceWrite<A>(
+    change: Effect.Effect<A, SettingsConfigError>,
+  ): Effect.Effect<A, SettingsConfigError>;
   readGlobalConfig(): Effect.Effect<GlobalSettings, SettingsConfigError>;
   readAutopilotSettings(): Effect.Effect<AutopilotSettings, SettingsConfigError>;
   readRepoConfig(workspaceId: string): Effect.Effect<SharedRepoConfig | null, SettingsConfigError>;
@@ -170,6 +180,7 @@ export type SharedSettingsDatabase = {
   updateConfig(
     change: SettingsConfigChange,
     workspaceIds?: readonly string[],
+    bind?: import("@openducktor/contracts").RunnerWorkspaceRef,
   ): Effect.Effect<
     {
       current: ServerConfig;
@@ -201,6 +212,7 @@ export type SettingsConfigPort = {
   applyConfigChange(
     change: SettingsConfigChange,
     workspaceIds?: readonly string[],
+    bind?: import("@openducktor/contracts").RunnerWorkspaceRef,
   ): Effect.Effect<SettingsConfigCommit, SettingsConfigError>;
   bumpCatalogRevision(): Effect.Effect<void, SettingsConfigError>;
   updatePreferences(

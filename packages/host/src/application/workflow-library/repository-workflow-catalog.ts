@@ -1,7 +1,9 @@
+import { CurrentRunner, readRunnerId, type RunnerIdSource } from "../../ports/runner-registry-port";
 import {
   parseRepositoryWorkflowId,
   type CompiledWorkflowDefinition,
   type WorkspaceRef,
+  checkoutForRunner,
 } from "@openducktor/contracts";
 import { BUILTIN_WORKFLOW_ID } from "@openducktor/workflows";
 import { Effect } from "effect";
@@ -24,7 +26,7 @@ import {
 
 export type RepositoryWorkflowCatalogDependencies = {
   readonly settingsConfig: Pick<SettingsConfigPort, "readRepoConfig">;
-  readonly runnerId: string;
+  readonly runnerId: RunnerIdSource;
   readonly checkouts: Pick<WorkspaceCheckoutsPort, "read" | "readTrust">;
   readonly repositoryFiles: RepositoryFilesPort;
 };
@@ -69,11 +71,12 @@ export const withRepositoryWorkflows = (
   const trustedFiles = (scope: WorkspaceRef) =>
     Effect.gen(function* () {
       const config = yield* readSavedRepoConfig({ settingsConfig, runnerId, checkouts }, scope);
-      if (!config.checkout || !(yield* readCheckoutTrust(checkouts, config))) return null;
+      const selected = checkoutForRunner(config);
+      if (!selected || !(yield* readCheckoutTrust(checkouts, config))) return null;
       return yield* readCheckoutWorkflowFiles(
         yield* store.hostWorkflows(),
         repositoryFiles,
-        yield* repositoryFiles.openCheckout(config.checkout.repoPath).pipe(Effect.result),
+        yield* repositoryFiles.openCheckout(selected.repoPath).pipe(Effect.result),
         scope.workspaceId,
       );
     });
@@ -81,20 +84,52 @@ export const withRepositoryWorkflows = (
   return {
     context: (scope) =>
       Effect.gen(function* () {
+        if (Effect.isEffect(runnerId) && !(yield* CurrentRunner))
+          return yield* store.context(scope, []);
         const files = yield* trustedFiles(scope);
-        const admitted = yield* store.admit(scope, files?.bundles ?? []);
-        return yield* store.context(scope, admitted);
+        if (!files)
+          return {
+            ...(yield* store.context(scope, [])),
+            repositoryIssues: [
+              "Review and trust the shared files for this checkout in Settings before using repository workflows.",
+            ],
+          };
+        const repositoryIssues = files.reviews.flatMap((file) =>
+          file.state === "valid" ? [] : [`${file.problem.message} ${file.problem.nextAction}`],
+        );
+        const admitted = files.bundles.length ? yield* store.admit(scope, files.bundles) : [];
+        const context = yield* store.context(scope, admitted);
+        const selected = yield* readRunnerId(runnerId);
+        return {
+          ...context,
+          ...(repositoryIssues.length && { repositoryIssues }),
+          repositorySources: Object.fromEntries(
+            files.bundles.map((bundle) => [
+              bundle.workflowId,
+              { runnerId: selected, revision: repositoryFiles.revisionOf(bundle.text) },
+            ]),
+          ),
+        };
       }),
-    newTaskWorkflow: (scope, workflowId) =>
+    newTaskWorkflow: (scope, workflowId, source) =>
       Effect.gen(function* () {
         const parts = workflowId === undefined ? null : parseRepositoryWorkflowId(workflowId);
-        if (parts === null) return yield* store.newTaskWorkflow(scope, workflowId);
+        if (parts === null) {
+          if (source)
+            return yield* new HostValidationError({
+              field: "repositorySource",
+              message: "Select a repository source only for a repository workflow.",
+            });
+          return yield* store.newTaskWorkflow(scope, workflowId);
+        }
         const unavailable = (reason: string) =>
           new HostValidationError({
             field: "workflowId",
             message: `Repository workflow "${parts.authoredWorkflowId}" is not available for new tasks: ${reason}`,
             details: { workspaceId: scope.workspaceId, workflowId },
           });
+        if (!source || (yield* readRunnerId(runnerId)) !== source.runnerId)
+          return yield* unavailable("Choose the trusted runner that supplies this workflow.");
         if (parts.workspaceId !== scope.workspaceId)
           return yield* unavailable("it belongs to another repository.");
         const files = yield* trustedFiles(scope);
@@ -114,6 +149,10 @@ export const withRepositoryWorkflows = (
               : "its file is no longer in the repository. Choose another workflow.",
           );
         }
+        if (repositoryFiles.revisionOf(bundle.text) !== source.revision)
+          return yield* unavailable(
+            "The workflow or its bundled roles changed. Review the current file before creating a task.",
+          );
         const [workflow] = yield* store.admit(scope, [bundle]);
         return workflow!;
       }),

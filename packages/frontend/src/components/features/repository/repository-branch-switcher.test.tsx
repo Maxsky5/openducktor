@@ -1,6 +1,8 @@
+import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { act, type PropsWithChildren, useEffect, useSyncExternalStore } from "react";
+import { act, type PropsWithChildren, useEffect, useSyncExternalStore, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   useWorkspacePreviewTransitionGuard,
@@ -10,7 +12,10 @@ import { WorkspaceBranchStateContext } from "@/state/app-state-contexts";
 import type { WorkspaceBranchStateContextValue } from "@/types/state-slices";
 import { SessionViewShownContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { RepositoryBranchSwitcher } from "./repository-branch-switcher";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  seedTestRunner,
+  testWorkspaceRecordCheckouts,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const actualBranchSelectorModule = await import("@/components/features/repository/branch-selector");
 let branchSelectorSpy: { mockRestore(): void };
@@ -35,14 +40,7 @@ const resetBranchState = (): void => {
       abbreviation: null,
       tileColor: null,
       isActive: true,
-      checkout: {
-        runnerId: TEST_RUNNER_ID,
-        repoPath: "/repo",
-        hasConfig: true,
-        configuredWorktreeBasePath: null,
-        defaultWorktreeBasePath: "/tmp/default-worktrees",
-        effectiveWorktreeBasePath: "/tmp/default-worktrees",
-      },
+      checkouts: testWorkspaceRecordCheckouts("/repo"),
     },
     branches: [
       {
@@ -84,6 +82,11 @@ const flush = async (): Promise<void> => {
 };
 
 const BranchStateProvider = ({ children }: PropsWithChildren) => {
+  const [connection] = useState(() => {
+    const next = createTestClientConnection();
+    seedTestRunner(next.queryClient);
+    return next;
+  });
   const currentBranchState = useSyncExternalStore(
     (listener) => {
       branchStateListeners.add(listener);
@@ -94,11 +97,13 @@ const BranchStateProvider = ({ children }: PropsWithChildren) => {
   );
 
   return (
-    <WorkspacePreviewTransitionGuardProvider>
-      <WorkspaceBranchStateContext.Provider value={currentBranchState}>
-        {children}
-      </WorkspaceBranchStateContext.Provider>
-    </WorkspacePreviewTransitionGuardProvider>
+    <ClientConnectionProvider connection={connection}>
+      <WorkspacePreviewTransitionGuardProvider>
+        <WorkspaceBranchStateContext.Provider value={currentBranchState}>
+          {children}
+        </WorkspaceBranchStateContext.Provider>
+      </WorkspacePreviewTransitionGuardProvider>
+    </ClientConnectionProvider>
   );
 };
 
@@ -514,14 +519,7 @@ describe("RepositoryBranchSwitcher", () => {
             abbreviation: null,
             tileColor: null,
             isActive: true,
-            checkout: {
-              runnerId: TEST_RUNNER_ID,
-              repoPath: "/repo-b",
-              hasConfig: true,
-              configuredWorktreeBasePath: null,
-              defaultWorktreeBasePath: "/tmp/default-worktrees",
-              effectiveWorktreeBasePath: "/tmp/default-worktrees",
-            },
+            checkouts: testWorkspaceRecordCheckouts("/repo-b"),
           },
           branches: [
             { name: "release", isCurrent: true, isRemote: false },

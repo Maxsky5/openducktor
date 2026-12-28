@@ -67,10 +67,7 @@ const createAdapter = async () => {
           resolveConfiguredPath: (path) => path,
         }),
         workspaceSettingsService: {
-          getLocalRepoConfig: () =>
-            Effect.succeed(
-              repoConfigFixture({ checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" } }),
-            ),
+          getLocalRepoConfig: () => Effect.succeed(repoConfigFixture()),
         },
       },
     })({

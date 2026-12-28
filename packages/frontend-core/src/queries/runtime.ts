@@ -3,10 +3,9 @@ import type {
   RuntimeExecutableCheck,
   RuntimeKind,
 } from "@openducktor/contracts";
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { type QueryClient, queryOptions, skipToken } from "@tanstack/react-query";
 import { validateRuntimeDefinitionsForOpenDucktor } from "../lib/agent-runtime";
 import { connectionHost } from "../connection/client-connection";
-import { loadEmbeddedRunnerId } from "./runners";
 
 const RUNTIME_DEFINITIONS_STALE_TIME_MS = 30 * 60_000;
 
@@ -24,12 +23,13 @@ const requireCompatibleRuntimeDefinitions = (
 export const runtimeQueryKeys = {
   all: ["runtime"] as const,
   definitions: () => [...runtimeQueryKeys.all, "definitions"] as const,
-  discovery: () => [...runtimeQueryKeys.all, "executables", "discovery"] as const,
+  discovery: (runnerId: string) =>
+    [...runtimeQueryKeys.all, "executables", "discovery", runnerId] as const,
   executableValidations: () => [...runtimeQueryKeys.all, "executables", "validate"] as const,
-  executableKind: (kind: RuntimeKind) =>
-    [...runtimeQueryKeys.executableValidations(), kind] as const,
-  executable: (kind: RuntimeKind, path: string) =>
-    [...runtimeQueryKeys.executableKind(kind), path] as const,
+  executableKind: (runnerId: string | null, kind: RuntimeKind) =>
+    [...runtimeQueryKeys.executableValidations(), runnerId, kind] as const,
+  executable: (runnerId: string | null, kind: RuntimeKind, path: string) =>
+    [...runtimeQueryKeys.executableKind(runnerId, kind), path] as const,
 };
 
 export const runtimeDefinitionsQueryOptions = () =>
@@ -40,40 +40,47 @@ export const runtimeDefinitionsQueryOptions = () =>
     staleTime: RUNTIME_DEFINITIONS_STALE_TIME_MS,
   });
 
-export const runtimeDiscoveryQueryOptions = () =>
+export const runtimeDiscoveryQueryOptions = (runnerId: string) =>
   queryOptions({
-    queryKey: runtimeQueryKeys.discovery(),
+    queryKey: runtimeQueryKeys.discovery(runnerId),
     queryFn: async ({ client }): Promise<RuntimeExecutableCheck> =>
       connectionHost(client).runtimeExecutablesCheck({
-        runnerId: await loadEmbeddedRunnerId(client),
+        runnerId,
         mode: "discover",
       }),
     staleTime: 0,
   });
 
-export const runtimeExecutableQueryOptions = (kind: RuntimeKind, path: string) =>
+export const runtimeExecutableQueryOptions = (
+  runnerId: string | null,
+  kind: RuntimeKind,
+  path: string,
+) =>
   queryOptions({
-    queryKey: runtimeQueryKeys.executable(kind, path),
-    queryFn: async ({ client }): Promise<RuntimeExecutableCheck["runtimes"][number]> => {
-      const checked = await connectionHost(client).runtimeExecutablesCheck({
-        runnerId: await loadEmbeddedRunnerId(client),
-        mode: "validate",
-        paths: { [kind]: path },
-      });
-      const result = checked.runtimes.find((row) => row.kind === kind);
-      if (!result) throw new Error(`Runtime executable check did not return ${kind}.`);
-      return result;
-    },
+    queryKey: runtimeQueryKeys.executable(runnerId, kind, path),
+    queryFn: runnerId
+      ? async ({ client }): Promise<RuntimeExecutableCheck["runtimes"][number]> => {
+          const checked = await connectionHost(client).runtimeExecutablesCheck({
+            runnerId,
+            mode: "validate",
+            paths: { [kind]: path },
+          });
+          const result = checked.runtimes.find((row) => row.kind === kind);
+          if (!result) throw new Error(`Runtime executable check did not return ${kind}.`);
+          return result;
+        }
+      : skipToken,
     staleTime: 30_000,
   });
 
 export const writeRuntimeExecutableValidationCache = (
   queryClient: QueryClient,
+  runnerId: string,
   check: RuntimeExecutableCheck,
 ): void => {
   for (const result of check.runtimes) {
     queryClient.setQueryData(
-      runtimeExecutableQueryOptions(result.kind, result.path).queryKey,
+      runtimeExecutableQueryOptions(runnerId, result.kind, result.path).queryKey,
       result,
     );
   }

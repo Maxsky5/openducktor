@@ -23,12 +23,12 @@ import {
   type SessionNavigationWorkspaceSources,
 } from "./session-navigation-read-model";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckouts } from "../../test-support/runner-fixture";
 
 const workspace = (workspaceId = "alpha"): SessionNavigationWorkspace => ({
   workspaceId,
   workspaceName: `Workspace ${workspaceId}`,
-  checkout: testWorkspaceRecordCheckout(`/repos/${workspaceId}`),
+  checkouts: testWorkspaceRecordCheckouts(`/repos/${workspaceId}`),
   abbreviation: null,
   tileColor: null,
   iconDataUrl: null,
@@ -1205,6 +1205,7 @@ test("shows a nested subagent request once on its snoozed root and opens the own
   } as const;
   input.runs = [
     {
+      runnerId: TEST_RUNNER_ID,
       parent: child,
       run: { ...run, waitingFor: [...run.waitingFor], pendingInput: [...run.pendingInput] },
     },
@@ -1230,20 +1231,32 @@ test("shows a nested subagent request once on its snoozed root and opens the own
   const parentEntry = () =>
     buildSessionNavigationModel([input], "none").groups.flatMap((group) => group.entries)[0]!;
   input.live = liveReady([[key("native-nested"), facts({ activityState: "error" })]]);
-  input.runs = [{ parent: child, run: { ...failed, delivery: "pending" } }];
+  input.runs = [
+    { runnerId: TEST_RUNNER_ID, parent: child, run: { ...failed, delivery: "pending" } },
+  ];
   expect(parentEntry()).toMatchObject({ attention: [], fault: "B · Missing model" });
   for (const delivery of ["delivered", "suppressed"] as const) {
-    input.runs = [{ parent: child, run: { ...failed, delivery } }];
+    input.runs = [{ runnerId: TEST_RUNNER_ID, parent: child, run: { ...failed, delivery } }];
     expect(parentEntry()).toMatchObject({
       attention: [],
       fault: null,
       status: { kind: "settled", failed: false },
     });
   }
-  input.runs = [{ parent: child, run: { ...failed, subagentId: "unlinked", delivery: "failed" } }];
+  input.runs = [
+    {
+      runnerId: TEST_RUNNER_ID,
+      parent: child,
+      run: { ...failed, subagentId: "unlinked", delivery: "failed" },
+    },
+  ];
   expect(parentEntry().fault).toBe("B · Delivery failed");
   input.runs = [
-    { parent: child, run: { ...failed, subagentId: "unlinked", delivery: "delivered" } },
+    {
+      runnerId: TEST_RUNNER_ID,
+      parent: child,
+      run: { ...failed, subagentId: "unlinked", delivery: "delivered" },
+    },
   ];
   expect(parentEntry().fault).toBeNull();
 });
@@ -1279,6 +1292,7 @@ test.each(["unknown", "failed", "sending"] as const)(
     };
     input.runs = [
       {
+        runnerId: TEST_RUNNER_ID,
         parent,
         run: {
           ...first,
@@ -1288,7 +1302,7 @@ test.each(["unknown", "failed", "sending"] as const)(
           }),
         },
       },
-      { parent, run: second },
+      { runnerId: TEST_RUNNER_ID, parent, run: second },
     ];
     const read = () =>
       buildSessionNavigationModel([input], "none").groups.flatMap((group) => group.entries)[0]!;
@@ -1296,8 +1310,8 @@ test.each(["unknown", "failed", "sending"] as const)(
     else if (delivery === "failed") expect(read().fault).toBe("Review · Delivery failed");
     else expect(read().status.kind).toBe("running");
     input.runs = [
-      { parent, run: { ...first, delivery: "delivered" } },
-      { parent, run: second },
+      { runnerId: TEST_RUNNER_ID, parent, run: { ...first, delivery: "delivered" } },
+      { runnerId: TEST_RUNNER_ID, parent, run: second },
     ];
     expect(read().status.kind).toBe("settled");
     expect(read().fault).toBeNull();

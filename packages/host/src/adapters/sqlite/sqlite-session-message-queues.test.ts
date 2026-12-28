@@ -1,3 +1,5 @@
+import { createSqliteAgentSessionTurnStore } from "./sqlite-agent-session-turn-store";
+import { createOperationGuard } from "../../infrastructure/local-ipc/operation-guard";
 import { createSqliteWorkspaceSessionStore } from "./sqlite-workspace-session-store";
 import { expect, test } from "bun:test";
 import type { AgentMessageSubmitInput, AgentSessionControlSendInput } from "@openducktor/contracts";
@@ -113,6 +115,7 @@ test.each([false, true])(
       const sent: AgentSessionControlSendInput[] = [];
       let native: "busy" | "running" | "accepted" = "busy";
       let beforeMaterialize = Effect.void;
+      let beforeCommit: Effect.Effect<void, HostError> = Effect.void;
       const dispatch = Effect.runSync(Deferred.make<void>());
       const open = async () => {
         const manager = createSqliteHostDatabaseManager({
@@ -130,9 +133,13 @@ test.each([false, true])(
         const store = createSqliteSessionMessageQueueStore(manager);
         const service = createAgentMessageDeliveryService({
           persistence: {
+            checkRelease: () => Effect.succeed({ kind: "explicit" }),
+            tryGuard: createOperationGuard(fixture.configDir),
+            onRunner: (_id, work) => work,
             store,
             attachments: {
               ...files,
+              keep: (entry, parts) => files.keep(entry, parts).pipe(Effect.tap(() => beforeCommit)),
               materialize: (parts) =>
                 beforeMaterialize.pipe(Effect.andThen(files.materialize(parts))),
             },
@@ -226,9 +233,15 @@ test.each([false, true])(
         expect(afterRollback.entries()).toEqual([]);
         await afterRollback.stop();
       }
+      // A sibling can inspect the directory between the copy and the transaction.
+      const sibling = await open();
+      beforeCommit = sibling.service.verifyRunner(ref.runnerId);
       expect(
         (await run(first.service.submit(input, undefined, commitFeedback(first.tasks)))).kind,
       ).toBe("queued");
+      beforeCommit = Effect.void;
+      await run(sibling.service.verifyRunner(ref.runnerId));
+      await sibling.stop();
       expect((await run(first.tasks.getTask(owner))).status).toBe(
         feedback ? "in_progress" : "human_review",
       );
@@ -455,9 +468,81 @@ test("pruning a task session removes its pending queue and reports its entries",
     expect(cleared).toEqual([
       {
         keys: [expect.objectContaining({ externalSessionId: removed.externalSessionId })],
-        entries: [{ workspaceId: scope.workspaceId, submissionId: removed.externalSessionId }],
+        entries: [
+          {
+            runnerId: removed.runnerId,
+            workspaceId: scope.workspaceId,
+            submissionId: removed.externalSessionId,
+          },
+        ],
       },
     ]);
+  } finally {
+    await fixture.cleanup();
+  }
+});
+
+test("claims one head only after its last accepted turn completed", async () => {
+  const fixture = await createSqliteTaskStoreHarness();
+  try {
+    const { scope } = fixture;
+    await run(fixture.store.diagnoseRepoStore(scope));
+    const taskId = "queue-claim";
+    const record = createAgentSessionRecord({ ...sampleRef });
+    insertRawTask({
+      databasePath: fixture.databasePath,
+      workspaceId: scope.workspaceId,
+      taskId,
+      agentSessionsJson: JSON.stringify([record]),
+    });
+    const target = {
+      ...sampleRef,
+      ...scope,
+      sessionScope: { kind: "workflow" as const, ...scope, taskId, role: record.role },
+    };
+    const store = createSqliteSessionMessageQueueStore({
+      withHostDatabase: fixture.withHostDatabase,
+      withDatabase: fixture.contextProvider,
+    });
+    const turns = createSqliteAgentSessionTurnStore(fixture);
+    const entry = {
+      submissionId: "pending",
+      queuedAt: time,
+      state: "queued" as const,
+      parts: [{ kind: "text" as const, text: "pending" }],
+      error: null,
+      unknownMessageId: null,
+    };
+    const before = { entries: [entry], pause: null };
+    const after = { entries: [{ ...entry, state: "sending" as const }], pause: null };
+    await run(store.write({ target, before: { entries: [], pause: null }, after: before }));
+    const claim = (userMessageId: string) =>
+      run(store.claim({ target, before, after }, { kind: "completed", userMessageId }));
+    const accept = (userMessageId: string) =>
+      run(
+        turns.recordTurnStart({
+          ...target,
+          userMessageId,
+          userMessageHash: "hash",
+          startedAt: time,
+        }),
+      );
+    const finish = (userMessageId: string) =>
+      run(
+        turns.recordTurnEnd(
+          { ...target, userMessageId },
+          { completedAt: time, outcome: "completed" },
+        ),
+      );
+    await finish("never started");
+    expect(await claim("never started")).toBeFalse();
+    await accept("previous");
+    await finish("previous");
+    await accept("last");
+    expect(await claim("previous")).toBeFalse();
+    expect(await claim("last")).toBeFalse();
+    await finish("last");
+    expect((await Promise.all([claim("last"), claim("last")])).sort()).toEqual([false, true]);
   } finally {
     await fixture.cleanup();
   }

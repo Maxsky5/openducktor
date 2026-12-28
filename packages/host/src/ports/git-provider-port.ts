@@ -14,7 +14,7 @@ import type { Effect } from "effect";
 import type { HostError } from "../effect/host-errors";
 import type { GitProviderCapabilityError, GitProviderRepositoryError } from "./git-provider-errors";
 import type { PullRequestReviewProviderPort } from "./pull-request-review-provider-port";
-import type { GitProviderWorkspace } from "./git-provider-workspace";
+import type { GitProviderReadScope, GitProviderWorkspace } from "./git-provider-workspace";
 
 export type GitProviderRepositoryMapping<
   Repository extends GitProviderRepository = GitProviderRepository,
@@ -30,7 +30,7 @@ export type GitProviderRepositoryPort<
     repoPath: string,
   ): Effect.Effect<Repository, HostError | GitProviderRepositoryError>;
   getRepository(
-    repoConfig: GitProviderWorkspace,
+    repoConfig: GitProviderReadScope,
   ): Effect.Effect<Repository, HostError | GitProviderRepositoryError>;
   getMapping(
     repoConfig: GitProviderWorkspace,
@@ -41,7 +41,7 @@ export type GitProviderRepositoryPort<
 };
 
 export type GitProviderHealthPort = {
-  getStatus(repoConfig: GitProviderWorkspace): Effect.Effect<GitProviderHealth, HostError>;
+  getStatus(repoConfig: GitProviderReadScope): Effect.Effect<GitProviderHealth, HostError>;
 };
 
 export type PullRequestProviderInput = {
@@ -77,7 +77,8 @@ export type RefreshPullRequestInput = PullRequestProviderInput & {
   linkedPullRequest: PullRequest;
 };
 
-type SearchPullRequestsInput = PullRequestProviderInput & {
+type SearchPullRequestsInput = {
+  repoConfig: GitProviderReadScope;
   query: PullRequestSearchQuery;
 };
 
@@ -120,14 +121,14 @@ export type PullRequestProviderPort = {
 export type IssueReaderPort = {
   providerId: GitProviderId;
   scope(
-    repoConfig: GitProviderWorkspace,
+    repoConfig: GitProviderReadScope,
   ): Effect.Effect<string, HostError | GitProviderRepositoryError>;
   resolveLegacyScope?(
-    repoConfig: GitProviderWorkspace,
+    repoConfig: GitProviderReadScope,
     legacyScope: string,
   ): Effect.Effect<string | undefined, HostError | GitProviderRepositoryError>;
   list(input: {
-    repoConfig: GitProviderWorkspace;
+    repoConfig: GitProviderReadScope;
     scope?: string;
     search: string;
     page: number;
@@ -142,19 +143,19 @@ export type IssueReaderPort = {
     HostError | GitProviderRepositoryError
   >;
   get(input: {
-    repoConfig: GitProviderWorkspace;
+    repoConfig: GitProviderReadScope;
     scope?: string;
     sourceId: string;
   }): Effect.Effect<SourceIssue, HostError | GitProviderRepositoryError>;
   prepareGet(
-    repoConfig: GitProviderWorkspace,
+    repoConfig: GitProviderReadScope,
     scope?: string,
   ): Effect.Effect<
     (sourceId: string) => Effect.Effect<SourceIssue, HostError | GitProviderRepositoryError>,
     HostError | GitProviderRepositoryError
   >;
   readImage?(input: {
-    repoConfig: GitProviderWorkspace;
+    repoConfig: GitProviderReadScope;
     sourceId: string;
     url: string;
     savedDescription?: string | undefined;

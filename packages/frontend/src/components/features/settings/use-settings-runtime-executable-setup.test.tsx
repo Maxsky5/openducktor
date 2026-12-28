@@ -1,3 +1,7 @@
+import {
+  seedTestRunner,
+  TEST_RUNNER_ID,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import {
   type AgentRuntimes,
@@ -25,9 +29,10 @@ const runtimes: AgentRuntimes = {
 const createHarness = (runtimeExecutablesCheck: HostClient["runtimeExecutablesCheck"]) => {
   const connection = createTestClientConnection({ client: { runtimeExecutablesCheck } });
   const { queryClient } = connection;
+  seedTestRunner(queryClient);
   for (const kind of knownRuntimeKindValues) {
     const path = runtimes[kind].executablePath;
-    queryClient.setQueryData(runtimeExecutableQueryOptions(kind, path).queryKey, {
+    queryClient.setQueryData(runtimeExecutableQueryOptions(TEST_RUNNER_ID, kind, path).queryKey, {
       kind,
       path,
       ok: true,
@@ -146,7 +151,8 @@ describe("useSettingsRuntimeExecutableSetup", () => {
       }),
     );
     harness.queryClient.setQueryData(
-      runtimeExecutableQueryOptions("opencode", runtimes.opencode.executablePath).queryKey,
+      runtimeExecutableQueryOptions(TEST_RUNNER_ID, "opencode", runtimes.opencode.executablePath)
+        .queryKey,
       {
         kind: "opencode",
         path: runtimes.opencode.executablePath,

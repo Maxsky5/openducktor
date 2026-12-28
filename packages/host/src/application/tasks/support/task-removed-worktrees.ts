@@ -1,8 +1,11 @@
+import type { CreateTaskServiceInput } from "../task-service";
+import { taskCleanupRunner } from "../worktrees/task-placement";
 import { TASK_CLOSED_STATE } from "@openducktor/contracts";
 import type {
   AgentSessionRecord,
   RepoConfig,
   TaskWorktreeOwnersOperation,
+  WorkspaceRef,
 } from "@openducktor/contracts";
 import type { RemovedWorktree } from "@openducktor/contracts/runner-link";
 import type { TaskWorkflow } from "@openducktor/workflows";
@@ -12,6 +15,12 @@ import type { GitPort } from "../../../ports/git-port";
 import type { TaskCleanupPort } from "../../../ports/task-cleanup-port";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
 import type { TaskWorktreeService } from "../worktrees/task-worktree-service";
+import { canonicalCheckoutPath } from "./canonical-checkout-path";
+import { implementationResetSessions, previewResetRoles } from "./implementation-reset-targets";
+import {
+  requireDependencies,
+  requireTaskStopImpactDependencies,
+} from "./required-task-dependencies";
 import { cleanupSessionDirectories, taskCleanupRoles } from "./task-cleanup-roles";
 
 export type RemovedWorktreeOperation = Exclude<TaskWorktreeOwnersOperation, "reset_implementation">;
@@ -22,6 +31,57 @@ export type RemovedWorktreeTarget = {
   sessions: AgentSessionRecord[];
   workflow: TaskWorkflow;
 };
+
+/** Read the paths on the group's runner. A preview needs no shared settings file. */
+export const readCleanupCheckout = (
+  workspace: WorkspaceRef,
+  ...ports: Parameters<typeof requireTaskStopImpactDependencies>
+) =>
+  Effect.gen(function* () {
+    const dependencies = yield* requireDependencies(() =>
+      requireTaskStopImpactDependencies(...ports),
+    );
+    const repoConfig = yield* dependencies.workspaceSettingsService.getLocalRepoConfig(workspace);
+    const repoPath = yield* canonicalCheckoutPath(dependencies.gitPort, repoConfig);
+    return { repoConfig, repoPath };
+  });
+
+export const previewResetSessions = (
+  workspaceId: string,
+  eventId: string,
+  { taskId, workflow, sessions }: RemovedWorktreeTarget,
+) =>
+  Effect.gen(function* () {
+    const roles = yield* previewResetRoles(workflow, taskId, eventId);
+    return implementationResetSessions(workspaceId, taskId, roles, sessions);
+  });
+
+/** Batch the confirmation reads by saved owner. A path on one machine says nothing about another. */
+export const taskCleanupGroups = (
+  {
+    taskStore,
+    taskWorkflows,
+    onCheckout,
+  }: Pick<CreateTaskServiceInput, "taskStore" | "taskWorkflows" | "onCheckout">,
+  { workspaceId, taskIds }: { workspaceId: string; taskIds: readonly string[] },
+) =>
+  Effect.gen(function* () {
+    const groups = new Map<string, RemovedWorktreeTarget[]>();
+    for (const taskId of new Set(taskIds)) {
+      const key = { workspaceId, taskId };
+      const task = yield* taskStore.getTask(key);
+      const runnerId = taskCleanupRunner(task);
+      if (!runnerId) continue;
+      const { agentSessions: sessions } = yield* taskStore.getTaskMetadata(key);
+      const group = groups.get(runnerId) ?? [];
+      group.push({ task, taskId, sessions, workflow: taskWorkflows.forTask(task) });
+      groups.set(runnerId, group);
+    }
+    return Array.from(groups, ([runnerId, targets]) => ({
+      run: onCheckout({ workspaceId, runnerId }),
+      targets,
+    }));
+  });
 
 type RemovedWorktreeDependencies = {
   taskCleanup: Pick<TaskCleanupPort, "previewRemovedWorktrees">;

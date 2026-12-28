@@ -9,7 +9,7 @@ import type {
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import type { HostError } from "../effect/host-errors";
-import type { GitProviderWorkspace } from "./git-provider-workspace";
+import type { GitProviderReadScope } from "./git-provider-workspace";
 
 /** The linked account and its request header for one repository. */
 export type GitlabAuthorization = {
@@ -30,7 +30,7 @@ export type GitlabConnectionPort = {
   /** Reads the account and the project. Expected GitLab failures become `needs_attention`. */
   status(input: GitlabConnectionStatusInput): Effect.Effect<GitlabConnectionStatus, HostError>;
   /** The request header of the account that the repository links. */
-  authorization(repoConfig: GitProviderWorkspace): Effect.Effect<GitlabAuthorization, HostError>;
+  authorization(repoConfig: GitProviderReadScope): Effect.Effect<GitlabAuthorization, HostError>;
   /** Deletes each candidate account that no workspace links. Logs failures. */
   release(accountIds: readonly string[]): Effect.Effect<void>;
   /** Deletes every account that no workspace links. Logs failures. */

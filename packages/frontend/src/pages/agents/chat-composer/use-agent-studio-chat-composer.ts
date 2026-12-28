@@ -202,6 +202,21 @@ const resolveComposerCatalogView = (
   };
 };
 
+function useComposerMachine(
+  checkout: UseAgentStudioChatComposerArgs["workspaceCheckout"],
+  session: UseAgentStudioChatComposerArgs["selectedSession"],
+) {
+  const workspaceId = checkout?.workspaceId ?? null;
+  const runnerId = session.identity?.runnerId ?? checkout?.runnerId;
+  return {
+    workspaceId,
+    runnerId,
+    contextKey: workspaceId ? JSON.stringify([runnerId, workspaceId]) : null,
+    runtimes: useRuntimeAvailabilityContext(runnerId),
+    profiles: useHostRuntimeProfiles(runnerId),
+  };
+}
+
 export function useAgentStudioChatComposer({
   sideChats,
   workspaceCheckout,
@@ -215,14 +230,16 @@ export function useAgentStudioChatComposer({
   loadFileSearch,
 }: UseAgentStudioChatComposerArgs): AgentStudioChatComposerState {
   const { feedback } = useClientConnection();
-  const workspaceId = workspaceCheckout?.workspaceId ?? null;
+  const { runnerId, workspaceId, contextKey, profiles, runtimes } = useComposerMachine(
+    workspaceCheckout,
+    selectedSession,
+  );
   const {
     availableRuntimeDefinitions,
     allRuntimeDefinitions,
     loadRepoRuntimeCatalog,
     loadRepoRuntimeFileSearch,
-  } = useRuntimeAvailabilityContext();
-  const profiles = useHostRuntimeProfiles();
+  } = runtimes;
   const queryClient = useQueryClient();
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const loadRuntimeCatalog = pickLoader(loadCatalog, loadRepoRuntimeCatalog);
@@ -247,7 +264,7 @@ export function useAgentStudioChatComposer({
   );
   const { draftSelection, explicitDraftSelection, applyDraftSelection } =
     useDraftModelSelectionState({
-      contextKey: workspaceId,
+      contextKey,
       defaultSelection,
       isDefaultSelectionReady: repoSettings !== null,
       selectionKey: JSON.stringify(role),
@@ -278,12 +295,14 @@ export function useAgentStudioChatComposer({
   const goalsAvailable = useSessionGoalsAvailable(
     selectedSessionIdentity
       ? {
+          runnerId: selectedSessionIdentity.runnerId,
           runtimeKind: selectedSessionIdentity.runtimeKind,
           runtimeProfileId: selectedSessionProfileId,
         }
       : null,
   );
   const draftRuntimeReadiness = useRuntimeReadiness({
+    runnerId,
     hasWorkspace: workspaceCheckout !== null,
     runtimeTarget: role
       ? runtimeReadinessTargetForRuntime(selectedTargetRuntimeKind, selectedTargetProfileId)
@@ -478,7 +497,7 @@ export function useAgentStudioChatComposer({
     composerCatalog,
     defaultSelection,
     selectedModelSelection,
-    workspaceId,
+    workspaceId: contextKey,
     role,
   });
   useEffect(() => {
@@ -577,7 +596,7 @@ export function useAgentStudioChatComposer({
   const speed = useAgentStudioSpeed({
     identity: selectedSessionIdentity,
     isLoaded: loadedSession !== null,
-    draftKey: `${workspaceId}|${role}`,
+    draftKey: `${contextKey}|${role}`,
     isRuntimeReady,
     runtimeKind: selectedTargetRuntimeKind,
     catalog: selectionCatalog,

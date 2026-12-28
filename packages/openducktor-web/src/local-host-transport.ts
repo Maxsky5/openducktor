@@ -185,9 +185,12 @@ export const localHostConnection = createLocalHostConnection({
     openWebSocket((offered) => new WebSocket(url, offered), protocols, signal, onFrame, onClose),
 });
 
-export const buildLocalAttachmentPreviewUrl = (browserBackendUrl: string, path: string): string => {
+export const buildLocalAttachmentPreviewUrl = (
+  browserBackendUrl: string,
+  { runnerId, path }: { runnerId: string; path: string },
+): string => {
   const baseUrl = browserBackendUrl.replace(/\/$/, "");
-  const query = new URLSearchParams({ path });
+  const query = new URLSearchParams({ runnerId, path });
   return `${baseUrl}/local-attachment-preview?${query.toString()}`;
 };
 

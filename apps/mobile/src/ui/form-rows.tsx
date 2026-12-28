@@ -148,7 +148,7 @@ export function SelectTrigger({
       <View style={styles.triggerText}>
         <Text
           variant={mono ? "mono" : "body"}
-          tone={value === null ? "quaternary" : "label"}
+          tone={value === null ? (disabled ? "quaternary" : "secondary") : "label"}
           numberOfLines={1}
           ellipsizeMode={mono ? "middle" : "tail"}
           style={mono ? styles.monoValue : null}

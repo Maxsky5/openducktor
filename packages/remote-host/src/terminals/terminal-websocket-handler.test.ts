@@ -8,6 +8,7 @@ import {
 } from "@openducktor/contracts";
 import {
   createTerminalService,
+  createTerminalClientSession,
   type FilesystemPort,
   type GitPort,
   type TerminalPtyPort,
@@ -16,19 +17,17 @@ import {
 import { createInMemoryProcessStartAdmission } from "../../../host/src/test-support/in-memory-process-start-admission";
 import { TEST_RUNNER_ID } from "../../../host/src/test-support/runner-id";
 import { Effect } from "effect";
-import {
-  createSocketData,
-  terminalWebSocketHandler,
-  type TerminalWebSocketService,
-} from "./terminal-websocket-handler";
+import { createSocketData, terminalWebSocketHandler } from "./terminal-websocket-handler";
 
+type TerminalWebSocketService = Parameters<
+  typeof createTerminalClientSession
+>[0]["terminalService"];
 const unexpectedTerminalOperation = (operation: string): Effect.Effect<never> =>
   Effect.die(new Error(`Unexpected terminal service operation: ${operation}`));
 
 const createTerminalServiceFixture = (
   overrides: Partial<TerminalWebSocketService> = {},
 ): TerminalWebSocketService => ({
-  runnerId: TEST_RUNNER_ID,
   acknowledge: () => unexpectedTerminalOperation("acknowledge"),
   attach: () => unexpectedTerminalOperation("attach"),
   detach: () => unexpectedTerminalOperation("detach"),
@@ -50,7 +49,8 @@ const makeSocket = (
   const socket = {
     data: createSocketData({
       connectionId: "connection-1",
-      terminalService,
+      openTerminalSession: (send) =>
+        createTerminalClientSession({ clientId: "browser:connection-1", terminalService, send }),
       logger: {
         error: () => Effect.void,
         info: () => Effect.void,
@@ -352,30 +352,21 @@ describe("terminalWebSocketHandler", () => {
     expect(operations).toEqual(["attach:terminal-1", "write:terminal-1", "attach:terminal-2"]);
   });
 
-  test("reports a failed socket send to the terminal attachment", async () => {
-    let failed = false;
+  test("a failed socket send detaches the terminal and ignores later runner messages", async () => {
+    const detached = Promise.withResolvers<string>();
     const service = createTerminalServiceFixture({
-      attach: (input) =>
+      attach: ({ sink, terminalId }) =>
         Effect.sync(() => {
-          try {
-            input.sink(
-              {
-                version: TERMINAL_PROTOCOL_VERSION,
-                runnerId: TEST_RUNNER_ID,
-                type: "snapshot",
-                terminalId: input.terminalId,
-                earliestRetainedSequence: 0,
-                snapshotSequenceEnd: 0,
-                lifecycle: "running",
-                title: "/repo",
-                complete: true,
-              },
-              new Uint8Array(),
-            );
-          } catch {
-            failed = true;
-          }
+          const removal = {
+            type: "activity_removed",
+            version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: TEST_RUNNER_ID,
+            terminalId,
+          } as const;
+          sink(removal, new Uint8Array());
+          sink(removal, new Uint8Array());
         }),
+      detach: (id) => Effect.sync(() => detached.resolve(id)),
     });
     const harness = makeSocket(service, () => 0);
     terminalWebSocketHandler.message(
@@ -393,8 +384,8 @@ describe("terminalWebSocketHandler", () => {
         }),
       ),
     );
-    await Bun.sleep(0);
-    expect(failed).toBe(true);
+    expect(await detached.promise).toBe("terminal-1");
+    expect(harness.sent).toHaveLength(1);
     expect(harness.closed).toEqual([[1011, "Terminal connection could not send data."]]);
   });
 
@@ -657,6 +648,7 @@ describe("terminalWebSocketHandler", () => {
     } satisfies TerminalPtyPort;
     const service = await Effect.runPromise(
       createTerminalService({
+        readRepoSettings: () => unusedDependency("readRepoSettings"),
         runnerId: TEST_RUNNER_ID,
         processStartAdmission: createInMemoryProcessStartAdmission(),
         filesystem: unusedFilesystem,

@@ -150,19 +150,36 @@ export const watchTerminalList = (
   onRemoved: (terminalId: string) => void,
 ): (() => void) => {
   let snapshot: TerminalListResponse | null = null;
+  let observedInstance: string | null = null;
   return controller.subscribeList(runnerId, filter, (message, payload) => {
     if (message.type === "list_snapshot_start") {
+      observedInstance = message.hostInstanceId;
       snapshot = {
         hostInstanceId: message.hostInstanceId,
         revision: message.revision,
         terminals: [],
       };
-    } else if (message.type === "list_snapshot_end") {
+      return;
+    }
+    if (message.type === "list_snapshot_end") {
       if (snapshot === null) throw new Error("Terminal list snapshot ended before it started.");
       const complete = snapshot;
       snapshot = null;
-      updateTerminalList(queryClient, runnerId, filter, () => complete);
-    } else if (message.type === "list_updated") {
+      cacheTerminalList(queryClient, runnerId, filter, complete);
+      return;
+    }
+    if (!snapshot) {
+      const current = queryClient.getQueryData<TerminalListResponse>(
+        terminalQueryKeys.list(runnerId, filter),
+      );
+      if (
+        current &&
+        ((observedInstance && current.hostInstanceId !== observedInstance) ||
+          message.revision <= current.revision)
+      )
+        return;
+    }
+    if (message.type === "list_updated") {
       const summary = decodeTerminalListSummary(payload);
       if (snapshot !== null) snapshot = upsertSummary(snapshot, summary);
       else cacheTerminalSummary(queryClient, runnerId, filter, summary, message.revision);

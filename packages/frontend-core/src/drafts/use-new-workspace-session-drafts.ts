@@ -1,6 +1,7 @@
 import type { WorkspaceSessionRefInput } from "@openducktor/contracts";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useRunners } from "../queries/runners";
 import { useClientConnection } from "../connection/client-connection-react";
 import type {
   WorkspaceSessionDraft,
@@ -66,13 +67,17 @@ export const usePruneRemovedWorkspaceDrafts = ({
   openWorkspaceIds: readonly string[];
   closedWorkspaceIds: readonly string[];
 }): void => {
-  const { drafts } = useClientConnection();
+  const { drafts, runnerSelection } = useClientConnection();
+  const serverId = useRunners().data?.serverId;
   useEffect(() => {
     if (!workspaceRecordsAreCurrent) return;
     const known = new Set<string>([...openWorkspaceIds, ...closedWorkspaceIds]);
     drafts.newWorkspaceSessions.pruneRemovedWorkspaces(known);
+    if (serverId) runnerSelection.prune(serverId, known);
   }, [
     closedWorkspaceIds,
+    runnerSelection,
+    serverId,
     drafts.newWorkspaceSessions,
     openWorkspaceIds,
     workspaceRecordsAreCurrent,

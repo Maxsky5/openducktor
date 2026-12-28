@@ -84,7 +84,6 @@ import { createElectronHostDispatch, runElectronHostChannelInvoke } from "./elec
 import { createTaskEventLeaseManager } from "@openducktor/remote-host/task-event-leases";
 import {
   ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL,
-  resolveHostLocalAttachmentPreviewPath,
   registerElectronLocalAttachmentPreviewProtocol,
   resolveElectronLocalAttachmentPreview,
 } from "./electron-local-attachment-preview";
@@ -137,7 +136,6 @@ const {
   ipcMain: nativeIpcMain,
   nativeImage,
   nativeTheme,
-  net,
   Notification,
   powerMonitor,
   protocol,
@@ -746,6 +744,7 @@ const startHostChannelServer = (
   };
   return startElectronHostChannelServer({
     rendererOrigins: resolveElectronRendererSocketOrigins(rendererDevUrl),
+    streamMedia: hostCommandRouter.streamMedia,
     onError: (cause) => reportElectronNonFatalFailure("Desktop host channel failed.", cause),
     channel: {
       hostEvents: hostEventBus.stream(),
@@ -786,20 +785,16 @@ const registerIpcHandlers = (
         `OpenDucktor terminal cleanup failed for renderer '${senderId}'.`,
         cause,
       ),
-    terminalService: hostCommandRouter.terminalService,
+    openTerminalSession: hostCommandRouter.openTerminalSession,
   });
   ipcMain.handle(ELECTRON_OPEN_EXTERNAL_URL_CHANNEL, async (_event, url) => {
     await runElectronEffect(openExternalUrlEffect(url));
   });
 
-  ipcMain.handle(ELECTRON_LOCAL_ATTACHMENT_PREVIEW_CHANNEL, (_event, filePath) =>
+  ipcMain.handle(ELECTRON_LOCAL_ATTACHMENT_PREVIEW_CHANNEL, (_event, input) =>
     resolveElectronLocalAttachmentPreview(
-      (requestedPath) =>
-        resolveHostLocalAttachmentPreviewPath(
-          hostCommandRouter.localAttachmentService,
-          requestedPath,
-        ),
-      filePath,
+      (request) => hostCommandRouter.dispatch("workspace_resolve_local_attachment_path", request),
+      input,
       (cause) => reportElectronNonFatalFailure("OpenDucktor attachment preview failed.", cause),
     ),
   );
@@ -1027,9 +1022,7 @@ const configureElectronReadyRuntimeEffect = ({
       );
       configureElectronRendererPermissions(rendererSession, rendererDevUrl);
       registerElectronLocalAttachmentPreviewProtocol({
-        net,
-        resolveLocalAttachmentPath: (filePath) =>
-          resolveHostLocalAttachmentPreviewPath(hostCommandRouter.localAttachmentService, filePath),
+        previewAttachment: hostCommandRouter.previewAttachment,
         session: rendererSession,
       });
       registerElectronTaskAssetProtocol({

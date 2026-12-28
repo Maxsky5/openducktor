@@ -60,7 +60,7 @@ const removeOnRunner = async (git: Parameters<typeof createGitPortTestDouble>[0]
   ]);
   const exit = await Effect.runPromise(
     Effect.exit(
-      createRemoteSessionWorktreeRemoval(link.runner, new Set())
+      createRemoteSessionWorktreeRemoval(link.runner, Effect.succeed(new Set()))
         .removeSessionWorktree(removal)
         .pipe(Effect.provideService(CurrentBackgroundOperation, progress)),
     ),
@@ -104,7 +104,7 @@ describe("remote session worktree removal", () => {
     links.push(link);
 
     const leftover = await Effect.runPromise(
-      createRemoteSessionWorktreeRemoval(link.runner, new Set()).readLeftover({
+      createRemoteSessionWorktreeRemoval(link.runner, Effect.succeed(new Set())).readLeftover({
         workspaceId: "fairnest",
         repoPath: "/repo",
         workingDirectory: "/worktrees/chat",

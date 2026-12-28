@@ -1,4 +1,5 @@
 import { type NativeStackNavigationOptions, Stack, useLocalSearchParams } from "expo-router";
+import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import type { ListRenderItem } from "@shopify/flash-list";
 import { memo, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
@@ -62,7 +63,11 @@ function DocumentsContent({ owner }: { owner: WorkOwner }): ReactElement {
       </>
     );
   }
-  return <TaskDocuments owner={owner} task={owner.task} />;
+  return (
+    <LocalImageRunnerContext value={owner.task.runnerId}>
+      <TaskDocuments owner={owner} task={owner.task} />
+    </LocalImageRunnerContext>
+  );
 }
 
 /**

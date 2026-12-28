@@ -128,6 +128,7 @@ describe("settings config files", () => {
       await writeFile(configPath, JSON.stringify(toHostPreferences(shared)));
       const unexpected = () => Effect.die(new Error("Unexpected shared settings read."));
       const sharedSettings: SharedSettingsDatabase = {
+        withPreferenceWrite: (change) => change,
         readGlobalConfig: unexpected,
         readRepoConfig: unexpected,
         readWorkspaceCatalogSnapshot: unexpected,
@@ -263,7 +264,7 @@ describe("settings config files", () => {
         config.workspaces[id] = repoConfigFixture({
           workspaceId: id,
           workspaceName: id,
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: `/${id}` },
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: `/${id}` } }],
           agentStudioState: { openTaskIds: [`${id}-task`] },
         });
       const fixture = await createSharedSettingsFixture({ configPath, config });

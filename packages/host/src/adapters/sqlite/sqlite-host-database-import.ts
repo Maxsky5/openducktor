@@ -5,6 +5,7 @@ import type { LegacyGlobalConfig } from "../../config/global-config";
 import { ATTACHED_RUNNER_STORE, withAttachedRunnerStore } from "./sqlite-host-database-migrations";
 import { defaultRuntimeProfileRow } from "./runner-store/sqlite-runtime-profiles-store";
 import { resolveRunnerStorePath } from "./runner-store/sqlite-runner-store-connection";
+import { moveLocalCheckoutSettings, verifyLocalRunner } from "./sqlite-remote-runner-upgrade";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { z } from "zod";
@@ -166,7 +167,7 @@ const serverConfigOf = (legacy: LegacyGlobalConfig): GlobalConfig =>
               removeTaskWorktrees: removal.removeTaskWorktrees,
               phase: removal.phase,
             },
-            checkout: null,
+            checkouts: [],
           },
         ],
       ),
@@ -260,7 +261,27 @@ const importAttached = (
           ),
         );
         yield* importHostSharedConfig(transaction, serverConfigOf(config));
-        yield* importRunnerValues(transaction, config);
+        yield* verifyLocalRunner(transaction);
+        const [owner] = yield* transaction.execute(
+          (db) => db.values<[string]>(sql`SELECT runner_id FROM runners WHERE kind='embedded'`),
+          operation,
+        );
+        if (owner?.[0] === runnerId) {
+          yield* importRunnerValues(transaction, config);
+          yield* moveLocalCheckoutSettings(transaction);
+        } else if (owner || Object.keys(config.workspaces).length > 0) {
+          return yield* new HostOperationError({
+            operation,
+            message:
+              "Cannot identify the embedded runner for import. Restore the matching host and runner databases.",
+          });
+        }
+        yield* transaction.execute(
+          (db) =>
+            db.run(sql`INSERT INTO workspace_runners (workspace_id, runner_id)
+          SELECT w.workspace_id, ${runnerId} FROM workspaces w JOIN runner.checkouts c ON w.workspace_id=c.workspace_id`),
+          operation,
+        );
         for (const workspace of Object.values(config.workspaces)) {
           const sourcePath = legacyTaskStorePath(configRoot, workspace.workspaceId);
           yield* Effect.gen(function* () {

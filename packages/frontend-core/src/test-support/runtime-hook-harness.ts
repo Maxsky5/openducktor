@@ -1,3 +1,4 @@
+import { effectiveRepoConfigFixture } from "./repo-config-fixture";
 import {
   DEFAULT_AGENT_RUNTIMES,
   OPENCODE_RUNTIME_DESCRIPTOR,
@@ -93,7 +94,13 @@ export const createRuntimeHookHarness = <Props, State>(
   }
   const connection =
     options?.connection ??
-    createTestClientConnection(options?.queryClient ? { queryClient: options.queryClient } : {});
+    createTestClientConnection({
+      client: {
+        workspaceGetRepoConfig: async (workspaceId) => effectiveRepoConfigFixture({ workspaceId }),
+        gitGetBranches: async () => [],
+      },
+      ...(options?.queryClient && { queryClient: options.queryClient }),
+    });
   if (options?.seedSettingsSnapshot !== false) {
     connection.queryClient.setQueryData(
       settingsSnapshotQueryOptions().queryKey,

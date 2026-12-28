@@ -21,6 +21,7 @@ export function FolderPickerDialogSession({
   title,
   description,
   confirmLabel,
+  runnerId,
   initialPath,
   requireGitRepo = false,
   selectionMode = "directory",
@@ -32,6 +33,7 @@ export function FolderPickerDialogSession({
   const controller = useFolderPickerController({
     open,
     onOpenChange,
+    runnerId,
     initialPath,
     requireGitRepo,
     selectionMode,

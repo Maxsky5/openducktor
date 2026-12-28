@@ -125,8 +125,8 @@ const createQueue = (key: string, target: AgentMessageTarget): MessageQueue => (
   entries: [],
   pause: null,
   sendingNewTurn: false,
+  runnerGeneration: 0,
   queuedSteerInFlight: false,
-  completedTurns: 0,
 });
 
 const hasQueueState = (queue: MessageQueue) =>

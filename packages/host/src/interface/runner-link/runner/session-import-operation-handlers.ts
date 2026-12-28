@@ -32,7 +32,7 @@ const closedScan = () =>
 export const createSessionImportOperationHandlers = (
   adapters: Pick<AgentSessionLiveAdapterRegistryPort, "resolveForScope">,
   activations: Pick<SubagentActivations, "attachImport">,
-): OperationHandlers<typeof SESSION_IMPORT_OPERATIONS> => {
+) => {
   const scans = new Map<string, Scan>();
   // The server runs one import at a time, so the runner keeps only the source of the last read.
   let inspected: {
@@ -63,7 +63,15 @@ export const createSessionImportOperationHandlers = (
           () => invalidImport("The runtime restarted. Reload sessions."),
         ),
       );
-  return {
+  let generation = 0;
+  const disconnect = () =>
+    Effect.suspend(() => {
+      generation++;
+      for (const scan of scans.values()) scan.controller.abort();
+      scans.clear();
+      return release;
+    });
+  const operations: OperationHandlers<typeof SESSION_IMPORT_OPERATIONS> = {
     "sessionImport.openScan": ({ adapter, runnerId, workspaceId }) =>
       adapterOf(adapter, { runnerId, workspaceId }).pipe(
         Effect.map((current) => {
@@ -96,11 +104,14 @@ export const createSessionImportOperationHandlers = (
         scans.delete(scanId);
         return null;
       }),
-    "sessionImport.inspect": ({ adapter, request }) =>
-      adapterOf(adapter, request).pipe(
+    "sessionImport.inspect": ({ adapter, request }) => {
+      const currentGeneration = generation;
+      return adapterOf(adapter, request).pipe(
         Effect.tap(() => release),
         Effect.flatMap((current) => current.sessionImport.inspectSession(request)),
-        Effect.map((source) => {
+        Effect.flatMap((source) => {
+          if (generation !== currentGeneration)
+            return (source.dispose ?? Effect.void).pipe(Effect.andThen(Effect.fail(closedScan())));
           const inspectionId = crypto.randomUUID();
           inspected = {
             inspectionId,
@@ -110,14 +121,15 @@ export const createSessionImportOperationHandlers = (
             ),
             dispose: source.dispose ?? Effect.void,
           };
-          return {
+          return Effect.succeed({
             inspectionId,
             canDispose: true,
             metadata: source.metadata,
             selectedModel: source.selectedModel,
-          };
+          });
         }),
-      ),
+      );
+    },
     "sessionImport.attach": ({ inspectionId }) =>
       Effect.suspend(() => {
         const source = inspected;
@@ -131,4 +143,5 @@ export const createSessionImportOperationHandlers = (
         Effect.as(null),
       ),
   };
+  return { operations, disconnect };
 };

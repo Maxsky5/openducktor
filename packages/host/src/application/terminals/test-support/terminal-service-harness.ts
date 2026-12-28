@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test-doubles";
 import { expect } from "bun:test";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -167,6 +168,7 @@ export const makeService = async (
   const shellPath = await resolveFakeShellPath();
   const targets = workspaceSessions ?? workspaceTerminalDependencies(new Map());
   const serviceInput: Parameters<typeof createTerminalService>[0] = {
+    ...savedRepoSettingsReads(repoConfigFixture({ environment: { ODTTEST: "shared" } })),
     runnerId: TEST_RUNNER_ID,
     processStartAdmission,
     filesystem: filesystemPort,

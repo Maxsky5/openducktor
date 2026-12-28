@@ -4,12 +4,15 @@ import {
   type GitProviderRepository,
   type SettingsRepoConfig,
   type WorkspaceRef,
+  type WorkspaceProviderScope,
 } from "@openducktor/contracts";
 import { useCallback } from "react";
 
 type UseSettingsModalRepositoryActionsArgs = {
-  selectedWorkspace: WorkspaceRef | null;
-  detectGithubRepository: (workspace: WorkspaceRef) => Promise<GitProviderRepository | null>;
+  selectedWorkspace: (WorkspaceRef & { runnerId?: string }) | null;
+  detectGithubRepository: (
+    workspace: WorkspaceProviderScope,
+  ) => Promise<GitProviderRepository | null>;
   updateSelectedRepoConfig: (updater: (current: SettingsRepoConfig) => SettingsRepoConfig) => void;
 };
 
@@ -27,7 +30,10 @@ export const useSettingsModalRepositoryActions = ({
       return null;
     }
 
-    const detected = await detectGithubRepository(selectedWorkspace);
+    const detected = await detectGithubRepository({
+      workspaceId: selectedWorkspace.workspaceId,
+      ...(selectedWorkspace.runnerId && { targetRunnerId: selectedWorkspace.runnerId }),
+    });
     if (!detected) {
       return null;
     }

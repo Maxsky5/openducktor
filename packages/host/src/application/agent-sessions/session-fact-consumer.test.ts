@@ -3,6 +3,7 @@ import type { AgentSessionLiveRef, TaskAgentSessions } from "@openducktor/contra
 import type { SessionFact } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import { createSqliteAgentSessionTurnStore } from "../../adapters/sqlite/sqlite-agent-session-turn-store";
+import { createSqliteSessionFactCommit } from "../../adapters/sqlite/sqlite-session-fact-commit";
 import { createSqliteTaskRepository } from "../../adapters/sqlite/sqlite-task-repository";
 import { createSqliteHostDatabaseManager } from "../../adapters/sqlite/sqlite-task-repository-context";
 import {
@@ -14,10 +15,12 @@ import { HostOperationError } from "../../effect/host-errors";
 import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
 import type { TaskStorePort } from "../../ports/task-repository-ports";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createTestRunnerRegistry } from "../../test-support/runner-registry";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { workspaceSessionOwnership } from "../../test-support/workspace-session-ownership";
 import { BUILTIN_TASK_ASSIGNMENT } from "../tasks/task-workflows";
 import { createSessionFactConsumer } from "./session-fact-consumer";
+import { createHarness } from "./test-support/agent-message-delivery-harness";
 
 let database: SqliteTaskStoreTestHarness;
 beforeEach(async () => {
@@ -115,7 +118,7 @@ const setup = ({
   });
   const apply = (...facts: SessionFact[]) =>
     Effect.runPromise(Effect.forEach(facts, consumer.apply, { discard: true }));
-  return { apply, calls, records, faults, logs, turns };
+  return { apply, calls, records, faults, logs, turns, consumer };
 };
 
 const accepted = (ref: AgentSessionLiveRef, startedAtMs: number): SessionFact => ({
@@ -159,6 +162,43 @@ test("saves the latest activity and publishes the task records through the runne
   });
 });
 
+test("publishes activity only after the journal commits the retry", async () => {
+  const { ref, saved } = await savedSession();
+  const { consumer, records, faults } = setup();
+  const { registry } = createTestRunnerRegistry([ref]);
+  const connection = await Effect.runPromise(registry.resolve(ref));
+  const journal = createSqliteSessionFactCommit(database.withHostDatabase);
+  const diskFull = Effect.fail(
+    new HostOperationError({ operation: "test", message: "Disk full." }),
+  );
+  let failWrite = true;
+  const apply = consumer.forRunner({
+    connection,
+    authorize: (session) => registry.check(connection, session.workspaceId),
+    delivery: createHarness().service,
+    sideChats: undefined,
+    peers: { notify: () => Effect.void },
+    journal: {
+      commit: (runnerId, cursor, write) =>
+        journal.commit(runnerId, cursor, failWrite ? write.pipe(Effect.andThen(diskFull)) : write),
+    },
+  });
+  const fact = { kind: "session_activity", rootRef: ref, atMs: 5_000 } as const;
+  await expect(Effect.runPromise(apply(fact, 1))).rejects.toThrow("Disk full.");
+  expect((await saved()).lastActivityAt).toBe(2_000);
+  expect(await Effect.runPromise(journal.applied(ref.runnerId))).toBe(0);
+  expect(records).toHaveLength(0);
+  expect(faults).toEqual([{ ref, message: "Disk full." }]);
+
+  failWrite = false;
+  await Effect.runPromise(apply(fact, 1));
+  expect(await Effect.runPromise(journal.applied(ref.runnerId))).toBe(1);
+  expect((await saved()).lastActivityAt).toBe(5_000);
+  expect(records).toMatchObject([
+    { workspaceId: ref.workspaceId, records: { agentSessions: [{ lastActivityAt: 5_000 }] } },
+  ]);
+});
+
 test("saves the turn of an accepted message only in an open workspace, and its end", async () => {
   const { ref } = await savedSession("codex");
   const closed = setup({ workspaceOpen: false });
@@ -200,7 +240,7 @@ test("syncs the title after a turn only for a runtime that takes it after the tu
   expect(h.calls).toEqual([`title ${ref.externalSessionId}`]);
 });
 
-test("a failed save logs, reports a fault of its session, and the next fact still applies", async () => {
+test("a failed save logs and reports a session fault before a retry", async () => {
   const { ref, saved } = await savedSession();
   const h = setup({
     store: {
@@ -212,10 +252,10 @@ test("a failed save logs, reports a fault of its session, and the next fact stil
     },
   });
 
-  await h.apply(
-    { kind: "session_activity", rootRef: ref, atMs: 3_000 },
-    { kind: "session_activity", rootRef: ref, atMs: 6_000 },
+  await expect(h.apply({ kind: "session_activity", rootRef: ref, atMs: 3000 })).rejects.toThrow(
+    "Disk full.",
   );
+  await h.apply({ kind: "session_activity", rootRef: ref, atMs: 6000 });
 
   expect(h.faults).toEqual([{ ref, message: "Disk full." }]);
   expect(h.logs).toEqual([`agent-session.persist ${ref.externalSessionId}: Disk full.`]);

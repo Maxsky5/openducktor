@@ -1,3 +1,5 @@
+import { useRunners } from "../queries/runners";
+import { runnerBlockReason } from "../connection/runner-selection";
 import type { AgentSessionIdentity } from "../types/agent-orchestrator";
 import {
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
@@ -37,6 +39,7 @@ export {
 } from "./side-chat-model";
 
 type SideChatOptions = {
+  model?: import("@openducktor/core").AgentModelSelection | null | undefined;
   parent: AgentChatRef | null;
   identity: (HandoffNativeSession & AgentSessionIdentity) | null;
   hasMessages: boolean;
@@ -67,7 +70,7 @@ function sideChatBlockedReason(
 }
 
 export function useSideChats(options: SideChatOptions) {
-  const { parent, identity, readOnly, onOpen } = options;
+  const { parent, identity, model, readOnly, onOpen } = options;
   const connection = useClientConnection();
   const inventory = useSideChatInventory(parent);
   const delegated = useSubagentInventory(parent);
@@ -77,8 +80,9 @@ export function useSideChats(options: SideChatOptions) {
   const key = parent && agentChatKey(parent);
   const workspaceId = parent?.workspaceId ?? null;
   const starts = sideChatStarts(connection);
-  const read = () => key !== null && starts.getState().has(key);
-  const starting = useSyncExternalStore(starts.subscribe, read, read);
+  const read = () => (key ? starts.getState().get(key)?.phase : null);
+  const phase = useSyncExternalStore(starts.subscribe, read, read);
+  const starting = !!phase;
   const { tree, workspaceSideChatIds } = useMemo(() => {
     const chats = [...sideChats, ...delegated.children];
     return { tree: childTree(chats), workspaceSideChatIds: new Set(chats.map((chat) => chat.id)) };
@@ -149,7 +153,13 @@ export function useSideChats(options: SideChatOptions) {
     [all, outstanding],
   );
 
-  const blockedReason = sideChatBlockedReason(options, inventory, starting, outstanding.size > 0);
+  const runnerList = useRunners();
+  const unavailable = identity ? runnerBlockReason(runnerList.data, identity.runnerId) : null;
+  const blockedReason =
+    unavailable ??
+    (phase === "recovering"
+      ? "Side chat result unknown. Reconnect its runner to check the start."
+      : sideChatBlockedReason(options, inventory, starting, outstanding.size > 0));
 
   const start = useCallback(
     async (draft?: AgentChatComposerDraft, confirm?: () => void, open = onOpen) => {
@@ -159,22 +169,23 @@ export function useSideChats(options: SideChatOptions) {
         connection,
         parent,
         expectedActive: identity,
+        model,
         open,
         draft,
         confirm,
         queues,
       });
     },
-    [blockedReason, connection, identity, onOpen, parent, queues],
+    [blockedReason, connection, identity, model, onOpen, parent, queues],
   );
   const discard = useCallback(
     async (chat: SideChat) => {
-      if (chat.used) return;
+      if (chat.used || unavailable || phase === "recovering") return;
       const { workspaceId } = chat.parent;
       if (queues?.getQueue({ ...sideChatIdentity(chat), workspaceId })?.entries.length) return;
       await connection.host.client.sideChatDiscardUnused({ workspaceId, id: chat.id });
     },
-    [connection, queues],
+    [connection, queues, unavailable, phase],
   );
   // The page that shows the side chats renders again only when one of them changes.
   return useMemo(

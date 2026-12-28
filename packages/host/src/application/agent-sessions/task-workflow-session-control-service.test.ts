@@ -223,6 +223,7 @@ const storedModel: AgentSessionRecord["selectedModel"] = {
 
 const task = (status: TaskCard["status"]): TaskCard & TaskWorkflowAssignment => ({
   ...BUILTIN_TASK_ASSIGNMENT,
+  pendingRunnerId: null,
   runnerId: null,
   id: "task-1",
   title: "Task 1",
@@ -961,6 +962,7 @@ describe("createAgentSessionCommandService", () => {
       taskReader,
       taskLifecycle,
       taskSessionStart: createTaskSessionStartPreparationService({
+        placement: { prepare: (_input, work) => work },
         naming: disabledNamingService,
         runnerId: TEST_RUNNER_ID,
         taskWorkflows: builtinTaskWorkflows,
@@ -1108,6 +1110,7 @@ describe("createAgentSessionCommandService", () => {
       taskReader: taskStore,
       taskLifecycle,
       taskSessionStart: createTaskSessionStartPreparationService({
+        placement: { prepare: (_input, work) => work },
         naming: disabledNamingService,
         runnerId: TEST_RUNNER_ID,
         taskWorkflows: builtinTaskWorkflows,

@@ -37,7 +37,7 @@ import {
 import {
   TEST_RUNNER_ID,
   testWorkspaceCheckout,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type UseAgentsPageRightPanelModel =
@@ -197,7 +197,7 @@ const createHookArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   activeWorkspace: {
     workspaceId: "workspace-repo",
     workspaceName: "Repo",
-    checkout: testWorkspaceRecordCheckout(),
+    checkouts: testWorkspaceRecordCheckouts(),
   },
   buildTools: createBuildToolsFixture({
     buildToolsSnapshot: buildToolsSnapshotState.current,
@@ -328,7 +328,7 @@ describe("useAgentsPageRightPanelModel", () => {
         activeWorkspace: {
           workspaceId: "workspace-2",
           workspaceName: "Repo",
-          checkout: testWorkspaceRecordCheckout(),
+          checkouts: testWorkspaceRecordCheckouts(),
         },
       }),
       createHookArgs({ selectedView: createSelectedView({ taskId: "task-2" }) }),

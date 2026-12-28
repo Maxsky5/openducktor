@@ -47,7 +47,7 @@ type UseTaskApprovalFlowArgs = {
   activeWorkspace: ActiveWorkspace | null;
   gitProviderContext: RepositoryGitProviderContext | undefined;
   gitProviderContextError: Error | null;
-  loadGitProviderContext: () => Promise<RepositoryGitProviderContext>;
+  loadGitProviderContext: (runnerId?: string) => Promise<RepositoryGitProviderContext>;
   tasks: TaskCard[];
   requestPullRequestGeneration: (taskId: string) => Promise<string | undefined>;
   closeTask: (taskId: string, options: CloseTaskOptions) => Promise<WireTaskCard>;
@@ -196,7 +196,9 @@ export function useTaskApprovalFlow({
             : null;
         if (options?.mode !== "direct_merge") {
           try {
-            const resolvedGitProviderContext = await loadGitProviderContext();
+            const resolvedGitProviderContext = await loadGitProviderContext(
+              task?.runnerId ?? undefined,
+            );
             effectiveMode = resolveTaskApprovalOpenMode({
               gitProviderContext: resolvedGitProviderContext,
               requestedMode: options?.mode,

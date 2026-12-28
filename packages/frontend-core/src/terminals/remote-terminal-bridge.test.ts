@@ -1,4 +1,5 @@
-import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
+import { createFakeHostChannel } from "../../../host-client/src/remote/test-support/host-channel";
+import { TEST_RUNNER_ID, testRunnersList } from "../test-support/runner-fixture";
 import { savedTestAuthorizationStore } from "../../../host-client/src/remote/test-support/authorization";
 import { describe, expect, test } from "bun:test";
 import {
@@ -114,6 +115,35 @@ describe("createRemoteTerminalBridge", () => {
     }
   });
 
+  test("an offline runner cannot keep the host locked for terminal recovery", async () => {
+    const host = createRemoteFixture();
+    const controller = createTerminalTransportController(
+      createRemoteTerminalBridge(host.connection),
+      () => {},
+    );
+    const stop = controller.subscribeList(TEST_RUNNER_ID, { kind: "all" }, () => {});
+    try {
+      await controller.connect();
+      await waitForExpectation(() =>
+        expect(
+          host.channel.requests.some(
+            (request) => request.method === "invoke" && request.command === "runners_list",
+          ),
+        ).toBe(true),
+      );
+      expect(host.connection.remote.readState().status).toBe("synchronizing");
+      const list = testRunnersList();
+      list.revision++;
+      list.runners[0]!.status = "offline";
+      host.channel.emit({ channel: "openducktor://runners-changed", payload: list });
+      await host.connected();
+    } finally {
+      stop();
+      await controller.dispose();
+      await host.connection.remote.disconnect();
+    }
+  });
+
   test("holds a reconnect until the attached terminal consumes its snapshot output", async () => {
     const host = createRemoteFixture();
     const controller = createTerminalTransportController(
@@ -162,7 +192,14 @@ const createRemoteFixture = () => {
   let attachments = 0;
   // Each attach gets a snapshot that ends three bytes after the last one.
   let snapshotEnd = 0;
+  const channel = createFakeHostChannel({
+    invoke: (command) => {
+      if (command === "runners_list") return { result: testRunnersList() };
+      throw new Error(`Unexpected invocation: ${command}`);
+    },
+  });
   const { transport } = createChannelTestTransport({
+    channel,
     descriptor: () =>
       testRemoteDescriptor({ appVersion: "host-release", hostInstanceId: "host-instance-1" }),
     openTerminal: async (_url, protocol, headers, _signal, frameListener, closeListener) => {
@@ -222,6 +259,7 @@ const createRemoteFixture = () => {
   });
   return {
     connection,
+    channel,
     openedHeaders: () => opened,
     attachments: () => attachments,
     connected: () =>

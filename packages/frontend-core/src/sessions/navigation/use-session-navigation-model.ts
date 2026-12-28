@@ -195,7 +195,7 @@ export function useSessionNavigationModel(
             workspace: {
               workspaceId: workspace.workspaceId,
               workspaceName: workspace.workspaceName,
-              checkout: workspace.checkout,
+              checkouts: workspace.checkouts,
               abbreviation: workspace.abbreviation,
               tileColor: workspace.tileColor,
               iconDataUrl: workspace.iconDataUrl,
@@ -217,15 +217,12 @@ export function useSessionNavigationModel(
           if (snoozes) workspaceSources.snoozes = snoozes;
           const links = subagents[index];
           if (links) workspaceSources.subagents = links;
-          const liveRuns =
-            workspace.checkout &&
-            runs.get(
-              runnerWorkspaceKey({
-                runnerId: workspace.checkout.runnerId,
-                workspaceId: workspace.workspaceId,
-              }),
+          workspaceSources.runs = workspace.checkouts.flatMap(({ runnerId }) => {
+            const live = runs.get(
+              runnerWorkspaceKey({ runnerId, workspaceId: workspace.workspaceId }),
             );
-          if (liveRuns) workspaceSources.runs = liveRuns.runs;
+            return live?.runs.map((run) => ({ ...run, runnerId })) ?? [];
+          });
           if (workspaceDraftStartups) {
             workspaceSources.workspaceDraftStartups = workspaceDraftStartups;
           }
@@ -509,8 +506,7 @@ const sameWorkspace = (
   left === right ||
   (left.workspaceId === right.workspaceId &&
     left.workspaceName === right.workspaceName &&
-    left.checkout?.runnerId === right.checkout?.runnerId &&
-    left.checkout?.repoPath === right.checkout?.repoPath &&
+    left.checkouts === right.checkouts &&
     left.abbreviation === right.abbreviation &&
     left.tileColor === right.tileColor &&
     left.iconDataUrl === right.iconDataUrl);

@@ -17,6 +17,7 @@ export type SessionStartModalIntent = {
   source: SessionStartModalSource;
   requestId?: string;
   kickoff?: SessionStartKickoffInput;
+  placement?: import("../../connection/runner-selection").TaskPlacement;
   taskId: string;
   role: AgentRole;
   launchActionId: SessionLaunchActionId;

@@ -1,7 +1,10 @@
 import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import {
+  sharedCopyPathSchema,
   namingModelSchema,
+  workspaceEnvironmentSchema,
+  machineValuesSchema,
   persistedAgentModelDefaultSchema,
   repoActionListSchema,
   effectiveRepoActionsSchema,
@@ -24,7 +27,7 @@ import {
   type SharedSettingName,
 } from "./shared-setting-key-schemas";
 import type { RepoConfig } from "./config-schemas";
-import { workspaceRefSchema } from "./workspace-id-schemas";
+import { runnerWorkspaceRefSchema, workspaceRefSchema } from "./workspace-id-schemas";
 
 /** The shared settings file, relative to the checkout root. */
 export const SHARED_SETTINGS_FILE_PATH = ".openducktor.json";
@@ -32,26 +35,6 @@ export const SHARED_SETTINGS_FILE_VERSION = 1;
 
 /** The revision of a file that does not exist. */
 export const ABSENT_FILE_REVISION = "absent";
-
-/** Problems of a copy path that a path check can find without the file system. */
-export const copyPathProblem = (value: string): string | null => {
-  if (value.trim() !== value || value.length === 0) return "Use a path without spaces at its ends.";
-  if (value.startsWith("/") || value.startsWith("\\") || /^[a-zA-Z]:/u.test(value))
-    return "Use a path relative to the repository root.";
-  const segments = value.split(/[\\/]/u);
-  if (segments.some((segment) => segment === ".."))
-    return "Use a path inside the repository. Remove the .. segments.";
-  if (segments.some((segment) => segment.toLowerCase() === ".git"))
-    return "Git metadata cannot be copied. Remove the .git path.";
-  if (segments.every((segment) => segment === "" || segment === "."))
-    return "Name a file or folder inside the repository.";
-  return null;
-};
-
-const sharedCopyPathSchema = z.string().superRefine((value, context) => {
-  const problem = copyPathProblem(value);
-  if (problem !== null) context.addIssue({ code: "custom", message: problem });
-});
 
 const sharedRoleDefaultsSchema = z.record(agentRoleSchema, persistedAgentModelDefaultSchema);
 
@@ -105,6 +88,7 @@ export const sharedRepoSettingsFileSchema = z.strictObject({
   agentDefaults: sharedRoleDefaultsSchema.optional(),
   promptOverrides: sharedPromptOverridesSchema.optional(),
   promptAppends: sharedPromptAppendsSchema.optional(),
+  environment: workspaceEnvironmentSchema.optional(),
   actions: repoActionListSchema.optional(),
   beforeWorktreeRemoval: z.array(z.string().trim().min(1)).optional(),
   worktreeCopyPaths: z.array(sharedCopyPathSchema).optional(),
@@ -174,7 +158,14 @@ export const sharedWorkflowFileReviewSchema = z.discriminatedUnion("state", [
 ]);
 export type SharedWorkflowFileReview = z.infer<typeof sharedWorkflowFileReviewSchema>;
 
-export const sharedSettingSourceSchema = z.enum(["local", "default", "local_override", "shared"]);
+export const sharedSettingSourceSchema = z.enum([
+  "local",
+  "default",
+  "local_override",
+  "shared",
+  "server",
+  "runner",
+]);
 export type SharedSettingSource = z.infer<typeof sharedSettingSourceSchema>;
 
 /** The source of one scalar setting, or of one entry of a keyed setting. */
@@ -201,6 +192,7 @@ export const SHARED_SETTING_FIELDS = {
   promptOverrides: "promptOverrides",
   promptAppends: "promptAppends",
   actions: "actions",
+  environment: "environment",
   beforeWorktreeRemoval: "hooks",
   worktreeCopyPaths: "worktreeCopyPaths",
 } as const satisfies Record<SharedSettingName, keyof RepoConfig>;
@@ -259,11 +251,17 @@ export type EffectiveRepoConfig = z.infer<typeof effectiveRepoConfigSchema>;
  * The trust of the shared files of a checkout. A trusted checkout whose commands changed after the
  * trust runs no shared command until the user trusts the new commands.
  */
-export const sharedFilesTrustSchema = z.enum(["untrusted", "trusted", "commands_changed"]);
+export const sharedFilesTrustSchema = z.enum([
+  "untrusted",
+  "trusted",
+  "commands_changed",
+  "declined",
+]);
 export type SharedFilesTrust = z.infer<typeof sharedFilesTrustSchema>;
 
 /** One command of the settings file that trust covers, in the order of `SHARED_COMMAND_SETTINGS`. */
 export const sharedCommandSchema = z.discriminatedUnion("setting", [
+  z.strictObject({ setting: z.literal("environment"), values: workspaceEnvironmentSchema }),
   z.strictObject({
     setting: z.literal("actions"),
     id: z.string().min(1),
@@ -300,6 +298,7 @@ export const repoSharedSettingsReviewSchema = z.strictObject({
   settings: sharedSettingsFileStateSchema,
   commands: sharedCommandsReviewSchema,
   workflows: z.array(sharedWorkflowFileReviewSchema),
+  overrides: machineValuesSchema,
   /** The effective values. Blocked settings show their local values. */
   effective: sharedRepoSettingsValuesSchema,
   /** The source of each scalar setting and each keyed entry, in the order of the file fields. */
@@ -311,6 +310,7 @@ export const repoSharedSettingsReviewSchema = z.strictObject({
 export type RepoSharedSettingsReview = z.infer<typeof repoSharedSettingsReviewSchema>;
 
 export const sharedRepoSettingsSaveInputSchema = z.strictObject({
+  runnerId: runnerIdSchema,
   scope: workspaceRefSchema,
   expectedRevision: z.string().min(1),
   file: sharedRepoSettingsFileSchema,
@@ -323,8 +323,8 @@ export const sharedFileSaveResultSchema = z.strictObject({
 });
 export type SharedFileSaveResult = z.infer<typeof sharedFileSaveResultSchema>;
 
-export const sharedRepoSettingsTrustInputSchema = z.strictObject({
-  scope: workspaceRefSchema,
+export const sharedRepoSettingsTrustInputSchema = runnerWorkspaceRefSchema.extend({
+  expectedRepoPath: z.string().min(1),
   decision: z.discriminatedUnion("kind", [
     z.strictObject({
       kind: z.literal("trust"),
@@ -333,6 +333,7 @@ export const sharedRepoSettingsTrustInputSchema = z.strictObject({
       commandsDigest: z.string().min(1).nullable(),
     }),
     z.strictObject({ kind: z.literal("revoke") }),
+    z.strictObject({ kind: z.literal("decline") }),
   ]),
 });
 export type SharedRepoSettingsTrustInput = z.input<typeof sharedRepoSettingsTrustInputSchema>;

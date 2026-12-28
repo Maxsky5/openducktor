@@ -1,3 +1,4 @@
+import type { RunnerMediaRange } from "@openducktor/contracts/runner-link";
 import { Data, type Effect } from "effect";
 import type {
   HostOperationErrorAggregate,
@@ -8,6 +9,9 @@ export type FilesystemDirectoryEntry = {
   name: string;
   path: string;
 };
+export type OpenMediaFileStream = (
+  input: RunnerMediaRange & { signal: AbortSignal },
+) => Effect.Effect<AsyncIterable<Uint8Array>, HostOperationErrorAggregate>;
 export type FilesystemStats = {
   isDirectory: boolean;
   isFile?: boolean;

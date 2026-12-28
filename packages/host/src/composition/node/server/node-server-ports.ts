@@ -1,56 +1,103 @@
+import { observeOnlineRunner } from "../../../application/runners/observe-online-runner";
+import type { ServerInstancePort } from "../../../ports/server-instance-port";
+import { shareRunnerReads } from "../../../application/runners/share-runner-reads";
+import { readRunnerInventory } from "../../../application/workspaces/runner-settings-reads";
 import { Effect } from "effect";
 import { withGlobalConfigCommit } from "../../../adapters/config/config-commit";
-import type { GitProviderFetch } from "../../../adapters/git-providers/git-provider-fetch";
 import {
   createServerRunnerPorts,
   type ServerRunnerPorts,
 } from "../../../adapters/runner-link/server-side/remote-runner-ports";
 import { withRepositoryWorkflows } from "../../../application/workflow-library/repository-workflow-catalog";
-import type { HostOperationErrorAggregate } from "../../../effect/host-errors";
-import type { HostEventBusPort } from "../../../events/host-event-bus";
-import type { RunnerLinkPort } from "../../../ports/runner-port";
+import { toHostOperationError } from "../../../effect/host-errors";
+import { createRoutedRunnerCalls } from "../../../interface/runner-link/server/routed-runner";
+import {
+  createRunnerRegistry,
+  type RunnerRegistry,
+} from "../../../application/runners/runner-registry";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import type { WorkspaceWorkflowPort } from "../../../ports/task-workflow-port";
 import { createNodeGitProviderComposition } from "./git-provider-composition";
+import type { NodeServerCoreInput } from "./node-server-core-types";
 import type { NodeServerStorage } from "./node-shared-storage";
 
-/**
- * The ports of the server: its storage, its settings and workflows, and the remote ports of the
- * embedded runner. Each method of a remote port that reads the disk is one runner operation.
- */
-export type NodeServerPorts = Omit<
-  NodeServerStorage,
-  "workspaceWorkflowStore" | "registerRunner"
-> & {
+export type NodeServerPorts = Omit<NodeServerStorage, "workspaceWorkflowStore"> & {
   settingsConfig: SettingsConfigPort;
   workspaceWorkflows: WorkspaceWorkflowPort;
-  /** The remote ports of the runner that the server welcomed on the runner link. */
+  /** Each operation uses the runner link that the server admitted for the request. */
   runner: ServerRunnerPorts;
+  runners: RunnerRegistry;
+  peers: ServerInstancePort;
 };
 
 /**
- * Registers the runner of the link, and builds the ports and the Git providers of the server. The
+ * Builds the registry, the ports and the Git providers of the server. The
  * server reaches the runner store and the machine only through runner operations.
  */
 export const createNodeServerPorts = (
-  input: {
-    gitProviderFetch?: GitProviderFetch | undefined;
-    eventBus?: HostEventBusPort | undefined;
-    onBackgroundFailure(failure: HostOperationErrorAggregate): Effect.Effect<void, never>;
-  },
-  { registerRunner, workspaceWorkflowStore, ...storage }: NodeServerStorage,
-  link: RunnerLinkPort,
+  input: Pick<NodeServerCoreInput, "gitProviderFetch" | "eventBus" | "onBackgroundFailure">,
+  { workspaceWorkflowStore, ...storage }: NodeServerStorage,
+  peers: NodeServerPorts["peers"],
 ) =>
   Effect.gen(function* () {
-    // The server registers the runner that sent `runner.hello` on the link.
-    yield* registerRunner(link.runner.runnerId);
-    const runner = createServerRunnerPorts(link);
+    const runners = createRunnerRegistry({
+      store: storage.registrations,
+      serverId: storage.serverId,
+      hostInstanceId: storage.hostInstanceId,
+      publish: (list, bindingsChanged) =>
+        input.eventBus?.publish({
+          channel: "openducktor://runners-changed",
+          payload: { ...list, bindingsChanged },
+        }),
+      notify: (runnerId) => peers.notify({ type: "registration", runnerId }),
+    });
+    const calls = createServerRunnerPorts(createRoutedRunnerCalls(runners.registry));
+    const runner = {
+      ...calls,
+      runnerSettings: {
+        ...calls.runnerSettings,
+        readInventory: readRunnerInventory(runners.registry, {
+          ...calls.runnerSettings,
+          readValues: shareRunnerReads(calls.runnerSettings.readValues()),
+        }),
+      },
+    };
     // A saved setting is durable before the runner applies it, so a failed push does not fail
     // the save.
-    const settingsConfig = withGlobalConfigCommit(storage.settingsConfig, (committed) =>
-      runner.runnerSettings
-        .applyRunnerSettings(committed)
-        .pipe(Effect.catch(input.onBackgroundFailure)),
+    const observeBinding: SettingsConfigPort = {
+      ...storage.settingsConfig,
+      applyConfigChange: (change, ids, binding) =>
+        storage.settingsConfig.applyConfigChange(change, ids, binding).pipe(
+          Effect.tap(() =>
+            binding
+              ? peers.notify({ type: "binding", ...binding }).pipe(
+                  Effect.andThen(runners.publishBindings()),
+                  Effect.catch((error) =>
+                    input.onBackgroundFailure(toHostOperationError(error, "runner.binding")),
+                  ),
+                )
+              : Effect.void,
+          ),
+        ),
+    };
+    const settingsConfig = withGlobalConfigCommit(observeBinding, (committed) =>
+      runners.registry.list().pipe(
+        Effect.flatMap(({ runners: rows }) =>
+          Effect.forEach(
+            rows.filter((row) => row.status === "online"),
+            ({ runnerId }) =>
+              observeOnlineRunner(
+                runners.registry,
+                { runnerId },
+                runner.runnerSettings.applyRunnerSettings(committed),
+              ),
+            { concurrency: "unbounded", discard: true },
+          ),
+        ),
+        Effect.catch((error) =>
+          input.onBackgroundFailure(toHostOperationError(error, "runnerSettings.apply")),
+        ),
+      ),
     );
     const ports: NodeServerPorts = {
       ...storage,
@@ -62,11 +109,14 @@ export const createNodeServerPorts = (
         repositoryFiles: runner.repositoryFiles,
       }),
       runner,
+      runners,
+      peers,
     };
     const gitProviders = yield* createNodeGitProviderComposition({
       gitProviderFetch: input.gitProviderFetch,
       hostDatabase: storage.taskDatabase,
       configDir: storage.configDir.root,
+      headless: storage.secrets,
       gitPort: runner.git,
       processEnv: storage.startupEnv,
       eventBus: input.eventBus,

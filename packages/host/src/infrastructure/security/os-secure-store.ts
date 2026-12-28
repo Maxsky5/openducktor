@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { IPersistence } from "@azure/msal-node-extensions";
 import type { ICachePlugin, TokenCacheContext } from "@azure/msal-node";
 import { Effect } from "effect";
@@ -40,6 +43,18 @@ const nativeStore = async ({
     case "win32":
       return FilePersistenceWithDataProtection.create(cachePath, DataProtectionScope.CurrentUser);
     case "linux":
+      // `create` writes the marker that pins this account to libsecret. Check access before that,
+      // so an unavailable Secret Service leaves the encrypted store selectable.
+      if (!(await recordExists(cachePath))) {
+        const probe = await mkdtemp(join(tmpdir(), "odt-secret-service-"));
+        try {
+          await (
+            await LibSecretPersistence.create(join(probe, "marker"), serviceName, accountName)
+          ).load();
+        } finally {
+          await rm(probe, { recursive: true, force: true });
+        }
+      }
       return LibSecretPersistence.create(cachePath, serviceName, accountName);
     default:
       throw new Error(`${providerLabel} credential storage is unavailable on ${process.platform}.`);
@@ -69,11 +84,14 @@ const encryptedStore = async (record: StoreRecord) => {
 };
 
 const openNative = async (record: StoreRecord) => {
+  const pinned = await recordExists(record.cachePath);
   try {
     return await nativeStore(record);
   } catch {
     throw new Error(
-      `The OS secure store for ${record.providerLabel} is unavailable. Restore the keychain or libsecret. On headless Linux, configure --secret-key-file for new credentials.`,
+      pinned
+        ? `This ${record.providerLabel} credential belongs to the OS secure store, which is unavailable. Restore the keychain or libsecret. --secret-key-file cannot replace it.`
+        : `The OS secure store for ${record.providerLabel} is unavailable. Restore the keychain or libsecret. On headless Linux, configure --secret-key-file for new credentials.`,
     );
   }
 };

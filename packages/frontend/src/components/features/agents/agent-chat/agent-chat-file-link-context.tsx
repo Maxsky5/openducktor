@@ -18,6 +18,7 @@ export type ChatFileLinkOwner = {
 );
 
 export const ChatFileLinkContext = createContext<{
+  runnerId: RunnerId | null;
   openFile(href: string, trigger: HTMLElement): void;
   /** Opens the file menu of a link at `at`. The focus goes back to `trigger` when it closes. */
   openMenu(href: string, trigger: HTMLElement, at: ViewportBox): void;

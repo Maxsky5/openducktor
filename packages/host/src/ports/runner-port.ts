@@ -20,7 +20,6 @@ type RunnerOperationOptions<Name extends RunnerOperationName> = {
  * the runner in another way.
  */
 export type RunnerPort = {
-  readonly runnerId: string;
   invoke<Name extends RunnerOperationName>(
     name: Name,
     input: RunnerOperationInput<Name>,
@@ -34,12 +33,16 @@ export type RunnerPort = {
 };
 
 /** What the server uses of its runner link. */
-export type RunnerLinkPort = {
-  readonly capabilities: ReadonlySet<string>;
+export type RunnerCallsPort = {
   /** The server calls runner operations through this port. */
   readonly runner: RunnerPort;
   /** Sends a client command to the runner and returns its JSON result unchanged. */
   relayCommand(command: string, args: HostCommandInputRecord): Effect.Effect<JSONType, Error>;
   /** Completes when the server applied the session facts of the runner up to `cursor`. */
   awaitJournalApplied(cursor: number): Effect.Effect<void, HostOperationError>;
+};
+
+export type RunnerLinkPort = RunnerCallsPort & {
+  readonly exchange: import("./runner-stream-port").ExchangeRunnerStream;
+  readonly runner: RunnerPort & { readonly runnerId: string };
 };

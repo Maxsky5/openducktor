@@ -1,3 +1,4 @@
+import { workspaceCheckoutDetail } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import type { PropsWithChildren, ReactElement } from "react";
 import { WorkspaceTile } from "@/features/workspaces/workspace-tile";
@@ -32,7 +33,7 @@ export function WorkspaceSelectField({
         items={workspaces.map((entry) => ({
           id: entry.workspaceId,
           title: entry.workspaceName,
-          detail: entry.checkout?.repoPath,
+          detail: workspaceCheckoutDetail(entry),
           detailIsPath: true,
           checked: entry.workspaceId === workspace?.workspaceId,
         }))}
@@ -44,7 +45,7 @@ export function WorkspaceSelectField({
       >
         <SelectTrigger
           value={workspace?.workspaceName ?? null}
-          detail={workspace?.checkout?.repoPath}
+          detail={workspace ? workspaceCheckoutDetail(workspace) : undefined}
           detailIsPath
           leading={workspace ? <WorkspaceTile workspace={workspace} size="sm" /> : undefined}
           placeholder="Select a workspace"

@@ -1,5 +1,5 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { workspaceSessionQueryKeys } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { describe, expect, test } from "bun:test";
@@ -50,7 +50,7 @@ describe("WorkspaceDialogsProvider", () => {
       workspace: {
         workspaceId: "repo",
         workspaceName: "Repo",
-        checkout: testWorkspaceRecordCheckout("/repo"),
+        checkouts: testWorkspaceRecordCheckouts("/repo"),
       },
       sessionId: "chat-1",
     };

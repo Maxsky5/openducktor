@@ -1,4 +1,5 @@
-import type { RuntimeProfileSavedSessionImpact } from "@openducktor/contracts";
+import { RunnerStatus } from "@/components/features/runners/runner-picker";
+import type { RuntimeProfileSavedSessionImpact, RunnerSummary } from "@openducktor/contracts";
 import { AlertTriangle, Save, Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ export type RuntimeProfileConfirmEntry = {
 
 type RuntimeProfileConfirmDialogProps = {
   onCloseAutoFocus: (event: Event) => void;
+  runner: RunnerSummary | undefined;
   open: boolean;
   entries: readonly RuntimeProfileConfirmEntry[];
   onConfirm: () => void;
@@ -39,6 +41,7 @@ const confirmDialogTitle = (removalCount: number, loginFolderChangeCount: number
 
 export function RuntimeProfileConfirmDialog({
   onCloseAutoFocus,
+  runner,
   open,
   entries,
   onConfirm,
@@ -63,6 +66,7 @@ export function RuntimeProfileConfirmDialog({
           <DialogDescription>
             Review how these runtime profile changes affect saved sessions and workspace defaults.
           </DialogDescription>
+          {runner ? <RunnerStatus runner={runner} /> : null}
         </DialogHeader>
         <DialogBody className="space-y-4 overflow-y-auto px-6 py-5">
           {removals.map(({ impact, affectedDefaults, liveSessionCount }) => (

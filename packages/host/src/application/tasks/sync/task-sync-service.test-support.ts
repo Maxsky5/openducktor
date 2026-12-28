@@ -10,6 +10,7 @@ import type {
 import { createDefaultGlobalConfig } from "../../../config/global-config";
 import { Effect } from "effect";
 import { createTaskEventStream } from "../../../events/task-event-stream";
+import type { WorkspaceSettingsService } from "../../workspaces/workspace-settings-model";
 import { createTaskSyncService } from "./task-sync-service";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
@@ -38,16 +39,9 @@ type TaskSyncServiceTestInput = Omit<
       | "syncSessionPullRequests"
     >
   > & {
-    workspaceSettingsService: Pick<
-      Parameters<typeof createTaskSyncService>[0]["workspaceSettingsService"],
-      "listWorkspaces"
-    > &
-      Partial<
-        Pick<
-          Parameters<typeof createTaskSyncService>[0]["workspaceSettingsService"],
-          "getWorkspaceCatalog"
-        >
-      >;
+    /** `listWorkspaces` gives the open workspaces of the sync loop. */
+    workspaceSettingsService: Pick<WorkspaceSettingsService, "listWorkspaces"> &
+      Partial<Pick<WorkspaceSettingsService, "getWorkspaceCatalog">>;
     eventBus: { publish(event: ExternalTaskSyncEvent): void };
     taskService: Omit<Parameters<typeof createTaskSyncService>[0]["taskService"], "listTasks"> &
       Partial<Pick<Parameters<typeof createTaskSyncService>[0]["taskService"], "listTasks">>;
@@ -66,18 +60,23 @@ export const syncWorkspace = (repoPath = "/repo", workspaceId = "repo"): Workspa
   abbreviation: null,
   tileColor: null,
   isActive: false,
-  checkout: {
-    runnerId: TEST_RUNNER_ID,
-    repoPath,
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: null,
-    effectiveWorktreeBasePath: null,
-  },
+  checkouts: [
+    {
+      runnerId: TEST_RUNNER_ID,
+      checkout: {
+        repoPath,
+        hasConfig: true,
+        configuredWorktreeBasePath: null,
+        defaultWorktreeBasePath: null,
+        effectiveWorktreeBasePath: null,
+      },
+    },
+  ],
 });
 
 export const createTaskSyncServiceForTest = (input: TaskSyncServiceTestInput) => {
   const stream = createTaskEventStream({ reporter: { report: () => {} } });
+  const { listWorkspaces, getWorkspaceCatalog } = input.workspaceSettingsService;
   return createTaskSyncService({
     openPullRequestPass: (workspaceId) =>
       Effect.succeed({
@@ -88,19 +87,31 @@ export const createTaskSyncServiceForTest = (input: TaskSyncServiceTestInput) =>
     ...input,
     settingsConfig: input.settingsConfig ?? {
       readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()),
-    },
-    workspaceSettingsService: {
-      // Each listed workspace is open, so the sync loop syncs it.
-      getWorkspaceCatalog: () =>
-        input.workspaceSettingsService.listWorkspaces().pipe(
-          Effect.map((openWorkspaces) => ({
+      readWorkspaceCatalogSnapshot: () =>
+        listWorkspaces().pipe(
+          Effect.map((open) => ({
             catalogRevision: 0,
-            openWorkspaces,
-            closedWorkspaces: [],
-            incompleteRemovals: [],
+            workspaceOrder: open.map(({ workspaceId }) => workspaceId),
+            workspaces: open.map(({ workspaceId, workspaceName }) => ({
+              workspaceId,
+              workspaceName,
+              closed: false,
+            })),
           })),
         ),
-      ...input.workspaceSettingsService,
+    },
+    workspaceSettingsService: {
+      getWorkspaceCatalog:
+        getWorkspaceCatalog ??
+        (() =>
+          listWorkspaces().pipe(
+            Effect.map((openWorkspaces) => ({
+              catalogRevision: 0,
+              openWorkspaces,
+              closedWorkspaces: [],
+              incompleteRemovals: [],
+            })),
+          )),
     },
     taskService: {
       listTasks: () => Effect.succeed([task(), task({ id: "task-2", title: "Task 2" })]),
@@ -152,6 +163,7 @@ export const task = (
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
+  pendingRunnerId: null,
   runnerId: null,
   workflow: specPlanBuildReference(),
   workflowSteps: [],

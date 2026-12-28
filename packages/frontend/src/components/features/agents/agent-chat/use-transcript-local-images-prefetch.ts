@@ -1,6 +1,5 @@
-import type { RunnerId, RunnersListResult } from "@openducktor/contracts";
+import type { RunnerId } from "@openducktor/contracts";
 import { settleWithLimit } from "@openducktor/frontend-core/lib/settle-with-limit";
-import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
 import {
   browserToolScreenshotPaths,
   resolveLocalImageFilePath,
@@ -161,18 +160,11 @@ export function useTranscriptLocalImagesPrefetch({
 }): TranscriptLocalImagesPrefetch {
   const queryClient = useContext(QueryClientContext);
   const [settledLoadKey, setSettledLoadKey] = useState<string | null>(null);
-  // Match `MarkdownLocalImage`'s embedded runner fallback so historical sessions still prefetch.
-  const effectiveRunnerId =
-    runnerId ??
-    queryClient
-      ?.getQueryData<RunnersListResult>(runnerQueryKeys.list)
-      ?.runners.find((entry) => entry.embedded)?.runnerId ??
-    null;
 
   const tailStart = Math.max(0, windowRows.rows.length - AGENT_CHAT_ROW_WINDOW_SIZE);
   const tailPaths = useMemo(
     () =>
-      effectiveRunnerId && queryClient
+      runnerId && queryClient
         ? collectUniquePaths(
             windowRows,
             tailStart,
@@ -181,11 +173,11 @@ export function useTranscriptLocalImagesPrefetch({
             MAX_GATED_TAIL_IMAGES,
           )
         : EMPTY_PATHS,
-    [effectiveRunnerId, queryClient, tailStart, windowRows, workingDirectory],
+    [runnerId, queryClient, tailStart, windowRows, workingDirectory],
   );
 
   const earlierPaths = useMemo(() => {
-    if (!effectiveRunnerId || !queryClient || tailStart === 0) return EMPTY_PATHS;
+    if (!runnerId || !queryClient || tailStart === 0) return EMPTY_PATHS;
     const budget = MAX_SESSION_PREFETCH_IMAGES - tailPaths.length;
     if (budget <= 0) return EMPTY_PATHS;
     return collectUniquePaths(
@@ -196,15 +188,15 @@ export function useTranscriptLocalImagesPrefetch({
       budget,
       new Set(tailPaths),
     );
-  }, [effectiveRunnerId, queryClient, tailPaths, tailStart, windowRows, workingDirectory]);
+  }, [runnerId, queryClient, tailPaths, tailStart, windowRows, workingDirectory]);
 
   const uncachedTail =
     loadKey !== null &&
     settledLoadKey !== loadKey &&
-    effectiveRunnerId !== null &&
+    runnerId !== null &&
     queryClient !== undefined &&
     tailPaths.length > 0 &&
-    uncachedImages(queryClient, effectiveRunnerId, tailPaths).length > 0;
+    uncachedImages(queryClient, runnerId, tailPaths).length > 0;
 
   // Latch the gate closed once a load key renders rows without waiting, so later streamed images
   // prefetch in the background instead of hiding the visible transcript.
@@ -227,35 +219,35 @@ export function useTranscriptLocalImagesPrefetch({
   // Rows that stream in rebuild the path lists, so the reads stay until the chat closes.
   const readsRef = useRef(new Map<string, ImageRead>());
   useEffect(() => {
-    if (!queryClient || !effectiveRunnerId || loadKey === null) return;
+    if (!queryClient || !runnerId || loadKey === null) return;
     const reads = readsRef.current;
     return () => {
       for (const read of reads.values()) read.leave();
       reads.clear();
     };
-  }, [effectiveRunnerId, loadKey, queryClient]);
+  }, [runnerId, loadKey, queryClient]);
 
   useEffect(() => {
-    if (!queryClient || !effectiveRunnerId || loadKey === null) return;
+    if (!queryClient || !runnerId || loadKey === null) return;
     let stopped = false;
     const read = async (path: string): Promise<void> => {
       // A mounted image can settle a path while it waits for its turn here.
-      if (stopped || isImageSettled(queryClient, effectiveRunnerId, path)) return;
+      if (stopped || isImageSettled(queryClient, runnerId, path)) return;
       const reads = readsRef.current;
-      const running = reads.get(path) ?? startImageRead(queryClient, effectiveRunnerId, path);
+      const running = reads.get(path) ?? startImageRead(queryClient, runnerId, path);
       reads.set(path, running);
       await running.settled;
       if (reads.get(path) === running) reads.delete(path);
     };
     const prefetch = async (): Promise<void> => {
-      const tail = uncachedImages(queryClient, effectiveRunnerId, tailPaths);
+      const tail = uncachedImages(queryClient, runnerId, tailPaths);
       if (tail.length > 0) {
         await Promise.all(tail.map(read));
         if (stopped) return;
         setSettledLoadKey(loadKey);
       }
       // Warm earlier turns after the last rows, so scrolling up has 0 skeletons.
-      const earlier = uncachedImages(queryClient, effectiveRunnerId, earlierPaths);
+      const earlier = uncachedImages(queryClient, runnerId, earlierPaths);
       await settleWithLimit(earlier, BACKGROUND_IMAGE_READS, read);
     };
     void prefetch();
@@ -263,7 +255,7 @@ export function useTranscriptLocalImagesPrefetch({
     return () => {
       stopped = true;
     };
-  }, [earlierPaths, effectiveRunnerId, loadKey, queryClient, tailPaths]);
+  }, [earlierPaths, runnerId, loadKey, queryClient, tailPaths]);
 
   return { waiting: uncachedTail };
 }

@@ -7,6 +7,7 @@ import {
   globalConfigSchema,
   type GlobalConfig,
   type SettingsSnapshotSaveInput,
+  checkoutForRunner,
 } from "@openducktor/contracts";
 import { ensureRepoPathAvailable } from "./workspace-settings-model";
 import { builtinCustomAgentRoleIdError } from "./custom-agent-role-operations";
@@ -29,7 +30,11 @@ export const applySettingsEdits = (
           field: "workspaces",
           message: `Workspace ${id} is no longer open. Reload settings and retry.`,
         });
-      if (patch.checkout && existing.checkout?.repoPath !== patch.checkout.expectedRepoPath)
+      if (
+        patch.checkout &&
+        checkoutForRunner(existing, patch.checkout.runnerId)?.repoPath !==
+          patch.checkout.expectedRepoPath
+      )
         throw new HostValidationError({
           field: "repoPath",
           message: `Workspace ${id} repository path changed. Reload settings and retry.`,
@@ -48,6 +53,7 @@ export const applySettingsEdits = (
         },
         repoPath,
         id,
+        patch.checkout?.runnerId,
       );
     }
     const roleEdits = input.customAgentRoles;

@@ -1,7 +1,7 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, spyOn, test } from "bun:test";
 import {
@@ -72,7 +72,7 @@ describe("Workspace Session archive refresh", () => {
             workspace={{
               workspaceId: "repo",
               workspaceName: "Workspace",
-              checkout: testWorkspaceRecordCheckout("/repo"),
+              checkouts: testWorkspaceRecordCheckouts("/repo"),
             }}
             onOpenSession={() => {}}
             onClose={() => {}}
@@ -108,7 +108,7 @@ describe("Workspace Session archive refresh", () => {
           workspace={{
             workspaceId: "repo",
             workspaceName: "Workspace",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           }}
           initialSessionId="session-70"
           onOpenSession={() => {}}
@@ -165,7 +165,7 @@ describe("Workspace Session archive refresh", () => {
           workspace={{
             workspaceId: "A",
             workspaceName: "Workspace",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           }}
           onOpenSession={() => {}}
           onClose={() => {}}
@@ -232,7 +232,7 @@ describe("Workspace Session archive refresh", () => {
             workspace={{
               workspaceId: "A",
               workspaceName: "Workspace",
-              checkout: testWorkspaceRecordCheckout("/repo"),
+              checkouts: testWorkspaceRecordCheckouts("/repo"),
             }}
             onOpenSession={() => {}}
             onClose={() => {}}
@@ -334,7 +334,7 @@ test("a session with a removed worktree restores from another branch after a fai
         workspace={{
           workspaceId: "A",
           workspaceName: "Workspace",
-          checkout: testWorkspaceRecordCheckout("/repo"),
+          checkouts: testWorkspaceRecordCheckouts("/repo"),
         }}
         onOpenSession={() => {}}
         onClose={() => {}}
@@ -395,7 +395,7 @@ test("lists sessions without their side chats, also after the link of a missing 
         workspace={{
           workspaceId: "repo",
           workspaceName: "Project",
-          checkout: testWorkspaceRecordCheckout(),
+          checkouts: testWorkspaceRecordCheckouts(),
         }}
         initialSideChatId="missing"
         onOpenSession={() => {}}

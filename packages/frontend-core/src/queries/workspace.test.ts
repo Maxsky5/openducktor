@@ -8,7 +8,8 @@ describe("toRepoSettingsInput", () => {
     const config = repoConfigSchema.parse({
       workspaceId: "repo-1",
       workspaceName: "Repo",
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+      environment: {},
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
       defaultTargetBranch: { remote: "origin", branch: "main" },
       defaultModel: {
         runtimeKind: "claude",

@@ -1,4 +1,4 @@
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { AgentChatSurfaceModel } from "@/components/features/agents/agent-chat/agent-chat.types";
 import { AgentChatSendProviders } from "@openducktor/frontend-core/test-support/agent-chat-send-providers";
 import { MemoryRouter } from "react-router";
@@ -390,7 +390,7 @@ const createHookHarness = (initialProps: HookArgs) => {
               activeWorkspace: {
                 workspaceId: "workspace-1",
                 workspaceName: "Workspace",
-                checkout: testWorkspaceRecordCheckout(),
+                checkouts: testWorkspaceRecordCheckouts(),
               },
               setActiveWorkspace: () => {},
             },

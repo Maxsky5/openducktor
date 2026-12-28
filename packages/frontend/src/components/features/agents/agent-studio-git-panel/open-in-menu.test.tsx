@@ -72,6 +72,7 @@ describe("OpenInMenu", () => {
       <QueryProvider connection={connectionForHost()}>
         <TooltipProvider>
           <OpenInMenu
+            runnerId={TEST_RUNNER_ID}
             contextMode="worktree"
             targetPath="/tmp/worktrees/task-24"
             disabledReason={null}
@@ -128,6 +129,7 @@ describe("OpenInMenu", () => {
       <QueryProvider connection={connectionForHost()}>
         <TooltipProvider>
           <OpenInMenu
+            runnerId={TEST_RUNNER_ID}
             contextMode="repository"
             targetPath="/repo"
             disabledReason={null}
@@ -163,12 +165,14 @@ describe("OpenInMenu", () => {
       <QueryProvider connection={connectionForHost()}>
         <TooltipProvider>
           <OpenInMenu
+            runnerId={TEST_RUNNER_ID}
             contextMode="repository"
             targetPath="/tmp/repo"
             disabledReason={null}
             onOpenInTool={() => launched.promise}
           />
           <OpenInMenu
+            runnerId={TEST_RUNNER_ID}
             contextMode="worktree"
             targetPath="/tmp/worktree"
             disabledReason={null}
@@ -205,6 +209,7 @@ describe("OpenInMenu", () => {
       <ClientConnectionProvider connection={connection}>
         <TooltipProvider>
           <OpenInMenu
+            runnerId={TEST_RUNNER_ID}
             contextMode="repository"
             targetPath="/tmp/repo"
             disabledReason={null}
@@ -239,6 +244,7 @@ describe("OpenInMenu", () => {
       <QueryProvider connection={connectionForHost()}>
         <TooltipProvider>
           <OpenInMenu
+            runnerId={TEST_RUNNER_ID}
             contextMode="worktree"
             targetPath={null}
             disabledReason="Task worktree path is unavailable. Refresh the Git panel and try again."
@@ -270,7 +276,12 @@ describe("OpenInMenu", () => {
     rendered = render(
       <QueryProvider connection={connectionForHost()}>
         <TooltipProvider>
-          <OpenInMenu contextMode="worktree" targetPath={null} disabledReason={null} />
+          <OpenInMenu
+            runnerId={TEST_RUNNER_ID}
+            contextMode="worktree"
+            targetPath={null}
+            disabledReason={null}
+          />
         </TooltipProvider>
       </QueryProvider>,
     );
@@ -301,6 +312,7 @@ describe("OpenInMenu", () => {
         <QueryProvider connection={connectionForHost()}>
           <TooltipProvider>
             <OpenInMenu
+              runnerId={TEST_RUNNER_ID}
               contextMode="worktree"
               targetPath="/tmp/worktrees/task-24"
               disabledReason={null}
@@ -343,6 +355,7 @@ describe("OpenInMenu", () => {
       <QueryProvider connection={connectionForHost()}>
         <TooltipProvider>
           <OpenInMenu
+            runnerId={TEST_RUNNER_ID}
             contextMode="worktree"
             targetPath="/tmp/worktrees/task-24"
             disabledReason={null}
@@ -389,6 +402,7 @@ describe("OpenInMenu", () => {
       <QueryProvider connection={connectionForHost()}>
         <TooltipProvider>
           <OpenInMenu
+            runnerId={TEST_RUNNER_ID}
             contextMode="repository"
             targetPath="/tmp/repo"
             disabledReason={null}
@@ -414,6 +428,7 @@ describe("OpenInMenu", () => {
       <QueryProvider connection={connectionForHost()}>
         <TooltipProvider>
           <OpenInMenu
+            runnerId={TEST_RUNNER_ID}
             contextMode="worktree"
             targetPath="/tmp/worktrees/task-24"
             disabledReason={null}
@@ -455,6 +470,7 @@ describe("OpenInMenu", () => {
       <QueryProvider connection={connectionForHost()}>
         <TooltipProvider>
           <OpenInMenu
+            runnerId={TEST_RUNNER_ID}
             contextMode="worktree"
             targetPath="/tmp/worktrees/task-24"
             disabledReason={null}
@@ -493,6 +509,7 @@ describe("OpenInMenu", () => {
         <QueryProvider connection={connectionForHost()}>
           <TooltipProvider>
             <OpenInMenu
+              runnerId={TEST_RUNNER_ID}
               contextMode="worktree"
               targetPath="/tmp/worktrees/task-24"
               disabledReason={null}

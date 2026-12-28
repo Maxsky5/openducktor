@@ -30,7 +30,7 @@ export const createNodeBackgroundOperationTracker = ({
 }: {
   hostInstanceId: string;
   eventBus: HostEventBusPort | undefined;
-  settings: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
+  settings: Pick<WorkspaceSettingsService, "getEffectiveRepoConfig">;
 }) => {
   const workers = createHostOperationWorkers();
   const running = new Set<string>();
@@ -56,10 +56,8 @@ export const createNodeBackgroundOperationTracker = ({
                 cause,
               }),
           });
-          // The tracker needs only the workspace scope, which no shared file sets.
-          const config = yield* "taskId" in parsed
-            ? settings.getLocalRepoConfig(parsed)
-            : settings.getLocalRepoConfig(parsed.workspaceId);
+          // A task without a checkout can still run a tracked server operation.
+          const config = yield* settings.getEffectiveRepoConfig(parsed.workspaceId, "server");
           const target = backgroundOperationTargetSchema.parse(
             "taskId" in parsed
               ? { kind: "task", taskId: parsed.taskId }

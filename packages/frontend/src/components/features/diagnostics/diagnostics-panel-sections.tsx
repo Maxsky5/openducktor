@@ -22,7 +22,7 @@ export function DiagnosticsPanelSections({
   return (
     <div className="space-y-6">
       <DiagnosticsOverview overview={model.overview} />
-      <HostGroup host={model.host} />
+      {model.runnerAvailable ? <HostGroup host={model.host} /> : null}
       <WorkspaceGroup workspace={model.workspace} />
     </div>
   );

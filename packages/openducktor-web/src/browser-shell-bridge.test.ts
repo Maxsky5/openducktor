@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { QueryClient } from "@tanstack/react-query";
 import packageJson from "../package.json";
 import { createBrowserShellBridge } from "./browser-shell-bridge";
 import { validateExternalBrowserUrl } from "./browser-url-validation";
@@ -22,7 +21,7 @@ describe("browser shell bridge", () => {
   });
 
   test("reports the web runner version and external update policy", async () => {
-    const bridge = createBrowserShellBridge(new QueryClient());
+    const bridge = createBrowserShellBridge();
 
     expect(bridge.editorClipboard).toBeUndefined();
     expect(await bridge.appUpdates.getState()).toEqual({
@@ -36,9 +35,7 @@ describe("browser shell bridge", () => {
   test("fails when the web build version is missing", () => {
     delete process.env.VITE_ODT_APP_VERSION;
 
-    expect(() => createBrowserShellBridge(new QueryClient())).toThrow(
-      "OpenDucktor web build version is missing.",
-    );
+    expect(() => createBrowserShellBridge()).toThrow("OpenDucktor web build version is missing.");
   });
 
   test("allows absolute http and https external URLs", () => {
@@ -79,7 +76,7 @@ describe("browser shell bridge", () => {
 
     try {
       await expect(
-        createBrowserShellBridge(new QueryClient()).openExternalUrl("https://example.com/docs"),
+        createBrowserShellBridge().openExternalUrl("https://example.com/docs"),
       ).resolves.toBeUndefined();
     } finally {
       if (originalWindowDescriptor) {

@@ -1,3 +1,5 @@
+import { isRunnerUnavailable } from "../runners/runner-failure";
+import type { QueuePermit } from "../../ports/session-message-queue-store-port";
 import type { AgentSessionSendOptions } from "../../ports/agent-session-live-adapter-port";
 import type { AgentMessageDeliveryDependencies } from "./agent-message-delivery-service";
 import { messageSteeringBlock } from "./agent-message-steering";
@@ -23,6 +25,7 @@ import type { createQueueRegistry } from "./agent-message-queue-registry";
 import type { createQueuePersistence } from "./agent-message-queue-persistence";
 import {
   endsWithoutTurn,
+  UncommittedReceiptError,
   type SendOutcome,
   sendOutcome,
   reconcileAcceptedOutcome,
@@ -38,8 +41,11 @@ const deliveryFailureDetail = (error: HostError) =>
   error.message.trim() || "The queued message could not be delivered.";
 
 const captureDeliveryGuard = (queue: MessageQueue) => {
-  const hold = queue.pauseHold;
-  const isCurrent = () => queue.pauseHold === hold && !hold?.blocksDelivery;
+  const { pauseHold: hold, runnerGeneration } = queue;
+  const isCurrent = () =>
+    queue.runnerGeneration === runnerGeneration &&
+    queue.pauseHold === hold &&
+    !hold?.blocksDelivery;
   const assertCurrent = () => {
     if (!isCurrent()) throw pausedDeliveryError();
   };
@@ -51,11 +57,13 @@ export const createQueuedMessageDispatch = ({
   registry,
   conditions,
   persistence,
+  releaseAfterCompletedTurn,
 }: {
   dependencies: AgentMessageDeliveryDependencies;
   registry: ReturnType<typeof createQueueRegistry>;
   conditions: ReturnType<typeof createSessionConditions>;
   persistence: ReturnType<typeof createQueuePersistence>;
+  releaseAfterCompletedTurn: (queue: MessageQueue) => void;
 }) => {
   const { mutate } = persistence;
   const { publish, forgetIfUnused } = registry;
@@ -76,17 +84,30 @@ export const createQueuedMessageDispatch = ({
       );
     }).pipe(Effect.catch((error) => Effect.succeed({ kind: "refused", error } as const)));
 
-  const scheduleDrain = (sessionKey: string): void => {
-    dependencies.runInBackground(Effect.suspend(() => drain(sessionKey)));
+  const reportReleaseFailure = (queue: MessageQueue, failure: HostError) =>
+    isRunnerUnavailable(failure, queue.target.runnerId)
+      ? Effect.void
+      : Effect.sync(() => dependencies.persistence.onBackgroundFailure(failure));
+
+  const release = (queue: MessageQueue, explicit = false): void => {
+    if (dependencies.isClosing?.() || !conditions.canDeliver(queue.key)) return;
+    if (queue.sendingNewTurn || queue.queuedSteerInFlight) {
+      queue.checkAfterSend = true;
+      return;
+    }
+    dependencies.runInBackground(
+      Effect.suspend(() =>
+        dependencies.persistence
+          .onRunner(queue.target.runnerId, drain(queue.key, explicit))
+          .pipe(Effect.catch((failure) => reportReleaseFailure(queue, failure))),
+      ),
+    );
   };
 
-  const release = (queue: MessageQueue): void => {
-    if (!dependencies.isClosing?.() && conditions.canDeliver(queue.key)) scheduleDrain(queue.key);
-  };
-
-  const settle = (queue: MessageQueue, completedTurnsBefore: number, drainAgain = false): void => {
+  const settle = (queue: MessageQueue, drainAgain = false) => {
     forgetIfUnused(queue);
-    if (drainAgain || queue.completedTurns !== completedTurnsBefore) scheduleDrain(queue.key);
+    if (drainAgain || queue.checkAfterSend) release(queue, drainAgain);
+    delete queue.checkAfterSend;
   };
 
   const failEntry = (
@@ -96,7 +117,7 @@ export const createQueuedMessageDispatch = ({
   ): void => {
     if (outcome.kind === "unknown") {
       markAcceptanceUnknown(entry, outcome.messageId);
-      queue.pause = { cause: "acceptance_unknown" };
+      queue.pause ??= { cause: "acceptance_unknown" };
       return;
     }
     const detail = deliveryFailureDetail(outcome.error);
@@ -110,51 +131,53 @@ export const createQueuedMessageDispatch = ({
     submissionId: string,
     state: "sending" | "steering",
     isCurrent: () => boolean,
+    permit?: QueuePermit,
   ) =>
-    mutate(queue, (draft) =>
-      Effect.gen(function* () {
-        const { entry } = yield* findEntry(draft, submissionId);
-        yield* transitionEntry(entry, ["queued"], () => {});
-        if (!isCurrent()) return null;
-        const content = yield* persistence.materialize(queue, entry.content);
-        if (!isCurrent()) return null;
-        if (state === "sending" && (draft.pause !== null || !conditions.canDeliver(queue.key)))
-          return null;
-        if (
-          state === "steering" &&
-          (conditions.isDetached(queue.key) || conditions.isBlockedOnInput(queue.key))
-        )
-          return null;
-        entry.state = state;
-        delete entry.error;
-        delete entry.unavailableAttachmentIds;
-        return content;
-      }),
-    ).pipe(
-      // The entry keeps the failure and the queue pauses, so the caller only reports it. A failed
-      // write of that pause fails this effect instead.
-      Effect.catch((failure) =>
-        mutate(queue, (draft) =>
-          Effect.gen(function* () {
-            const entry = draft.entries.find(
-              (candidate) => candidate.submissionId === submissionId,
-            );
-            if (entry?.state !== "queued") return;
+    mutate(
+      queue,
+      (draft) =>
+        Effect.gen(function* () {
+          const { entry } = yield* findEntry(draft, submissionId);
+          yield* transitionEntry(entry, ["queued"], () => {});
+          if (!isCurrent()) return null;
+          const result = yield* Effect.result(persistence.materialize(queue, entry.content));
+          if (!isCurrent()) return null;
+          if (result._tag === "Failure") {
+            const failure = result.failure;
+            if (isRunnerUnavailable(failure, queue.target.runnerId))
+              return yield* Effect.fail(failure);
+            const missing = yield* persistence.unavailable(queue, entry.content.parts);
+            if (!isCurrent()) return null;
             const detail = deliveryFailureDetail(failure);
             entry.error = detail;
-            entry.unavailableAttachmentIds = yield* persistence.unavailable(
-              queue,
-              entry.content.parts,
-            );
+            entry.unavailableAttachmentIds = missing;
             draft.pause ??= {
               cause: state === "sending" ? "delivery_failed" : "steer_failed",
               detail,
             };
-          }),
-        ).pipe(
-          Effect.tap(() => Effect.sync(() => publish(queue))),
-          Effect.as({ failure }),
-        ),
+            return { failure };
+          }
+          if (state === "sending") {
+            if (!conditions.canDeliver(queue.key)) return null;
+            if (draft.pause?.cause === "usage_limit") releaseAfterCompletedTurn(draft);
+            if (draft.pause !== null) return null;
+          }
+          if (
+            state === "steering" &&
+            (conditions.isDetached(queue.key) || conditions.isBlockedOnInput(queue.key))
+          )
+            return null;
+          entry.state = state;
+          delete entry.error;
+          delete entry.unavailableAttachmentIds;
+          return result.success;
+        }),
+      { claim: permit ? { permit, declined: () => null } : undefined },
+    ).pipe(
+      Effect.tap((value) =>
+        Effect.sync(() => {
+          if (value && "failure" in value) publish(queue);
+        }),
       ),
     );
 
@@ -168,11 +191,21 @@ export const createQueuedMessageDispatch = ({
       Effect.sync(() => {
         const entry = draft.entries.find((candidate) => candidate.submissionId === submissionId);
         if (!entry || outcome.kind === "accepted_then_failed") {
-          if (entry) removeEntry(draft, entry);
+          if (
+            entry &&
+            outcome.kind === "accepted_then_failed" &&
+            outcome.error instanceof UncommittedReceiptError
+          )
+            markAcceptanceUnknown(entry, outcome.error.failure.acceptedMessage.messageId);
+          else if (entry) removeEntry(draft, entry);
           if (outcome.kind !== "accepted" && outcome.kind !== "blocked")
             draft.pause ??= { cause: "accepted_then_failed", detail: outcome.error.message };
         } else if (outcome.kind === "accepted") removeEntry(draft, entry);
-        else if (outcome.kind === "blocked" || (!steering && outcome.kind === "busy"))
+        else if (
+          outcome.kind === "blocked" ||
+          (!steering && outcome.kind === "busy") ||
+          (outcome.kind === "refused" && isRunnerUnavailable(outcome.error, queue.target.runnerId))
+        )
           entry.state = "queued";
         else {
           failEntry(draft, entry, outcome);
@@ -182,12 +215,12 @@ export const createQueuedMessageDispatch = ({
       }),
     );
 
-  const drain = (sessionKey: string): Effect.Effect<void, HostError> =>
+  const drain = (sessionKey: string, explicit: boolean): Effect.Effect<void, HostError> =>
     Effect.gen(function* () {
       const queue = registry.find(sessionKey);
       if (
         !queue ||
-        queue.pause !== null ||
+        (queue.pause !== null && !(queue.pause.cause === "usage_limit" && queue.pause.turnEnded)) ||
         queue.pauseHold?.blocksDelivery ||
         queue.sendingNewTurn ||
         queue.queuedSteerInFlight ||
@@ -199,9 +232,21 @@ export const createQueuedMessageDispatch = ({
       if (!head || head.state !== "queued" || !conditions.canDeliver(sessionKey)) return;
       const { isCurrent, assertCurrent } = captureDeliveryGuard(queue);
       queue.sendingNewTurn = true;
+      let drainAgain = false;
       yield* Effect.gen(function* () {
-        const completedTurns = queue.completedTurns;
-        const content = yield* prepareDelivery(queue, head.submissionId, "sending", isCurrent);
+        const permit = yield* dependencies.persistence
+          .checkRelease(queue.target, explicit)
+          .pipe(
+            Effect.catch((failure) => reportReleaseFailure(queue, failure).pipe(Effect.as(null))),
+          );
+        if (!permit || !isCurrent() || queue.entries[0]?.submissionId !== head.submissionId) return;
+        const content = yield* prepareDelivery(
+          queue,
+          head.submissionId,
+          "sending",
+          isCurrent,
+          permit,
+        );
         if (!content || "failure" in content) return;
         publish(queue);
         const sent = yield* sendOutcome(
@@ -218,19 +263,18 @@ export const createQueuedMessageDispatch = ({
             ? { kind: "blocked" as const, error: pausedDeliveryError() }
             : outcome;
         yield* settleEntry(queue, head.submissionId, settlement, false);
-        queue.sendingNewTurn = false;
+        drainAgain = outcome.kind === "accepted" && endsWithoutTurn(content.parts, outcome);
         publish(queue);
-        settle(
-          queue,
-          completedTurns,
-          outcome.kind === "accepted" && endsWithoutTurn(content.parts, outcome),
-        );
       }).pipe(
-        Effect.catch((failure) => persistence.holdAfterWriteFailure(queue, failure)),
+        Effect.catch((failure) =>
+          isRunnerUnavailable(failure, queue.target.runnerId)
+            ? Effect.void
+            : persistence.holdAfterWriteFailure(queue, failure),
+        ),
         Effect.ensuring(
           Effect.sync(() => {
             queue.sendingNewTurn = false;
-            forgetIfUnused(queue);
+            if (registry.find(queue.key) === queue) settle(queue, drainAgain);
           }),
         ),
       );
@@ -256,7 +300,6 @@ export const createQueuedMessageDispatch = ({
       queue.queuedSteerInFlight = true;
       return yield* Effect.gen(function* () {
         publish(queue);
-        const completedTurns = queue.completedTurns;
         const sent = isCurrent()
           ? yield* steer(content, { assertCurrent })
           : { kind: "blocked" as const, error: pausedDeliveryError() };
@@ -271,7 +314,7 @@ export const createQueuedMessageDispatch = ({
           );
           queue.queuedSteerInFlight = false;
           publish(queue);
-          settle(queue, completedTurns);
+          settle(queue);
         }
         if (outcome.kind !== "accepted") return yield* Effect.fail(outcome.error);
         return { queue: snapshotOf(queue), acceptedMessage: outcome.acceptedMessage };

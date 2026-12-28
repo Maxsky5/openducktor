@@ -304,6 +304,7 @@ describe("createTaskEventStream", () => {
             id: large.taskId,
             title: "Task",
             description: "x".repeat(8 * 1024 * 1024),
+            pendingRunnerId: null,
             runnerId: null,
           }),
         ],

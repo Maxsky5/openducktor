@@ -34,6 +34,7 @@ import type { ProcessInspectorPort } from "../../ports/process-inspector-port";
 import type { TerminalPtyPort } from "../../ports/terminal-pty-port";
 import type { HostLifecycleLogger } from "../host-lifecycle";
 import { createNodeEffectHostCommandRouter } from "./create-node-effect-host-command-router";
+import { createNodeHeadlessServer } from "./create-node-headless-server";
 import { createNodeHostCommandRouter } from "./create-node-host-command-router-promise";
 import { findHostStorageStartupError } from "./shared/host-startup-storage-error";
 import type {
@@ -247,7 +248,38 @@ const createRouter = async (input: {
 };
 
 describe("createNodeEffectHostCommandRouter", () => {
-  test("reopens side chats and publishes title changes to the session stream and opted-in links", async () => {
+  test("stages, previews and bounds attachments on the selected runner", async () => {
+    const router = await createRouter({ logger: createLogger().logger });
+    try {
+      const runnerId = await embeddedRunnerId(router);
+      const bytes = Buffer.alloc(500_000, 0x71);
+      const stage = (base64Data: string) =>
+        Effect.runPromise(
+          router.dispatch("workspace_stage_local_attachment", {
+            runnerId,
+            name: "file.txt",
+            base64Data,
+          }),
+        );
+      const staged = await stage(bytes.toString("base64"));
+      // A relative reference has only the name of the original file.
+      for (const name of [staged.path, "file.txt"]) {
+        const preview = await Effect.runPromise(router.previewAttachment(runnerId, name));
+        expect(Buffer.from(preview.bytes).equals(bytes)).toBe(true);
+        expect(preview.name).toEndWith("-file.txt");
+      }
+      await expect(stage("not base64")).rejects.toThrow("invalid base64");
+      await expect(
+        Effect.runPromise(router.previewAttachment(runnerId, import.meta.path)),
+      ).rejects.toThrow("staged");
+      await expect(
+        Effect.runPromise(router.previewAttachment(crypto.randomUUID(), staged.path)),
+      ).rejects.toThrow("not registered");
+    } finally {
+      await Effect.runPromise(router.dispose());
+    }
+  });
+  const savedSideChat = async () => {
     const repoPath = await realpath(await mkdtemp(path.join(tmpdir(), "odt-side-chat-directory-")));
     routerDirectories.push(repoPath);
     const configRoot = path.join(repoPath, "config");
@@ -255,7 +287,7 @@ describe("createNodeEffectHostCommandRouter", () => {
     const config = createDefaultGlobalConfig();
     config.workspaces[workspace.workspaceId] = repoConfigFixture({
       ...workspace,
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
     });
     const fixture = await createSharedSettingsFixture({
       configPath: path.join(configRoot, "config.json"),
@@ -346,6 +378,58 @@ describe("createNodeEffectHostCommandRouter", () => {
     } finally {
       await Effect.runPromise(manager.dispose());
     }
+    return { configRoot, workspace, parent, session };
+  };
+
+  test("offline side chats allow manual titles but need their owner for regeneration and starts", async () => {
+    const { configRoot, workspace, parent, session } = await savedSideChat();
+    const server = await Effect.runPromise(
+      createNodeHeadlessServer({
+        configDirScope: "test",
+        eventBus: createEventBus(),
+        processEnv: { ...process.env, OPENDUCKTOR_CONFIG_DIR: configRoot },
+        runtimeDistribution: createRuntimeDistribution(),
+        lifecycleLogger: createLogger().logger,
+        onBackgroundFailure: () => Effect.void,
+        taskEventPublicationReporter: { report: () => Effect.void },
+      }),
+    );
+    try {
+      await Effect.runPromise(server.initialize());
+      const child = { ...workspace, id: "child" };
+      await Effect.runPromise(
+        server.dispatch("side_chat_update_title", { ...child, action: "rename", title: "Notes" }),
+      );
+      for (const request of [
+        server.dispatch("side_chat_update_title", { ...child, action: "regenerate" }),
+        server.dispatch("side_chat_start", {
+          parent: { ...parent, sessionId: ` ${parent.sessionId} ` },
+          expectedActive: {
+            runtimeKind: session.runtimeKind,
+            externalSessionId: session.externalSessionId,
+            workingDirectory: session.executionTarget.workingDirectory,
+          },
+        }),
+      ]) {
+        expect(await Effect.runPromise(Effect.flip(request))).toMatchObject({
+          details: {
+            hostInvokeFailure: {
+              kind: "runner",
+              runnerFailure: { kind: "runner_offline", runnerId: TEST_RUNNER_ID },
+            },
+          },
+        });
+      }
+      expect(await Effect.runPromise(server.dispatch("side_chats_list", workspace))).toMatchObject([
+        { id: "child", record: { manualTitle: "Notes" } },
+      ]);
+    } finally {
+      await Effect.runPromise(server.dispose());
+    }
+  });
+
+  test("reopens side chats and publishes title changes to the session stream and opted-in links", async () => {
+    const { configRoot, workspace, parent } = await savedSideChat();
     const eventBus = createEventBus();
     const router = await createRouter({ configRoot, logger: createLogger().logger, eventBus });
     const events: HostEventEnvelope[] = [];
@@ -443,7 +527,7 @@ describe("createNodeEffectHostCommandRouter", () => {
     const config = createDefaultGlobalConfig();
     config.workspaces[workspace.workspaceId] = repoConfigFixture({
       ...workspace,
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
     });
     const fixture = await createSharedSettingsFixture({
       configPath: path.join(configRoot, "config.json"),
@@ -545,7 +629,7 @@ describe("createNodeEffectHostCommandRouter", () => {
     const config = createDefaultGlobalConfig();
     config.workspaces[workspace.workspaceId] = repoConfigFixture({
       ...workspace,
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
     });
     const fixture = await createSharedSettingsFixture({
       configPath: path.join(configRoot, "config.json"),
@@ -700,11 +784,11 @@ describe("createNodeEffectHostCommandRouter", () => {
     const config = createDefaultGlobalConfig();
     config.workspaces[healthy.workspaceId] = repoConfigFixture({
       ...healthy,
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath: healthyRepoPath },
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: healthyRepoPath } }],
     });
     config.workspaces[missing.workspaceId] = repoConfigFixture({
       ...missing,
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath: missingRepoPath },
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: missingRepoPath } }],
     });
     const fixture = await createSharedSettingsFixture({
       configPath: path.join(configRoot, "config.json"),
@@ -891,19 +975,19 @@ describe("createNodeEffectHostCommandRouter", () => {
       previous: repoConfigFixture({
         workspaceId: "previous",
         workspaceName: "Previous",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: previousRepoPath },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: previousRepoPath } }],
         agentStudioState: { openTaskIds: [] },
       }),
       selected: repoConfigFixture({
         workspaceId: "selected",
         workspaceName: "Selected",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
         agentStudioState: { openTaskIds: [] },
       }),
       closed: repoConfigFixture({
         workspaceId: "closed",
         workspaceName: "Closed",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: closedRepoPath },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: closedRepoPath } }],
         closed: true,
       }),
     };
@@ -960,7 +1044,7 @@ describe("createNodeEffectHostCommandRouter", () => {
       expect(result).not.toBe("blocked");
       expect(result).toMatchObject({
         _tag: "Success",
-        value: { workspaceId: "selected", checkout: { repoPath } },
+        value: { workspaceId: "selected", checkouts: [{ checkout: { repoPath } }] },
       });
       expect(
         parseJson(await readFile(path.join(root, "config", "config.json"), "utf8")),
@@ -974,12 +1058,13 @@ describe("createNodeEffectHostCommandRouter", () => {
       await new Promise<void>((resolve) => setImmediate(resolve));
       expect(restored).toEqual([]);
       const { runners } = await Effect.runPromise(invokeHostCommand(router, "runners_list"));
-      const runnerId = runners.find(({ embedded }) => embedded)?.runnerId;
+      const runnerId = runners.find(({ kind }) => kind === "embedded")?.runnerId;
       if (!runnerId) throw new Error("Expected the embedded runner.");
       const setup = workspaceProviderSetupSessionSchema.parse(
         await Effect.runPromise(
           invokeHostCommand(router, "workspace_provider_setup_begin", {
             runnerId,
+            kind: "folder",
             repoPath: addedRepoPath,
           }),
         ),
@@ -1190,27 +1275,6 @@ describe("createNodeEffectHostCommandRouter", () => {
     }
   });
 
-  test("resolves for the transports the attachments that the runner staged", async () => {
-    const router = await createRouter({ logger: createLogger().logger });
-    try {
-      const name = `preview-${crypto.randomUUID()}.png`;
-      const staged = await Effect.runPromise(
-        invokeHostCommand(router, "workspace_stage_local_attachment", {
-          runnerId: await embeddedRunnerId(router),
-          name,
-          base64Data: "iVBORw0KGgo=",
-        }),
-      );
-
-      expect(
-        await Effect.runPromise(router.localAttachmentService.resolve({ path: name })),
-      ).toEqual({ path: staged.path });
-      await rm(staged.path, { force: true });
-    } finally {
-      await Effect.runPromise(router.dispose());
-    }
-  });
-
   test("closes each host resource once, and the host database and the runner store last", async () => {
     const { infos, logger } = createLogger();
 
@@ -1286,6 +1350,7 @@ describe("createNodeEffectHostCommandRouter", () => {
           .map((envelope) => envelope.payload),
       ).toContainEqual({
         type: "runtime_changed",
+        runnerId: await embeddedRunnerId(router),
         hostInstanceId: expect.any(String),
         status: expect.objectContaining({
           kind: "opencode",

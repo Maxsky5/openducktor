@@ -248,7 +248,9 @@ export function RepositoryChangeRow({
         <label
           htmlFor={id}
           title={
-            [workspace.checkout?.repoPath, locked].filter((line) => line).join("\n") || undefined
+            [workspace.checkouts[0]?.checkout?.repoPath, locked]
+              .filter((line) => line)
+              .join("\n") || undefined
           }
           className="min-w-0 flex-1 truncate text-sm font-medium"
         >

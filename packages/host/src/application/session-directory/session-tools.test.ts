@@ -111,6 +111,7 @@ const harness = (
     liveSnapshots: () => Effect.succeed([]),
   });
   const tools = createSessionTools({
+    onTarget: (_ref, work) => work,
     loadCatalog: (target) =>
       Effect.sync(() => {
         catalogReads.push(`${target.externalSessionId}@${target.runtimeProfileId ?? "default"}`);

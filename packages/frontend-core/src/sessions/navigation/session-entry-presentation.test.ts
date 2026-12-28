@@ -9,7 +9,7 @@ import {
   sessionEntryTitleTone,
 } from "./session-entry-presentation";
 import type { SessionNavigationEntry } from "./session-navigation-read-model";
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckouts } from "../../test-support/runner-fixture";
 
 const chat = workspaceSessionRecord("chat");
 const task = createTaskCardFixture({ id: "task-1" });
@@ -20,7 +20,7 @@ const chatEntry = (overrides: Partial<SessionNavigationEntry> = {}): SessionNavi
   workspace: {
     workspaceId: "alpha",
     workspaceName: "Alpha",
-    checkout: testWorkspaceRecordCheckout("/repos/alpha"),
+    checkouts: testWorkspaceRecordCheckouts("/repos/alpha"),
     abbreviation: null,
     tileColor: null,
     iconDataUrl: null,

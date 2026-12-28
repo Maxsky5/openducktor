@@ -2,13 +2,7 @@ import type { RuntimeKind, UsageIndexProgress } from "@openducktor/contracts";
 import { useHostConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { isConnectionControlEvent } from "@openducktor/frontend-core/recovery/connection-control-events";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  type Carried,
-  carryProgress,
-  isSummarizing,
-  overallFraction,
-  shownProgress,
-} from "./usage-progress";
+import { type Carried, addRunnerProgress, isSummarizing, overallFraction } from "./usage-progress";
 
 /**
  * The progress that the page shows: the progress of each runtime, the overall share, which never
@@ -24,8 +18,7 @@ export type UsageProgressState = {
 /** A later read that ends sooner shows no progress, so a short parse never flashes it. */
 const SHOW_AFTER_MS = 1_500;
 
-const EMPTY_RUNTIMES: ReadonlySet<RuntimeKind> = new Set();
-const EMPTY_ELIGIBLE = { generation: 0, set: EMPTY_RUNTIMES };
+const EMPTY_ELIGIBLE = { generation: 0, set: new Set<RuntimeKind>() };
 
 /**
  * The parse progress of the host's usage index while `active`. The host publishes it only while
@@ -38,9 +31,13 @@ const EMPTY_ELIGIBLE = { generation: 0, set: EMPTY_RUNTIMES };
 export const useUsageProgress = (
   active: boolean,
   enabledRuntimes: readonly RuntimeKind[],
+  scopeKey: string,
 ): UsageProgressState | null => {
   const host = useHostConnection();
-  const runtimesKey = useMemo(() => [...enabledRuntimes].sort().join(","), [enabledRuntimes]);
+  const runtimesKey = useMemo(
+    () => JSON.stringify([scopeKey, ...enabledRuntimes]),
+    [enabledRuntimes, scopeKey],
+  );
   const [trackedRuntimes, setTrackedRuntimes] = useState({ key: runtimesKey, generation: 0 });
   if (trackedRuntimes.key !== runtimesKey) {
     setTrackedRuntimes({ key: runtimesKey, generation: trackedRuntimes.generation + 1 });
@@ -51,18 +48,20 @@ export const useUsageProgress = (
       : trackedRuntimes.generation + 1;
   const eligibleRef = useRef<{ generation: number; set: ReadonlySet<RuntimeKind> }>(EMPTY_ELIGIBLE);
   const [state, setState] = useState<
-    (UsageProgressState & { carried: Carried; first: boolean; generation: number }) | null
+    | (UsageProgressState & {
+        carried: ReadonlyMap<string, Carried>;
+        first: boolean;
+        generation: number;
+      })
+    | null
   >(null);
   const [visibleGeneration, setVisibleGeneration] = useState<number | null>(null);
   const currentState = state?.generation === generation ? state : null;
   const visible = visibleGeneration === generation;
   const seenSinceMs = currentState?.seenSinceMs ?? null;
   useEffect(() => {
-    eligibleRef.current = {
-      generation,
-      set: runtimesKey ? new Set(enabledRuntimes) : EMPTY_RUNTIMES,
-    };
-  }, [enabledRuntimes, generation, runtimesKey]);
+    eligibleRef.current = { generation, set: new Set(enabledRuntimes) };
+  }, [enabledRuntimes, generation]);
   useEffect(() => {
     if (seenSinceMs === null) return;
     const timer = setTimeout(
@@ -85,8 +84,7 @@ export const useUsageProgress = (
         const filtered: UsageIndexProgress = { ...event, runtimes };
         setState((current) => {
           const base = current?.generation === currentGeneration ? current : null;
-          const carried = carryProgress(base?.carried ?? null, filtered);
-          const progress = shownProgress(carried);
+          const { carried, progress } = addRunnerProgress(base?.carried, filtered);
           // The weights of the share settle once every runtime knows its sessions; the share
           // that the page showed stays.
           const share = Math.max(base?.share ?? 0, overallFraction(progress));

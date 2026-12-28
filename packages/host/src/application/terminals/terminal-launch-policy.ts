@@ -90,20 +90,26 @@ export const createTerminalLaunchPolicy = ({
     shell: (
       spec: TerminalLaunchSpec,
       grid: TerminalGrid,
+      variables: Readonly<Record<string, string>> = {},
     ): Effect.Effect<TerminalPtyLaunchPlan, TerminalServiceError> =>
       Effect.gen(function* () {
         const cwd = yield* resolveWorkingDir(spec);
-        return { ...(yield* environment.shell()), cwd, grid };
+        const shell = yield* environment.shell();
+        return { ...shell, env: { ...shell.env, ...variables }, cwd, grid };
       }),
     command: (
       spec: TerminalLaunchSpec,
       grid: TerminalGrid,
       commandLines: TerminalCommandLines,
+      variables: Readonly<Record<string, string>> = {},
     ): Effect.Effect<TerminalCommandLaunchPlans, TerminalServiceError> =>
       Effect.gen(function* () {
         const cwd = yield* resolveWorkingDir(spec);
         const { shell, command } = yield* environment.command(commandLines);
-        return { shell: { ...shell, cwd, grid }, command: { ...command, cwd, grid } };
+        return {
+          shell: { ...shell, env: { ...shell.env, ...variables }, cwd, grid },
+          command: { ...command, env: { ...command.env, ...variables }, cwd, grid },
+        };
       }),
   };
 };

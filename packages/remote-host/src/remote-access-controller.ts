@@ -3,6 +3,7 @@ import {
   REMOTE_SOCKET_CONNECTION_PREFIX,
   REMOTE_SOCKET_AUTHORIZATION_PREFIX,
   remoteAccessEnableInputSchema,
+  serverAccessEnableInputSchema,
   type RemoteAccessEnableInput,
   type RemoteAccessConfiguration,
   type RemoteAccessNetwork,
@@ -64,7 +65,7 @@ export const remoteAccessConfiguration = (
 };
 
 /** Shared listener routes that only remote clients use. */
-const REMOTE_ROUTES = new Set(["/", "/connections"]);
+const REMOTE_ROUTES = new Set(["/", "/connections", "/runner/register", "/runner/link"]);
 const REMOTE_REQUEST_HEADERS = ["authorization", REMOTE_CONNECTION_HEADER];
 const REMOTE_SUBPROTOCOLS = [REMOTE_SOCKET_CONNECTION_PREFIX, REMOTE_SOCKET_AUTHORIZATION_PREFIX];
 
@@ -87,6 +88,7 @@ export const createRemoteAccessController = (
   services: RemoteHostServices,
   options: {
     shell: "electron" | "web";
+    headless?: boolean;
     appVersion: string;
     approvalStore: Effect.Effect<RemoteApprovalStore, RemoteApprovalStoreError>;
     frontendOrigins?: ReadonlySet<string>;
@@ -183,7 +185,7 @@ export const createRemoteAccessController = (
         ),
       ),
     );
-  return {
+  const controller: RemoteAccessController = {
     readState: () =>
       lane.run(
         admission.load.pipe(
@@ -263,7 +265,11 @@ export const createRemoteAccessController = (
                 if (closed) return yield* toFailure(new Error("The shell host has stopped."));
                 yield* stop();
                 const parsed = yield* Effect.try({
-                  try: () => remoteAccessEnableInputSchema.parse(input),
+                  try: () =>
+                    (options.headless
+                      ? serverAccessEnableInputSchema
+                      : remoteAccessEnableInputSchema
+                    ).parse(input),
                   catch: (cause) =>
                     new RemoteAccessError({
                       failure: {
@@ -292,6 +298,7 @@ export const createRemoteAccessController = (
                     ...options,
                     hostId,
                     admission: admission.port,
+                    operator: controller,
                     publicEndpoint: configuration.publicEndpoint,
                     listenHost: parsed.listenHost,
                     frontendOrigins: new Set([
@@ -396,6 +403,7 @@ export const createRemoteAccessController = (
       return sharedWork.handle(request, requestServer);
     },
   };
+  return controller;
 };
 
 /** Partial configuration is a visible remote failure, never an implicit local default. */

@@ -55,6 +55,7 @@ export type WorkspaceSessionDraftFieldErrors = {
 };
 
 export type WorkspaceSessionDraftValidationInput = {
+  runnerId: string | null;
   workspaceId: string;
   isConnected: boolean;
   connectionBlockedReason?: string | null;
@@ -131,9 +132,11 @@ export function validateWorkspaceSessionDraft(
     defaultTarget,
   );
 
-  const connectionError = isConnected
-    ? null
-    : (connectionBlockedReason ?? "Wait for the host connection before starting a session.");
+  const connectionError = !input.runnerId
+    ? (connectionBlockedReason ?? "Select a runner before starting a session.")
+    : isConnected
+      ? null
+      : (connectionBlockedReason ?? "Wait for the host connection before starting a session.");
 
   const repoConfigError = repoConfig.isError
     ? (repoConfig.errorMessage ?? "Could not load workspace settings.")
@@ -293,13 +296,19 @@ export function validateWorkspaceSessionDraft(
     startup,
     reservation,
   }) => {
-    if (!canSubmit || !effectiveSelection?.runtimeKind || !effectiveTargetBranch) {
+    if (
+      !input.runnerId ||
+      !canSubmit ||
+      !effectiveSelection?.runtimeKind ||
+      !effectiveTargetBranch
+    ) {
       return null;
     }
     const mcpServerOverrides = supportsSessionMcp
       ? compactSessionMcpOverrides(options.mcpServerOverrides)
       : undefined;
     const baseFields = {
+      runnerId: input.runnerId,
       workspaceId,
       draftId,
       ...reservation,

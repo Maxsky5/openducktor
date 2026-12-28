@@ -1,3 +1,4 @@
+import { TaskRunnerOwner } from "@/components/features/runners/runner-owner";
 import { useRequiredTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import {
   taskHasSessionPage,
@@ -124,6 +125,7 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
         ) : (
           <TaskMeta task={task} mergedTarget={mergedTarget} />
         )}
+        <TaskRunnerOwner task={task} />
         <SessionStatusNotes task={task} taskSessions={taskSessions} />
         {autoCloseFailure ? (
           <p role="status" className="mt-1 break-words text-xs text-warning-muted">
@@ -180,6 +182,8 @@ const sameArtifactStates = (
 
 const sameTask = (left: TaskCard, right: TaskCard): boolean =>
   left.id === right.id &&
+  left.runnerId === right.runnerId &&
+  left.pendingRunnerId === right.pendingRunnerId &&
   left.updatedAt === right.updatedAt &&
   left.title === right.title &&
   left.status === right.status &&

@@ -439,6 +439,7 @@ function SettingsDialog({
           event.preventDefault();
           saveButtonRef.current?.focus();
         }}
+        runner={controller.machine.runner}
         profileConfirmEntries={controller.runtimeProfiles.confirmEntries}
         onConfirmProfileConfirm={controller.runtimeProfiles.confirm}
         onCancelProfileConfirm={controller.runtimeProfiles.cancelConfirm}

@@ -106,7 +106,7 @@ function WorkspaceDialogs({
       ) : null}
       {dialog?.kind === "import_chat" ? (
         <WorkspaceSessionImportDialog
-          workspaceId={dialog.workspace.workspaceId}
+          workspace={dialog.workspace}
           onClose={onClose}
           onCloseAutoFocus={onCloseAutoFocus}
           onImported={(record) => onOpenSession(dialog.workspace, record)}

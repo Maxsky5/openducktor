@@ -70,6 +70,7 @@ const useTaskChatSend = ({
 }: HookArgs) =>
   useAgentChatSendForTarget(useAgentStudioSendTarget(targetArgs), {
     identity: targetArgs.selectedSessionIdentity,
+    draftRunnerId: TEST_RUNNER_ID,
     isSessionWorking,
     foregroundTurnActive,
     selectedModelDescriptor,
@@ -83,7 +84,7 @@ const createTaskHarness = (args: HookArgs, client: Partial<HostClient> = {}) => 
   const host = createTestHostConnection({ client });
   const connection = createTestClientConnection({
     host,
-    stageAttachment: createBrowserAttachmentStager(host.client, async () => TEST_RUNNER_ID),
+    stageAttachment: createBrowserAttachmentStager(host.client),
   });
   const wrapper = ({ children }: PropsWithChildren) => (
     <ClientConnectionProvider connection={connection}>

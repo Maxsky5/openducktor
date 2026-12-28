@@ -165,6 +165,7 @@ export const useSettingsModalPromptValidation = ({
     "keyboard-shortcuts": 0,
     general: 0,
     "remote-access": 0,
+    runners: 0,
     git: 0,
     runtimes: 0,
     repositories: promptValidationState.repoTotalErrorCount,

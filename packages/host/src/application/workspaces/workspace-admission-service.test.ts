@@ -15,14 +15,18 @@ const workspaceRecord = (
   abbreviation: null,
   tileColor: null,
   isActive,
-  checkout: {
-    runnerId: TEST_RUNNER_ID,
-    repoPath,
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: `/managed/${workspaceId}`,
-    effectiveWorktreeBasePath: `/managed/${workspaceId}`,
-  },
+  checkouts: [
+    {
+      runnerId: TEST_RUNNER_ID,
+      checkout: {
+        repoPath,
+        hasConfig: true,
+        configuredWorktreeBasePath: null,
+        defaultWorktreeBasePath: `/managed/${workspaceId}`,
+        effectiveWorktreeBasePath: `/managed/${workspaceId}`,
+      },
+    },
+  ],
 });
 
 const catalog = (overrides: Partial<WorkspaceCatalog> = {}): WorkspaceCatalog => ({
@@ -33,8 +37,40 @@ const catalog = (overrides: Partial<WorkspaceCatalog> = {}): WorkspaceCatalog =>
   ...overrides,
 });
 
+/** The server settings of the workspaces of `workspaceCatalog`. */
+const serverSettings = ({
+  openWorkspaces,
+  closedWorkspaces,
+  incompleteRemovals,
+}: WorkspaceCatalog) => ({
+  readWorkspaceCatalogSnapshot: () =>
+    Effect.sync(() => ({
+      catalogRevision: 0,
+      workspaceOrder: [],
+      workspaces: [
+        ...openWorkspaces.map(({ workspaceId, workspaceName }) => ({
+          workspaceId,
+          workspaceName,
+          closed: false,
+        })),
+        ...closedWorkspaces.map(({ workspaceId, workspaceName }) => ({
+          workspaceId,
+          workspaceName,
+          closed: true,
+        })),
+        ...incompleteRemovals.map(({ workspace, record }) => ({
+          workspaceId: workspace.workspaceId,
+          workspaceName: workspace.workspaceName,
+          closed: false,
+          removal: record,
+        })),
+      ],
+    })),
+});
+
 const createAdmission = (workspaceCatalog: WorkspaceCatalog) =>
   createWorkspaceAdmissionService({
+    settingsConfig: serverSettings(workspaceCatalog),
     workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
       getWorkspaceCatalog: () => Effect.succeed(workspaceCatalog),
     }),
@@ -97,6 +133,22 @@ describe("workspace admission service", () => {
     await expect(
       Effect.runPromise(admission.acquireProcessStart("open-ws")),
     ).resolves.toBeUndefined();
+  });
+
+  test("admits process starts from the current server settings without a runner read", async () => {
+    const current = catalog({ openWorkspaces: [workspaceRecord("ws", "/repos/ws")] });
+    const admission = createWorkspaceAdmissionService({
+      settingsConfig: serverSettings(current),
+      workspaceSettingsService: { getWorkspaceCatalog: () => Effect.die("unexpected runner read") },
+    });
+    await Effect.runPromise(admission.checkProcessStart("ws"));
+    await Effect.runPromise(admission.acquireProcessStart("ws"));
+
+    // Another host of the same root closes the workspace.
+    current.closedWorkspaces.push(...current.openWorkspaces.splice(0));
+    await expect(Effect.runPromise(admission.checkProcessStart("ws"))).rejects.toThrow(
+      "Workspace is closed: ws",
+    );
   });
 
   test("checks a process start with the acquire rule and counts no start", async () => {

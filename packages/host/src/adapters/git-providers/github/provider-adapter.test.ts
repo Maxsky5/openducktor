@@ -259,6 +259,22 @@ describe("GithubProviderAdapter", () => {
     });
   });
 
+  test("checks the server account without reading Git remotes when no checkout was selected", async () => {
+    const github = new GithubProviderAdapter({
+      ...createHealthDependencies(),
+      gitPort: createGitPortTestDouble({}),
+    });
+    const health = await Effect.runPromise(
+      github.health().getStatus({ ...repoConfig(), repoPath: null }),
+    );
+    expect(health).toMatchObject({
+      available: true,
+      authenticated: true,
+      account: "Maxsky5",
+      repositoryMappingValid: null,
+    });
+  });
+
   test("checks authentication through health only", async () => {
     const authCalls: string[][] = [];
     const github = new GithubProviderAdapter({

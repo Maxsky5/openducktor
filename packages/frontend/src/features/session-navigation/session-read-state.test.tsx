@@ -1,3 +1,4 @@
+import { testRunnersList } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTaskCardFixture } from "@/test-utils/shared-test-fixtures";
 import { afterEach, expect, test } from "bun:test";
 import type { AgentSessionLiveEnvelope, AgentSessionLiveSnapshot } from "@openducktor/contracts";
@@ -111,7 +112,7 @@ const createHarness = ({ taskSession = false, unbound = false, noSessions = fals
     },
   });
   observers.push(observer);
-  observer.syncWorkspaces(workspaces);
+  observer.syncWorkspaces(workspaces, testRunnersList().runners);
   const emit = (envelope: AgentSessionLiveEnvelope, workspaceId = alphaWorkspace.workspaceId) => {
     const listener = listeners.get(workspaceId);
     if (!listener) throw new Error("Live observer is missing.");

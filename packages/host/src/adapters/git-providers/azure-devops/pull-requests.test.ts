@@ -27,7 +27,8 @@ const repository: AzureDevOpsRepository = {
 const repoConfig: RepoConfig & { repoPath: string } = {
   workspaceId: "workspace-1",
   workspaceName: "OpenDucktor",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   repoPath: "/repo",
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },

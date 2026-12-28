@@ -1,5 +1,3 @@
-import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
-import { WorkspaceCheckoutMissingState } from "@/features/workspaces/no-open-workspace";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
@@ -160,7 +158,6 @@ export function NewChatDraftScreen({
     ),
   );
   const [savedUnbound, setSavedUnbound] = useState<SavedUnboundState | null>(null);
-  const checkout = useWorkspaceCheckout(workspace);
 
   if (savedUnbound) {
     return <SavedUnboundRecoveryView workspace={workspace} recovery={savedUnbound} />;
@@ -217,22 +214,7 @@ export function NewChatDraftScreen({
     );
   }
 
-  if (!checkout) {
-    return (
-      <Screen>
-        <Stack.Screen options={{ title: "New Session" }} />
-        <WorkspaceCheckoutMissingState workspace={workspace} />
-      </Screen>
-    );
-  }
-  return (
-    <NewChatDraftView
-      workspace={workspace}
-      checkout={checkout}
-      draft={draft}
-      onSavedUnbound={setSavedUnbound}
-    />
-  );
+  return <NewChatDraftView workspace={workspace} draft={draft} onSavedUnbound={setSavedUnbound} />;
 }
 
 function StartupTranscriptScroll({
@@ -355,7 +337,8 @@ function SavedUnboundRecoveryView({
 
 function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
   const { workspace } = props;
-  const { ui, startup, optionsModel, model, composer, actions } = useNewChatDraftController(props);
+  const { runner, ui, startup, optionsModel, model, composer, actions } =
+    useNewChatDraftController(props);
   const { discard } = actions;
   const { isStarting } = startup;
   const { sendBlockedReason } = composer.policy;
@@ -416,6 +399,7 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
             ) : null}
             {!startup.showingTranscript ? (
               <NewChatOptionChips
+                runner={runner}
                 workspace={workspace}
                 workspaces={ui.workspaces}
                 runtimeKind={model.runtimeKind}
@@ -439,6 +423,7 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
       </KeyboardInsetView>
 
       <DraftModelOptionsSheet
+        runnerId={runner.choice.runnerId}
         visible={ui.modelSheetOpen}
         onClose={() => ui.setModelSheetOpen(false)}
         model={model}

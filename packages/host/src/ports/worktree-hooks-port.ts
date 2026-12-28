@@ -13,5 +13,6 @@ export type WorktreeHooksPort = {
   runBeforeRemovalHooks(input: {
     worktreePath: string;
     commands: readonly string[];
+    environment?: Readonly<Record<string, string>> | undefined;
   }): Effect.Effect<void, HostValidationErrorAggregate | HostOperationErrorAggregate>;
 };

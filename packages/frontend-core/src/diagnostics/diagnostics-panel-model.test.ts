@@ -1,4 +1,7 @@
-import { testWorkspaceRecordCheckout } from "../test-support/runner-fixture";
+import {
+  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
+} from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -6,6 +9,7 @@ import {
   type HostMcpBridgeStatus,
   OPENCODE_RUNTIME_DESCRIPTOR,
   type WorkspaceRecord,
+  checkoutBinding,
 } from "@openducktor/contracts";
 import {
   createHostMcpBridgeStatusFixture,
@@ -22,12 +26,14 @@ import {
 } from "./diagnostics-panel-model";
 import { NO_WORKSPACE_MESSAGE } from "./diagnostics-workspace-model";
 
-const withWorktreeBasePath = (worktreeBasePath: string | null): WorkspaceRecord["checkout"] => ({
-  ...testWorkspaceRecordCheckout("/repo-a"),
-  configuredWorktreeBasePath: worktreeBasePath,
-  defaultWorktreeBasePath: worktreeBasePath,
-  effectiveWorktreeBasePath: worktreeBasePath,
-});
+const withWorktreeBasePath = (worktreeBasePath: string | null): WorkspaceRecord["checkouts"] => [
+  checkoutBinding({
+    ...testWorkspaceRecordCheckout("/repo-a"),
+    configuredWorktreeBasePath: worktreeBasePath,
+    defaultWorktreeBasePath: worktreeBasePath,
+    effectiveWorktreeBasePath: worktreeBasePath,
+  }),
+];
 
 const createWorkspace = (overrides: Partial<WorkspaceRecord> = {}): WorkspaceRecord => ({
   workspaceId: "workspace-a",
@@ -35,7 +41,7 @@ const createWorkspace = (overrides: Partial<WorkspaceRecord> = {}): WorkspaceRec
   abbreviation: null,
   tileColor: null,
   isActive: true,
-  checkout: withWorktreeBasePath("/worktrees"),
+  checkouts: withWorktreeBasePath("/worktrees"),
   ...overrides,
 });
 
@@ -106,6 +112,33 @@ const workspaceCheck = (model: DiagnosticsPanelModel, key: string): DiagnosticsC
 };
 
 describe("buildDiagnosticsPanelModel", () => {
+  test("a missing runner requires setup and leaves the server checks available", () => {
+    const reason = "Register a runner in Settings to start work.";
+    const model = buildDiagnosticsPanelModel(
+      createInput({
+        runner: { runnerId: null, isPending: false, reason },
+        runtimeStatus: createHostRuntimeStatusContextValue({ readError: reason }),
+      }),
+    );
+    expect(model.hasHostBlockingFailure).toBe(false);
+    expect(model.summaryState.tone).toBe("setup");
+    expect(model.overview.description).toBe(reason);
+    expect(model.runnerAvailable).toBe(false);
+    expect(workspaceCheck(model, "task-store").status.health).toBe("ok");
+  });
+  test("an online runner without this checkout can run machine checks", () => {
+    const model = buildDiagnosticsPanelModel(
+      createInput({
+        runner: { runnerId: crypto.randomUUID(), isPending: false, reason: null },
+      }),
+    );
+    expect(model.runnerAvailable).toBe(true);
+    expect(model.overview.description).toContain("Attach a checkout");
+    expect(workspaceCheck(model, "repository-setup").errors).toEqual([model.overview.description]);
+    expect(workspaceCheck(model, "task-store").status.health).toBe("ok");
+    expect(model.workspace).toMatchObject({ path: null });
+  });
+
   test("lists every supported runtime kind in a stable order, including disabled kinds", () => {
     const model = buildDiagnosticsPanelModel(
       createInput({
@@ -250,7 +283,7 @@ describe("buildDiagnosticsPanelModel", () => {
         runtimeStatus,
         workspace: createWorkspace({
           workspaceId: "workspace-b",
-          checkout: testWorkspaceRecordCheckout("/repo-b"),
+          checkouts: testWorkspaceRecordCheckouts("/repo-b"),
         }),
         checksWorkspaceId: "workspace-b",
       }),
@@ -267,7 +300,7 @@ describe("buildDiagnosticsPanelModel", () => {
         workspace: createWorkspace({
           workspaceId: "workspace-b",
           workspaceName: "Repo B",
-          checkout: testWorkspaceRecordCheckout("/repo-b"),
+          checkouts: testWorkspaceRecordCheckouts("/repo-b"),
         }),
         checksWorkspaceId: "workspace-a",
       }),
@@ -441,7 +474,7 @@ describe("buildDiagnosticsPanelModel", () => {
   test("puts setup warnings after loading", () => {
     const warningModel = buildDiagnosticsPanelModel(
       createInput({
-        workspace: createWorkspace({ checkout: withWorktreeBasePath(null) }),
+        workspace: createWorkspace({ checkouts: withWorktreeBasePath(null) }),
       }),
     );
     expect(warningModel.summaryState.label).toBe("Setup needed");
@@ -452,7 +485,7 @@ describe("buildDiagnosticsPanelModel", () => {
 
     const loadingModel = buildDiagnosticsPanelModel(
       createInput({
-        workspace: createWorkspace({ checkout: withWorktreeBasePath(null) }),
+        workspace: createWorkspace({ checkouts: withWorktreeBasePath(null) }),
         runtimeStatus: createHostRuntimeStatusContextValue({ isLoading: true, isCurrent: false }),
       }),
     );

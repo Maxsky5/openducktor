@@ -26,7 +26,7 @@ import { configuredGitlabRepository } from "./repository";
 import { type GitlabHttp, gitlabFailure, gitlabProblemOf, parseGitlabJson } from "./http";
 import { createGitlabDeviceSignIn, oauthSecretOf, oauthTokenSchema } from "./device-sign-in";
 import type { GitlabSecret, GitlabSecretStore } from "./secret-store";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 
 const REFRESH_MARGIN_MS = 60_000;
 
@@ -324,7 +324,7 @@ export const createGitlabConnectionAdapter = ({
         } satisfies GitlabConnectionStatus;
       }),
 
-    authorization: (repoConfig: GitProviderWorkspace) =>
+    authorization: (repoConfig: GitProviderReadScope) =>
       Effect.gen(function* () {
         const repository = yield* configuredGitlabRepository(repoConfig);
         const settings = repoConfig.git.provider?.settings;

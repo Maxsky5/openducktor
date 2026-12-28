@@ -11,10 +11,10 @@ import type {
   GitProviderHealthPort,
   GitProviderRepositoryPort,
 } from "../../../ports/git-provider-port";
-import { unavailableProviderHealth } from "../provider-health";
+import { checkProviderMapping, unavailableProviderHealth } from "../provider-health";
 import { parseAzureRepository } from "./models";
 import type { AzureDevOpsRestClient } from "./rest-client";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 
 const PROVIDER_ID = AZURE_DEVOPS_PROVIDER_DESCRIPTOR.id;
 
@@ -27,7 +27,7 @@ export const createAzureDevOpsHealthPort = ({
   connection: AzureDevOpsConnectionPort;
   repositoryPort: GitProviderRepositoryPort<AzureDevOpsRepository>;
 }): GitProviderHealthPort => ({
-  getStatus(repoConfig: GitProviderWorkspace) {
+  getStatus(repoConfig: GitProviderReadScope) {
     return Effect.gen(function* () {
       const provider = repoConfig.git.provider;
       if (provider?.id !== PROVIDER_ID || !provider.enabled) {
@@ -81,8 +81,8 @@ export const createAzureDevOpsHealthPort = ({
       if (parsedRepository._tag === "Failure") {
         return unhealthy(errorMessage(parsedRepository.failure), true, true, state.account);
       }
-      const mapping = yield* Effect.result(repositoryPort.getMapping(repoConfig));
-      if (mapping._tag === "Failure") {
+      const mapping = yield* checkProviderMapping(repositoryPort, repoConfig);
+      if (mapping?._tag === "Failure") {
         return unhealthy(errorMessage(mapping.failure), true, true, state.account, false);
       }
       return {
@@ -93,7 +93,7 @@ export const createAzureDevOpsHealthPort = ({
         version: null,
         authenticated: true,
         account: state.account,
-        repositoryMappingValid: true,
+        repositoryMappingValid: mapping === null ? null : true,
       } satisfies GitProviderHealth;
     });
   },

@@ -5,7 +5,6 @@ import { workspaceRecordSchema } from "./git-schemas";
 import { createDefaultNotificationSettings } from "./notification-schemas";
 import {
   APP_PLATFORM_VALUES,
-  agentModelFavoriteKey,
   agentModelFavoritesSchema,
   autopilotSettingsSchema,
   appearanceSettingsSchema,
@@ -41,7 +40,7 @@ const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 const baseRepoConfigInput = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
+  checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
   defaultTargetBranch: { remote: "origin", branch: "main" },
 };
 
@@ -176,82 +175,49 @@ describe("config-schemas", () => {
     ).toBe(false);
   });
 
-  test("defaults missing agent model favorites and canonicalizes exact tuples", () => {
-    const snapshot = settingsSnapshotSchema.parse({
-      theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
-    });
-    const globalConfig = globalConfigSchema.parse({
-      version: 4,
-      theme: "light",
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
-    });
+  test("merges equivalent favorites and preserves each distinct runner, profile and model", () => {
+    const model = {
+      runnerId: RUNNER_ID,
+      runtimeKind: "opencode",
+      providerId: "openai",
+      modelId: "gpt-5",
+    } as const;
+    const codex = { ...model, runtimeKind: "codex" } as const;
+    const work = { ...codex, runtimeProfileId: "codex:work" };
+    const remote = { ...model, runnerId: crypto.randomUUID() };
+    const proxy = { ...model, providerId: "proxy" };
+    const otherModel = { ...model, modelId: "gpt-4" };
     const favorites = agentModelFavoritesSchema.parse([
-      {
-        runtimeKind: "opencode",
-        runtimeProfileId: "opencode",
-        providerId: " openai ",
-        modelId: " gpt-5 ",
-      },
-      { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
-      { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
-      {
-        runtimeKind: "codex",
-        runtimeProfileId: "codex:work",
-        providerId: "openai",
-        modelId: "gpt-5",
-      },
-      { runtimeKind: "opencode", providerId: "proxy", modelId: "gpt-5" },
+      { ...model, runtimeProfileId: "opencode", providerId: " openai ", modelId: " gpt-5 " },
+      model,
+      codex,
+      work,
+      remote,
+      proxy,
+      otherModel,
     ]);
 
-    expect(snapshot.agentModelFavorites).toEqual([]);
-    expect(globalConfig.agentModelFavorites).toEqual([]);
-    expect(favorites).toEqual([
-      { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
-      { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
-      {
-        runtimeKind: "codex",
-        runtimeProfileId: "codex:work",
-        providerId: "openai",
-        modelId: "gpt-5",
-      },
-      { runtimeKind: "opencode", providerId: "proxy", modelId: "gpt-5" },
-    ]);
-    expect(agentModelFavoriteKey(favorites[0])).toBe(
-      "opencode\u0000opencode\u0000openai\u0000gpt-5",
-    );
-    expect(agentModelFavoriteKey(favorites[2])).toBe(
-      "codex\u0000codex:work\u0000openai\u0000gpt-5",
-    );
-    expect(isSameAgentModelFavorite(favorites[0], favorites[0])).toBe(true);
-    expect(
-      isSameAgentModelFavorite(favorites[0], {
-        ...favorites[0],
-        runtimeProfileId: "opencode",
-      }),
-    ).toBe(true);
-    expect(isSameAgentModelFavorite(favorites[1], favorites[2])).toBe(false);
+    expect(favorites).toEqual([model, codex, work, remote, proxy, otherModel]);
+    expect(isSameAgentModelFavorite(model, { ...model, runtimeProfileId: "opencode" })).toBe(true);
+    expect(isSameAgentModelFavorite(codex, work)).toBe(false);
+    expect(isSameAgentModelFavorite(model, remote)).toBe(false);
     expect(isSameAgentModelFavorite(null, null)).toBe(true);
   });
 
   test("rejects blank or cross-runtime agent model favorite identifiers", () => {
     expect(() =>
       agentModelFavoritesSchema.parse([
-        { runtimeKind: "opencode", providerId: "   ", modelId: "gpt-5" },
+        { runnerId: RUNNER_ID, runtimeKind: "opencode", providerId: "   ", modelId: "gpt-5" },
       ]),
     ).toThrow("Favorite provider id cannot be blank.");
     expect(() =>
       agentModelFavoritesSchema.parse([
-        { runtimeKind: "opencode", providerId: "openai", modelId: "   " },
+        { runnerId: RUNNER_ID, runtimeKind: "opencode", providerId: "openai", modelId: "   " },
       ]),
     ).toThrow("Favorite model id cannot be blank.");
     const mismatch = agentModelFavoritesSchema.safeParse([
       {
+        runnerId: RUNNER_ID,
         runtimeKind: "codex",
         runtimeProfileId: "claude",
         providerId: "codex",
@@ -266,14 +232,29 @@ describe("config-schemas", () => {
     }
   });
 
-  test("defaults actions to an empty list with no default", () => {
+  test("a repository without customization has no actions, provider or model defaults", () => {
     const parsed = repoConfigSchema.parse(baseRepoConfigInput);
     expect(parsed.actions).toEqual({ items: [], defaultActionId: null });
+    expect(parsed.git).toEqual({});
+    expect(parsed.promptOverrides).toEqual({});
+    expect(parsed.agentDefaults).toEqual({});
   });
 
-  test("defaults repository Git config to no provider", () => {
-    const parsed = repoConfigSchema.parse(baseRepoConfigInput);
-    expect(parsed.git).toEqual({});
+  test("keeps a checkout with no worktree base and allows only one binding per runner", () => {
+    const first = { runnerId: RUNNER_ID, checkout: { repoPath: "/repo", worktreeBasePath: null } };
+    const offline = { runnerId: crypto.randomUUID(), checkout: null };
+    const repo = { ...baseRepoConfigInput, checkouts: [first, offline] };
+
+    expect(repoConfigSchema.parse(repo).checkouts).toEqual([
+      { runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } },
+      offline,
+    ]);
+    expect(() =>
+      repoConfigSchema.parse({
+        ...repo,
+        checkouts: [first, { runnerId: RUNNER_ID, checkout: null }],
+      }),
+    ).toThrow("only one checkout");
   });
 
   test("ignores legacy trusted hook fields", () => {
@@ -524,14 +505,18 @@ describe("config-schemas", () => {
       abbreviation: null,
       tileColor: null,
       isActive: true,
-      checkout: {
-        runnerId: RUNNER_ID,
-        repoPath: "/repo",
-        hasConfig: true,
-        configuredWorktreeBasePath: null,
-        defaultWorktreeBasePath: null,
-        effectiveWorktreeBasePath: null,
-      },
+      checkouts: [
+        {
+          runnerId: RUNNER_ID,
+          checkout: {
+            repoPath: "/repo",
+            hasConfig: true,
+            configuredWorktreeBasePath: null,
+            defaultWorktreeBasePath: null,
+            effectiveWorktreeBasePath: null,
+          },
+        },
+      ],
     };
 
     expect(workspaceRecordSchema.parse(baseRecord).abbreviation).toBeNull();
@@ -570,7 +555,7 @@ describe("config-schemas", () => {
     expect(parsed.general.openAgentStudioTabOnBackgroundSessionStart).toBe(true);
   });
 
-  test("defaults appearance settings for existing configs and snapshots", () => {
+  test("defaults missing appearance settings and favorites in existing configs and snapshots", () => {
     const snapshot = settingsSnapshotSchema.parse({
       theme: "light",
       git: { defaultMergeMethod: "merge_commit" },
@@ -588,6 +573,8 @@ describe("config-schemas", () => {
 
     expect(snapshot.appearance).toEqual(DEFAULT_APPEARANCE_SETTINGS);
     expect(globalConfig.appearance).toEqual(DEFAULT_APPEARANCE_SETTINGS);
+    expect(snapshot.agentModelFavorites).toEqual([]);
+    expect(globalConfig.agentModelFavorites).toEqual([]);
   });
 
   test("defaults existing appearance settings to task grouping and rejects unknown modes", () => {

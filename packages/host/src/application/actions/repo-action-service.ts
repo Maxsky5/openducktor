@@ -44,6 +44,7 @@ export const createRepoActionService = ({
     Effect.gen(function* () {
       const repoConfig = yield* requireShared(yield* settings.readRepoSettings(request.context), [
         "actions",
+        "environment",
       ]);
       const action = repoConfig.actions.items.find(
         (candidate) => candidate.id === request.actionId,
@@ -63,6 +64,7 @@ export const createRepoActionService = ({
         workingDir: request.workingDir,
         label: action.name,
         commandLines,
+        environment: repoConfig.environment,
         startedBy: "user",
       });
       return started.response;

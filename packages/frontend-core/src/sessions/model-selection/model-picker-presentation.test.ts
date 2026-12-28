@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -56,7 +57,12 @@ const favoriteState = (
 
 describe("resolveModelPickerActiveView", () => {
   const runtimes = [runtime(OPENCODE_RUNTIME_DESCRIPTOR), runtime(CLAUDE_RUNTIME_DESCRIPTOR)];
-  const claudeFavorite = { runtimeKind: "claude" as const, providerId: "openai", modelId: "gpt-5" };
+  const claudeFavorite = {
+    runnerId: TEST_RUNNER_ID,
+    runtimeKind: "claude" as const,
+    providerId: "openai",
+    modelId: "gpt-5",
+  };
 
   test("opens favorites when a usable runtime has one", () => {
     expect(resolveModelPickerActiveView(runtimes, [claudeFavorite], { kind: "editable" })).toBe(
@@ -292,7 +298,14 @@ describe("resolveModelTriggerSummary", () => {
     expect(
       resolveModelPickerActiveView(
         runtimes,
-        [{ runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" }],
+        [
+          {
+            runnerId: TEST_RUNNER_ID,
+            runtimeKind: "opencode",
+            providerId: "openai",
+            modelId: "gpt-5",
+          },
+        ],
         { kind: "speed_only", runtimeKind: "claude", reason: "Reused session" },
       ),
     ).toBe("claude");

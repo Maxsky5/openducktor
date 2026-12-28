@@ -11,9 +11,7 @@ import {
 import {
   type AgentModelCatalog,
   type AgentModelSelection,
-  type AgentRuntimeCatalog,
   type AgentSessionStartMode,
-  type RuntimeWorkingDirectoryRef,
   findCatalogModel,
   resolveSavedModelAlias,
 } from "@openducktor/core";
@@ -49,10 +47,10 @@ export type { SessionStartModalIntent, SessionStartModalSource } from "./session
 export type { SessionStartPostAction } from "./session-start-workflow";
 
 type UseSessionStartModalStateArgs = {
+  intent: SessionStartModalIntent | null;
+  setIntent(intent: SessionStartModalIntent | null): void;
   branches?: GitBranch[];
   repoSettings: RepoSettingsInput | null;
-  initialCatalog?: AgentModelCatalog | null;
-  loadCatalog?: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
   workspaceCheckout: WorkspaceCheckoutRef | null;
 };
 
@@ -100,11 +98,115 @@ type UseSessionStartModalStateResult = {
   handleSelectVariant: (variant: string) => void;
 };
 
+/** Only a switch within one open request invalidates its initial choices. */
+function useRunnerSwitch(intent: SessionStartModalIntent | null, runnerId: string | undefined) {
+  const [previous, setPrevious] = useState<{
+    requestId: string | undefined;
+    runnerId: string;
+  } | null>(null);
+  if (!intent) {
+    if (previous) setPrevious(null);
+    return false;
+  }
+  if (!runnerId) return false;
+  const { requestId } = intent;
+  if (previous?.runnerId === runnerId && previous.requestId === requestId) return false;
+  setPrevious({ requestId, runnerId });
+  return previous !== null && previous.requestId === requestId;
+}
+
+function useTargetBranch(
+  intent: SessionStartModalIntent | null,
+  repoSettings: RepoSettingsInput | null,
+  branches: GitBranch[],
+) {
+  const [targetBranch, setSelectedTargetBranch] = useState<string | null>(null);
+  const selectedInitialTargetBranch = useMemo(
+    () => effectiveTaskTargetBranch(intent?.initialTargetBranch, repoSettings?.defaultTargetBranch),
+    [intent?.initialTargetBranch, repoSettings?.defaultTargetBranch],
+  );
+  const selectedTargetBranch =
+    targetBranch ?? targetBranchSelectionValueOrEmpty(selectedInitialTargetBranch);
+  const showTargetBranchSelector = supportsTaskTargetBranchSelection(
+    intent?.role,
+    intent?.launchActionId,
+    intent?.taskWorkflow,
+  );
+  const targetBranchChoices = useMemo(
+    () => resolveSessionStartTargetBranchChoices(branches, selectedInitialTargetBranch),
+    [branches, selectedInitialTargetBranch],
+  );
+  // A missing configured target stays unselected until the user chooses a branch.
+  const targetBranchMissing =
+    targetBranchChoices.missingValue !== null &&
+    selectedTargetBranch === targetBranchChoices.missingValue;
+
+  const handleSelectTargetBranch = useCallback((branch: string) => {
+    setSelectedTargetBranch(branch);
+  }, []);
+
+  return {
+    setSelectedTargetBranch,
+    branchState: {
+      showTargetBranchSelector,
+      targetBranchOptions: targetBranchChoices.options,
+      selectedTargetBranch: targetBranchMissing ? "" : selectedTargetBranch,
+      targetBranchError: targetBranchMissing ? targetBranchChoices.missingMessage : null,
+      handleSelectTargetBranch,
+    },
+  };
+}
+
+function useModelOptions(
+  catalog: AgentModelCatalog | null,
+  visibleSelection: AgentModelSelection | null,
+  selectedStartMode: AgentSessionStartMode,
+) {
+  const selectedModelEntry = useMemo(
+    () =>
+      catalog && visibleSelection
+        ? findCatalogModel(catalog, resolveSavedModelAlias(catalog, visibleSelection))
+        : null,
+    [catalog, visibleSelection],
+  );
+  const runtimeProfileOptions = useMemo<SelectOption[]>(() => {
+    const options = toPrimaryAgentOptions(catalog);
+    if (options.length > 0 || (selectedStartMode !== "reuse" && catalog?.profiles !== undefined)) {
+      return options;
+    }
+
+    const fallbackProfileId = visibleSelection?.profileId;
+    if (!fallbackProfileId) {
+      return [];
+    }
+    const fallbackOption: SelectOption = {
+      value: fallbackProfileId,
+      label: fallbackProfileId,
+      description: "Current default agent",
+    };
+    return [fallbackOption];
+  }, [catalog, selectedStartMode, visibleSelection?.profileId]);
+
+  const variantOptions = useMemo<SelectOption[]>(() => {
+    if (selectedModelEntry) {
+      return modelEffortOptions(selectedModelEntry);
+    }
+
+    if (!visibleSelection?.variant) {
+      return [];
+    }
+
+    return [{ value: visibleSelection.variant, label: modelEffortLabel(visibleSelection.variant) }];
+  }, [selectedModelEntry, visibleSelection?.variant]);
+
+  return { runtimeProfileOptions, variantOptions };
+}
+
 export function useSessionStartModalState({
+  intent,
+  setIntent,
   branches = [],
   repoSettings,
-  initialCatalog,
-  loadCatalog,
   workspaceCheckout,
 }: UseSessionStartModalStateArgs): UseSessionStartModalStateResult {
   const {
@@ -117,21 +219,13 @@ export function useSessionStartModalState({
     refreshRuntimeSettings,
     runtimeDefinitionsError,
     runtimeSettingsError,
-  } = useRuntimeAvailabilityContext();
-  const allProfiles = useHostRuntimeProfiles();
+  } = useRuntimeAvailabilityContext(workspaceCheckout?.runnerId);
+  const allProfiles = useHostRuntimeProfiles(workspaceCheckout?.runnerId);
   const retryRuntimeSettings = useCallback(async (): Promise<void> => {
     await refreshRuntimeSettings();
   }, [refreshRuntimeSettings]);
-  const loadRuntimeCatalog = loadCatalog ?? loadRepoRuntimeCatalog;
-  const [intent, setIntent] = useState<SessionStartModalIntent | null>(null);
   const [selection, setSelection] = useState<AgentModelSelection | null>(null);
-  const [targetBranch, setSelectedTargetBranch] = useState<string | null>(null);
-  const selectedInitialTargetBranch = useMemo(
-    () => effectiveTaskTargetBranch(intent?.initialTargetBranch, repoSettings?.defaultTargetBranch),
-    [intent?.initialTargetBranch, repoSettings?.defaultTargetBranch],
-  );
-  const selectedTargetBranch =
-    targetBranch ?? targetBranchSelectionValueOrEmpty(selectedInitialTargetBranch);
+  const { setSelectedTargetBranch, branchState } = useTargetBranch(intent, repoSettings, branches);
   const [selectedStartModeForRuntime, setSelectedStartModeForRuntime] =
     useState<AgentSessionStartMode>("fresh");
   const [forkLockedProfileId, setForkLockedProfileId] = useState<RuntimeProfileId | null>(null);
@@ -153,7 +247,6 @@ export function useSessionStartModalState({
     setRequestedRuntimeKind,
     setRequestedRuntimeProfileId,
   } = useSessionStartModalRuntimeState({
-    initialCatalog,
     defaultRuntimeKind: activeRoleDefaultSelection?.runtimeKind ?? null,
     defaultRuntimeProfileId: activeRoleDefaultSelection?.runtimeKind
       ? resolveRuntimeProfileId(
@@ -163,7 +256,7 @@ export function useSessionStartModalState({
       : null,
     lockedRuntimeProfileId: selectedStartModeForRuntime === "fork" ? forkLockedProfileId : null,
     isOpen: intent !== null,
-    loadRuntimeCatalog,
+    loadRuntimeCatalog: loadRepoRuntimeCatalog,
     runtimeDefinitions: availableRuntimeDefinitions,
     selectedStartMode: selectedStartModeForRuntime,
     workspaceCheckout,
@@ -225,7 +318,14 @@ export function useSessionStartModalState({
     setRequestedRuntimeProfileId(null);
     resetSelection();
     resetStartState();
-  }, [resetSelection, resetStartState, setRequestedRuntimeKind, setRequestedRuntimeProfileId]);
+  }, [
+    setIntent,
+    setSelectedTargetBranch,
+    resetSelection,
+    resetStartState,
+    setRequestedRuntimeKind,
+    setRequestedRuntimeProfileId,
+  ]);
 
   const openStartModal = useCallback(
     (nextIntent: SessionStartModalIntent) => {
@@ -285,6 +385,8 @@ export function useSessionStartModalState({
       }
     },
     [
+      setIntent,
+      setSelectedTargetBranch,
       initializeSelection,
       initializeStartState,
       availableRuntimeDefinitions,
@@ -293,6 +395,24 @@ export function useSessionStartModalState({
       setRequestedRuntimeProfileId,
     ],
   );
+
+  const switchedRunner = useRunnerSwitch(intent, workspaceCheckout?.runnerId);
+  if (intent && switchedRunner) {
+    setSelectedTargetBranch(null);
+    resetSelection();
+    if (selectedStartMode === "fresh") {
+      const {
+        selectedModel: _,
+        requestedRuntimeProfileId: _profile,
+        requestedRuntimeKind: _runtime,
+        targetWorkingDirectory: _directory,
+        ...next
+      } = intent;
+      setIntent(next);
+      setRequestedRuntimeKind(null);
+      setRequestedRuntimeProfileId(null);
+    }
+  }
 
   const modelPickerRuntimes = useMemo<ModelPickerRuntime[]>(
     () =>
@@ -345,68 +465,18 @@ export function useSessionStartModalState({
     [handleSelectStartMode],
   );
 
-  const selectedModelEntry = useMemo(
-    () =>
-      catalog && visibleSelection
-        ? findCatalogModel(catalog, resolveSavedModelAlias(catalog, visibleSelection))
-        : null,
-    [catalog, visibleSelection],
+  const { runtimeProfileOptions, variantOptions } = useModelOptions(
+    catalog,
+    visibleSelection,
+    selectedStartMode,
   );
   const initialFreshSpeed = intent?.selectedModel
     ? intent.selectedModel.speed
     : activeRoleDefaultSelection?.speed;
 
-  const runtimeProfileOptions = useMemo<SelectOption[]>(() => {
-    const options = toPrimaryAgentOptions(catalog);
-    if (options.length > 0 || (selectedStartMode !== "reuse" && catalog?.profiles !== undefined)) {
-      return options;
-    }
-
-    const fallbackProfileId = visibleSelection?.profileId;
-    if (!fallbackProfileId) {
-      return [];
-    }
-    const fallbackOption: SelectOption = {
-      value: fallbackProfileId,
-      label: fallbackProfileId,
-      description: "Current default agent",
-    };
-    return [fallbackOption];
-  }, [catalog, selectedStartMode, visibleSelection?.profileId]);
-
-  const variantOptions = useMemo<SelectOption[]>(() => {
-    if (selectedModelEntry) {
-      return modelEffortOptions(selectedModelEntry);
-    }
-
-    if (!visibleSelection?.variant) {
-      return [];
-    }
-
-    return [{ value: visibleSelection.variant, label: modelEffortLabel(visibleSelection.variant) }];
-  }, [selectedModelEntry, visibleSelection?.variant]);
-
   const orderedStartModes = useMemo<AgentSessionStartMode[]>(() => {
     return orderStartModesForDisplay(availableStartModes);
   }, [availableStartModes]);
-
-  const showTargetBranchSelector = supportsTaskTargetBranchSelection(
-    intent?.role,
-    intent?.launchActionId,
-    intent?.taskWorkflow,
-  );
-  const targetBranchChoices = useMemo(
-    () => resolveSessionStartTargetBranchChoices(branches, selectedInitialTargetBranch),
-    [branches, selectedInitialTargetBranch],
-  );
-  // A missing configured target stays unselected until the user chooses a branch.
-  const targetBranchMissing =
-    targetBranchChoices.missingValue !== null &&
-    selectedTargetBranch === targetBranchChoices.missingValue;
-
-  const handleSelectTargetBranch = useCallback((branch: string) => {
-    setSelectedTargetBranch(branch);
-  }, []);
 
   return {
     intent,
@@ -438,15 +508,11 @@ export function useSessionStartModalState({
     selectedStartMode,
     existingSessionOptions,
     selectedSourceSessionValue,
-    showTargetBranchSelector,
-    targetBranchOptions: targetBranchChoices.options,
-    selectedTargetBranch: targetBranchMissing ? "" : selectedTargetBranch,
-    targetBranchError: targetBranchMissing ? targetBranchChoices.missingMessage : null,
+    ...branchState,
     openStartModal,
     closeStartModal,
     handleSelectStartMode: handleSelectedStartModeChange,
     handleSelectSourceSessionValue,
-    handleSelectTargetBranch,
     handleSelectRuntimeProfile,
     handleSelectModelPair,
     handleSelectVariant,

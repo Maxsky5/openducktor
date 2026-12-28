@@ -84,6 +84,19 @@ export default function HostScreen(): ReactElement {
           />
         )}
         {session.kind === "remote" ? <TryDemoSection hostLabel={session.host.label} /> : null}
+        {demo ? null : (
+          <SettingsSection title="Settings">
+            <DividedCard>
+              <SettingsRow
+                title="Runners"
+                description="Connect machines, attach folders and review trust"
+                leading={<SettingsIconTile icon="server" />}
+                onPress={() => router.push(routes.runners())}
+                accessibilityHint="Manage registered machines and workspace checkouts."
+              />
+            </DividedCard>
+          </SettingsSection>
+        )}
         <SettingsSection title="Health" description="The checks of the connected host.">
           <DividedCard>
             <SettingsRow

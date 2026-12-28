@@ -12,6 +12,7 @@ import { type GitlabDraftState, useGitlabDraftEditor } from "./use-gitlab-draft-
 import type { GitProviderState } from "./use-repository-git-section-model";
 
 type GitlabGitProviderFormProps = {
+  targetRunnerId?: string | null;
   selectedRepoConfig: SettingsRepoConfig;
   providerState: GitProviderState;
   disabled: boolean;
@@ -23,6 +24,7 @@ type GitlabGitProviderFormProps = {
 
 export function GitlabGitProviderForm({
   selectedRepoConfig,
+  targetRunnerId,
   providerState,
   disabled,
   onValidationChange,
@@ -63,9 +65,12 @@ export function GitlabGitProviderForm({
       },
     },
     detectOrigin: () =>
-      connectionHost(queryClient).workspaceDetectGitlabRepository({
-        workspaceId: selectedRepoConfig.workspaceId,
-      }),
+      targetRunnerId === null
+        ? Promise.reject(new Error("Select an online checkout to detect a repository."))
+        : connectionHost(queryClient).workspaceDetectGitlabRepository({
+            ...(targetRunnerId && { targetRunnerId }),
+            workspaceId: selectedRepoConfig.workspaceId,
+          }),
   });
 
   const health = providerState.status === "loaded" ? providerState.context?.health : undefined;

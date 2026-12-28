@@ -73,14 +73,18 @@ describe("DiagnosticsPanelSections", () => {
       abbreviation: null,
       tileColor: null,
       isActive: true,
-      checkout: {
-        runnerId: TEST_RUNNER_ID,
-        repoPath: "/repo-a",
-        hasConfig: true,
-        configuredWorktreeBasePath: null,
-        defaultWorktreeBasePath: null,
-        effectiveWorktreeBasePath: "/worktrees",
-      },
+      checkouts: [
+        {
+          runnerId: TEST_RUNNER_ID,
+          checkout: {
+            repoPath: "/repo-a",
+            hasConfig: true,
+            configuredWorktreeBasePath: null,
+            defaultWorktreeBasePath: null,
+            effectiveWorktreeBasePath: "/worktrees",
+          },
+        },
+      ],
     });
 
     expect(html).toContain("Repo A");

@@ -18,9 +18,14 @@ export function withElectronNativeTheme(
   client: HostClient,
   applyTheme: (theme: ThemePreference) => Promise<void>,
 ): HostClient {
-  const themed: Pick<HostClient, "workspaceGetSettingsSnapshot" | "setTheme"> = {
-    async workspaceGetSettingsSnapshot() {
-      const snapshot = await client.workspaceGetSettingsSnapshot();
+  const themed: Pick<HostClient, "workspaceGetSettingsSnapshot" | "getTheme" | "setTheme"> = {
+    async getTheme() {
+      const theme = await client.getTheme();
+      await applyTheme(theme);
+      return theme;
+    },
+    async workspaceGetSettingsSnapshot(targetRunnerId) {
+      const snapshot = await client.workspaceGetSettingsSnapshot(targetRunnerId);
       await applyTheme(snapshot.theme);
       return snapshot;
     },
@@ -141,9 +146,9 @@ export const createElectronShellBridge = (): ShellBridge => {
       endpoint.pathname = MEDIA_PREVIEW_PATH + streamId;
       return { src: endpoint.href, crossOrigin: "anonymous" };
     },
-    resolveLocalAttachmentPreview: async (path, signal) => {
+    resolveLocalAttachmentPreview: async (input, signal) => {
       signal.throwIfAborted();
-      const src = await electronApi.resolveLocalAttachmentPreviewSrc(path);
+      const src = await electronApi.resolveLocalAttachmentPreviewSrc(input);
       signal.throwIfAborted();
       return { kind: "url", src };
     },

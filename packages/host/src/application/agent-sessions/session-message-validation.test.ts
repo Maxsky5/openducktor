@@ -104,6 +104,7 @@ const setup = (
       Effect.succeed(
         taskCardFixture({
           artifactSummary: emptyArtifactSummary(),
+          pendingRunnerId: null,
           runnerId: null,
           id: "task-1",
           title: "Task",
@@ -135,7 +136,7 @@ const setup = (
     pauseForStop: () => Effect.void,
     readSessionRootRefs: () => Effect.succeed([recipient]),
     turnPreparation: createSessionTurnPreparation({
-      supportsSubagents: true,
+      supportsSubagents: Effect.succeed(true),
       taskWorkflows: builtinTaskWorkflows,
       taskReader,
       queries,

@@ -91,6 +91,30 @@ export const saveWorkspace = (
           operation,
         );
     }
+    const variables = settingsKeyChanges(previous?.environment, config.environment);
+    const environment = schema.workspaceEnvironment;
+    for (const names of settingsRowBatches(variables.removed))
+      yield* session.execute(
+        (db) =>
+          db
+            .delete(environment)
+            .where(and(eq(environment.workspaceId, workspaceId), inArray(environment.name, names))),
+        operation,
+      );
+    for (const rows of settingsRowBatches(
+      variables.changed.map(([name, value]) => ({ workspaceId, name, value })),
+    ))
+      yield* session.execute(
+        (db) =>
+          db
+            .insert(environment)
+            .values(rows)
+            .onConflictDoUpdate({
+              target: [environment.workspaceId, environment.name],
+              set: { value: sql`excluded.value` },
+            }),
+        operation,
+      );
     const models = settingsKeyChanges(previous?.agentDefaults, config.agentDefaults);
     for (const keys of settingsRowBatches(models.removed))
       yield* session.execute(

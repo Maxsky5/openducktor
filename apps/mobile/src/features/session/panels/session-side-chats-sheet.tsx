@@ -1,3 +1,4 @@
+import { useSessionTarget } from "@/features/session/session-target";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { formatElapsedAgo, useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
@@ -35,7 +36,7 @@ export function SessionSideChatsSheet({
 }): ReactElement {
   const { feedback } = useClientConnection();
   const { openSideChat, preload } = useChildNavigation();
-  const profiles = useHostRuntimeProfiles();
+  const profiles = useHostRuntimeProfiles(useSessionTarget().identity.runnerId);
   const now = useMinuteClock();
   const start = () => {
     void chats.start().then(onClose, (cause: unknown) => {

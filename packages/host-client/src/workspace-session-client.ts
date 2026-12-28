@@ -1,5 +1,6 @@
 import {
   type FirstMessageComment,
+  type RunnerWorkspaceRef,
   workspaceSessionLaunchRequestSchema,
   type WorkspaceSessionLaunchRequest,
   type WorkspaceSessionExternalListInput,
@@ -65,7 +66,7 @@ export class HostWorkspaceSessionClient {
   workspaceSessionExternalList(input: WorkspaceSessionExternalListInput) {
     return this.invoke("workspace_session_external_list", input);
   }
-  workspaceSessionExternalRelease(input: { workspaceId: string; catalogRequestId: string }) {
+  workspaceSessionExternalRelease(input: RunnerWorkspaceRef & { catalogRequestId: string }) {
     return this.invoke("workspace_session_external_release", input);
   }
   workspaceSessionImport(input: WorkspaceSessionImportInput) {
@@ -88,8 +89,10 @@ export class HostWorkspaceSessionClient {
     return this.invoke("workspace_session_get", input);
   }
 
-  workspaceSessionWorktreesList(workspaceId: string): Promise<WorkspaceSessionWorktreesListResult> {
-    return this.invoke("workspace_session_worktrees_list", { workspaceId });
+  workspaceSessionWorktreesList(
+    scope: RunnerWorkspaceRef,
+  ): Promise<WorkspaceSessionWorktreesListResult> {
+    return this.invoke("workspace_session_worktrees_list", scope);
   }
 
   workspaceSessionStart(input: WorkspaceSessionStartInput): Promise<WorkspaceSessionStartResult> {

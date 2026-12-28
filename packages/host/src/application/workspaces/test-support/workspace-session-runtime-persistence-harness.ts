@@ -272,9 +272,8 @@ export const createPersistenceHarness = async (
         return state.failActivity ? failure("activity write failed") : store.recordActivity(input);
       },
     },
-    settings: {
-      getWorkspaceCatalog: () => Effect.succeed(catalog),
-    },
+    readOpenWorkspace: () => Effect.succeed(database.scope),
+    settings: savedRepoSettingsReads(() => config),
     checkoutReads: createTestRunnerPorts({
       git: createGitPortTestDouble({
         canonicalizePath: (value) => Effect.succeed(value),
@@ -508,7 +507,7 @@ export const createPersistenceHarness = async (
   const config = repoConfigFixture({
     workspaceId: "fairnest",
     workspaceName: "Fairnest",
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: database.repoPath } }],
   });
   // The server gives the Workspace Session service the live port of the runner. Only resume and
   // fork go through the session commands.

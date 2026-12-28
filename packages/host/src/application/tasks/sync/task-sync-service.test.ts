@@ -58,6 +58,52 @@ describe("task mutation gate and pull request sync", () => {
     expect(failure).toBe(sessionFailure);
   });
 
+  test("publishes the finished tasks and runs the session step before it reports a failed runner", async () => {
+    const { eventBus, events } = createEventBus();
+    const offline = new HostOperationError({ operation: "tasks", message: "Runner A failed." });
+    const sessions = new HostOperationError({ operation: "sessions", message: "Runner B failed." });
+    const deferred: unknown[] = [];
+    let sessionFailure = new HostOperationError({ operation: "other", message: offline.message });
+    let sessionSteps = 0;
+    const service = createTaskSyncServiceForTest({
+      eventBus,
+      taskService: {
+        repoPullRequestSyncDetailed: () =>
+          Effect.succeed({
+            changedTaskIds: ["task-2"],
+            autoCloseFailures: [],
+            deferredTaskIds: ["task-1"],
+            runnerFailures: [offline],
+          }),
+      },
+      syncSessionPullRequests: () =>
+        Effect.suspend(() => {
+          sessionSteps += 1;
+          return Effect.fail(sessionFailure);
+        }),
+      mergeDetection: {
+        ...noMergeDetection,
+        recordAutoCloseFailures: (_scope, _failures, taskIds) =>
+          Effect.sync(() => {
+            deferred.push(taskIds);
+            return [];
+          }),
+      },
+      workspaceSettingsService: { listWorkspaces: () => Effect.succeed([workspace("/repo")]) },
+    });
+    const sync = () => Effect.runPromise(service.syncRepoPullRequests("repo").pipe(Effect.flip));
+
+    // One cause in both steps shows once.
+    expect((await sync()).message).toBe("Runner A failed.");
+    sessionFailure = sessions;
+    expect((await sync()).message).toBe("Runner A failed.\nRunner B failed.");
+
+    expect(sessionSteps).toBe(2);
+    expect(deferred).toEqual([["task-1"], ["task-1"]]);
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({ kind: "tasks_updated", taskIds: ["task-2"] });
+  });
+
   test("runs no task or session step when the provider is not configured", async () => {
     const service = createTaskSyncServiceForTest({
       eventBus: createEventBus().eventBus,
@@ -460,6 +506,7 @@ describe("task mutation gate and pull request sync", () => {
 
   test("skips a workspace that closed or went away after the loop listed it", async () => {
     const { eventBus } = createEventBus();
+    let snapshots = 0;
     const steps: string[] = [];
     const service = createTaskSyncServiceForTest({
       eventBus,
@@ -478,17 +525,26 @@ describe("task mutation gate and pull request sync", () => {
             return { workspaceId, tasks: [], autoCloseFailures: [] };
           }),
       },
-      workspaceSettingsService: {
-        listWorkspaces: () =>
-          Effect.succeed([workspace("/open"), workspace("/closed"), workspace("/removed")]),
-        getWorkspaceCatalog: () =>
-          Effect.succeed({
-            catalogRevision: 0,
-            openWorkspaces: [workspace("/open")],
-            closedWorkspaces: [workspace("/closed")],
-            incompleteRemovals: [],
+      settingsConfig: {
+        readGlobalConfig: () => Effect.die("unexpected settings read"),
+        // The first read lists the three workspaces. One closes and one leaves before their sync.
+        readWorkspaceCatalogSnapshot: () =>
+          Effect.sync(() => {
+            const first = snapshots++ === 0;
+            return {
+              catalogRevision: 0,
+              workspaceOrder: [],
+              workspaces: (first ? ["open", "closed", "removed"] : ["open", "closed"]).map(
+                (workspaceId) => ({
+                  workspaceId,
+                  workspaceName: workspaceId,
+                  closed: !first && workspaceId === "closed",
+                }),
+              ),
+            };
           }),
       },
+      workspaceSettingsService: { listWorkspaces: () => Effect.succeed([workspace("/open")]) },
     });
 
     await Effect.runPromise(service.syncOpenWorkspaces());

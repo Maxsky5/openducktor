@@ -1,5 +1,5 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
-import { testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "../../test-support/runner-fixture";
 import { workspaceRefFixture } from "../../test-support/workspace-ref-fixture";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { HostChannelRequestError, hostChannelInvokeError } from "@openducktor/host-client/channel";
@@ -213,7 +213,7 @@ describe("useTaskPullRequestOperations", () => {
       const original = createWorkspaceRecordFixture();
       const other = createWorkspaceRecordFixture({
         workspaceId: "workspace-2",
-        checkout: testWorkspaceRecordCheckout("/other-repo"),
+        checkouts: testWorkspaceRecordCheckouts("/other-repo"),
       });
       writeWorkspaceListToQuery(state.queryClient, [original, other]);
       await state.harness.mount();

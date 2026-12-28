@@ -72,17 +72,17 @@ const connectionFor = () => {
         effectiveRepoConfigFixture({
           workspaceId: "a",
           workspaceName: "a",
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/a" },
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/a" } }],
         }),
       workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
     },
   });
   connection.queryClient.setQueryData(
-    workspaceQueryKeys.repoConfig("a"),
+    workspaceQueryKeys.repoConfig("a", TEST_RUNNER_ID),
     effectiveRepoConfigFixture({
       workspaceId: "a",
       workspaceName: "a",
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/a" },
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/a" } }],
     }),
   );
   connection.queryClient.setQueryData(
@@ -115,6 +115,7 @@ const hostInstruction = async (request: SessionStartFlowRequest, kickoffPrompt?:
   };
   if (kickoffPrompt !== undefined) decision.kickoffPrompt = kickoffPrompt;
   await startSessionWorkflow({
+    runnerId: TEST_RUNNER_ID,
     request,
     decision,
     workspaceId: "a",

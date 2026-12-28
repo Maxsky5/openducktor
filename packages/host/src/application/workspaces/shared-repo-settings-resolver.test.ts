@@ -204,7 +204,7 @@ describe("resolveSharedRepoSettings of commands that changed after the trust", (
       "commands_changed",
     );
     expect(resolution.blocked?.names).toEqual(["actions"]);
-    expect(sourceOf(resolution, "beforeWorktreeRemoval")).toBe("local_override");
+    expect(sourceOf(resolution, "beforeWorktreeRemoval")).toBe("server");
   });
 });
 
@@ -271,4 +271,53 @@ describe("resolveSharedRepoSettings of actions", () => {
       resolveSharedRepoSettings(config, file, "untrusted").config.actions.defaultActionId,
     ).toBe("lint");
   });
+});
+
+test("checkout settings preserve action order and apply each source independently", () => {
+  const file = valid({
+    actions: [repoAction("shared", "file"), repoAction("server", "file")],
+    environment: { A: "file", B: "file", C: "file" },
+    beforeWorktreeRemoval: ["file"],
+  });
+  const server = local({
+    environment: { A: "server", B: "server" },
+    actions: {
+      items: [repoAction("server", "server"), repoAction("last", "last")],
+      defaultActionId: null,
+    },
+    sharedSettingOverrides: [
+      sharedSettingKey({ name: "actions", entry: "server" }),
+      sharedSettingKey({ name: "actions", entry: "last" }),
+    ],
+  });
+  const machine = {
+    overrides: {
+      actions: [repoAction("shared", "runner"), repoAction("extra", "extra")],
+      environment: { A: "" },
+      beforeWorktreeRemoval: [],
+    },
+    local: {
+      actions: [{ position: 1, action: repoAction("mine", "local") }],
+      defaultActionId: "mine",
+      beforeWorktreeRemoval: ["local"],
+    },
+  };
+  const { config } = resolveSharedRepoSettings(server, file, "trusted", undefined, machine);
+  expect(config.actions.items.map((item) => item.command)).toEqual([
+    "runner",
+    "server",
+    "local",
+    "last",
+    "extra",
+  ]);
+  expect(config.actions.defaultActionId).toBe("mine");
+  expect(config.environment).toEqual({ A: "", B: "server", C: "file" });
+  expect(config.hooks.beforeWorktreeRemoval).toEqual([]);
+  const declined = resolveSharedRepoSettings(server, file, "declined", undefined, {
+    local: machine.local,
+  });
+  expect(declined.config.environment).toEqual(server.environment);
+  expect(declined.config.hooks.beforeWorktreeRemoval).toEqual(["local"]);
+  const changed = resolveSharedRepoSettings(server, file, "commands_changed", undefined, machine);
+  expect(changed.blocked?.names).toEqual(["environment"]);
 });

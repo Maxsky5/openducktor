@@ -123,6 +123,7 @@ export const createLaunchHarness = async (
   let task = taskCardFixture(
     {
       artifactSummary: workflow.emptyArtifactSummary(),
+      pendingRunnerId: null,
       runnerId: null,
       id: "task",
       title: "Task",
@@ -139,7 +140,9 @@ export const createLaunchHarness = async (
     workspaceId: "workspace",
     workspaceName: "Workspace",
     defaultModel: modelFor(runtimeKind),
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath: "/worktrees" },
+    checkouts: [
+      { runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo", worktreeBasePath: "/worktrees" } },
+    ],
   });
   const settings = createDefaultGlobalConfig();
   const readGlobalConfig = mock(() => Effect.succeed(settings));
@@ -567,6 +570,7 @@ export const createLaunchHarness = async (
     }),
   });
   const preparation = createTaskSessionStartPreparationService({
+    placement: { prepare: (_input, work) => work },
     naming: disabledNamingService,
     taskWorkflows,
     taskStore: taskReader,
@@ -650,8 +654,7 @@ export const createLaunchHarness = async (
     },
   });
   const service = createWorkflowLaunchService({
-    runnerId: TEST_RUNNER_ID,
-    supportsSubagents: true,
+    supportsSubagents: Effect.succeed(true),
     taskWorkflows,
     messageDelivery,
     resolveParts: (parts) => Effect.succeed(parts),
@@ -930,6 +933,7 @@ export const modelFor = (runtimeKind: RuntimeKind) => ({
   variant: "medium",
 });
 export const requestFor = (runtimeKind: RuntimeKind): WorkflowLaunchRequest => ({
+  runnerId: TEST_RUNNER_ID,
   workspaceId: "workspace",
   taskId: "task",
   policy: {

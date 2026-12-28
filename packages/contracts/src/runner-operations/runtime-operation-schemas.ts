@@ -66,12 +66,21 @@ const queryInput = <Input extends z.ZodType>(input: Input) => z.strictObject({ i
 const runtimeRefInput = z.strictObject({ runtimeProfileId: runtimeProfileIdSchema });
 
 export const RUNTIME_OPERATIONS = {
-  "runtime.status": { input: runtimeRefInput, result: hostRuntimeStatusSchema.nullable() },
+  "runtime.status": {
+    input: runtimeRefInput,
+    result: hostRuntimeStatusSchema.nullable(),
+    access: "read",
+  },
   /** The ready runtime of a profile. It fails with the reason why the runtime is unavailable. */
-  "runtime.requireReady": { input: runtimeRefInput, result: runtimeInstanceSummarySchema },
+  "runtime.requireReady": {
+    input: runtimeRefInput,
+    result: runtimeInstanceSummarySchema,
+    access: "read",
+  },
   "runtime.probeSessionStatus": {
     input: z.strictObject({ target: runtimeSessionTargetSchema }),
     result: z.strictObject({ supported: z.boolean(), hasLiveSession: z.boolean() }),
+    access: "read",
   },
   "runtime.stopSession": {
     input: z.strictObject({ target: runtimeSessionTargetSchema }),
@@ -116,6 +125,7 @@ export const RUNTIME_QUERY_OPERATIONS = {
       }),
     }),
     result: runtimeQueryAdapterBindingSchema,
+    access: "read",
   },
   /** The catalog of the runtime, with the failed surfaces named for the runtime label. */
   "runtimeQuery.loadRuntimeCatalog": {
@@ -131,10 +141,12 @@ export const RUNTIME_QUERY_OPERATIONS = {
       }),
     ),
     result: agentRuntimeCatalogSchema,
+    access: "read",
   },
   "runtimeQuery.searchFiles": {
     input: queryInput(z.object(agentRuntimeSearchFilesInputSchema.shape)),
     result: z.array(agentFileReferenceSchema),
+    access: "read",
   },
   "runtimeQuery.loadSessionHistory": {
     input: z.strictObject({
@@ -151,6 +163,7 @@ export const RUNTIME_QUERY_OPERATIONS = {
       /** True when the runtime history shows when each turn ended. */
       exposesCompletionState: z.boolean(),
     }),
+    access: "read",
   },
   "runtimeQuery.loadSessionTodos": {
     input: z.strictObject({
@@ -163,18 +176,22 @@ export const RUNTIME_QUERY_OPERATIONS = {
       access: sessionAccessSchema,
     }),
     result: agentSessionTodosSchema,
+    access: "read",
   },
   "runtimeQuery.loadSessionMcpServers": {
     input: queryInput(z.object(agentSessionLiveRefSchema.shape)),
     result: sessionLiveMcpServersResponseSchema,
+    access: "read",
   },
   "runtimeQuery.loadSessionDiff": {
     input: queryInput(z.object(agentRuntimeLoadSessionDiffInputSchema.shape)),
     result: agentFileDiffsSchema,
+    access: "read",
   },
   "runtimeQuery.loadFileStatus": {
     input: queryInput(z.object(runtimeWorkingDirectoryRefSchema.shape)),
     result: agentFileStatusesSchema,
+    access: "read",
   },
 } satisfies Record<string, RunnerLinkOperationSchema>;
 

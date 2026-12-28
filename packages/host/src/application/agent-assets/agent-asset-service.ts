@@ -54,7 +54,7 @@ type Dependencies = {
     /** The saved workspace of a scope. It fails when the workspace no longer matches the scope. */
     getLocalRepoConfig(
       workspace: WorkspaceRef,
-    ): Effect.Effect<Pick<RepoConfig, "workspaceId" | "checkout">, HostError>;
+    ): Effect.Effect<Pick<RepoConfig, "workspaceId" | "checkouts">, HostError>;
   };
   git: Pick<MachineGitPort, "listTrackedPaths"> & SessionMcpGitPort;
   homeDirectory: () => string | null;

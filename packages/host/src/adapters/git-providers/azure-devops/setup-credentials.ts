@@ -1,9 +1,10 @@
 import type { SecurePersistence } from "../../../infrastructure/security/os-secure-store";
 import { PublicClientApplication } from "@azure/msal-node";
+import { connectionScope } from "./connection-scope";
 import { Effect } from "effect";
 import { HostValidationError, toHostOperationError } from "../../../effect/host-errors";
 import type { WorkspaceProviderSetupCredentialsPort } from "../../../ports/workspace-provider-setup-credentials-port";
-import { createAzureDevOpsConnectionAdapter, connectionScope } from "./connection";
+import { createAzureDevOpsConnectionAdapter } from "./connection";
 import type { AzureDevOpsCredentialIndex } from "./credential-index";
 import type { AzureDevOpsProtectedStorage } from "./protected-storage";
 import type { AzureDevOpsPublicClientFactory } from "./public-client";
@@ -90,7 +91,7 @@ export const createWorkspaceProviderSetupCredentials = (input: {
         const repository = source.git.provider?.repository;
         if (repository && "deployment" in repository) {
           const scope = connectionScope(source, repository);
-          yield* connection.removeWorkspaceCredentials(source);
+          yield* connection.removeWorkspaceCredentials(source, [source.repoPath]);
           applications.delete(scope);
           records.delete(`${scope}\nconnection`);
           for (const [destination, transfer] of transfers)
@@ -100,7 +101,7 @@ export const createWorkspaceProviderSetupCredentials = (input: {
     },
     release(source) {
       return Effect.gen(function* () {
-        yield* connection.removeWorkspaceCredentials(source);
+        yield* connection.removeWorkspaceCredentials(source, [source.repoPath]);
         const repository = source.git.provider?.repository;
         if (repository && "deployment" in repository) {
           const scope = connectionScope(source, repository);

@@ -8,7 +8,6 @@ import {
   subagentLinkOf,
   type SideChatPublisher,
 } from "../../../adapters/sqlite/sqlite-side-chat-records";
-import { createCheckoutPathResolver } from "../shared/node-checkout-path";
 import type { ClearedQueues } from "../../../ports/session-message-queue-store-port";
 import type { AgentSessionTurnStorePort } from "../../../ports/agent-session-turn-store-port";
 import { createSqliteAgentSessionTurnStore } from "../../../adapters/sqlite/sqlite-agent-session-turn-store";
@@ -110,7 +109,6 @@ export const createNodeTaskAssetServices = ({
   onQueuesCleared?: (result: ClearedQueues) => void;
   sessionEvents?: {
     eventBus: HostEventBusPort | undefined;
-    runnerId: string;
     onSessionsCleared: CreateSqliteTaskRepositoryInput["onSessionsCleared"];
   };
   onBackgroundFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void, never>;
@@ -154,24 +152,31 @@ export const createNodeTaskAssetServices = ({
   });
   const publishLive = createLiveSessionPublisher(sessionEvents?.eventBus);
   const publishSideChat: SideChatPublisher | undefined = sessionEvents
-    ? ({ workspaceId }, id, record, delegatedChild) =>
+    ? ({ workspaceId }, id, record, delegatedChild, removedOwner) => {
+        const runnerId = record
+          ? record.kind === "workspace_session"
+            ? record.record.runnerId
+            : record.records[0]?.runnerId
+          : removedOwner;
+        if (!runnerId) throw new Error("Missing runner for the side chat update.");
         publishLive(
           delegatedChild
             ? {
                 type: "subagent_link_changed",
                 workspaceId,
-                runnerId: sessionEvents.runnerId,
+                runnerId,
                 subagentId: id,
                 link: record ? subagentLinkOf(record, delegatedChild) : null,
               }
             : {
                 type: "side_chat_record_changed",
                 workspaceId,
-                runnerId: sessionEvents.runnerId,
+                runnerId,
                 id,
                 record,
               },
-        )
+        );
+      }
     : undefined;
   const sideChats = createSqliteSideChatStore(contextProvider, publishSideChat, onQueuesCleared);
   const inner =
@@ -182,15 +187,19 @@ export const createNodeTaskAssetServices = ({
       onSessionsCleared: sessionEvents?.onSessionsCleared,
       publishSideChat,
     });
+  const resolveWorkspaceId = (workspaceId: string) =>
+    workspaceSettingsService
+      .getEffectiveRepoConfig(workspaceId, "server")
+      .pipe(Effect.map((config) => config.workspaceId));
   const taskAssetReadService = createTaskAssetReadService({
     filePort,
     registry,
-    resolveRepoPath: createCheckoutPathResolver(workspaceSettingsService),
+    resolveWorkspaceId,
   });
   const recoveryServiceInput: Parameters<typeof createTaskAssetRecoveryService>[0] = {
     filePort,
     registry,
-    resolveRepoPath: createCheckoutPathResolver(workspaceSettingsService),
+    resolveWorkspaceId,
     taskStore: inner,
   };
   if (isWorkspaceBlocked) {
@@ -243,13 +252,7 @@ export const createNodeTaskAssetServices = ({
       filePort,
       staging: taskAssetStagingService,
       persistence: configuredTaskStore ? null : registry,
-      resolveWorkspaceId: (scope) =>
-        Effect.gen(function* () {
-          const config = yield* workspaceSettingsService.getLocalRepoConfig({
-            workspaceId: scope.workspaceId,
-          });
-          return config.workspaceId;
-        }),
+      resolveWorkspaceId: (scope) => resolveWorkspaceId(scope.workspaceId),
     }),
     issueImportStore: configuredTaskStore
       ? unsupportedIssueImportStore

@@ -7,9 +7,15 @@ import { gitChangeIntentKey } from "@openducktor/frontend-core/git/model/git-cha
 import { toInlineCommentDraftStorageKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-storage";
 import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { SessionViewShownContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
-import { systemQueryKeys } from "@openducktor/frontend-core/queries/system";
+import {
+  platformQueryOptions,
+  openInToolsQueryOptions,
+} from "@openducktor/frontend-core/queries/system";
 import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  seedTestRunner,
+  TEST_RUNNER_ID,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createSettingsSnapshotFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import {
   type SessionFileTabs,
@@ -724,8 +730,11 @@ describe("FileDiffList", () => {
 
   test("offers the file actions of a session checkout below the Git items", async () => {
     const queryClient = fileDiffListConnection().queryClient;
-    queryClient.setQueryData(systemQueryKeys.openInTools(), [{ toolId: "zed", iconDataUrl: null }]);
-    queryClient.setQueryData(systemQueryKeys.platform(), "darwin");
+    seedTestRunner(queryClient);
+    queryClient.setQueryData(openInToolsQueryOptions(TEST_RUNNER_ID).queryKey, [
+      { toolId: "zed", iconDataUrl: null },
+    ]);
+    queryClient.setQueryData(platformQueryOptions(TEST_RUNNER_ID).queryKey, "darwin");
     queryClient.setQueryData(
       workspaceQueryKeys.settingsSnapshot(),
       createSettingsSnapshotFixture(),

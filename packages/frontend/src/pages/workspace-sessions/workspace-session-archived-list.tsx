@@ -27,8 +27,15 @@ export function ArchivedSessionList({
   filter,
   settled,
   initialSessionId,
+  restoreTarget,
   ...rowProps
-}: Omit<ComponentProps<typeof ArchivedSessionRow>, "record"> & {
+}: Pick<ComponentProps<typeof ArchivedSessionRow>, "restoringId" | "onRestore"> & {
+  restoreTarget: (
+    record: WorkspaceSession,
+  ) => Pick<
+    ComponentProps<typeof ArchivedSessionRow>,
+    "runner" | "blocked" | "defaultTarget" | "branches"
+  >;
   sessions: readonly WorkspaceSession[];
   filter: string;
   /** False while a read runs or after it failed, because that read can still add a match. */
@@ -75,7 +82,7 @@ export function ArchivedSessionList({
               onAnimationEnd={marked ? () => setMarkedSessionId(undefined) : undefined}
               className="group px-2"
             >
-              <ArchivedSessionRow record={record} {...rowProps} />
+              <ArchivedSessionRow record={record} {...rowProps} {...restoreTarget(record)} />
             </li>
           );
         })}

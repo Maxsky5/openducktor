@@ -3,7 +3,6 @@ import { describe, expect, mock, spyOn, test } from "bun:test";
 import {
   GITHUB_PROVIDER_DESCRIPTOR,
   type RepositoryGitProviderContext,
-  effectiveRepoConfigSchema,
 } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -36,7 +35,7 @@ import { issueImportListQueryOptions } from "@openducktor/frontend-core/tasks/is
 import { SessionCreateSplitAction } from "./session-create-split-action";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 // Load the lazy dialogs before the test timeout starts.
@@ -46,7 +45,7 @@ await import("@/pages/workspace-sessions/workspace-session-history-dialog");
 const workspace = createWorkspaceRecordFixture({
   workspaceId: "alpha",
   workspaceName: "openducktor",
-  checkout: testWorkspaceRecordCheckout("/repos/alpha"),
+  checkouts: testWorkspaceRecordCheckouts("/repos/alpha"),
 });
 
 const issueProvider = (): NonNullable<RepositoryGitProviderContext> => ({
@@ -76,12 +75,6 @@ const renderSplitAction = ({
   const connection = createTestClientConnection({
     client: {
       workspaceGetGitProviderContext: async () => provider,
-      workspaceGetRepoConfig: async () =>
-        effectiveRepoConfigSchema.parse({
-          workspaceId: workspace.workspaceId,
-          workspaceName: workspace.workspaceName,
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repos/alpha" },
-        }),
       workspaceSessionListArchived: listArchived,
       ...client,
     },
@@ -163,31 +156,50 @@ describe("SessionCreateSplitAction", () => {
     }
   });
 
-  test("offers the chat and import actions for the active workspace", async () => {
-    const settings = spyOn(settingsModal, "useSettingsModal").mockReturnValue({
-      openSettings: () => {},
-    });
-    try {
-      renderSplitAction({ provider: issueProvider() });
+  test.each(["online", "offline"])(
+    "offers chat and issue import with the workspace checkout %s",
+    async (status) => {
+      const settings = spyOn(settingsModal, "useSettingsModal").mockReturnValue({
+        openSettings: () => {},
+      });
+      try {
+        const provider = issueProvider();
+        const getContext = mock(async () => provider);
+        renderSplitAction({
+          provider,
+          active:
+            status === "online"
+              ? workspace
+              : { ...workspace, checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: null }] },
+          client: { workspaceGetGitProviderContext: getContext },
+        });
 
-      fireEvent.click(screen.getByRole("button", { name: "More actions for openducktor" }));
+        fireEvent.click(screen.getByRole("button", { name: "More actions for openducktor" }));
 
-      const menu = await screen.findByRole("dialog");
-      await within(menu).findByText("Import tasks from GitHub Issues");
-      expect(
-        within(menu)
-          .getAllByRole("button")
-          .map((button) => button.textContent),
-      ).toEqual([
-        "New session",
-        "Import tasks from GitHub Issues",
-        "Archived sessions",
-        "Import session from an external runtime",
-      ]);
-    } finally {
-      settings.mockRestore();
-    }
-  });
+        const menu = await screen.findByRole("dialog");
+        const item = await within(menu).findByRole("button", {
+          name: "Import tasks from GitHub Issues",
+        });
+        expect(item.hasAttribute("disabled")).toBe(false);
+        expect(getContext).toHaveBeenCalledWith(
+          { workspaceId: workspace.workspaceId },
+          { signal: expect.any(AbortSignal) },
+        );
+        expect(
+          within(menu)
+            .getAllByRole("button")
+            .map((button) => button.textContent),
+        ).toEqual([
+          "New session",
+          "Import tasks from GitHub Issues",
+          "Archived sessions",
+          "Import session from an external runtime",
+        ]);
+      } finally {
+        settings.mockRestore();
+      }
+    },
+  );
 
   test("names the missing provider setup and opens the Git settings for it", async () => {
     const openSettings = mock<ReturnType<typeof settingsModal.useSettingsModal>["openSettings"]>(
@@ -285,7 +297,7 @@ describe("SessionCreateSplitAction", () => {
           createWorkspaceRecordFixture({
             workspaceId: "beta",
             workspaceName: "Second repository",
-            checkout: testWorkspaceRecordCheckout("/repos/beta"),
+            checkouts: testWorkspaceRecordCheckouts("/repos/beta"),
           }),
         ),
       );

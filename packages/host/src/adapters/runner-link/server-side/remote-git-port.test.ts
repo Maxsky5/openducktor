@@ -17,7 +17,7 @@ afterEach(() => {
 const remoteGit = async (overrides: Partial<MachineGitPort>, capabilities: string[] = []) => {
   const link = await openRunnerCoreLink({ git: createGitPortTestDouble(overrides) });
   links.push(link);
-  return createRemoteGitPort(link.runner, new Set(capabilities));
+  return createRemoteGitPort(link.runner, Effect.succeed(new Set(capabilities)));
 };
 
 const mergeRequest = (callbacks: Pick<GitMergeBranchRequest, "onWorkIssued" | "onApplied">) => ({

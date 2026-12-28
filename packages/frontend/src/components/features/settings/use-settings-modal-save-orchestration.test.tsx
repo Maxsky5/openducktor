@@ -10,6 +10,7 @@ import { createHookHarness as createSharedHookHarness } from "@openducktor/front
 import { startHostRuntimeEventsHarness } from "@/test-utils/host-runtime-events-harness";
 import {
   createHostRuntimeStatusContextValue,
+  createRepoSettingsConfigFixture,
   createSettingsSnapshotFixture,
 } from "@/test-utils/shared-test-fixtures";
 import type { SettingsSaveValidation } from "./settings-modal-save-policy";
@@ -37,20 +38,7 @@ const createHookHarness = (
 const createSnapshot = (): SettingsSnapshot =>
   createSettingsSnapshotFixture({
     workspaces: {
-      repo: {
-        workspaceId: "repo",
-        workspaceName: "Repo",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
-        branchPrefix: "odt",
-        defaultTargetBranch: { remote: "origin", branch: "main" },
-        git: {},
-        hooks: { beforeWorktreeRemoval: [] },
-        actions: { items: [], defaultActionId: null },
-        worktreeCopyPaths: [],
-        promptOverrides: {},
-        promptAppends: {},
-        agentDefaults: {},
-      },
+      repo: createRepoSettingsConfigFixture("repo", "/repo"),
     },
   });
 
@@ -78,6 +66,7 @@ const createArgs = (
   overrides: Partial<HookArgs> = {},
   dirtySections: DirtySections = EMPTY_DIRTY_SECTIONS,
 ): HookArgs => ({
+  runnerId: TEST_RUNNER_ID,
   open: true,
   acknowledgeSave: mock(() => {}),
   retainDraft: mock(() => {}),

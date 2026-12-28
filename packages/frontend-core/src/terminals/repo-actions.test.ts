@@ -40,7 +40,7 @@ describe("splitRepoActions", () => {
 
 const effective = (blockedNames: SharedSettingName[] | null) => ({
   ...repoConfigFixture({
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
     actions: { items: [action("test")], defaultActionId: "test" },
   }),
   blockedSharedSettings: blockedNames && {

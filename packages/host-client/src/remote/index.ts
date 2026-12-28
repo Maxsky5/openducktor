@@ -14,6 +14,7 @@ import {
   type TaskEventStreamSubscribe,
 } from "@openducktor/contracts";
 import {
+  runnerCommandCapability,
   remoteEndpointSchema,
   remoteHostDescriptorSchema,
   remoteNegotiationResultSchema,
@@ -123,7 +124,10 @@ export interface RemoteHostClient {
     onClose: (failure?: RemoteFailure) => void,
   ): Promise<RemoteSocketConnection>;
   readTaskAsset(context: TaskAssetRenderContext, signal: AbortSignal): Promise<Resource>;
-  readStagedPreview(path: string, signal: AbortSignal): Promise<Resource>;
+  readStagedPreview(
+    input: { runnerId: string; path: string },
+    signal: AbortSignal,
+  ): Promise<Resource>;
 }
 /** How a request proves access: the admitted connection, no proof, or a saved access token. */
 type RequestAuth = "connection" | "none" | { proof: string };
@@ -684,6 +688,13 @@ export const createRemoteHostClient = (
       const { generation: current } = currentConnection();
       requireHostInvocationEpoch(options?.expectedHostEpoch, state.host?.hostInstanceId);
       // Replies have a size limit, so a history read asks a host that can do it for compact history.
+      const required = runnerCommandCapability(command, args ?? {});
+      if (required && !state.capabilities?.includes(required))
+        throw remoteError(
+          "capability_missing",
+          `The connected host does not support ${command}.`,
+          "Update the host and reconnect.",
+        );
       const body = adaptRemoteCommandArgs({
         command,
         args,
@@ -1001,8 +1012,8 @@ export const createRemoteHostClient = (
         `/task-assets/${[context.workspaceId, context.taskId, context.scope, context.assetId].map(encodeURIComponent).join("/")}`,
         signal,
       ),
-    readStagedPreview: (path, signal) =>
-      resource(`/local-attachment-preview?${new URLSearchParams({ path })}`, signal),
+    readStagedPreview: ({ runnerId, path }, signal) =>
+      resource(`/local-attachment-preview?${new URLSearchParams({ runnerId, path })}`, signal),
   };
 };
 

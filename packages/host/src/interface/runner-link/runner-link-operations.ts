@@ -111,6 +111,11 @@ export const readLinkInput = <Schema extends z.ZodType>(
  * and returns the result or the typed error. The read drops an input field that this end does not
  * know, and it refuses an input with a value that this end does not know.
  */
+type RunOperation = <A>(
+  name: string,
+  input: HostCommandInputRecord,
+  operation: Effect.Effect<A, Error>,
+) => Effect.Effect<A, Error>;
 const invokeOperation = async <Registry extends OperationRegistry>(
   registry: Registry,
   handlers: OperationHandlers<Registry>,
@@ -118,6 +123,7 @@ const invokeOperation = async <Registry extends OperationRegistry>(
   args: HostCommandInputRecord,
   signal: AbortSignal,
   emit: ((event: JSONType) => void) | undefined,
+  run?: RunOperation,
 ): Promise<HostChannelReply> => {
   const schema = schemaOf(registry, name);
   let input: z.output<Registry[typeof name]["input"]>;
@@ -134,7 +140,8 @@ const invokeOperation = async <Registry extends OperationRegistry>(
       : (event: OperationEvent<Registry[typeof name], "in">) =>
           // SAFETY: the event schema of the operation describes a JSON value.
           emit(event as JSONType);
-  const exit = await Effect.runPromiseExit(handlers[name](input, signal, operationEmit), {
+  const operation = Effect.suspend(() => handlers[name](input, signal, operationEmit));
+  const exit = await Effect.runPromiseExit(run ? run(name, args, operation) : operation, {
     signal,
   });
   if (Exit.isSuccess(exit)) {
@@ -172,10 +179,11 @@ export const operationResponder = <Registry extends OperationRegistry>(
     args: HostCommandInputRecord,
     signal: AbortSignal,
   ) => Promise<HostChannelReply>,
+  run?: RunOperation,
 ): RunnerLinkResponder => ({
   invoke: (command, args, signal, emit) =>
     hasOperation(registry, command)
-      ? invokeOperation(registry, handlers, command, args, signal, emit)
+      ? invokeOperation(registry, handlers, command, args, signal, emit, run)
       : fallback(command, args, signal),
   isCancellable: (command) =>
     hasOperation(registry, command)
@@ -218,6 +226,7 @@ export const callOperation = <
   name: Name,
   input: HostCommandInputRecord,
   onEvent?: ((event: OperationEvent<Registry[Name], "out">) => void) | undefined,
+  onSend?: (() => void) | undefined,
 ): Effect.Effect<z.output<Registry[Name]["result"]>, Error> => {
   const schema = schemaOf(registry, name);
   const eventSchema = schema.event;
@@ -244,7 +253,7 @@ export const callOperation = <
   };
   // The other end sends events only when the caller reads them.
   if (readEvent !== undefined) request.events = true;
-  return requestOverLink(requester, request, readEvent).pipe(
+  return requestOverLink(requester, request, readEvent, onSend).pipe(
     Effect.flatMap((raw) => {
       const read = readWire(schema.result, raw);
       if (read.status === "read") {

@@ -1,3 +1,5 @@
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { RunnerOwner } from "@/components/features/runners/runner-owner";
 import { checkoutRuntimeRef } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-runtime-ref";
 import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
@@ -155,6 +157,27 @@ function SessionPreviewSnooze({ snooze }: { snooze: SessionNavigationSnooze }): 
   );
 }
 
+function SessionPreviewWorkingDirectory({
+  workspace,
+  session,
+}: {
+  workspace: SessionNavigationWorkspace;
+  session: WorkspaceSession;
+}): ReactElement {
+  return (
+    <div
+      role="group"
+      aria-label="Working directory"
+      className="flex items-start gap-1.5 text-xs text-muted-foreground"
+    >
+      <Folder className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 break-all">
+        {workspaceSessionWorkingDirectory(workspace, session) ?? "Working directory unavailable"}
+      </span>
+    </div>
+  );
+}
+
 function SessionPreviewHeader({
   entry,
   titleId,
@@ -170,9 +193,6 @@ function SessionPreviewHeader({
   const workspaceSession = entry.context.kind === "workspace" ? entry.context.session : null;
   const workspaceDraft = entry.context.kind === "workspace_draft" ? entry.context : null;
   const sessionRole = workspaceSession?.roleSnapshot;
-  const workingDirectory = workspaceSession
-    ? workspaceSessionWorkingDirectory(entry.workspace, workspaceSession)
-    : null;
   return (
     <header className="space-y-3 p-4 pb-3">
       <div className="flex items-start gap-3">
@@ -196,17 +216,12 @@ function SessionPreviewHeader({
               <span className="min-w-0 break-words">{sessionRole.name}</span>
             </div>
           ) : null}
+          {workspaceSession ? <RunnerOwner runnerId={workspaceSession.runnerId} /> : null}
           {workspaceSession ? (
-            <div
-              role="group"
-              aria-label="Working directory"
-              className="flex items-start gap-1.5 text-xs text-muted-foreground"
-            >
-              <Folder className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              <span className="min-w-0 break-all">
-                {workingDirectory ?? "Working directory unavailable"}
-              </span>
-            </div>
+            <SessionPreviewWorkingDirectory
+              workspace={entry.workspace}
+              session={workspaceSession}
+            />
           ) : null}
         </div>
         {task ? (
@@ -294,7 +309,10 @@ function resolveSessionPreviewRuntimeRef(
     if (runtimeProfileId) ref.runtimeProfileId = runtimeProfileId;
     return ref;
   }
-  const checkout = workspaceCheckoutRef(entry.workspace);
+  const checkout = workspaceCheckoutRef(
+    entry.workspace,
+    entry.context.kind === "workspace_draft" ? entry.context.runnerId : undefined,
+  );
   if (entry.context.kind === "workspace_draft" && draftModel?.runtimeKind && checkout) {
     return checkoutRuntimeRef(checkout, {
       runtimeKind: draftModel.runtimeKind,
@@ -324,10 +342,11 @@ function SessionPreviewModelDetails({
       : null;
   const effectiveModel = model ?? draftModel;
   const runtimeRef = resolveSessionPreviewRuntimeRef(entry, draftModel);
+  const owner = useRunnerSelection(entry.workspace, null, runtimeRef?.runnerId);
   const modelCatalog = useRuntimeModelCatalogQuery({
     runtimeRef,
     loadRuntimeCatalog,
-    enabled: effectiveModel !== null,
+    enabled: effectiveModel !== null && owner.ready,
     describedModel: effectiveModel,
   });
   let infoParts: string[];

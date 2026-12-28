@@ -531,6 +531,7 @@ test("cross-workspace ownership reads keep same-path workspaces and same task ID
       (
         await Effect.runPromise(
           store.findByRuntimeSession({
+            runnerId: TEST_RUNNER_ID,
             ...both,
             runtimeKind: "codex",
             externalSessionId: "twin-chat",

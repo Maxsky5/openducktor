@@ -60,6 +60,7 @@ export const sharedValueText = (
   const texts = {
     defaultTargetBranch: canonicalTargetBranch,
     branchPrefix: (branchPrefix) => branchPrefix,
+    environment: (value) => JSON.stringify(value),
     defaultModel: names.model,
     namingModel: names.model,
     agentDefaults: names.model,
@@ -79,6 +80,7 @@ export const sharedSettingLabel = (
   names: SharedSettingNames,
 ): string => {
   if (!("entry" in target)) return SETTING_LABELS[target.name];
+  if (target.name === "environment") return `Environment · ${target.entry}`;
   if (target.name === "actions") return "Action";
   if (target.name === "agentDefaults") return `Model default · ${names.role(target.entry)}`;
   return `${target.name === "promptOverrides" ? "Prompt override" : "Prompt append"} · ${names.prompt(target.entry)}`;

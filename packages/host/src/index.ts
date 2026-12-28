@@ -1,4 +1,3 @@
-export { openMediaFileStream } from "./adapters/filesystem/filesystem-adapter";
 export { HostResourceError } from "./effect/host-errors";
 export { Effect } from "effect";
 export {
@@ -254,3 +253,16 @@ export {
 } from "./adapters/node/filesystem-remote-approval-store";
 
 export { backgroundOperationFailureProgress } from "./application/operation-progress/background-operation-progress";
+
+export type { RunnerNetwork, RunnerSocketAdmission } from "./composition/node/runner-network";
+export type { LinkTransportEnd, LinkTransportReceiver } from "./ports/link-transport-port";
+export {
+  RunnerConnectionError,
+  type RunnerConnectorPort,
+  type RunnerBinding,
+  type RunnerEndpoint,
+} from "./ports/runner-connector-port";
+export { createNodeHeadlessServer } from "./composition/node/create-node-headless-server";
+export { createNodeStandaloneRunner } from "./composition/node/create-node-standalone-runner";
+export { runServerOwnerCommand } from "./infrastructure/local-ipc/local-server";
+export type { ServerOwnerCommand } from "./infrastructure/local-ipc/server-requests";

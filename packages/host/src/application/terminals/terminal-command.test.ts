@@ -1,3 +1,5 @@
+import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { afterAll, describe, expect, test } from "bun:test";
 import type {
   TerminalActivityMessage,
@@ -223,6 +225,7 @@ describe("TerminalService command terminals", () => {
     });
     const service = await Effect.runPromise(
       createTerminalService({
+        ...savedRepoSettingsReads(repoConfigFixture({})),
         runnerId: TEST_RUNNER_ID,
         processStartAdmission: createInMemoryProcessStartAdmission(),
         filesystem,

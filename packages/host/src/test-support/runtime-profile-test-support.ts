@@ -18,6 +18,7 @@ import {
   type ServerRunnerSettingsPort,
 } from "../application/workspaces/runner-settings-commit";
 import type { RunnerSettingsPort, RunnerSettingsReadPort } from "../ports/runner-settings-port";
+import { withTestInventory } from "./runner-store-test-doubles";
 import type {
   RuntimeProfileSecretMap,
   RuntimeProfileSecretStorePort,
@@ -214,7 +215,7 @@ export const createTestRunnerProfileSettings = (
   return {
     runtimeProfiles: createRunnerRuntimeProfileSettings(service),
     runnerSettings: {
-      readValues: () => runnerSettings.readValues(),
+      ...withTestInventory({ readValues: () => runnerSettings.readValues() }),
       ...createRunnerSettingsCommit(service, runnerSettings),
     } satisfies ServerRunnerSettingsPort,
   };

@@ -1,3 +1,4 @@
+import { seedTestRunner } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { AgentStudioSelectionState } from "./shell/agent-studio-selection-state";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
@@ -154,6 +155,7 @@ export const createHookHarness = <Props, State>(
         : { feedback: sonnerFeedback },
     );
   const queryClient = connection.queryClient;
+  if (!options?.connection) seedTestRunner(queryClient);
   if (options?.seedWorkflowCatalog !== false)
     queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
   if (options?.seedSettingsSnapshot !== false) {

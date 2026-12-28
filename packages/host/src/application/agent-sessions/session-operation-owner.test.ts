@@ -15,6 +15,7 @@ import { createLiveSessionAdapterRegistry } from "../../adapters/agent-sessions/
 import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { createAgentSessionLiveStateService } from "./agent-session-live-state-service";
 import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
+import { runnerFailure } from "../runners/runner-failure";
 
 const target: AgentMessageTarget = {
   runnerId: TEST_RUNNER_ID,
@@ -50,6 +51,33 @@ const setup = (overrides: Partial<Parameters<typeof createSessionOperationOwner>
 };
 
 describe("session execution ownership", () => {
+  test("keeps a dispatched submission uncertain when its runner cannot retain the result", async () => {
+    const offline = runnerFailure(target.runnerId, "runner_offline");
+    const { owner } = setup({
+      publish: (event) =>
+        event.type === "session_operation_updated" && event.observation.pending
+          ? Effect.void
+          : Effect.fail(offline),
+      retain: () => Effect.fail(offline),
+      deliveryOwnsSubmission: () => true,
+    });
+    try {
+      const lost = runnerFailure(target.runnerId, "outcome_unknown");
+      const outcome = await Effect.runPromise(
+        sendOutcome(owner.run(target, "submission", Effect.fail(lost), "queued")),
+      );
+      expect(outcome).toMatchObject({
+        kind: "unknown",
+        error: {
+          cause: lost,
+          observation: { submissionId: "queued", pending: false, nativeOutcome: "uncertain" },
+        },
+      });
+    } finally {
+      await Effect.runPromise(owner.shutdown());
+    }
+  });
+
   test("retains a partial publication failure without sending the settled operation again", async () => {
     const events: AgentSessionLiveEnvelope[] = [];
     const live = createAgentSessionLiveStateService({

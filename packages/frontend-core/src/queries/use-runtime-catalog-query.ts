@@ -27,7 +27,7 @@ export function useRuntimeCatalogQuery({
   loadRuntimeCatalog: RuntimeCatalogLoader;
   enabled?: boolean;
 }): UseQueryResult<CachedRuntimeCatalog, Error> {
-  const runtimeStatus = useHostRuntimeStatusContext();
+  const runtimeStatus = useHostRuntimeStatusContext(runtimeRef?.runnerId);
   const runtime = runtimeRef ? RUNTIME_DESCRIPTORS_BY_KIND[runtimeRef.runtimeKind] : null;
   const isRuntimeReady =
     runtime !== null &&
@@ -58,8 +58,11 @@ export function useRefreshStaleRuntimeCatalog(
     (runtimeRef) => {
       const runtime = RUNTIME_DESCRIPTORS_BY_KIND[runtimeRef.runtimeKind];
       if (
-        readRuntimeProfileReadiness(runtimeStatus, runtime, runtimeRef.runtimeProfileId).state !==
-        "ready"
+        readRuntimeProfileReadiness(
+          runtimeStatus.forRunner?.(runtimeRef.runnerId) ?? runtimeStatus,
+          runtime,
+          runtimeRef.runtimeProfileId,
+        ).state !== "ready"
       ) {
         return;
       }

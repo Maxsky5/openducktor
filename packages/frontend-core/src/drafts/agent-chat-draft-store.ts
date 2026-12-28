@@ -1,5 +1,6 @@
 import type { ClientStorage } from "../platform/client-storage";
-import type { AttachmentStager, DeviceFileReference } from "../platform/device-file";
+import { memoryDeviceFiles, type DeviceFileReference } from "../platform/device-file";
+import { createDraftFiles, retainDraftFiles, type DraftDeviceFiles } from "./draft-files";
 import { scheduleTask, type ScheduleTask } from "../lib/scheduling";
 import {
   type AgentChatComposerAttachment,
@@ -34,7 +35,9 @@ export class ChatDraftTooLargeError extends Error {
 
 export type AgentChatDraftStoreOptions = {
   storage: ClientStorage;
-  stageAttachment: AttachmentStager;
+  deviceFiles?: DraftDeviceFiles;
+  /** Only the original embedded runner owns v2 drafts. Undefined means discovery is pending. */
+  isLegacyRunner?: (runnerId: string) => boolean | undefined;
   reportPersistenceError?: (error: Error) => void;
   now?: () => Date;
   scheduleTask?: ScheduleTask;
@@ -74,24 +77,19 @@ export type AgentChatDraftStore = {
     identity: AgentChatDraftIdentity,
     options?: { onlyIfVersion?: number | null; throwOnStorageError?: boolean },
   ): boolean;
-  /** Stages the attachments and writes the draft now. It reports a failure and does not reject. */
+  /** Saves the device files and writes the draft now. It reports a failure and does not reject. */
   flush(identity: AgentChatDraftIdentity): Promise<void>;
   /** Removes the drafts of each target. It throws one error after it tried every target. */
   clearForTargets(targets: AgentChatDraftCleanupTarget[]): void;
   cleanupExpired(): void;
   /**
    * Writes every unsaved draft now. Each write starts before the first await. Thus a page that
-   * unloads next keeps each draft that has no attachment to stage. It rejects when it could not
+   * unloads next keeps each draft that has no attachment to save. It rejects when it could not
    * save a draft. That draft stays in memory.
    */
   saveAll(): Promise<void>;
-  /** Cancels pending writes. Unsaved drafts stay in memory. It sends no host command. */
-  dispose(): void;
-};
-
-type StagedAttachment = {
-  file: DeviceFileReference;
-  path: string;
+  /** Cancel timers and let active device writes finish before the host store can be removed. */
+  dispose(): Promise<void>;
 };
 
 type DraftMemoryEntry = {
@@ -105,8 +103,7 @@ type DraftMemoryEntry = {
   cancelTrailingFlush: (() => void) | null;
   isFlushing: boolean;
   flushPromise: Promise<void> | null;
-  stagingAttachmentIds: Set<string>;
-  stagedAttachmentsById: Map<string, StagedAttachment>;
+  savedFiles: Map<DeviceFileReference | NonNullable<AgentChatComposerAttachment["source"]>, string>;
   /** Why the last flush failed. A successful flush sets it to `null`. */
   saveError: Error | null;
 };
@@ -129,8 +126,7 @@ const createEntry = (
   cancelTrailingFlush: null,
   isFlushing: false,
   flushPromise: null,
-  stagingAttachmentIds: new Set(),
-  stagedAttachmentsById: new Map(),
+  savedFiles: new Map(),
   saveError: null,
 });
 
@@ -141,54 +137,10 @@ const clearEntryTimers = (entry: DraftMemoryEntry): void => {
   entry.cancelTrailingFlush = null;
 };
 
-const toPathBackedAttachment = (
-  attachment: AgentChatComposerAttachment,
-  path: string,
-): AgentChatComposerAttachment => {
-  const { file: _file, previewUrl: _previewUrl, ...metadata } = attachment;
-  return { ...metadata, path };
-};
-
-const preserveStagedAttachmentPaths = (
-  entry: DraftMemoryEntry,
-  draft: AgentChatComposerDraft,
-): AgentChatComposerDraft => {
-  if (!draft.attachments?.length || entry.stagedAttachmentsById.size === 0) {
-    return draft;
-  }
-
-  let didPreserveStagedPath = false;
-  const attachments = draft.attachments.map((attachment) => {
-    if (attachment.path || !attachment.file) {
-      return attachment;
-    }
-
-    const stagedAttachment = entry.stagedAttachmentsById.get(attachment.id);
-    if (!stagedAttachment || stagedAttachment.file !== attachment.file) {
-      return attachment;
-    }
-
-    didPreserveStagedPath = true;
-    return toPathBackedAttachment(attachment, stagedAttachment.path);
-  });
-
-  return didPreserveStagedPath ? { ...draft, attachments } : draft;
-};
-
-const findUnpersistableAttachment = (
-  draft: AgentChatComposerDraft,
-): AgentChatComposerAttachment | null => {
-  for (const attachment of draft.attachments ?? []) {
-    if (!attachment.path) {
-      return attachment;
-    }
-  }
-  return null;
-};
-
 export const createAgentChatDraftStore = ({
-  storage,
-  stageAttachment,
+  storage: base,
+  isLegacyRunner = () => false,
+  deviceFiles = { store: memoryDeviceFiles(), serverId: async () => "memory" },
   reportPersistenceError: persistenceErrorReporter = (error) => {
     console.error(error);
   },
@@ -196,6 +148,7 @@ export const createAgentChatDraftStore = ({
   scheduleTask: scheduleDraftTask = scheduleTask,
 }: AgentChatDraftStoreOptions): AgentChatDraftStore => {
   const draftEntries = new Map<string, DraftMemoryEntry>();
+  const pendingDraft = createEmptyComposerDraft();
   const changeListeners = new Map<string, Set<() => void>>();
   const clearListeners = new Map<string, Set<() => void>>();
   let userVersion = 0;
@@ -204,6 +157,9 @@ export const createAgentChatDraftStore = ({
   const reportPersistenceError = (cause: unknown): void => {
     persistenceErrorReporter(cause instanceof Error ? cause : new Error(String(cause)));
   };
+
+  const files = createDraftFiles(base, deviceFiles, reportPersistenceError);
+  const { storage } = files;
 
   const readEntry = (identity: AgentChatDraftIdentity): DraftMemoryEntry | null =>
     draftEntries.get(toAgentChatDraftStorageKey(identity)) ?? null;
@@ -217,7 +173,7 @@ export const createAgentChatDraftStore = ({
     const existing = draftEntries.get(key);
     if (existing) {
       existing.taskId = taskId;
-      existing.draft = preserveStagedAttachmentPaths(existing, draft);
+      existing.draft = draft;
       return existing;
     }
 
@@ -241,100 +197,54 @@ export const createAgentChatDraftStore = ({
     }, TRAILING_WAIT_MS);
   };
 
-  const stageAttachmentForEntry = async (
-    entry: DraftMemoryEntry,
-    attachment: AgentChatComposerAttachment,
-  ): Promise<boolean> => {
-    if (!attachment.file || entry.stagingAttachmentIds.has(attachment.id)) {
-      return false;
-    }
-
-    entry.stagingAttachmentIds.add(attachment.id);
-    try {
-      const stagedPath = await stageAttachment(attachment.file);
-      const currentEntry = readEntry(entry.identity);
-      if (currentEntry !== entry) {
-        return false;
-      }
-
-      let didUpdateAttachment = false;
-      const nextAttachments = (currentEntry.draft.attachments ?? []).map((currentAttachment) => {
-        if (
-          currentAttachment.id !== attachment.id ||
-          currentAttachment.path ||
-          currentAttachment.file !== attachment.file
-        ) {
-          return currentAttachment;
-        }
-
-        didUpdateAttachment = true;
-        return toPathBackedAttachment(currentAttachment, stagedPath);
-      });
-
-      if (!didUpdateAttachment) {
-        return false;
-      }
-
-      currentEntry.stagedAttachmentsById.set(attachment.id, {
-        file: attachment.file,
-        path: stagedPath,
-      });
-      currentEntry.draft = {
-        ...currentEntry.draft,
-        attachments: nextAttachments,
-      };
-      currentEntry.version += 1;
-      return true;
-    } finally {
-      entry.stagingAttachmentIds.delete(attachment.id);
-    }
-  };
-
   const persistEntrySnapshot = async (entry: DraftMemoryEntry): Promise<void> => {
-    while (true) {
-      const unpersistableAttachment = findUnpersistableAttachment(entry.draft);
-      if (!unpersistableAttachment) {
-        break;
+    const key = toAgentChatDraftStorageKey(entry.identity);
+    const { version, draft } = entry;
+    const added: string[] = [];
+    const saved = new Map<
+      DeviceFileReference | NonNullable<AgentChatComposerAttachment["source"]>,
+      string
+    >();
+    const attachments: AgentChatComposerAttachment[] = [];
+    try {
+      for (const attachment of draft.attachments ?? []) {
+        if (attachment.path) {
+          attachments.push(attachment);
+          continue;
+        }
+        const source = attachment.file ?? attachment.source;
+        let id = source ? entry.savedFiles.get(source) : undefined;
+        if (!id) {
+          // Keep memory bounded. A draft can change while the device writes a file.
+          // react-doctor-disable-next-line react-doctor/async-await-in-loop
+          const record = await files.save(key, attachment);
+          id = record.id;
+          added.push(id);
+          if (readEntry(entry.identity) !== entry) return;
+        }
+        if (source) saved.set(source, id);
+        attachments.push({ ...attachment, deviceFileId: id });
       }
-
-      if (!unpersistableAttachment.file) {
-        throw new Error(
-          `Attachment "${unpersistableAttachment.name}" cannot be persisted because it has no local file path.`,
-        );
+      const result = writeAgentChatDraftToStorage({
+        storage,
+        identity: entry.identity,
+        taskId: entry.taskId,
+        draft: { ...draft, attachments },
+        beforeRemove: () => retainDraftFiles(draft, reportPersistenceError),
+        updatedAt: now().toISOString(),
+      });
+      if (result.status === "oversized") {
+        entry.savedFiles.clear();
+        throw new ChatDraftTooLargeError(result.byteLength);
       }
-
-      // Read the current draft after each file because edits can change which file needs staging.
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop
-      const didStage = await stageAttachmentForEntry(entry, unpersistableAttachment);
-      const currentEntry = readEntry(entry.identity);
-      if (currentEntry !== entry) {
-        return;
-      }
-      if (
-        !didStage &&
-        findUnpersistableAttachment(currentEntry.draft)?.id === unpersistableAttachment.id
-      ) {
-        throw new Error(
-          `Attachment "${unpersistableAttachment.name}" could not be prepared for message draft persistence.`,
-        );
-      }
+      if (result.status === "unpersistable_attachments")
+        throw new Error("Message draft has a missing file. Add it again.");
+      added.length = 0;
+      entry.savedFiles = saved;
+      entry.persistedVersion = version;
+    } finally {
+      for (const id of added) files.remove(key, id);
     }
-
-    const version = entry.version;
-    const writeResult = writeAgentChatDraftToStorage({
-      storage,
-      identity: entry.identity,
-      taskId: entry.taskId,
-      draft: entry.draft,
-      updatedAt: now().toISOString(),
-    });
-    if (writeResult.status === "oversized")
-      throw new ChatDraftTooLargeError(writeResult.byteLength);
-    if (writeResult.status === "unpersistable_attachments") {
-      throw new Error("Message draft contains attachments that cannot be persisted.");
-    }
-
-    entry.persistedVersion = version;
   };
 
   const cleanupExpired = (): void => {
@@ -358,8 +268,7 @@ export const createAgentChatDraftStore = ({
   };
 
   /** Moves the draft of a session, saved before the identity named the runner, to its new key. */
-  const moveLegacyDraft = (identity: AgentChatDraftIdentity): void => {
-    if (!("runnerId" in identity)) return;
+  const moveLegacyDraft = (identity: AgentChatDraftSessionIdentity): void => {
     try {
       moveLegacyAgentChatDraft({ storage, identity, now: now() });
     } catch (error) {
@@ -451,6 +360,7 @@ export const createAgentChatDraftStore = ({
   const saveAll = async (): Promise<void> => {
     const unsaved = [...draftEntries.values()].filter(isUnsaved);
     await Promise.all(unsaved.map((entry) => flush(entry.identity)));
+    await files.settled();
     const failed = unsaved.filter(
       (entry) => readEntry(entry.identity) === entry && isUnsaved(entry),
     );
@@ -471,20 +381,40 @@ export const createAgentChatDraftStore = ({
       return existing.draft;
     }
 
-    moveLegacyDraft(identity);
+    let awaitingRunner = false;
+    if ("runnerId" in identity) {
+      const legacy = isLegacyRunner(identity.runnerId);
+      awaitingRunner = legacy === undefined;
+      if (legacy) moveLegacyDraft(identity);
+    }
     cleanupExpiredOnce();
 
-    let draft = createEmptyComposerDraft();
+    let draft: AgentChatComposerDraft | undefined;
     try {
       const result = readAgentChatDraftFromStorage({ storage, identity, now: now() });
       if (result.status === "restored") {
         draft = result.value.draft;
+        const key = toAgentChatDraftStorageKey(identity);
+        if (draft.attachments)
+          draft.attachments = draft.attachments.map((item) =>
+            item.path && "newSessionDraftId" in identity
+              ? { ...item, legacyPath: true }
+              : files.restore(key, item),
+          );
       }
     } catch (error) {
       reportPersistenceError(error);
     }
 
+    // Keep a stable snapshot without caching a missing draft until we know who owns the old key.
+    if (!draft && awaitingRunner) return pendingDraft;
+    draft ??= createEmptyComposerDraft();
     const entry = createEntry(identity, taskId, draft);
+    // A draft can return to the same workspace after its old files were removed.
+    // Reuse only the file IDs saved for this entry.
+    for (const { source, deviceFileId } of draft.attachments ?? []) {
+      if (source && deviceFileId) entry.savedFiles.set(source, deviceFileId);
+    }
     draftEntries.set(toAgentChatDraftStorageKey(identity), entry);
     return draft;
   };
@@ -564,10 +494,12 @@ export const createAgentChatDraftStore = ({
     },
     cleanupExpired,
     saveAll,
-    dispose: () => {
-      for (const entry of draftEntries.values()) {
-        clearEntryTimers(entry);
-      }
+    dispose: async () => {
+      const current = [...draftEntries.values()];
+      for (const entry of current) clearEntryTimers(entry);
+      await Promise.all(current.map((entry) => entry.flushPromise));
+      for (const entry of current) clearEntryTimers(entry);
+      await files.settled();
     },
   };
 };

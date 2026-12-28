@@ -403,7 +403,11 @@ describe("useOnboardingRuntimeSetup", () => {
       const opencode = within(opencodeSection());
       await opencode.findByText("Available");
       const continueButton = screen.getByRole<HTMLButtonElement>("button", { name: /Continue/ });
-      const claudeCheck = runtimeQueryKeys.executable("claude", runtimes.claude.executablePath);
+      const claudeCheck = runtimeQueryKeys.executable(
+        TEST_RUNNER_ID,
+        "claude",
+        runtimes.claude.executablePath,
+      );
 
       expect(continueButton.disabled).toBe(false);
       expect(queryClient.getQueryState(claudeCheck)?.fetchStatus).toBe("fetching");
@@ -517,7 +521,7 @@ describe("useOnboardingRuntimeSetup", () => {
     });
 
     const queryClient = renderOnboarding({ client: { runtimeExecutablesCheck: check }, runtimes });
-    const queryKey = runtimeDiscoveryQueryOptions().queryKey;
+    const queryKey = runtimeDiscoveryQueryOptions(TEST_RUNNER_ID).queryKey;
     try {
       await enterRuntimeStage();
       const opencode = within(opencodeSection());

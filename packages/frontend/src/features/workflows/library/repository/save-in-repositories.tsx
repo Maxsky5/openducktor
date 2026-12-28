@@ -35,6 +35,7 @@ import {
   scopeOf,
   sortRepositoryStates,
   type WorkspaceWorkflowState,
+  checkoutKey,
 } from "./workflow-repository-model";
 
 /** Arrow Up and Arrow Down move the focus between the search field and the check boxes. */
@@ -80,7 +81,11 @@ export function SaveInRepositories({
   const writes = useWorkflowRepositoryWrites();
   // The popover mounts this list when it opens. The reviews have a zero stale time, so this
   // observer reads them again, and Apply works on the files as they are now on disk.
-  useSharedRepoSettingsReviews(states.map(({ workspace }) => scopeOf(workspace)));
+  useSharedRepoSettingsReviews(
+    states.flatMap(({ workspace, copy }) =>
+      copy.kind === "failed" || copy.kind === "reading" ? [] : [scopeOf(workspace)],
+    ),
+  );
   const [selection, setSelection] = useState<RepositorySelection>(EMPTY_SELECTION);
   const [query, setQuery] = useState("");
   // The changes that the confirmation lists. It keeps them while it closes.
@@ -114,12 +119,12 @@ export function SaveInRepositories({
   };
 
   const apply = (targets: readonly RepositoryChange[]) => {
-    setKeptOrder(sorted.map(({ workspace }) => workspace.workspaceId));
+    setKeptOrder(sorted.map(({ workspace }) => checkoutKey(workspace)));
     setSelection((current) =>
       withResults(
         current,
         targets.map(({ kind, state }) => [
-          state.workspace.workspaceId,
+          checkoutKey(state.workspace),
           { status: "pending", kind },
         ]),
       ),
@@ -127,7 +132,7 @@ export function SaveInRepositories({
     const writesDone = targets.map((change) =>
       write(change).then((result) => {
         setSelection((current) =>
-          withResults(current, [[change.state.workspace.workspaceId, result]]),
+          withResults(current, [[checkoutKey(change.state.workspace), result]]),
         );
         return result;
       }),
@@ -170,7 +175,7 @@ export function SaveInRepositories({
           ) : (
             <ul aria-label="Repositories" className="flex flex-col px-1">
               {shown.map((state) => {
-                const { workspaceId } = state.workspace;
+                const workspaceId = checkoutKey(state.workspace);
                 return (
                   <RepositoryChangeRow
                     key={workspaceId}

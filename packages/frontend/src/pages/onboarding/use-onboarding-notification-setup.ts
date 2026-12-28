@@ -1,4 +1,4 @@
-import type { AgentRuntimes, NotificationSettings, SettingsSnapshot } from "@openducktor/contracts";
+import type { NotificationSettings, SettingsSnapshot } from "@openducktor/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   reportSettingsSaveFollowUps,
@@ -11,11 +11,9 @@ import { useWorkspaceState } from "@/state/app-state-provider";
 
 export const useOnboardingNotificationSetup = ({
   settingsSnapshot,
-  agentRuntimes,
   onContinue,
 }: {
   settingsSnapshot: SettingsSnapshot | undefined;
-  agentRuntimes: AgentRuntimes | null;
   onContinue: () => void;
 }) => {
   const { saveSettingsSnapshot } = useWorkspaceState();
@@ -43,7 +41,7 @@ export const useOnboardingNotificationSetup = ({
 
   const saveNotifications = useCallback(async (): Promise<void> => {
     if (saveInFlight.current) return;
-    if (!settingsSnapshot || !agentRuntimes || !notifications) {
+    if (!settingsSnapshot || !notifications) {
       setSaveError("Notification settings must load before you can continue.");
       return;
     }
@@ -61,7 +59,6 @@ export const useOnboardingNotificationSetup = ({
           prepareSettingsSnapshotForSave(
             {
               ...settingsSnapshot,
-              agentRuntimes,
               notifications,
             },
             settingsSnapshot,
@@ -78,14 +75,7 @@ export const useOnboardingNotificationSetup = ({
       saveInFlight.current = false;
       setIsSaving(false);
     }
-  }, [
-    agentRuntimes,
-    notificationDraft,
-    notifications,
-    onContinue,
-    saveSettingsSnapshot,
-    settingsSnapshot,
-  ]);
+  }, [notificationDraft, notifications, onContinue, saveSettingsSnapshot, settingsSnapshot]);
 
   return {
     notifications,

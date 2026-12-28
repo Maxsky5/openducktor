@@ -262,6 +262,7 @@ export function resolveTaskStartMcpTarget(input: {
 
 export type SessionStartMcpModelInput = Pick<
   SessionStartModalModel,
+  | "runnerChoice"
   | "requestId"
   | "selectedStartMode"
   | "selectedSourceSessionValue"
@@ -280,7 +281,7 @@ export type SessionStartMcpModelInput = Pick<
 
 /**
  * Shared local MCP override state for Task Start (`Start fresh` / `Fork existing`) forms across
- * desktop, web, and mobile. Resets on mode, source session, runtime, profile, or request changes
+ * desktop, web, and mobile. Resets on runner, mode, source session, runtime, profile, or request changes
  * and prefills inherited overrides when forking.
  */
 export function useSessionStartMcpState(model: SessionStartMcpModelInput) {
@@ -293,10 +294,15 @@ export function useSessionStartMcpState(model: SessionStartMcpModelInput) {
     [model.existingSessionOptions, model.selectedSourceSessionValue],
   );
   const selectedProfileId = model.selectedModelSelection?.runtimeProfileId ?? "";
-  const resetKey =
-    model.selectedStartMode === "fork"
-      ? `${model.requestId ?? ""}:fork:${model.selectedSourceSessionValue}:${model.selectedRuntimeKind ?? ""}:${selectedProfileId}:${supportsSessionMcp ? "1" : "0"}`
-      : `${model.requestId ?? ""}:${model.selectedStartMode}:${model.selectedRuntimeKind ?? ""}:${selectedProfileId}:${supportsSessionMcp ? "1" : "0"}`;
+  const resetKey = JSON.stringify([
+    model.requestId,
+    model.runnerChoice?.runnerId,
+    model.selectedStartMode,
+    model.selectedStartMode === "fork" ? model.selectedSourceSessionValue : null,
+    model.selectedRuntimeKind,
+    selectedProfileId,
+    supportsSessionMcp,
+  ]);
   const defaultOverrides = useMemo(
     () =>
       supportsSessionMcp && model.selectedStartMode === "fork"

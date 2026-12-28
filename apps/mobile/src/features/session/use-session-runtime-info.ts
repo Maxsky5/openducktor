@@ -34,7 +34,9 @@ const selectRuntimeDataInput = (session: AgentSessionState | null): RuntimeDataI
 export function useSessionRuntimeInfo(): SelectedSessionRuntimeData {
   const target = useSessionTarget();
   const runtimeReadiness = useSessionRuntimeReadiness();
-  const { allRuntimeDefinitions, loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext();
+  const { allRuntimeDefinitions, loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext(
+    target.identity.runnerId,
+  );
   const { readSessionTodos } = useAgentOperationsContext();
   const input = useSessionSelector(target.identity, selectRuntimeDataInput);
   const selectedSession = useMemo<SessionRuntimeDataTarget | null>(() => {

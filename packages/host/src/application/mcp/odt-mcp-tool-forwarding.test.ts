@@ -22,6 +22,22 @@ describe("toForwardedToolCall", () => {
     ).resolves.toEqual({ toolName: "odt_read_task", workspaceId: "repo", body, caller: null });
   });
 
+  test("resolves the caller at home when it lists sessions of a different workspace", async () => {
+    const resolver = chains(({ workspaceId, caller }) => {
+      expect(workspaceId).toBe("frontend");
+      return Effect.succeed(testCallerChain(caller));
+    });
+    const call = await Effect.runPromise(
+      toForwardedToolCall(resolver, "odt_list_sessions", {
+        workspaceId: "backend",
+        callerWorkspaceId: "frontend",
+        caller,
+      }),
+    );
+    expect(call.workspaceId).toBe("frontend");
+    expect(call.body).toEqual({ workspaceId: "backend" });
+  });
+
   test("sends no caller for a task tool of a user client", async () => {
     const resolver = chains();
     const call = await Effect.runPromise(

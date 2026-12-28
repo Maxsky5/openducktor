@@ -145,7 +145,17 @@ function UsageResult({
 }): ReactElement {
   const { report, error, progress, configuredRuntimes } = state;
   // Without data, the skeleton shows at once and stays for at least half a second.
-  const skeleton = useSkeletonHold(report === undefined && error === null && progress === null);
+  const skeleton = useSkeletonHold(
+    !state.noResult && report === undefined && error === null && progress === null,
+  );
+  if (state.noResult && !error)
+    return (
+      <UsageMessage icon={<ServerOff className="size-5" />} title="Usage unavailable">
+        {state.missing.length
+          ? "Reconnect a runner or correct the reported errors and refresh."
+          : "Register a runner in Settings to read usage."}
+      </UsageMessage>
+    );
   if (skeleton) return <UsagePageSkeleton />;
   if (report)
     return (
@@ -228,6 +238,34 @@ const progressText = (state: UsageProgressState | null): string | null => {
   return `Reading new history · ${Math.floor(state.share * 100)}%`;
 };
 
+const runnerNames = new Intl.ListFormat("en", { type: "conjunction" });
+
+function MissingRunners({ missing }: Pick<UsageReportState, "missing">) {
+  if (!missing.length) return null;
+  const offline = missing.filter((row) => row.status === "offline").map((row) => row.displayName);
+  const failures = missing.filter((row) => row.status !== "offline");
+  return (
+    <Alert variant="warning">
+      <TriangleAlert aria-hidden="true" />
+      <AlertDescription className="space-y-1 break-words">
+        {offline.length > 0 ? (
+          <p>
+            {runnerNames.format(offline)}{" "}
+            {offline.length === 1
+              ? "is offline. Reconnect this runner to include its usage."
+              : "are offline. Reconnect these runners to include their usage."}
+          </p>
+        ) : null}
+        {failures.map((row) => (
+          <p key={row.runnerId}>
+            {row.displayName} · {row.message}
+          </p>
+        ))}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 /** Usage of every enabled and configured runtime on the selected host. */
 export function UsagePage(): ReactElement {
   const [rangeKind, setRangeKind] = useState<RangeKind>("last_30_days");
@@ -282,6 +320,17 @@ export function UsagePage(): ReactElement {
         // applied range when the user opens it.
         <CustomRangeForm initial={customRangeOf(range, report)} onApply={usage.selectRange} />
       ) : null}
+      {usage.contributors.length > 0 ? (
+        <p className="break-words text-sm text-muted-foreground">
+          {usage.incomplete ? "Incomplete usage" : "Usage"} from {usage.contributors.join(", ")}
+        </p>
+      ) : null}
+      <MissingRunners missing={usage.missing} />
+      {usage.filterErrors.map((message) => (
+        <p key={message} role="alert" className="text-xs text-destructive">
+          Usage filters unavailable. {message}
+        </p>
+      ))}
       {report && usage.error ? (
         <StaleResultAlert report={report} error={usage.error} onRetry={usage.refetch} />
       ) : null}

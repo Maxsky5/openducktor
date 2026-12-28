@@ -1,3 +1,4 @@
+import { readRunnerId } from "../../ports/runner-registry-port";
 import {
   type AgentChatHandoffCheckInput,
   type AgentChatHandoffSendInput,
@@ -68,20 +69,27 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
   const operationKey = (input: AgentChatHandoffCheckInput) =>
     JSON.stringify([handoffChatKey(input.chat), input.submissionId]);
 
-  const publish = (attempt: PendingHandoff) => {
-    const observation = { ...attempt.result, handoff: { ...attempt.result.handoff } };
-    return deps.runtime.publishOperation({ type: "session_operation_updated", observation }).pipe(
-      Effect.catch((cause) =>
-        deps.runtime.retainOperation({
-          ...observation,
-          failure: keepAcceptedFailure(
-            observation.failure,
-            failure("publish", cause.message, "Reconnect to read the current handoff result."),
-          ),
-        }),
-      ),
-    );
-  };
+  const publish = (attempt: PendingHandoff) =>
+    Effect.gen(function* () {
+      const observation = { ...attempt.result, handoff: { ...attempt.result.handoff } };
+      const published = yield* Effect.result(
+        deps.runtime.publishOperation({ type: "session_operation_updated", observation }),
+      );
+      if (published._tag === "Success") return;
+      const problem = keepAcceptedFailure(
+        observation.failure,
+        failure(
+          "publish",
+          published.failure.message,
+          "Reconnect to read the current handoff result.",
+        ),
+      );
+      const retained = yield* Effect.result(
+        deps.runtime.retainOperation({ ...observation, failure: problem }),
+      );
+      // The server must still commit an accepted handoff when its runner disconnects.
+      if (retained._tag === "Failure") attempt.result.failure ??= problem;
+    });
 
   const settleAccepted = settleAcceptedHandoff({
     commit: deps.commit,
@@ -267,7 +275,7 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
             yield* owner.requireWritable;
             const ref = {
               ...input.expectedActive,
-              runnerId: deps.runnerId,
+              runnerId: yield* readRunnerId(deps.runnerId),
               workspaceId: input.chat.workspaceId,
             };
             const source = { ...ref, sessionScope: owner.scope };
@@ -298,7 +306,7 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
                       "Check the pending handoff before sending another message.",
                     );
                   const attempt: PendingHandoff = {
-                    result: newHandoffResult(deps.runnerId, { ...input, expectedActive }),
+                    result: newHandoffResult(source.runnerId, { ...input, expectedActive }),
                   };
                   attempts.set(key, attempt);
                   byChat.set(handoffChatKey(input.chat), attempt);
@@ -334,11 +342,11 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
         )
         .pipe(
           Effect.catch((cause) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               const key = operationKey(input);
               const previous = attempts.get(key);
               if (previous) return previous.result;
-              const result = newHandoffResult(deps.runnerId, input);
+              const result = newHandoffResult(yield* readRunnerId(deps.runnerId), input);
               result.pending = false;
               result.failure = failure(
                 "admission",
@@ -363,7 +371,7 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
               return yield* unknownHandoffSubmission(
                 {
                   ...owner.active,
-                  runnerId: deps.runnerId,
+                  runnerId: yield* readRunnerId(deps.runnerId),
                   workspaceId: input.chat.workspaceId,
                 },
                 input.submissionId,

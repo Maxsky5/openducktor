@@ -91,7 +91,7 @@ export const withWorkspaceSessionTarget = <A, E>(
     destination: WorkspaceSessionDestination;
     repoConfig: Pick<
       RepoConfig,
-      "workspaceId" | "checkout" | "branchPrefix" | "worktreeCopyPaths" | "actions"
+      "workspaceId" | "checkouts" | "branchPrefix" | "worktreeCopyPaths" | "actions" | "environment"
     >;
     targetBranch: GitTargetBranch;
     startPoint?: string;
@@ -257,6 +257,9 @@ export const withWorkspaceSessionTarget = <A, E>(
           copyPaths: repoConfig.worktreeCopyPaths,
           checkBranch: plannedBranch === null,
           actions: repoConfig.actions,
+          ...(Object.keys(repoConfig.environment).length && {
+            environment: repoConfig.environment,
+          }),
           cleanup,
         }),
       );

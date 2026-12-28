@@ -1,8 +1,9 @@
-import type {
-  GitBranch,
-  GitTargetBranch,
-  SettingsRepoConfig,
-  WorkspaceRecord,
+import {
+  checkoutForRunner,
+  type GitBranch,
+  type GitTargetBranch,
+  type SettingsRepoConfig,
+  type WorkspaceRecord,
 } from "@openducktor/contracts";
 import { FolderOpen } from "lucide-react";
 import {
@@ -36,6 +37,7 @@ const PATH_ROW_CLASS_NAME = "grid grid-cols-[minmax(0,1fr)_auto] gap-2";
 
 type RepositoryConfigurationSectionProps = {
   selectedRepoConfig: SettingsRepoConfig | null;
+  runnerId?: string | null;
   selectedRepoEffectiveWorktreeBasePath: string | null;
   /** The live workspace: its repository image shows in place of the tile letters. */
   selectedWorkspace: Pick<WorkspaceRecord, "iconDataUrl"> | null;
@@ -53,18 +55,70 @@ type RepositoryConfigurationSectionProps = {
 };
 
 type UpdateSelectedRepoConfig = RepositoryConfigurationSectionProps["onUpdateSelectedRepoConfig"];
-type RepoCheckoutEdit = Partial<NonNullable<SettingsRepoConfig["checkout"]>>;
+type RepoCheckoutEdit = Partial<NonNullable<SettingsRepoConfig["checkouts"][number]["checkout"]>>;
 
-/** Changes the checkout of the workspace. A workspace without a checkout has nothing to change. */
 const updateCheckout =
-  (edit: RepoCheckoutEdit) =>
-  (repoConfig: SettingsRepoConfig): SettingsRepoConfig =>
-    repoConfig.checkout
-      ? { ...repoConfig, checkout: { ...repoConfig.checkout, ...edit } }
-      : repoConfig;
+  (runnerId: string | undefined, edit: RepoCheckoutEdit) =>
+  (config: SettingsRepoConfig): SettingsRepoConfig => ({
+    ...config,
+    checkouts: config.checkouts.map((binding) =>
+      binding.runnerId === runnerId && binding.checkout
+        ? { ...binding, checkout: { ...binding.checkout, ...edit } }
+        : binding,
+    ),
+  });
+
+function CheckoutFolderPicker({
+  kind,
+  checkout,
+  config,
+  effectiveBase,
+  onClose,
+  onUpdate,
+}: {
+  kind: "worktree" | "repository";
+  checkout: NonNullable<SettingsRepoConfig["checkouts"][number]["checkout"]> & { runnerId: string };
+  config: SettingsRepoConfig;
+  effectiveBase: string | null;
+  onClose(): void;
+  onUpdate: UpdateSelectedRepoConfig;
+}) {
+  const repository = kind === "repository";
+  return (
+    <FolderPickerDialog
+      runnerId={checkout.runnerId}
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={repository ? "Change repository folder" : "Choose a worktree folder"}
+      description={
+        repository
+          ? "Changing the folder clears trust on this runner. Review the shared files when you open the new folder."
+          : "OpenDucktor creates the worktrees of this repository in this folder."
+      }
+      confirmLabel={repository ? "Use this repository" : "Use this folder"}
+      initialPath={
+        repository
+          ? checkout.repoPath
+          : resolveFolderPickerInitialPath(config, effectiveBase, checkout.runnerId)
+      }
+      requireGitRepo={repository}
+      onConfirm={(path) =>
+        onUpdate(
+          updateCheckout(
+            checkout.runnerId,
+            repository ? { repoPath: path } : { worktreeBasePath: path },
+          ),
+        )
+      }
+    />
+  );
+}
 
 export function RepositoryConfigurationSection({
   selectedRepoConfig,
+  runnerId,
   selectedRepoEffectiveWorktreeBasePath,
   selectedWorkspace,
   selectedRepoBranches,
@@ -73,13 +127,12 @@ export function RepositoryConfigurationSection({
   onRetrySelectedRepoBranchesLoad,
   onUpdateSelectedRepoConfig,
 }: RepositoryConfigurationSectionProps): ReactElement {
-  const [isFolderPickerOpen, setIsFolderPickerOpen] = useState(false);
-  const [isRepoPathPickerOpen, setIsRepoPathPickerOpen] = useState(false);
+  const [picker, setPicker] = useState<"worktree" | "repository" | null>(null);
   const { isLoadingSettings, isSaving, isLoadingSelectedRepoBranches } = loadingState;
   const isDisabled = isLoadingSettings || isSaving;
   // Stable, so the memoized fields below skip the renders of the edits of other fields.
-  const openWorktreePicker = useCallback(() => setIsFolderPickerOpen(true), []);
-  const openRepoPathPicker = useCallback(() => setIsRepoPathPickerOpen(true), []);
+  const openWorktreePicker = useCallback(() => setPicker("worktree"), []);
+  const openRepoPathPicker = useCallback(() => setPicker("repository"), []);
 
   if (!selectedRepoConfig) {
     return (
@@ -90,13 +143,8 @@ export function RepositoryConfigurationSection({
   }
 
   const iconDataUrl = selectedWorkspace?.iconDataUrl ?? null;
-  const checkout = selectedRepoConfig.checkout;
+  const checkout = runnerId === null ? null : checkoutForRunner(selectedRepoConfig, runnerId);
   const isFolderDisabled = isDisabled || checkout === null;
-  const folderPickerInitialPath = resolveFolderPickerInitialPath(
-    selectedRepoConfig,
-    selectedRepoEffectiveWorktreeBasePath,
-  );
-
   return (
     <>
       <div className="grid gap-5 p-4">
@@ -127,6 +175,7 @@ export function RepositoryConfigurationSection({
             onPick={openRepoPathPicker}
           />
           <WorktreeFolderField
+            runnerId={checkout?.runnerId}
             worktreeBasePath={checkout?.worktreeBasePath ?? ""}
             effectiveWorktreeBasePath={selectedRepoEffectiveWorktreeBasePath}
             isDisabled={isFolderDisabled}
@@ -149,36 +198,14 @@ export function RepositoryConfigurationSection({
         </ConfigurationGroup>
       </div>
 
-      {isFolderPickerOpen ? (
-        <FolderPickerDialog
-          open={isFolderPickerOpen}
-          onOpenChange={setIsFolderPickerOpen}
-          title="Choose a worktree folder"
-          description="OpenDucktor creates the worktrees of this repository in this folder."
-          confirmLabel="Use this folder"
-          {...(folderPickerInitialPath
-            ? {
-                initialPath: folderPickerInitialPath,
-              }
-            : {})}
-          onConfirm={async (path) => {
-            onUpdateSelectedRepoConfig(updateCheckout({ worktreeBasePath: path }));
-          }}
-        />
-      ) : null}
-
-      {isRepoPathPickerOpen && checkout ? (
-        <FolderPickerDialog
-          open={isRepoPathPickerOpen}
-          onOpenChange={setIsRepoPathPickerOpen}
-          title="Change repository folder"
-          description="Choose this workspace's repository folder. Its ID stays the same."
-          confirmLabel="Use this repository"
-          initialPath={checkout.repoPath}
-          requireGitRepo
-          onConfirm={async (path) => {
-            onUpdateSelectedRepoConfig(updateCheckout({ repoPath: path }));
-          }}
+      {picker && checkout ? (
+        <CheckoutFolderPicker
+          kind={picker}
+          checkout={checkout}
+          config={selectedRepoConfig}
+          effectiveBase={selectedRepoEffectiveWorktreeBasePath}
+          onClose={() => setPicker(null)}
+          onUpdate={onUpdateSelectedRepoConfig}
         />
       ) : null}
     </>
@@ -373,12 +400,14 @@ const RepositoryFolderField = memo(function RepositoryFolderField({
 });
 
 const WorktreeFolderField = memo(function WorktreeFolderField({
+  runnerId,
   worktreeBasePath,
   effectiveWorktreeBasePath,
   isDisabled,
   onPick,
   onUpdateSelectedRepoConfig,
 }: {
+  runnerId: string | undefined;
   worktreeBasePath: string;
   /** The folder in use, which the empty field shows as its placeholder. */
   effectiveWorktreeBasePath: string | null;
@@ -398,7 +427,7 @@ const WorktreeFolderField = memo(function WorktreeFolderField({
           aria-describedby="repo-worktree-path-hint"
           onChange={(event) => {
             onUpdateSelectedRepoConfig(
-              updateCheckout({ worktreeBasePath: event.currentTarget.value }),
+              updateCheckout(runnerId, { worktreeBasePath: event.currentTarget.value }),
             );
           }}
         />

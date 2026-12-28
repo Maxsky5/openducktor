@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
+import { hostname } from "node:os";
+import { Effect } from "effect";
+import { hasErrorCode } from "../filesystem/filesystem-error-code";
+import { HostOperationError } from "../../effect/host-errors";
 import path from "node:path";
 import {
   isRuntimeProfileConfiguredAndEnabled,
@@ -159,6 +163,21 @@ const mergeUsageSourceEntries = (
   }));
 };
 
+const configuredUsageSources = (
+  env: NodeJS.ProcessEnv,
+  homeDir: string,
+  profiles: readonly RuntimeProfileSettings[],
+) =>
+  profiles
+    .filter(isRuntimeProfileConfiguredAndEnabled)
+    .map((profile) =>
+      draftForRuntime(
+        profile.runtimeKind,
+        locationsForProfile(env, homeDir, profile),
+        profile.name,
+      ),
+    );
+
 /**
  * Resolves one usage source per distinct history folder across enabled and configured profiles.
  * Profiles sharing a folder merge into one source with all of their names. Canonicalizes folders
@@ -169,15 +188,7 @@ export const resolveUsageSourcesAsync = async (
   homeDir: string,
   profiles: readonly RuntimeProfileSettings[],
 ): Promise<UsageSourceLocation[]> => {
-  const drafts = profiles
-    .filter(isRuntimeProfileConfiguredAndEnabled)
-    .map((profile) =>
-      draftForRuntime(
-        profile.runtimeKind,
-        locationsForProfile(env, homeDir, profile),
-        profile.name,
-      ),
-    );
+  const drafts = configuredUsageSources(env, homeDir, profiles);
   const resolved = await Promise.all(
     drafts.map(async (draft) => ({
       profileName: draft.profileName,
@@ -188,3 +199,40 @@ export const resolveUsageSourcesAsync = async (
   );
   return mergeUsageSourceEntries(resolved);
 };
+
+/** Compare physical histories only for a multi-runner read. The server sees no paths or file metadata. */
+export const usageHistoryKeys = (
+  env: NodeJS.ProcessEnv,
+  homeDir: string,
+  profiles: readonly RuntimeProfileSettings[],
+) =>
+  Effect.tryPromise({
+    try: async () => {
+      const keys = new Map<string, string>();
+      for (const { runtimeKind, canonicalTarget } of configuredUsageSources(
+        env,
+        homeDir,
+        profiles,
+      )) {
+        const id = await usageSourceIdOfAsync(runtimeKind, canonicalTarget);
+        if (keys.has(id)) continue;
+        try {
+          const { dev, ino, birthtimeNs } = await stat(canonicalTarget, { bigint: true });
+          const key = createHash("sha256")
+            .update([hostname(), runtimeKind, dev, ino, birthtimeNs].join("\0"))
+            .digest("hex");
+          keys.set(id, key);
+        } catch (cause) {
+          // A runtime that has not recorded a session may have no history folder yet.
+          if (!hasErrorCode(cause, "ENOENT")) throw cause;
+        }
+      }
+      return Array.from(keys, ([id, key]) => ({ id, key }));
+    },
+    catch: (cause) =>
+      new HostOperationError({
+        operation: "usage.histories",
+        message: "Cannot identify usage histories. Check access to the runtime history folders.",
+        cause,
+      }),
+  });

@@ -107,7 +107,8 @@ export function RepositoryGitSection({
       <div className="grid gap-4 p-4">
         {providerSelection}
         <AzureDevOpsGitProviderForm
-          key={selectedRepoConfig.workspaceId}
+          key={JSON.stringify([selectedRepoConfig.workspaceId, selectedCheckout?.runnerId])}
+          targetRunnerId={selectedCheckout?.runnerId ?? null}
           selectedRepoPath={selectedCheckout?.repoPath ?? ""}
           selectedRepoConfig={selectedRepoConfig}
           providerState={providerState}
@@ -125,7 +126,8 @@ export function RepositoryGitSection({
       <div className="grid gap-4 p-4">
         {providerSelection}
         <GitlabGitProviderForm
-          key={selectedRepoConfig.workspaceId}
+          key={JSON.stringify([selectedRepoConfig.workspaceId, selectedCheckout?.runnerId])}
+          targetRunnerId={selectedCheckout?.runnerId ?? null}
           selectedRepoConfig={selectedRepoConfig}
           providerState={providerState}
           disabled={disabled}

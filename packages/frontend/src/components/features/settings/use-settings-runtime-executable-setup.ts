@@ -1,3 +1,4 @@
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import {
   type AgentRuntimes,
   knownRuntimeKindValues,
@@ -46,15 +47,19 @@ export type SettingsRuntimeExecutableSetup = {
 
 export const useSettingsRuntimeExecutableSetup = ({
   open,
+  runnerId: chosen,
   runtimes,
   profiles,
 }: {
   open: boolean;
+  runnerId?: string | null;
   runtimes: AgentRuntimes | null;
   profiles?: readonly RuntimeProfileSettings[] | undefined;
 }): SettingsRuntimeExecutableSetup => {
   const queryClient = useQueryClient();
-  const validation = useRuntimeExecutableValidation(runtimes, open, profiles);
+  const target = useRunnerSelection(undefined, null, chosen);
+  const runnerId = target.ready ? target.runnerId : null;
+  const validation = useRuntimeExecutableValidation(runtimes, open, profiles, runnerId);
   const discoveryInFlight = useRef(false);
   const visit = useRef(0);
   const [isCheckingDiscovery, setIsCheckingDiscovery] = useState(false);
@@ -73,20 +78,20 @@ export const useSettingsRuntimeExecutableSetup = ({
         visit.current += 1;
       }
     };
-  }, [open]);
+  }, [open, runnerId]);
 
   const checkAgain = useCallback(
     async (updateAgentRuntimes: UpdateAgentRuntimes): Promise<void> => {
-      if (discoveryInFlight.current || !runtimes) return;
+      if (!runnerId || discoveryInFlight.current || !runtimes) return;
 
       const currentVisit = visit.current;
       const pathsAtDiscoveryStart = runtimes;
       discoveryInFlight.current = true;
       setIsCheckingDiscovery(true);
       try {
-        const discovered = await queryClient.fetchQuery(runtimeDiscoveryQueryOptions());
+        const discovered = await queryClient.fetchQuery(runtimeDiscoveryQueryOptions(runnerId));
         if (visit.current !== currentVisit) return;
-        writeRuntimeExecutableValidationCache(queryClient, discovered);
+        writeRuntimeExecutableValidationCache(queryClient, runnerId, discovered);
         updateAgentRuntimes((current) =>
           replaceUneditedRuntimeExecutablePaths(
             current,
@@ -106,7 +111,7 @@ export const useSettingsRuntimeExecutableSetup = ({
         }
       }
     },
-    [queryClient, runtimes],
+    [queryClient, runnerId, runtimes],
   );
 
   const validationError = validation.error ? errorMessage(validation.error) : null;

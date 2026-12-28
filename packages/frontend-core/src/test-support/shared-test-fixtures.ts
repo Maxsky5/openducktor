@@ -1,4 +1,4 @@
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "./runner-fixture";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckouts } from "./runner-fixture";
 import { specPlanBuildWorkflow, SPEC_PLAN_BUILD_BOARD } from "@openducktor/workflows";
 import {
   type ChatSettings,
@@ -123,6 +123,7 @@ const BASE_TASK_CARD_FIXTURE: TaskCardFixture = {
   taskWorkflow: specPlanBuildWorkflow,
   sharedState: SPEC_PLAN_BUILD_BOARD.states[0]!,
   runnerId: TEST_RUNNER_ID,
+  pendingRunnerId: null,
   id: "task-1",
   title: "Task",
   description: "",
@@ -310,7 +311,8 @@ export const createRepoSettingsConfigFixture = (
   settingsRepoConfigSchema.parse({
     workspaceId,
     workspaceName: workspaceId,
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+    environment: {},
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
     defaultTargetBranch: { remote: "origin", branch: "main" },
     git: provider === undefined ? {} : { provider },
   });
@@ -583,7 +585,7 @@ export const createWorkspaceRecordFixture = (
   tileColor: null,
   iconDataUrl: undefined,
   isActive: true,
-  checkout: testWorkspaceRecordCheckout("/repo"),
+  checkouts: testWorkspaceRecordCheckouts("/repo"),
   ...overrides,
 });
 

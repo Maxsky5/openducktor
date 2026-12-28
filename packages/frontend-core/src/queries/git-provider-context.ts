@@ -1,5 +1,9 @@
 import { workspaceScopeValue } from "./workspace-scope";
-import type { RepositoryGitProviderContext, WorkspaceRef } from "@openducktor/contracts";
+import type {
+  RepositoryGitProviderContext,
+  WorkspaceProviderScope,
+  WorkspaceRef,
+} from "@openducktor/contracts";
 import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
 import { scheduleTask, type ScheduleTask } from "../lib/scheduling";
 import { connectionHost } from "../connection/client-connection";
@@ -10,15 +14,16 @@ export const REPOSITORY_GIT_PROVIDER_CONTEXT_STALE_TIME_MS = 30_000;
 
 export const repositoryGitProviderContextQueryKeys = {
   all: ["repository-git-provider-context"] as const,
-  repo: (scope: WorkspaceRef | null) =>
+  repo: (scope: WorkspaceProviderScope | null) =>
     [
       ...repositoryGitProviderContextQueryKeys.all,
       scope ? workspaceScopeValue(scope) : null,
+      ...(scope?.targetRunnerId ? [scope.targetRunnerId] : []),
     ] as const,
 };
 
 export const repositoryGitProviderContextQueryOptions = (
-  scope: WorkspaceRef,
+  scope: WorkspaceProviderScope,
   scheduler: ScheduleTask = scheduleTask,
 ) =>
   queryOptions<RepositoryGitProviderContext, Error, RepositoryGitProviderContext, QueryKey>({
@@ -33,7 +38,9 @@ export const repositoryGitProviderContextQueryOptions = (
     staleTime: REPOSITORY_GIT_PROVIDER_CONTEXT_STALE_TIME_MS,
   });
 
-export const repositoryGitProviderContextQueryOptionsOrSkip = (scope: WorkspaceRef | null) =>
+export const repositoryGitProviderContextQueryOptionsOrSkip = (
+  scope: WorkspaceProviderScope | null,
+) =>
   scope === null
     ? skippedQueryOptions<RepositoryGitProviderContext, QueryKey>({
         queryKey: repositoryGitProviderContextQueryKeys.repo(null),

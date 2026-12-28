@@ -1,3 +1,4 @@
+import { QueryProvider } from "@/test-utils/query-provider";
 import { createElement, type ComponentProps } from "react";
 import { createTaskWorkflowActionsFixture } from "@/test-utils/shared-test-fixtures";
 import {
@@ -19,7 +20,7 @@ const KanbanTaskCard = ({
   createElement(
     TaskWorkflowActionsContext,
     { value: actions },
-    createElement(ProductionKanbanTaskCard, props),
+    createElement(QueryProvider, null, createElement(ProductionKanbanTaskCard, props)),
   );
 
 const noop = (): void => {};

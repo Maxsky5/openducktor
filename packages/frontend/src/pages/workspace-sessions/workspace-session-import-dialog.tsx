@@ -1,3 +1,6 @@
+import { RunnerPicker } from "@/components/features/runners/runner-picker";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import type { RunnerScope } from "@openducktor/frontend-core/connection/runner-selection";
 import {
   type WorkspaceSessionExternalListInput,
   type WorkspaceSessionImportInput,
@@ -37,7 +40,7 @@ import { WorkspaceSessionImportResults } from "./workspace-session-import-result
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 
 type Props = {
-  workspaceId: string;
+  workspace: RunnerScope;
   onClose: () => void;
   onImported: (session: WorkspaceSession) => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -52,8 +55,10 @@ type ImportRuntimeOption = {
 };
 
 export function WorkspaceSessionImportDialog(props: Props) {
-  const runtime = useRuntimeAvailabilityContext();
-  const hostProfiles = useHostRuntimeProfiles();
+  const choice = useRunnerSelection(props.workspace);
+  const { runnerId } = choice;
+  const runtime = useRuntimeAvailabilityContext(runnerId);
+  const hostProfiles = useHostRuntimeProfiles(runnerId);
   const [selectedProfileId, setSelectedProfileId] = useState<RuntimeProfileId | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -88,9 +93,10 @@ export function WorkspaceSessionImportDialog(props: Props) {
     });
   }, [hostProfiles, runtime.allRuntimeDefinitions, runtime.availableRuntimeDefinitions]);
 
-  const selectedOption = selectedProfileId
-    ? (importOptions.find((option) => option.value === selectedProfileId) ?? null)
-    : null;
+  const selectedOption =
+    choice.ready && selectedProfileId
+      ? (importOptions.find((option) => option.value === selectedProfileId) ?? null)
+      : null;
 
   return (
     <Dialog
@@ -117,12 +123,20 @@ export function WorkspaceSessionImportDialog(props: Props) {
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-5 overflow-hidden px-6 py-4">
+          <RunnerPicker
+            choice={choice}
+            disabled={pending}
+            onSelect={(id) => {
+              setSelectedProfileId(null);
+              choice.select(id);
+            }}
+          />
           <div className="grid shrink-0 gap-2.5">
             <Label id="session-import-runtime">Runtime</Label>
             <Combobox
               value={selectedOption?.value ?? ""}
               onValueChange={(value) => setSelectedProfileId(value || null)}
-              disabled={pending || runtime.isLoadingRuntimeDefinitions}
+              disabled={!choice.ready || pending || runtime.isLoadingRuntimeDefinitions}
               triggerAriaLabelledBy="session-import-runtime"
               placeholder="Choose a runtime"
               searchable={false}
@@ -139,9 +153,10 @@ export function WorkspaceSessionImportDialog(props: Props) {
               {errorMessage(runtime.runtimeDefinitionsError)}
             </p>
           )}
-          {selectedOption && (
+          {selectedOption && runnerId && (
             <RuntimeSessionResults
-              key={selectedOption.runtimeProfileId}
+              key={JSON.stringify([runnerId, selectedOption.runtimeProfileId])}
+              runnerId={runnerId}
               {...props}
               runtimeKind={selectedOption.runtimeKind}
               runtimeProfileId={selectedOption.runtimeProfileId}
@@ -160,13 +175,15 @@ export function WorkspaceSessionImportDialog(props: Props) {
 }
 
 function RuntimeSessionResults({
-  workspaceId,
+  workspace: { workspaceId },
+  runnerId,
   runtimeKind,
   runtimeProfileId,
   onClose,
   onImported,
   setPending,
 }: Props & {
+  runnerId: string;
   runtimeKind: RuntimeKind;
   runtimeProfileId: RuntimeProfileId;
   setPending: (pending: boolean) => void;
@@ -192,17 +209,18 @@ function RuntimeSessionResults({
     setCatalogRequestId(requestId);
     return () => {
       void host
-        .workspaceSessionExternalRelease({ workspaceId, catalogRequestId: requestId })
+        .workspaceSessionExternalRelease({ workspaceId, runnerId, catalogRequestId: requestId })
         .catch((error) => {
           setReleaseError(errorMessage(error));
         });
     };
-  }, [host, workspaceId, attempt]);
+  }, [host, workspaceId, runnerId, attempt]);
   const cursor = cursors[page];
   let queryInput: WorkspaceSessionExternalListInput | null = null;
   if (catalogRequestId) {
     queryInput = {
       workspaceId,
+      runnerId,
       runtimeKind,
       catalogRequestId,
       search: debouncedSearch,
@@ -227,6 +245,7 @@ function RuntimeSessionResults({
       // The host rejects a catalog that a runtime restart made stale.
       const importInput: WorkspaceSessionImportInput = {
         workspaceId,
+        runnerId,
         catalogRequestId,
         runtimeKind,
         externalSessionId: session.externalSessionId,

@@ -38,7 +38,9 @@ export const settingsReview = (
   settings: { state: "valid", revision: "file-1", values },
   commands: { digest: "commands-1", items: [] },
   workflows: [],
+  overrides: {},
   effective: {
+    environment: {},
     defaultTargetBranch: { remote: "origin", branch: "main" },
     branchPrefix: "odt",
     agentDefaults: {},
@@ -58,7 +60,8 @@ export const localConfig = (overrides: Partial<SettingsRepoConfig> = {}): Settin
   ...settingsRepoConfigSchema.parse({
     workspaceId: "repo",
     workspaceName: "Repo",
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+    environment: {},
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
     defaultTargetBranch: { remote: "origin", branch: "main" },
   }),
   ...overrides,
@@ -88,7 +91,7 @@ function SharingHarness({
   const sharing = useRepositorySharing({
     open: true,
     readFiles: true,
-    workspace: scope,
+    workspace: { ...scope, runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
     local,
     updateLocal: setLocal,
   });

@@ -237,7 +237,10 @@ test("a pending credential save blocks concurrent work and a failed save keeps i
     Promise.allSettled([
       remote.client.setTheme("dark"),
       remote.client.systemGetPlatform("00000000-0000-4000-8000-000000000001"),
-      remote.readStagedPreview("/preview", new AbortController().signal),
+      remote.readStagedPreview(
+        { runnerId: "00000000-0000-4000-8000-000000000001", path: "/preview" },
+        new AbortController().signal,
+      ),
       remote.connectTerminal(
         new AbortController().signal,
         () => {},

@@ -29,6 +29,7 @@ import { nativeHandoffAdmission } from "../../composition/node/server/native-han
 import type { AgentSessionOperationPolicy } from "./agent-session-operation-policy";
 import { SessionOperationError } from "../../ports/session-operation-error";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { runnerFailure } from "../runners/runner-failure";
 
 const timestamp = "2026-01-01T00:00:00.000Z";
 const source = {
@@ -51,6 +52,7 @@ const input: AgentChatHandoffSendInput = {
 const setup = ({
   failFirstCommit = false,
   failRelease = false,
+  disconnectAfterSend = false,
   unrecognizedReceipt = false,
   acceptedThenFailed = false,
   destinationWindow = 64_000,
@@ -64,6 +66,7 @@ const setup = ({
 }: {
   failFirstCommit?: boolean;
   failRelease?: boolean;
+  disconnectAfterSend?: boolean;
   unrecognizedReceipt?: boolean;
   acceptedThenFailed?: boolean;
   /** null: the runtime does not report the window. */
@@ -118,6 +121,8 @@ const setup = ({
         updateTitle: unexpected,
         pendingPrefix: unexpected,
         name: unexpected,
+        prepareAcceptance: unexpected,
+        reconcileStarts: unexpected,
         confirmQueued: unexpected,
         send: unexpected,
         inheritance: (child) =>
@@ -178,10 +183,15 @@ const setup = ({
               released.push(ref.externalSessionId);
             }),
       publishOperation: (event) =>
-        Effect.sync(() => {
-          events.push(event);
-        }),
-      retainOperation: () => Effect.void,
+        disconnectAfterSend && sent.length
+          ? Effect.fail(runnerFailure(source.runnerId, "runner_offline"))
+          : Effect.sync(() => {
+              events.push(event);
+            }),
+      retainOperation: () =>
+        disconnectAfterSend
+          ? Effect.fail(runnerFailure(source.runnerId, "runner_offline"))
+          : Effect.void,
     },
     queries: {
       loadRuntimeCatalog: (input) => {
@@ -352,6 +362,24 @@ test("sends an attributed history and original draft exactly once to the selecte
     );
     expect(sent[0]?.handoff?.historyPrefix).not.toContain("private reasoning");
     expect(committed[0]?.link.firstMessageId).toBe(sent[0]?.handoff?.admissionId);
+  } finally {
+    await Effect.runPromise(commands.shutdown());
+  }
+});
+
+test("commits an accepted handoff once when the runner disconnects before publication", async () => {
+  const { commands, committed, sent } = setup({ disconnectAfterSend: true });
+  try {
+    const result = await Effect.runPromise(commands.send(input));
+    expect(result).toMatchObject({
+      pending: false,
+      nativeOutcome: "accepted",
+      handoff: { committed: true },
+      failure: { stage: "publish" },
+    });
+    expect(await Effect.runPromise(commands.check(input))).toEqual(result);
+    expect(committed).toHaveLength(1);
+    expect(sent).toHaveLength(1);
   } finally {
     await Effect.runPromise(commands.shutdown());
   }

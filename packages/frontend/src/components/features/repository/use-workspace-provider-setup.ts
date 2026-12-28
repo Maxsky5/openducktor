@@ -1,9 +1,11 @@
+import { checkCloneDestination } from "@openducktor/frontend-core/workspaces/checkout-setup";
 import type {
   AzureDevOpsConnectionState,
   WorkspaceProviderSetupSession,
   WorkspaceProviderSetupDetection,
   WorkspaceProviderSetupCommit,
   WorkspaceProviderSetupProgress,
+  CloneRepository,
 } from "@openducktor/contracts";
 import { azureDevOpsConnectionConfigurationFingerprint } from "@openducktor/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,7 +30,7 @@ import type { HostConnection } from "@openducktor/frontend-core/connection/host-
 import { applyGitlabOrigin, gitlabDraftInstanceUrl } from "../settings/gitlab-provider-model";
 import { singleGitlabAccountId } from "@openducktor/frontend-core/queries/gitlab";
 import { useHostConnection } from "@openducktor/frontend-core/connection/client-connection-react";
-import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
+import { requireSelectedRunner } from "@openducktor/frontend-core/queries/runners";
 
 type Operation = { label: string; signInStartup: boolean };
 
@@ -339,13 +341,22 @@ export function useWorkspaceProviderSetup(
       if (mounted.current) setIsCancelling(false);
     }
   };
-  const begin = async (repoPath: string) => {
-    if (sessionRef.current?.repoPath === repoPath) return sessionRef.current;
+  const begin = async (repoPath: string, repository?: CloneRepository, selected?: string) => {
+    const runnerId = await requireSelectedRunner(queryClient, undefined, undefined, selected);
+    if (
+      !repository &&
+      sessionRef.current?.runnerId === runnerId &&
+      sessionRef.current.repoPath === repoPath
+    )
+      return sessionRef.current;
+    if (repository) await checkCloneDestination(queryClient, runnerId, repoPath);
     if (sessionRef.current && !(await discard()))
       throw new Error("Retry provider setup cleanup before selecting another repository.");
-    // The folder picker lists the folders of the runner of the host process.
-    const runnerId = await loadEmbeddedRunnerId(queryClient);
-    const next = await client.workspaceProviderSetupBegin({ runnerId, repoPath });
+    const next = await client.workspaceProviderSetupBegin(
+      repository
+        ? { kind: "clone", runnerId, destination: repoPath, repository }
+        : { kind: "folder", runnerId, repoPath },
+    );
     if (!mounted.current) {
       await client.workspaceProviderSetupDiscard({ setupId: next.setupId });
       throw new Error("Workspace setup was cancelled.");

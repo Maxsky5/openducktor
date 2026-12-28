@@ -22,7 +22,7 @@ export const hasOpenModalDialog = (): boolean => {
 };
 
 /** Closing dialog content keeps its focus scope until it unmounts. */
-export const hasMountedModalDialog = (): boolean =>
+const hasMountedModalDialog = (): boolean =>
   document.querySelector(
     '[data-slot="dialog-content"][aria-modal="true"], [data-slot="dialog-positioner"]',
   ) !== null;
@@ -33,6 +33,24 @@ export const subscribeDialogFocusReleased = (listener: () => void): (() => void)
     focusReleasedListeners.delete(listener);
   };
 };
+
+/** Queue one automatic dialog after the active modal releases its focus scope. */
+export function afterModalDialogs(show: () => void): () => void {
+  let pending = true;
+  const check = () => {
+    if (!pending || hasMountedModalDialog()) return;
+    pending = false;
+    show();
+  };
+  const offFocus = subscribeDialogFocusReleased(check);
+  const offOpen = subscribeOpenDialogs(() => queueMicrotask(check));
+  queueMicrotask(check);
+  return () => {
+    pending = false;
+    offFocus();
+    offOpen();
+  };
+}
 
 export const afterDialogCloseAutoFocus =
   (onCloseAutoFocus: ((event: Event) => void) | undefined) =>

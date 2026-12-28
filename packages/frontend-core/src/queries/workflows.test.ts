@@ -23,6 +23,7 @@ const card = (workflow: TaskWorkflow, id: string, status = "shared_review"): Tas
   const task = {
     id,
     runnerId: TEST_RUNNER_ID,
+    pendingRunnerId: null,
     title: id,
     description: "",
     priority: 2,

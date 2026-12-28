@@ -38,6 +38,8 @@ import type { TaskService } from "../tasks/task-service";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createTestRunnerRegistry } from "../../test-support/runner-registry";
+import { selectedRunner, type RunnerRegistryPort } from "../../ports/runner-registry-port";
 import { serverConfigOf } from "../../config/server-settings";
 import type { ServerConfig } from "../../ports/settings-config-port";
 import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
@@ -50,12 +52,12 @@ const config = (): ServerConfig =>
         alpha: repoConfigFixture({
           workspaceId: "alpha",
           workspaceName: "Alpha",
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/alpha" },
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/alpha" } }],
         }),
         beta: repoConfigFixture({
           workspaceId: "beta",
           workspaceName: "Beta",
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/beta" },
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/beta" } }],
         }),
       },
     }),
@@ -135,6 +137,7 @@ const harness = (
     baseline?: AgentSessionLiveSnapshot[];
     initialRead?: Promise<void>;
     failWorkspace?: string;
+    registry?: RunnerRegistryPort;
     live?: Pick<AgentSessionLiveStateService, "attach">;
     taskWorkflows?: TaskWorkflowResolver;
   } = {},
@@ -166,7 +169,9 @@ const harness = (
       type: "snapshot" as const,
       runnerId,
       workspaceId,
-      sessions: (options.baseline ?? []).filter((entry) => entry.ref.workspaceId === workspaceId),
+      sessions: (options.baseline ?? []).filter(
+        (entry) => entry.ref.workspaceId === workspaceId && entry.ref.runnerId === runnerId,
+      ),
       messageQueues: [],
     }),
   );
@@ -177,7 +182,14 @@ const harness = (
       ? withTaskWorkflowSettings(port, testWorkflowSettings(options.taskWorkflows))
       : port,
     tasks: { listTasks, agentSessionsListForTasks: listAssociations },
-    runnerId: TEST_RUNNER_ID,
+    registry:
+      options.registry ??
+      createTestRunnerRegistry(
+        Object.keys(saved.workspaces).map((workspaceId) => ({
+          workspaceId,
+          runnerId: TEST_RUNNER_ID,
+        })),
+      ).registry,
     live: options.live ?? { attach: attachLive },
     workspaceSessions: { listActive },
     boundIdentity: (id) => id,
@@ -210,6 +222,64 @@ const harness = (
     config: saved,
   };
 };
+
+test("notification startup attaches both checkouts before a slow runner disconnects", async () => {
+  const remote = crypto.randomUUID();
+  const disconnect = Promise.withResolvers<void>();
+  const attached = new Set<string>();
+  const runners = createTestRunnerRegistry([
+    { workspaceId: "alpha", runnerId: remote },
+    { workspaceId: "alpha", runnerId: TEST_RUNNER_ID },
+  ]);
+  const h = harness({
+    registry: runners.registry,
+    live: {
+      attach: ({ workspaceId, runnerId }) =>
+        Effect.gen(function* () {
+          const connection = yield* selectedRunner;
+          attached.add(connection.authority.runnerId);
+          if (connection.authority.runnerId === remote) {
+            yield* Effect.promise(() => disconnect.promise);
+            yield* runners.detached(connection);
+            return yield* new HostOperationError({
+              operation: "live.attach",
+              message: "Link closed",
+            });
+          }
+          return {
+            type: "snapshot" as const,
+            runnerId,
+            workspaceId,
+            sessions: [snapshot({ pendingQuestions: [question("existing")] })],
+            messageQueues: [],
+          };
+        }),
+    },
+  });
+  try {
+    await Effect.runPromise(h.service.initialize());
+    await flush();
+    expect(attached).toEqual(new Set([remote, TEST_RUNNER_ID]));
+    disconnect.resolve();
+    await flush();
+    const { runners: current } = await Effect.runPromise(runners.registry.list());
+    expect(current.find((row) => row.runnerId === remote)?.status).toBe("offline");
+    h.service.acceptLive({
+      type: "session_upsert",
+      session: snapshot({ pendingQuestions: [question("existing"), question("new")] }),
+    });
+    await flush();
+    expect(
+      occurrences(h.frames).map(({ selected }) => selected.occurrence.navigationTarget),
+    ).toMatchObject([{ session: { runnerId: TEST_RUNNER_ID }, requestId: "new" }]);
+    expect(h.frames.filter((frame) => frame.type === "health" && frame.health.message)).toEqual([]);
+  } finally {
+    disconnect.resolve();
+    await Effect.runPromise(h.service.dispose());
+    runners.close();
+  }
+});
+
 test("routes committed task changes by workspace when task IDs match", async () => {
   const h = harness();
   try {

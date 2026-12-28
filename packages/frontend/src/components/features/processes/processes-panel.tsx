@@ -64,14 +64,22 @@ type ProcessesPanelProps = {
  * other workspaces folded. The flyout of the rail and the floating window show it. It renders
  * again only for its own props, so a move of the floating window leaves the list alone.
  */
-export const ProcessesPanel = memo(function ProcessesPanel({
+export const ProcessesPanel = memo(function ProcessesPanel(props: ProcessesPanelProps) {
+  const actions = useProcessesActions();
+  return actions ? (
+    <RunnerProcesses key={actions.runnerId} {...props} runnerId={actions.runnerId} />
+  ) : null;
+});
+
+const RunnerProcesses = memo(function RunnerProcesses({
+  runnerId,
   filterRef,
   filter,
   onFilterChange,
   toolbarActions,
   className,
   listClassName,
-}: ProcessesPanelProps): ReactElement | null {
+}: ProcessesPanelProps & { runnerId: string }): ReactElement | null {
   const actions = useProcessesActions();
   const { focus } = useProcessesViewState();
   const titleId = useId();
@@ -94,8 +102,8 @@ export const ProcessesPanel = memo(function ProcessesPanel({
   );
   const queryClient = useQueryClient();
   // The view reads the list when it mounts, so it does not wait for the next timed read.
-  const query = useQuery({ ...workspaceProcessesQueryOptions(), select: wholeList });
-  const stops = useProcessStops();
+  const query = useQuery({ ...workspaceProcessesQueryOptions(runnerId), select: wholeList });
+  const stops = useProcessStops(runnerId);
   const list = query.data;
   const openWorkspaceIds = useMemo(
     () => new Set(workspaces.map((workspace) => workspace.workspaceId)),
@@ -129,8 +137,8 @@ export const ProcessesPanel = memo(function ProcessesPanel({
     [failedRead, isOutdated],
   );
   const retry = useCallback(
-    () => void queryClient.refetchQueries({ queryKey: workspaceProcessQueryKeys.all }),
-    [queryClient],
+    () => void queryClient.refetchQueries({ queryKey: workspaceProcessQueryKeys.list(runnerId) }),
+    [queryClient, runnerId],
   );
   const filtering = filter.trim() !== "";
   const enterUrl = filtering ? firstServerUrl(views) : null;
@@ -150,7 +158,7 @@ export const ProcessesPanel = memo(function ProcessesPanel({
   };
   const onFilterKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // Enter opens the first server that the filter shows. ArrowDown moves into the list.
-    if (event.key === "Enter" && enterUrl) {
+    if (event.key === "Enter" && enterUrl && openUrl) {
       event.preventDefault();
       openUrl(enterUrl);
     }
@@ -194,6 +202,12 @@ export const ProcessesPanel = memo(function ProcessesPanel({
           className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
           onChange={(event) => changeFilter(event.target.value)}
         />
+        <span
+          className="max-w-28 truncate text-xs text-muted-foreground"
+          title={actions.runnerName}
+        >
+          {actions.runnerName}
+        </span>
         {filter ? (
           <Button
             type="button"

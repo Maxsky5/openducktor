@@ -1,3 +1,4 @@
+import { seedTestRunner } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
@@ -21,6 +22,7 @@ export function QueryProvider({
     if (connection) return connection;
     const created = createTestClientConnection({ feedback: sonnerFeedback });
     created.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
+    seedTestRunner(created.queryClient);
     return created;
   });
   return <ClientConnectionProvider connection={mounted}>{children}</ClientConnectionProvider>;

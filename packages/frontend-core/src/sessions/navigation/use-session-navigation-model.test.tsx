@@ -27,12 +27,12 @@ import {
 } from "../../test-support/shared-test-fixtures";
 import { updateSessionSnooze } from "../../queries/session-snoozes";
 import { useSessionNavigationModel } from "./use-session-navigation-model";
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckouts } from "../../test-support/runner-fixture";
 
 const alpha: SessionNavigationWorkspace = {
   workspaceId: "alpha",
   workspaceName: "Alpha",
-  checkout: testWorkspaceRecordCheckout("/alpha"),
+  checkouts: testWorkspaceRecordCheckouts("/alpha"),
   abbreviation: null,
   tileColor: null,
   iconDataUrl: null,
@@ -41,7 +41,7 @@ const beta: SessionNavigationWorkspace = {
   ...alpha,
   workspaceId: "beta",
   workspaceName: "Beta",
-  checkout: testWorkspaceRecordCheckout("/beta"),
+  checkouts: testWorkspaceRecordCheckouts("/beta"),
 };
 
 const record = (

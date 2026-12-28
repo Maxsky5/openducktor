@@ -15,6 +15,7 @@ import { prepareNotificationOccurrence } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostOperationError, type HostError } from "../../effect/host-errors";
 import type { TaskService } from "../tasks/task-service";
+import type { RunnerRegistryPort } from "../../ports/runner-registry-port";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service.types";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import type { SettingsConfigView, SettingsConfigPort } from "../../ports/settings-config-port";
@@ -37,7 +38,7 @@ export const createNotificationService = ({
   settingsConfig,
   taskWorkflows,
   tasks,
-  runnerId,
+  registry,
   live,
   workspaceSessions,
   boundIdentity,
@@ -45,8 +46,7 @@ export const createNotificationService = ({
   settingsConfig: SettingsConfigPort;
   taskWorkflows: TaskWorkflowResolver;
   tasks: Pick<TaskService, "listTasks" | "agentSessionsListForTasks">;
-  /** The runner whose live sessions the workspaces watch. */
-  runnerId: string;
+  registry: RunnerRegistryPort;
   live: Pick<AgentSessionLiveStateService, "attach">;
   workspaceSessions: Pick<WorkspaceSessionStorePort, "listActive">;
   boundIdentity(identity: string): string;
@@ -148,7 +148,7 @@ export const createNotificationService = ({
         if (existing) yield* existing.observer.dispose();
         const observer = yield* createWorkspaceNotificationObserver({
           record,
-          runnerId,
+          registry,
           taskWorkflows,
           tasks,
           live,

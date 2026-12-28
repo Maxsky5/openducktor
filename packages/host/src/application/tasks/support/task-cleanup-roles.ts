@@ -14,11 +14,6 @@ export const taskCleanupRoles = (
     ...workflow.definition.roles.map(({ id }) => id),
     ...sessions.map(({ role }) => role.trim()),
   ]);
-export type TaskSessionRecords = {
-  taskId: string;
-  sessions: AgentSessionRecord[];
-};
-
 /** The folders of the task sessions of the cleanup roles, in session order. */
 export const cleanupSessionDirectories = (
   sessions: ReadonlyArray<Pick<AgentSessionRecord, "role" | "workingDirectory">>,

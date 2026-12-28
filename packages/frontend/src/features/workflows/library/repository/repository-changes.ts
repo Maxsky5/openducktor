@@ -5,6 +5,7 @@ import {
   type RemovableWorkflowFile,
   removableFile,
   type WorkspaceWorkflowState,
+  checkoutKey,
 } from "./workflow-repository-model";
 
 /**
@@ -77,11 +78,11 @@ export const EMPTY_SELECTION: RepositorySelection = {
 
 /** The check box of a workspace. It starts checked when the workspace has the file. */
 export const isChecked = (selection: RepositorySelection, state: WorkspaceWorkflowState) =>
-  selection.checked.get(state.workspace.workspaceId) ?? hasCopy(state);
+  selection.checked.get(checkoutKey(state.workspace)) ?? hasCopy(state);
 
 /** Whether the user asked to replace the changed file of the workspace. */
 export const isReplaced = (selection: RepositorySelection, state: WorkspaceWorkflowState) =>
-  selection.replaced.has(state.workspace.workspaceId);
+  selection.replaced.has(checkoutKey(state.workspace));
 
 const withoutResult = (selection: RepositorySelection, workspaceId: string) => {
   const results = new Map(selection.results);
@@ -132,7 +133,7 @@ export const pendingChanges = (
   states.flatMap((state) => {
     const change = changeOf(state, isChecked(selection, state), isReplaced(selection, state));
     if (!change) return [];
-    const result = selection.results.get(state.workspace.workspaceId);
+    const result = selection.results.get(checkoutKey(state.workspace));
     return result?.status === "done" && result.kind === change.kind ? [] : [change];
   });
 

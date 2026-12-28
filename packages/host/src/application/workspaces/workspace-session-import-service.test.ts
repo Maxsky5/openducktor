@@ -152,7 +152,7 @@ const setup = async () => {
             const other = state.otherOwners
               .filter(
                 (owner) =>
-                  input.filter === undefined ||
+                  input.filter?.externalSessionIds === undefined ||
                   (owner.runtimeKind === input.filter.runtimeKind &&
                     input.filter.externalSessionIds.includes(owner.externalSessionId)),
               )
@@ -175,7 +175,8 @@ const setup = async () => {
         repoConfigSchema.parse({
           workspaceId: "fairnest",
           workspaceName: "Fairnest",
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+          environment: {},
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
           defaultTargetBranch: state.defaultTargetBranch,
         }),
       ),
@@ -210,12 +211,14 @@ const setup = async () => {
   const list = {
     workspaceId: "fairnest",
     runtimeKind: "opencode" as const,
+    runnerId: TEST_RUNNER_ID,
     catalogRequestId: crypto.randomUUID(),
     search: "",
     pageSize: 50,
   };
   const input = {
     workspaceId: "fairnest",
+    runnerId: TEST_RUNNER_ID,
     catalogRequestId: list.catalogRequestId,
     runtimeKind: "opencode" as const,
     externalSessionId: "native",
@@ -617,8 +620,8 @@ describe("import admission from the live catalog", () => {
   test("releaseRuntime keeps catalogs of the current generation and of other kinds", async () => {
     const h = await setup();
     await h.discover();
-    await Effect.runPromise(h.service.releaseRuntime("opencode", "runtime-1"));
-    await Effect.runPromise(h.service.releaseRuntime("codex", null));
+    await Effect.runPromise(h.service.releaseRuntime("opencode", "runtime-1", TEST_RUNNER_ID));
+    await Effect.runPromise(h.service.releaseRuntime("codex", null, TEST_RUNNER_ID));
     expect(h.state.signal?.aborted).toBe(false);
     const imported = await Effect.runPromise(h.service.importSession(h.input));
     expect(imported.created).toBe(true);
@@ -632,7 +635,7 @@ describe("import admission from the live catalog", () => {
     async (_label, runtimeId) => {
       const h = await setup();
       await h.discover();
-      await Effect.runPromise(h.service.releaseRuntime("opencode", runtimeId));
+      await Effect.runPromise(h.service.releaseRuntime("opencode", runtimeId, TEST_RUNNER_ID));
       expect(h.state.signal?.aborted).toBe(true);
       await expect(Effect.runPromise(h.service.importSession(h.input))).rejects.toThrow(
         STALE_CATALOG,
@@ -649,14 +652,18 @@ describe("import admission from the live catalog", () => {
     abbreviation: null,
     tileColor: null,
     isActive: false,
-    checkout: {
-      runnerId: TEST_RUNNER_ID,
-      repoPath: "/tree",
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: null,
-      effectiveWorktreeBasePath: null,
-    },
+    checkouts: [
+      {
+        runnerId: TEST_RUNNER_ID,
+        checkout: {
+          repoPath: "/tree",
+          hasConfig: true,
+          configuredWorktreeBasePath: null,
+          defaultWorktreeBasePath: null,
+          effectiveWorktreeBasePath: null,
+        },
+      },
+    ],
   });
   const ownedByOther: RuntimeSessionOwner = {
     runtimeKind: "opencode",

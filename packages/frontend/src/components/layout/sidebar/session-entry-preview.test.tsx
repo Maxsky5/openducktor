@@ -41,7 +41,11 @@ import {
   taskSessionEntry,
   workspaceSessionEntry,
 } from "./session-navigation.test-support";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  testRunnersList,
+  seedTestRunner,
+  TEST_RUNNER_ID,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const ref = {
   runnerId: TEST_RUNNER_ID,
@@ -153,7 +157,7 @@ const mountSidebar = (
     },
   });
   observers.push(observer);
-  observer.syncWorkspaces([betaWorkspace]);
+  observer.syncWorkspaces([betaWorkspace], testRunnersList().runners);
   const emit = (envelope: AgentSessionLiveEnvelope) => {
     if (!listener) throw new Error("Workspace observer is not attached.");
     listener(envelope);
@@ -166,6 +170,7 @@ const mountSidebar = (
     sessions,
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  seedTestRunner(client);
   client.setQueryData(runtimeQueryKeys.definitions(), Object.values(RUNTIME_DESCRIPTORS_BY_KIND));
   const connection = createTestClientConnection({ client: hostClient, queryClient: client });
   const onOpen = mock(() => {});

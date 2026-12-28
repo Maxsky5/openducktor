@@ -1,4 +1,8 @@
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, jest, mock, test } from "bun:test";
 import {
   defaultRuntimeProfileFromSetting,
@@ -36,7 +40,6 @@ describe("UsagePage", () => {
     expect(screen.getAllByText("2.01M").length).toBeGreaterThan(0);
     expect(screen.getByText("4 sessions · $12.50")).toBeTruthy();
     expect(read.mock.calls[0]?.[0]).toEqual({
-      runnerId: TEST_RUNNER_ID,
       range: { kind: "last_30_days" },
       runtime: null,
     });
@@ -45,6 +48,81 @@ describe("UsagePage", () => {
     expect(screen.getByText("Estimated API cost")).toBeTruthy();
     expect(screen.getByText("4 sessions · 2.01M tokens")).toBeTruthy();
     expect(screen.getByText("25.0% of tokens unpriced")).toBeTruthy();
+  });
+
+  test.each([
+    { change: "the server restarts", hostInstanceId: "next-host", revision: 0 },
+    { change: "the same runner reconnects", hostInstanceId: "host", revision: 2 },
+  ])(
+    "replaces a report read during recovery when $change",
+    async ({ hostInstanceId, revision }) => {
+      jest.useFakeTimers();
+      try {
+        let sessions = 4;
+        const { queryClient } = renderPage(async () => report({ totals: figure({ sessions }) }));
+        await flushQueryResult();
+        advanceClock(SKELETON_MIN_MS);
+        expect(screen.getByText("4 sessions · $12.50")).toBeTruthy();
+        sessions = 7;
+        // React can receive the final online list without rendering the intermediate offline state.
+        queryClient.setQueryData(runnerQueryKeys.list, {
+          ...testRunnersList(),
+          hostInstanceId,
+          revision,
+        });
+        advanceClock(1);
+        await flushQueryResult();
+        advanceClock(SKELETON_MIN_MS);
+        expect(screen.getByText("7 sessions · $12.50")).toBeTruthy();
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  test("names contributors and explains which offline runner is missing from the totals", async () => {
+    jest.useFakeTimers();
+    try {
+      renderPage(async () => report(), { listener: null }, configuredRuntimes(), [
+        {
+          runnerId: crypto.randomUUID(),
+          displayName: "Studio",
+          status: "offline",
+          message: "Runner Studio is offline. Reconnect the runner and try again.",
+        },
+      ]);
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+      expect(screen.getByText("Incomplete usage from This computer")).toBeTruthy();
+      expect(
+        screen.getByText("Studio is offline. Reconnect this runner to include its usage."),
+      ).toBeTruthy();
+      expect(screen.getByText("Processed tokens")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("one alert names the offline runners and keeps the reason for a failed read", async () => {
+    const offline = (displayName: string) => ({
+      runnerId: crypto.randomUUID(),
+      displayName,
+      status: "offline" as const,
+      message: "Runner offline",
+    });
+    renderPage(async () => report(), { listener: null }, configuredRuntimes(), [
+      offline("Laptop"),
+      offline("Studio"),
+      {
+        runnerId: crypto.randomUUID(),
+        displayName: "VPS",
+        status: "online",
+        message: "Cannot read usage history.",
+      },
+    ]);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Laptop and Studio are offline");
+    expect(alert.textContent).toContain("VPS · Cannot read usage history.");
   });
 
   test("shows the cache hit rate, the busiest day, and averages", async () => {
@@ -200,7 +278,6 @@ describe("UsagePage", () => {
     fireEvent.click(screen.getByRole("radio", { name: "90 days" }));
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     expect(read.mock.calls[1]?.[0]).toEqual({
-      runnerId: TEST_RUNNER_ID,
       range: { kind: "last_90_days" },
       runtime: null,
     });
@@ -276,7 +353,6 @@ describe("UsagePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(await screen.findByText("Nov 10 – Nov 15, 2026")).toBeTruthy();
     expect(read.mock.calls[1]?.[0]).toEqual({
-      runnerId: TEST_RUNNER_ID,
       range: { kind: "custom", start: "2026-11-10", end: "2026-11-15" },
       runtime: null,
     });
@@ -572,7 +648,7 @@ describe("UsagePage", () => {
         usageReportRead: read,
       });
       await flushQueryResult();
-      await flushQueryResult();
+      advanceClock(1);
       await flushQueryResult();
       advanceClock(SKELETON_MIN_MS);
       expect(screen.getByText("Processed tokens")).toBeTruthy();
@@ -580,16 +656,15 @@ describe("UsagePage", () => {
       fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
       fireEvent.click(screen.getByText("Codex · Work"));
       await flushQueryResult();
-      expect(read.mock.calls.at(-1)?.[0].usageSourceId).toBe("codex-work-source");
+      expect(read.mock.calls.at(-1)?.[0].usageSourceId).toBe(`${TEST_RUNNER_ID}:codex-work-source`);
 
       profiles = [codexDefault, { ...codexWork, enabled: false }];
       fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
       await flushQueryResult();
-      await flushQueryResult();
+      advanceClock(1);
       await flushQueryResult();
       advanceClock(SKELETON_MIN_MS);
       expect(read.mock.calls.at(-1)?.[0]).toEqual({
-        runnerId: TEST_RUNNER_ID,
         range: { kind: "last_30_days" },
         runtime: null,
         refresh: true,

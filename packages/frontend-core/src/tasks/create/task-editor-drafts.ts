@@ -21,6 +21,8 @@ export type RetainedCreateChoice = {
   step: ComposerStep;
   issueType: IssueType;
   workflowId: string | null;
+  /** The runner whose repository workflows the draft offers, or null for the server workflows. */
+  workflowRunnerId: string | null;
 };
 export type RetainedTaskFields = {
   composer: ComposerState;

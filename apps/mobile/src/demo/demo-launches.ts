@@ -481,7 +481,7 @@ export const createDemoLaunches = ({
       chats(findWorkspace(world, workspaceId)).map((chat) => chat.owner.record.id),
     workspaceSessionGet: async ({ workspaceId, sessionId }) =>
       findChat(workspaceId, sessionId).owner.record,
-    workspaceSessionWorktreesList: async (workspaceId) => ({
+    workspaceSessionWorktreesList: async ({ workspaceId }) => ({
       worktrees: findWorkspace(world, workspaceId)
         .repository.worktrees()
         .map((checkout) => ({

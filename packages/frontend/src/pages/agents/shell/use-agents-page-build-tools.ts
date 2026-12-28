@@ -42,7 +42,10 @@ export function useAgentsPageBuildTools({
   loadRepoSettings: () => Promise<RepoSettingsInput>;
   onResolveGitConflict: Parameters<typeof useAgentStudioGitActions>[0]["onResolveGitConflict"];
 }): AgentsPageBuildTools {
-  const workspaceCheckout = useWorkspaceCheckout(activeWorkspace);
+  const workspaceCheckout = useWorkspaceCheckout(
+    activeWorkspace,
+    selectedView.selectedTask?.runnerId ?? selectedView.selectedTask?.pendingRunnerId,
+  );
   const buildToolsSnapshot = useAgentStudioBuildToolsWorktreeSnapshot({
     workspaceCheckout,
     activeBranch,

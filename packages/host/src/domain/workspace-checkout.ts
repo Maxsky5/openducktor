@@ -1,4 +1,8 @@
-import type { RepoCheckoutConfig, RepoConfig } from "@openducktor/contracts";
+import {
+  checkoutForRunner,
+  type RepoCheckoutConfig,
+  type RepoConfig,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostValidationError } from "../effect/host-errors";
 
@@ -6,21 +10,14 @@ import { HostValidationError } from "../effect/host-errors";
 export const missingCheckout = (workspaceId: string) =>
   new HostValidationError({
     field: "workspaceId",
-    message: `Workspace ${workspaceId} has no checkout on its runner. Retry the workspace removal, or add the workspace again.`,
+    message: `Workspace ${workspaceId} has no checkout on the selected runner. Attach its checkout in Settings before continuing.`,
   });
 
-/** The checkout of a workspace. A workspace without one is in an incomplete removal. */
+/** Require a checkout for operations that use files on the selected runner. */
 export const requireCheckout = (
-  repoConfig: Pick<RepoConfig, "workspaceId" | "checkout">,
+  repoConfig: Pick<RepoConfig, "workspaceId" | "checkouts">,
+  runnerId?: string,
 ): Effect.Effect<RepoCheckoutConfig, HostValidationError> =>
-  repoConfig.checkout
-    ? Effect.succeed(repoConfig.checkout)
-    : Effect.fail(missingCheckout(repoConfig.workspaceId));
-
-/** The checkout folder of a workspace, for code that runs inside `Effect.try`. */
-export const checkoutRepoPath = (
-  repoConfig: Pick<RepoConfig, "workspaceId" | "checkout">,
-): string => {
-  if (!repoConfig.checkout) throw missingCheckout(repoConfig.workspaceId);
-  return repoConfig.checkout.repoPath;
-};
+  Effect.fromNullishOr(checkoutForRunner(repoConfig, runnerId)).pipe(
+    Effect.mapError(() => missingCheckout(repoConfig.workspaceId)),
+  );

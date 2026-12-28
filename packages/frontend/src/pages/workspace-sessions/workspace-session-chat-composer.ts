@@ -223,6 +223,7 @@ export function useNewDraftComposerModel({
         },
         { support, slashCommands, skills, subagents, refreshCatalogIfStale, searchFiles },
       ),
+      supportsAttachments: !runtimeKind || support.supportsAttachments,
       sessionMentionScope,
       accentColor: resolveAgentSessionAccentColor({ runtimeKind }),
       contextUsage: null,

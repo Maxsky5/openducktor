@@ -228,6 +228,7 @@ export const workspaceSessionExternalSchema = z.strictObject({
 });
 export type WorkspaceSessionExternal = z.infer<typeof workspaceSessionExternalSchema>;
 export const workspaceSessionExternalReleaseInputSchema = workspaceSessionListInputSchema.extend({
+  runnerId: runnerIdSchema,
   catalogRequestId: z.string().uuid(),
 });
 export const workspaceSessionExternalListInputSchema =
@@ -250,6 +251,7 @@ export type WorkspaceSessionExternalListResult = z.infer<
   typeof workspaceSessionExternalListResultSchema
 >;
 export const workspaceSessionImportInputSchema = workspaceSessionListInputSchema.extend({
+  runnerId: runnerIdSchema,
   catalogRequestId: z.string().uuid(),
   runtimeKind: runtimeKindSchema,
   runtimeProfileId: runtimeProfileIdSchema.optional(),

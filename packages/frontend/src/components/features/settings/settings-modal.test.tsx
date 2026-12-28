@@ -5,6 +5,7 @@ import {
   type RuntimeExecutableCheck,
   type SettingsSnapshot,
   type ShortcutPreferences,
+  checkoutBinding,
 } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import { notifyManager } from "@tanstack/react-query";
@@ -42,6 +43,7 @@ import { ensureRuntimeProfiles } from "./settings-runtime-profiles-model";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import {
   TEST_RUNNER_ID,
+  seedTestRunner,
   testRunnerWorkspace,
   testWorkspaceRecordCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -107,7 +109,7 @@ test("cached shared Settings keeps navigation across triggers through Cancel and
     fireEvent.click(thinkingSwitch(content));
     await settings.close(content, true);
     expect(settings.saveSettingsSnapshot.mock.calls).toEqual([
-      [{ global: { chat: { showThinkingMessages: true } } }, undefined],
+      [{ global: { chat: { showThinkingMessages: true } } }, undefined, undefined],
     ]);
 
     content = await openCached();
@@ -585,7 +587,7 @@ function renderSettings(
     snapshot.runtimeProfiles = ensureRuntimeProfiles(snapshot);
   }
   const checkoutPathOf = (workspaceId: string): string =>
-    snapshot.workspaces[workspaceId]?.checkout?.repoPath ?? "";
+    snapshot.workspaces[workspaceId]?.checkouts[0]?.checkout?.repoPath ?? "";
   const saveSettingsSnapshot = mock<WorkspaceStateContextValue["saveSettingsSnapshot"]>(async () =>
     savedSettingsResult(),
   );
@@ -603,7 +605,9 @@ function renderSettings(
       settings: { state: "missing", revision: "absent" },
       commands: { digest: null, items: [] },
       workflows: [],
+      overrides: {},
       effective: {
+        environment: {},
         defaultTargetBranch: { branch: "main" },
         branchPrefix: "odt",
         agentDefaults: {},
@@ -623,6 +627,7 @@ function renderSettings(
     client.workspaceSaveKeyboardShortcuts = options.saveKeyboardShortcuts;
   const connection = createTestClientConnection({ client });
   const { queryClient } = connection;
+  seedTestRunner(queryClient);
   queryClient.setQueryData(keyboardShortcutsQueryOptions().queryKey, { version: 1, overrides: {} });
   if (options.cacheSnapshot !== false) {
     queryClient.setQueryData(settingsSnapshotQueryOptions().queryKey, snapshot);
@@ -635,7 +640,7 @@ function renderSettings(
   }
   for (const kind of options.cacheExecutables === false ? [] : knownRuntimeKindValues) {
     const path = snapshot.agentRuntimes[kind].executablePath;
-    queryClient.setQueryData(runtimeExecutableQueryOptions(kind, path).queryKey, {
+    queryClient.setQueryData(runtimeExecutableQueryOptions(TEST_RUNNER_ID, kind, path).queryKey, {
       kind,
       path,
       ok: true,
@@ -651,11 +656,13 @@ function renderSettings(
       abbreviation: workspace.abbreviation ?? null,
       tileColor: workspace.tileColor ?? null,
       isActive: workspace.workspaceId === "repo",
-      checkout: {
-        ...testWorkspaceRecordCheckout(checkoutPathOf(workspace.workspaceId)),
-        defaultWorktreeBasePath: "/tmp/worktrees",
-        effectiveWorktreeBasePath: "/tmp/worktrees",
-      },
+      checkouts: [
+        checkoutBinding({
+          ...testWorkspaceRecordCheckout(checkoutPathOf(workspace.workspaceId)),
+          defaultWorktreeBasePath: "/tmp/worktrees",
+          effectiveWorktreeBasePath: "/tmp/worktrees",
+        }),
+      ],
     })),
     branches: [],
     activeBranch: null,

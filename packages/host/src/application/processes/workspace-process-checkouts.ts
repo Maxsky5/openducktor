@@ -1,9 +1,10 @@
-import type {
-  GitReadContext,
-  RepoConfig,
-  WorkspaceCheckoutOwner,
-  WorkspaceProcessIssue,
-  WorkspaceRecord,
+import {
+  checkoutForRunner,
+  type GitReadContext,
+  type RepoConfig,
+  type WorkspaceCheckoutOwner,
+  type WorkspaceProcessIssue,
+  type WorkspaceRecord,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
@@ -183,7 +184,7 @@ const linkOwners = (
     const managedBase = repoConfig
       ? worktreeBases.managedBase({
           workspaceId: repoConfig.workspaceId,
-          worktreeBasePath: repoConfig.checkout?.worktreeBasePath,
+          worktreeBasePath: checkoutForRunner(repoConfig)?.worktreeBasePath,
         })
       : null;
     const taskRoots = yield* Effect.forEach(

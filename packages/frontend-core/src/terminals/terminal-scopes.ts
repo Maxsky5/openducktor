@@ -2,7 +2,7 @@ import type { RunnerId, WorkspaceSession } from "@openducktor/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { taskWorktreeQueryOptions } from "../queries/build-runtime";
-import { taskRunnerId } from "../workspaces/workspace-runner";
+import type { RunnerScope, TaskPlacement } from "../connection/runner-selection";
 import {
   type SessionWorkFolder,
   workFolderDirectory,
@@ -12,13 +12,13 @@ import type { TerminalScope } from "./use-terminals";
 export type TaskTerminalScopeInput = {
   /** The key of the scope in the client, such as its panel owner key. */
   key: string | null;
-  workspace: { workspaceId: string; checkout: { runnerId: RunnerId } | null } | null;
+  workspace: RunnerScope | null;
   taskId: string | null;
   /**
    * The loaded card of the task, or null while it loads. A task change reads its worktree again.
    * The scope stays while the card loads.
    */
-  task: { runnerId: RunnerId | null; updatedAt: string } | null;
+  task: (TaskPlacement & { updatedAt: string }) | null;
 };
 
 export type TaskTerminalScope = {
@@ -43,7 +43,9 @@ export const useTaskTerminalScope = ({
   task,
 }: TaskTerminalScopeInput): TaskTerminalScope => {
   const workspaceId = workspace?.workspaceId ?? null;
-  const runnerId = taskRunnerId(task, workspace);
+  // Only a sole checkout can name the runner of an unassigned task.
+  const sole = workspace?.checkouts.length === 1 ? workspace.checkouts[0] : undefined;
+  const runnerId = task?.runnerId ?? task?.pendingRunnerId ?? sole?.runnerId ?? null;
   const taskVersion = task?.updatedAt ?? null;
   const enabled = key !== null && workspaceId !== null && runnerId !== null && taskId !== null;
   const worktreeOptions = enabled

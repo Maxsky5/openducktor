@@ -19,6 +19,7 @@ const userMessageAcceptedFactSchema = z.object({
   startedAtMs: timeMsSchema,
   model: agentModelSelectionSchema.nullable(),
   titleText: z.string(),
+  submissionId: nonEmptyStringSchema.optional(),
 });
 
 /**
@@ -64,6 +65,7 @@ export const SESSION_FACT_OPERATIONS = {
   "journal.readCursor": {
     input: z.strictObject({}),
     result: z.strictObject({ cursor: z.number().int().nonnegative() }),
+    access: "read",
   },
   /** The runner journals no more facts. The result is the cursor of its last fact. */
   "journal.seal": {

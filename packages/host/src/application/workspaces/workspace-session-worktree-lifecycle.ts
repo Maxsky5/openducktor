@@ -25,7 +25,8 @@ type ArchiveConfig = Pick<RepoConfig, "workspaceId" | "defaultTargetBranch"> & {
   repoPath: string;
 };
 /** The settings of a worktree that a restore creates again. A failed restore removes it again. */
-type RestoreConfig = ArchiveConfig & Pick<RepoConfig, "worktreeCopyPaths" | "actions">;
+type RestoreConfig = ArchiveConfig &
+  Pick<RepoConfig, "worktreeCopyPaths" | "actions" | "environment">;
 
 /** The archive preview of the worktree itself. The caller adds the owners. */
 type WorktreeArchivePreview = Omit<WorkspaceSessionArchivePreview, "sharedWith" | "taskOwners">;
@@ -162,6 +163,7 @@ export const withRestoredWorkspaceSessionWorktree = <A, E>(
           targetBranchName: canonicalTargetBranch(targetBranch),
           copyPaths: config.worktreeCopyPaths,
           actions: config.actions,
+          ...(Object.keys(config.environment).length && { environment: config.environment }),
         }),
       );
       const result = yield* Effect.exit(use({ ...target, worktreeState: "present" }));

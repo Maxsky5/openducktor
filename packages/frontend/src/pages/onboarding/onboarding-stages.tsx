@@ -46,7 +46,7 @@ import type { WorkspaceStateContextValue } from "@/types/state-slices";
 const SETUP_STEPS = [
   {
     label: "Configure coding agents",
-    detail: "Choose the local coding agents OpenDucktor can run and confirm each executable path.",
+    detail: "Choose coding agents on your runner and confirm their executable paths.",
     icon: Bot,
   },
   {
@@ -56,26 +56,27 @@ const SETUP_STEPS = [
   },
   {
     label: "Open your first workspace",
-    detail: "Choose the local Git repository where tasks and agent sessions will stay scoped.",
+    detail: "Choose a Git repository for your tasks and agent sessions.",
     icon: FolderGit2,
   },
 ] as const;
 
 type WelcomeStageProps = {
+  embedded: boolean;
   onContinue: () => void;
 };
 
-export function WelcomeStage({ onContinue }: WelcomeStageProps): ReactElement {
+export function WelcomeStage({ onContinue, embedded }: WelcomeStageProps): ReactElement {
   return (
     <Card className="flex min-h-[34rem] flex-col overflow-hidden shadow-sm">
       <CardContent className="grid flex-1 p-0 lg:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)]">
         <section className="flex flex-col justify-center border-b border-border px-6 py-9 sm:px-9 sm:py-12 lg:border-r lg:border-b-0 lg:px-12">
           <h1 className="max-w-2xl text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
-            Set up your local coding workspace
+            {embedded ? "Set up your local coding workspace" : "Set up your coding workspace"}
           </h1>
           <CardDescription className="mt-4 max-w-2xl text-base leading-relaxed sm:text-lg">
-            OpenDucktor works with a local Git repository and guides each change through Spec, Plan,
-            Build, and QA.
+            OpenDucktor uses the Git repository on your runner. Each change can go through Spec,
+            Plan, Build, and QA.
           </CardDescription>
           <div className="mt-8 rounded-xl border border-border bg-muted/30 p-5">
             <p className="text-sm font-semibold text-foreground">Built around your repository</p>
@@ -413,8 +414,8 @@ export function WorkspaceStage({
     ],
     commitWorkspaceProviderSetup: workspaceState.commitWorkspaceProviderSetup,
     resolveRepoPath: workspaceState.resolveWorkspacePath,
-    onReopenClosedWorkspace: (workspace) =>
-      workspaceState.reopenWorkspace({ workspaceId: workspace.workspaceId }),
+    onReopenClosedWorkspace: (workspace, runnerId) =>
+      workspaceState.reopenWorkspace({ workspaceId: workspace.workspaceId, runnerId }),
     onSuccess: onComplete,
     disabled: isFinalizing,
     initialPickerOpen: true,
@@ -429,6 +430,7 @@ export function WorkspaceStage({
     models,
   );
   const folderPickerInput: Parameters<typeof useInlineFolderPickerController>[0] = {
+    runnerId: workspaceCreation.runner.runnerId,
     requireGitRepo: true,
     onCancel: workspaceCreation.closePicker,
     onConfirm: workspaceCreation.confirmRepo,
@@ -443,8 +445,7 @@ export function WorkspaceStage({
       <CardHeader className="gap-3 border-b border-border px-6 py-5 sm:px-9 sm:py-6">
         <CardTitle className="text-2xl sm:text-3xl">Open your first workspace</CardTitle>
         <CardDescription className="max-w-2xl text-sm leading-relaxed sm:text-base">
-          Choose the local Git repository where OpenDucktor will keep tasks, agent sessions, and
-          delivery work scoped together.
+          Choose the runner and Git repository for your workspace.
         </CardDescription>
       </CardHeader>
 
@@ -492,7 +493,9 @@ export function WorkspaceStage({
           <WorkspaceCreationBackAction controller={workspaceCreation} />
         )}
         <div className="flex flex-col gap-3 sm:ml-auto sm:flex-row sm:items-center sm:justify-end">
-          {workspaceCreation.stage === "repository" && workspaceCreation.pickerOpen ? (
+          {workspaceCreation.stage === "repository" &&
+          workspaceCreation.runner.ready &&
+          workspaceCreation.pickerOpen ? (
             <>
               {workspaceCreation.repoPath ? (
                 <FolderPickerCancelAction controller={folderPicker} />

@@ -15,7 +15,7 @@ import { runtimeCatalogQueryKeys } from "@openducktor/frontend-core/queries/runt
 import type { ActiveWorkspace } from "@/types/state-slices";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { useWorkspaceSelectionOperations } from "./use-workspace-selection-operations";
 import { createWorkspaceHostClient, workspace } from "./workspace-hook-test-fixtures";
@@ -44,7 +44,7 @@ type SelectionHarnessArgs = {
 const createActiveWorkspace = (repoPath: string): ActiveWorkspace => ({
   workspaceId: repoPath.replace(/^\//, "").replaceAll("/", "-"),
   workspaceName: repoPath.split("/").filter(Boolean).at(-1) ?? "repo",
-  checkout: testWorkspaceRecordCheckout(repoPath),
+  checkouts: testWorkspaceRecordCheckouts(repoPath),
 });
 
 const normalizeSelectionArgs = ({
@@ -59,7 +59,7 @@ const normalizeSelectionArgs = ({
   setActiveWorkspace:
     setActiveWorkspace ??
     ((workspace) => {
-      setActiveRepo?.(workspace?.checkout?.repoPath ?? null);
+      setActiveRepo?.(workspace?.checkouts[0]?.checkout?.repoPath ?? null);
     }),
 });
 
@@ -626,7 +626,7 @@ describe("use-workspace-selection-operations", () => {
         value.applyWorkspaceRecords([workspace("/repo-old", false), workspace("/repo-b", false)]);
       });
 
-      expect(latestActiveWorkspace?.checkout?.repoPath).toBe("/repo-old");
+      expect(latestActiveWorkspace?.checkouts[0]?.checkout?.repoPath).toBe("/repo-old");
     } finally {
       await harness.unmount();
     }
@@ -676,7 +676,7 @@ describe("use-workspace-selection-operations", () => {
           state.workspaces.at(0)?.isActive === true,
       );
 
-      expect(latestActiveWorkspace?.checkout?.repoPath).toBe("/repo-b");
+      expect(latestActiveWorkspace?.checkouts[0]?.checkout?.repoPath).toBe("/repo-b");
       expect(harness.getLatest().workspaces).toEqual([
         workspace("/repo-b", true),
         workspace("/repo-a"),

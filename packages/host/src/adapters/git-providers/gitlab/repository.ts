@@ -13,7 +13,7 @@ import { GitProviderRepositoryError } from "../../../ports/git-provider-errors";
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
 import type { GitlabConnectionPort } from "../../../ports/gitlab-connection-port";
 import { requireLocalGitRepository } from "../local-repository";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 
 const PROVIDER_ID = GITLAB_PROVIDER_DESCRIPTOR.id;
 
@@ -55,7 +55,7 @@ const remoteMatches = (
   return urls.length > 0 && urls.every((url) => urlMatches(url, repository, allowAlias));
 };
 
-export const configuredGitlabRepository = (repoConfig: GitProviderWorkspace) =>
+export const configuredGitlabRepository = (repoConfig: GitProviderReadScope) =>
   Effect.gen(function* () {
     const provider = repoConfig.git.provider;
     if (provider?.id !== PROVIDER_ID || !provider.enabled)

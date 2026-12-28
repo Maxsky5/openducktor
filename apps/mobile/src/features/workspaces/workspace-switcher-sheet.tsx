@@ -1,3 +1,9 @@
+import { RunnerField } from "@/features/runners/runner-field";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import {
+  workspaceCheckoutDetail,
+  workspaceCheckoutPaths,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { useWorkspaceActivity } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
 import { useNavigation } from "expo-router";
@@ -32,6 +38,7 @@ const WorkspaceOption = memo(function WorkspaceOption({
   onSelect: (workspaceId: string) => void;
 }): ReactElement {
   const badges = workspaceBadgePresentations(useWorkspaceActivity(workspace.workspaceId));
+  const paths = workspaceCheckoutDetail(workspace);
   const badgeText = badges.map((badge) => badge.accessibilityLabel).join(", ");
   return (
     <ListRow
@@ -40,9 +47,9 @@ const WorkspaceOption = memo(function WorkspaceOption({
       leading={<WorkspaceTile workspace={workspace} size="lg" active={selected} />}
       meta={
         <>
-          {workspace.checkout ? (
+          {paths ? (
             <Text variant="monoSmall" numberOfLines={1} ellipsizeMode="middle" style={styles.path}>
-              {workspace.checkout.repoPath}
+              {paths}
             </Text>
           ) : null}
           {badges.length > 0 ? (
@@ -65,7 +72,7 @@ const WorkspaceOption = memo(function WorkspaceOption({
       onPress={() => onSelect(workspace.workspaceId)}
       accessibilityLabel={[
         workspace.workspaceName,
-        workspace.checkout?.repoPath,
+        paths,
         selected ? "Shown" : null,
         badgeText || null,
       ]
@@ -83,9 +90,10 @@ const SEARCH_THRESHOLD = 7;
 
 /** The desktop selector matches the workspace name and each folder of the repository path. */
 const matchesWorkspace = (workspace: WorkspaceRecord, term: string): boolean =>
-  [workspace.workspaceName, ...(workspace.checkout?.repoPath.split("/") ?? [])].some((keyword) =>
-    keyword.toLowerCase().includes(term),
-  );
+  [
+    workspace.workspaceName,
+    ...workspaceCheckoutPaths(workspace).flatMap((path) => path.split(/[\\/]/)),
+  ].some((keyword) => keyword.toLowerCase().includes(term));
 
 function WorkspaceOptions(): ReactElement {
   const navigation = useNavigation();
@@ -98,6 +106,7 @@ function WorkspaceOptions(): ReactElement {
     ? workspaces.filter((workspace) => matchesWorkspace(workspace, term))
     : workspaces;
 
+  const runner = useRunnerSelection(selectedWorkspace);
   const selectedId = selectedWorkspace?.workspaceId ?? null;
   const select = useCallback(
     (workspaceId: string) => {
@@ -129,6 +138,11 @@ function WorkspaceOptions(): ReactElement {
             message={staleReason}
             action={<Button icon="refresh" label="Retry" size="sm" variant="gray" onPress={pull} />}
           />
+        </View>
+      ) : null}
+      {selectedWorkspace ? (
+        <View style={styles.notice}>
+          <RunnerField choice={runner} />
         </View>
       ) : null}
       {workspaces.length >= SEARCH_THRESHOLD ? (

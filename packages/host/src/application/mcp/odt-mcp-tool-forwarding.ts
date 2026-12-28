@@ -48,8 +48,17 @@ export const toForwardedToolCall = (
     if (rawCaller === undefined && !designerTool) {
       return { toolName, workspaceId, body: toolBody, caller: null };
     }
-    const caller = yield* requestCaller(callerChains, toolName, workspaceId ?? "", rawCaller);
-    return { toolName, workspaceId, body: toolBody, caller };
+    // Only a session list can name a different workspace. Keep its saved caller on the startup checkout.
+    let callerWorkspaceId = workspaceId;
+    if (toolName === "odt_list_sessions" && toolBody.callerWorkspaceId !== undefined) {
+      const startup = workspaceIdSchema.safeParse(toolBody.callerWorkspaceId);
+      if (startup.success) {
+        callerWorkspaceId = startup.data;
+        delete toolBody.callerWorkspaceId;
+      }
+    }
+    const caller = yield* requestCaller(callerChains, toolName, callerWorkspaceId ?? "", rawCaller);
+    return { toolName, workspaceId: callerWorkspaceId, body: toolBody, caller };
   });
 
 const requestCaller = (

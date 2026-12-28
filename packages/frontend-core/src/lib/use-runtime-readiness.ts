@@ -11,6 +11,7 @@ import { useHostRuntimeStatusContext } from "../sessions/session-contexts";
 
 type UseRuntimeReadinessArgs = {
   hasWorkspace: boolean;
+  runnerId?: string | null | undefined;
   runtimeTarget?: RuntimeReadinessTarget;
 };
 
@@ -22,11 +23,12 @@ export type RuntimeReadiness = RuntimeReadinessSnapshot & {
 
 export function useRuntimeReadiness({
   hasWorkspace,
+  runnerId,
   runtimeTarget = allRuntimeReadinessTarget,
 }: UseRuntimeReadinessArgs): RuntimeReadiness {
   const { allRuntimeDefinitions, isLoadingRuntimeDefinitions, runtimeDefinitionsError } =
-    useRuntimeAvailabilityContext();
-  const runtimeStatus = useHostRuntimeStatusContext();
+    useRuntimeAvailabilityContext(runnerId);
+  const runtimeStatus = useHostRuntimeStatusContext(runnerId);
   const { isRefreshing, refresh } = runtimeStatus;
   const { state, message } = deriveRuntimeReadiness({
     hasWorkspace,
@@ -49,18 +51,21 @@ export function useRuntimeReadiness({
 }
 
 /** A function that tells whether a runtime is ready for agent sessions now. */
-export function useIsRuntimeReady(): (runtimeKind: RuntimeKind) => boolean {
+export function useIsRuntimeReady(
+  runnerId?: string | null,
+): (runtimeKind: RuntimeKind, owner?: string) => boolean {
   const { allRuntimeDefinitions, isLoadingRuntimeDefinitions, runtimeDefinitionsError } =
-    useRuntimeAvailabilityContext();
-  const runtimeStatus = useHostRuntimeStatusContext();
+    useRuntimeAvailabilityContext(runnerId);
+  const runtimeStatus = useHostRuntimeStatusContext(runnerId);
   return useCallback(
-    (runtimeKind: RuntimeKind) =>
+    (runtimeKind: RuntimeKind, owner?: string) =>
       deriveRuntimeReadiness({
         hasWorkspace: true,
         runtimeDefinitions: allRuntimeDefinitions,
         isLoadingRuntimeDefinitions,
         runtimeDefinitionsError,
-        runtimeStatus,
+        runtimeStatus:
+          owner && runtimeStatus.forRunner ? runtimeStatus.forRunner(owner) : runtimeStatus,
         runtimeTarget: { kind: "runtime", runtimeKind },
       }).state === "ready",
     [allRuntimeDefinitions, isLoadingRuntimeDefinitions, runtimeDefinitionsError, runtimeStatus],

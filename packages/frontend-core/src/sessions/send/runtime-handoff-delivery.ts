@@ -121,11 +121,11 @@ export function observeHandoffCommit(
   const initial = readLatest(local.read());
   let handledSubmissionId = initial?.handoff?.committed ? initial.submissionId : undefined;
   let previous = initial;
-  let previousBaseline = sessions.getHandoffBaseline();
+  let previousBaseline = sessions.getHandoffBaseline(source.runnerId);
   const receive = () => {
     const state = local.read();
     const current = readLatest(state);
-    const baseline = sessions.getHandoffBaseline();
+    const baseline = sessions.getHandoffBaseline(source.runnerId);
     const matchingAttempt = !!current?.submissionId && state.attempt?.id === current.submissionId;
     const historicalSnapshot =
       baseline !== previousBaseline &&

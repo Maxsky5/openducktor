@@ -12,10 +12,10 @@ const taskRecordSchema = taskRecordDataSchema;
  * input sets one.
  */
 export const taskCardFixture = (
-  input: Omit<z.input<typeof taskRecordSchema>, "runnerId"> &
-    Partial<Pick<z.input<typeof taskRecordSchema>, "runnerId">>,
+  input: Omit<z.input<typeof taskRecordSchema>, "runnerId" | "pendingRunnerId"> &
+    Partial<Pick<z.input<typeof taskRecordSchema>, "runnerId" | "pendingRunnerId">>,
   workflow: TaskWorkflow = specPlanBuildWorkflow,
 ): TaskCard & TaskWorkflowAssignment => {
-  const record = taskRecordSchema.parse({ runnerId: null, ...input });
+  const record = taskRecordSchema.parse({ pendingRunnerId: null, runnerId: null, ...input });
   return { ...record, ...workflow.project(record), ...assignmentOf(workflow) };
 };

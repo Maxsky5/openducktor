@@ -19,13 +19,13 @@ export const createTaskAssetRecoveryService = ({
   filePort,
   isWorkspaceBlocked,
   registry,
-  resolveRepoPath,
+  resolveWorkspaceId,
   taskStore,
 }: {
   filePort: RecoveryFilePort;
   isWorkspaceBlocked?: (workspaceId: string) => boolean;
   registry: RecoveryRegistryPort;
-  resolveRepoPath: (workspaceId: string) => Effect.Effect<string, TaskStoreError>;
+  resolveWorkspaceId: (workspaceId: string) => Effect.Effect<string, TaskStoreError>;
   taskStore: Pick<TaskStorePort, "deleteTask">;
 }): TaskAssetRecoveryService => ({
   startupSweep() {
@@ -36,7 +36,7 @@ export const createTaskAssetRecoveryService = ({
           continue;
         }
         // The read fails for a workspace that is no longer registered.
-        yield* resolveRepoPath(quarantine.workspaceId);
+        yield* resolveWorkspaceId(quarantine.workspaceId);
         if (quarantine.operation === "delete") {
           const taskExists = yield* registry.taskExists({
             workspaceId: quarantine.workspaceId,

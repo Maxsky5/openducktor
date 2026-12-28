@@ -2,10 +2,8 @@ import { BUILTIN_TASK_ASSIGNMENT } from "../../../application/tasks/task-workflo
 import { expect, test } from "bun:test";
 import { type WorkspaceSession } from "@openducktor/contracts";
 import { Effect, Result } from "effect";
-import {
-  workspaceSessionCatalog,
-  workspaceSessionOwnership,
-} from "../../../test-support/workspace-session-ownership";
+import { workspaceSessionOwnership } from "../../../test-support/workspace-session-ownership";
+import { createOpenSessionWorkspaceReader } from "../../../application/workspaces/workspace-session-runtime-owners";
 import { createSqliteTaskStoreHarness } from "../../../adapters/sqlite/sqlite-task-store-test-support";
 import { createSqliteWorkspaceSessionStore } from "../../../adapters/sqlite/sqlite-workspace-session-store";
 import { createAgentSessionRecord } from "../../../ports/task-store-port-contract.test-support";
@@ -21,7 +19,7 @@ test("reload roots recover workflow roles and repository scope from persisted ow
     const config = repoConfigFixture({
       workspaceId: "fairnest",
       workspaceName: "Fairnest",
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
     });
     const task = await Effect.runPromise(
       harness.store.createTask({
@@ -104,11 +102,24 @@ test("reload roots recover workflow roles and repository scope from persisted ow
           session,
         }),
       );
+    const scope = { runnerId: TEST_RUNNER_ID, workspaceId: harness.workspaceId };
+    const workspace = { ...config, closed: false };
+    const bindings = [scope];
     const readRoots = createLiveSessionRootRefsReader({
       store,
-      settings: { getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)) },
+      readOpenWorkspace: createOpenSessionWorkspaceReader(
+        {
+          readWorkspaceCatalogSnapshot: () =>
+            Effect.succeed({
+              catalogRevision: 0,
+              workspaces: [workspace],
+              workspaceOrder: [scope.workspaceId],
+              activeWorkspace: scope.workspaceId,
+            }),
+        },
+        { listBindings: () => Effect.succeed(bindings) },
+      ),
     });
-    const scope = { runnerId: TEST_RUNNER_ID, workspaceId: harness.workspaceId };
     const roots = await Effect.runPromise(readRoots(scope));
     expect(roots).toEqual([
       {
@@ -158,6 +169,11 @@ test("reload roots recover workflow roles and repository scope from persisted ow
         role: historicalSession.role,
       },
     });
+    workspace.closed = true;
+    expect(await Effect.runPromise(readRoots(scope))).toEqual([]);
+    workspace.closed = false;
+    bindings.pop();
+    expect(await Effect.runPromise(readRoots(scope))).toEqual([]);
   } finally {
     await harness.cleanup();
   }

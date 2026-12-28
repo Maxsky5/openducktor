@@ -165,7 +165,10 @@ const setup = async (
     },
     settings: {
       getLocalRepoConfig: ({ workspaceId }) =>
-        Effect.succeed({ workspaceId, checkout: { runnerId: TEST_RUNNER_ID, repoPath: repo } }),
+        Effect.succeed({
+          workspaceId,
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: repo } }],
+        }),
     },
     git: {
       listTrackedPaths: (repoPath, paths) =>

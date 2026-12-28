@@ -248,7 +248,10 @@ export function useSessionStartModalReuseState({
   const [selectedStartMode, setSelectedStartMode] = useState<AgentSessionStartMode>("fresh");
   const [selectedSourceSessionValue, setSelectedSourceSessionValue] = useState("");
 
-  const profiles = useHostRuntimeProfiles();
+  const profiles = useHostRuntimeProfiles(
+    intent?.initialSourceSession?.runnerId ??
+      intent?.existingSessionOptions?.[0]?.sourceSession.runnerId,
+  );
   const canFork = useCallback(
     (option: SessionStartExistingSessionOption) =>
       !option.active &&

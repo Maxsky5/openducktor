@@ -87,6 +87,14 @@ test("task activity survives stale upserts and does not edit the task", async ()
   );
   const occurredAt = Date.parse(session.startedAt) + 60_000;
   const input = { ...harness.scope, identity: session, occurredAt };
+  expect(
+    await Effect.runPromise(
+      harness.store.recordAgentSessionActivity({
+        ...input,
+        identity: { ...session, runnerId: "other" },
+      }),
+    ),
+  ).toBeNull();
   expect(await Effect.runPromise(harness.store.recordAgentSessionActivity(input))).toEqual({
     workspaceId: "fairnest",
     taskId: task.id,

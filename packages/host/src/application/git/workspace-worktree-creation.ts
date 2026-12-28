@@ -7,7 +7,7 @@ import type { MachineGitPort } from "../../ports/git-port";
 import type { MachineWorktreeFilePort } from "../../ports/worktree-file-port";
 import {
   readRepoSettingsOf,
-  readSavedRepoConfig,
+  readSavedCheckout,
   requireShared,
   type RepoSettingsSources,
   type SavedRepoConfigSource,
@@ -59,16 +59,23 @@ const cleanupFailedCreatedWorktree = (
  */
 const createWorkspaceWorktree = (
   { git, checkoutReads, worktreeFiles, settings }: WorkspaceWorktreeCreationPorts,
-  input: { saved: RepoConfig; worktreePath: string; branch: string; createBranch: boolean },
+  input: {
+    saved: RepoConfig;
+    machine: import("../../ports/workspace-checkouts-port").CheckoutInventory | null;
+    worktreePath: string;
+    branch: string;
+    createBranch: boolean;
+  },
 ) =>
   Effect.gen(function* () {
     const { saved, worktreePath, branch, createBranch } = input;
     const canonicalRepoPath = yield* checkoutReads.resolveGitDirectory({
       repoPath: (yield* requireCheckout(saved)).repoPath,
     });
-    const repoConfig = yield* requireShared(yield* readRepoSettingsOf(settings, saved), [
-      "worktreeCopyPaths",
-    ]);
+    const repoConfig = yield* requireShared(
+      yield* readRepoSettingsOf(settings, saved, input.machine),
+      ["worktreeCopyPaths"],
+    );
     yield* git.createWorktree(canonicalRepoPath, worktreePath, branch, createBranch);
     yield* worktreeFiles
       .copyConfiguredPaths(canonicalRepoPath, worktreePath, repoConfig.worktreeCopyPaths)
@@ -100,8 +107,8 @@ export const createGitWorktreeCreationService = (ports: WorkspaceWorktreeCreatio
     Effect.gen(function* () {
       const { workspaceId, worktreePath, branch, createBranch } = input;
       yield* validateWorktreePathSegments(worktreePath);
-      const saved = yield* readSavedRepoConfig(ports.repoConfigs, workspaceId);
-      yield* createWorkspaceWorktree(ports, { saved, worktreePath, branch, createBranch });
+      const { config: saved, machine } = yield* readSavedCheckout(ports.repoConfigs, workspaceId);
+      yield* createWorkspaceWorktree(ports, { saved, machine, worktreePath, branch, createBranch });
       return yield* Effect.try({
         try: () => gitWorktreeSummarySchema.parse({ branch, worktreePath }),
         catch: (cause) => new HostValidationError({ message: errorMessage(cause), cause }),

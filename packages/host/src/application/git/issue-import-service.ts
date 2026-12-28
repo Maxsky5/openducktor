@@ -9,8 +9,8 @@ import type {
   SourceIssue,
   WorkspaceRef,
 } from "@openducktor/contracts";
-import type { GitProviderWorkspace } from "../../ports/git-provider-workspace";
-import { gitProviderWorkspaceOf } from "./git-provider-workspace";
+import type { GitProviderReadScope } from "../../ports/git-provider-workspace";
+import { readGitProviderScope, type ProviderSettings } from "./git-provider-workspace";
 import type { TaskWorkflowResolver, WorkspaceWorkflowPort } from "../../ports/task-workflow-port";
 import { assignmentOf } from "../tasks/task-workflows";
 import { requireWorkflowIssueType } from "../tasks/support/task-workflow-events";
@@ -25,7 +25,6 @@ import {
 import { readTogether, type TogetherReads } from "../../effect/read-together";
 import type { IssueImportStorePort } from "../../ports/issue-import-store-port";
 import type { IssueReaderPort } from "../../ports/git-provider-port";
-import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-service";
 import type { GitProviderResolver } from "./git-provider-resolver";
 import type { TaskSyncService } from "../tasks/sync/task-sync-service";
 
@@ -79,9 +78,9 @@ const nextCursor = (cursor: Cursor): string =>
   Buffer.from(JSON.stringify(cursor)).toString("base64url");
 
 const githubImageRepoConfig = (
-  repoConfig: GitProviderWorkspace,
+  repoConfig: GitProviderReadScope,
   source: SourceIssueReference,
-): Effect.Effect<GitProviderWorkspace, HostValidationError> => {
+): Effect.Effect<GitProviderReadScope, HostValidationError> => {
   const issueUrl = URL.canParse(source.url) ? new URL(source.url) : null;
   const parts = issueUrl?.pathname.split("/").filter(Boolean);
   const scopeParts = source.scope.toLowerCase().split("/");
@@ -140,7 +139,7 @@ export const createIssueImportService = ({
   taskWorkflows: TaskWorkflowResolver;
   workspaceWorkflows: Pick<WorkspaceWorkflowPort, "newTaskWorkflow">;
   runStatusMutation: TaskSyncService["runStatusMutation"];
-  workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
+  workspaceSettingsService: ProviderSettings;
   publishTaskCreated: (
     workspace: WorkspaceRef,
     task: import("@openducktor/contracts").TaskEventTaskSnapshot,
@@ -148,9 +147,7 @@ export const createIssueImportService = ({
 }) => {
   const resolveReader = (workspace: WorkspaceRef) =>
     Effect.gen(function* () {
-      const repoConfig = yield* gitProviderWorkspaceOf(
-        yield* workspaceSettingsService.getLocalRepoConfig(workspace),
-      );
+      const repoConfig = yield* readGitProviderScope(workspaceSettingsService, workspace);
       const provider = yield* resolver.resolve(repoConfig);
       const reader = yield* provider.issues();
       return {
@@ -169,7 +166,7 @@ export const createIssueImportService = ({
 
   const reconcileSourceScopes = (
     workspace: WorkspaceRef,
-    repoConfig: GitProviderWorkspace,
+    repoConfig: GitProviderReadScope,
     reader: IssueReaderPort,
     scope: string,
     sourceIds: string[],
@@ -204,14 +201,12 @@ export const createIssueImportService = ({
   return {
     getImage(input: IssueImageGetInput) {
       return Effect.gen(function* () {
-        let repoConfig: GitProviderWorkspace;
+        let repoConfig: GitProviderReadScope;
         let sourceId: string;
         let reader: IssueReaderPort;
         let savedDescription: string | undefined;
         if ("taskId" in input) {
-          const currentConfig = yield* gitProviderWorkspaceOf(
-            yield* workspaceSettingsService.getLocalRepoConfig(input),
-          );
+          const currentConfig = yield* readGitProviderScope(workspaceSettingsService, input);
           const source = yield* store.getSourceIssue({
             workspaceId: input.workspaceId,
             taskId: input.taskId,

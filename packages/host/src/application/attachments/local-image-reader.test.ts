@@ -51,10 +51,33 @@ describe("readLocalImage", () => {
     });
   });
 
+  test.each([
+    ["image/png", PNG_SIG],
+    ["image/jpeg", new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00])],
+    ["image/gif", Buffer.from("GIF89a")],
+    ["image/webp", Buffer.from("RIFF\0\0\0\0WEBPVP8 ")],
+  ] as const)(
+    "reads %s content from a file with another image extension",
+    async (mediaType, bytes) => {
+      const file = path.join(
+        await tempFolder(),
+        mediaType === "image/png" ? "shot.jpg" : "shot.png",
+      );
+      await writeFile(file, bytes);
+
+      expect(await read(file)).toEqual({
+        mediaType,
+        bytesBase64: Buffer.from(bytes).toString("base64"),
+      });
+    },
+  );
+
   test("refuses a path that is not an absolute path to a small image file", async () => {
     const folder = await tempFolder();
     const notes = path.join(folder, "notes.txt");
     await writeFile(notes, "hello");
+    const wrongContent = path.join(folder, "notes.png");
+    await writeFile(wrongContent, "hello");
     const folderNamedLikeImage = path.join(folder, "album.png");
     await mkdir(folderNamedLikeImage);
     const large = path.join(folder, "large.png");
@@ -63,6 +86,7 @@ describe("readLocalImage", () => {
 
     await expect(read("shot.png")).rejects.toThrow("Use an absolute path to show the image");
     await expect(read(notes)).rejects.toThrow("is not a PNG, JPEG, GIF, or WebP image.");
+    await expect(read(wrongContent)).rejects.toThrow("is not a PNG, JPEG, GIF, or WebP image.");
     await expect(read(folderNamedLikeImage)).rejects.toThrow("is not a file.");
     await expect(read(large)).rejects.toThrow("is larger than 20 MB");
     await expect(read(path.join(folder, "missing.png"))).rejects.toThrow();

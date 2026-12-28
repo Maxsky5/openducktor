@@ -18,6 +18,8 @@ import {
 } from "./settings-workspace-selection";
 
 type UseSettingsModalSnapshotStateArgs = {
+  runnerId?: string | null;
+  targetRunnerId?: string | undefined;
   open: boolean;
   workspaceSelectionPolicy: SettingsWorkspaceSelectionPolicy;
 };
@@ -84,11 +86,13 @@ const CLOSED: SettingsSnapshotState = {
 /** Each opening gets a draft from the cached snapshot before its first visible render. */
 export const useSettingsModalSnapshotState = ({
   open,
+  runnerId = null,
+  targetRunnerId,
   workspaceSelectionPolicy,
 }: UseSettingsModalSnapshotStateArgs): SettingsModalSnapshotState => {
   const connection = useClientConnection();
   const savedQuery = useQuery({
-    ...settingsSnapshotQueryOptions(),
+    ...settingsSnapshotQueryOptions(targetRunnerId),
     enabled: open,
     refetchOnMount: false,
   });
@@ -101,16 +105,18 @@ export const useSettingsModalSnapshotState = ({
     connection.drafts.settings.retained,
   );
   if (action) dispatch(action);
+  const owner = useRef(runnerId);
   const stateRef = useRef(state);
   useEffect(() => {
+    owner.current = runnerId;
     stateRef.current = state;
-  }, [state]);
+  }, [state, runnerId]);
   const retainDraft = useCallback(() => {
     const { draftBaseline, snapshotDraft } = stateRef.current;
     if (draftBaseline && snapshotDraft)
       connection.drafts.settings.retained = jsonValuesEqual(draftBaseline, snapshotDraft)
         ? null
-        : { baseline: draftBaseline, draft: snapshotDraft };
+        : { runnerId: owner.current, baseline: draftBaseline, draft: snapshotDraft };
   }, [connection]);
   const discardDraft = useCallback(() => {
     connection.drafts.settings.retained = null;
@@ -130,7 +136,9 @@ export const useSettingsModalSnapshotState = ({
       const baseline = partial
         ? applySettingsSnapshotPatch(draftBaseline, submitted, { preferences: false })
         : draft;
-      connection.drafts.settings.retained = partial ? { baseline, draft } : null;
+      connection.drafts.settings.retained = partial
+        ? { runnerId: owner.current, baseline, draft }
+        : null;
       stateRef.current = { ...stateRef.current, draftBaseline: baseline, snapshotDraft: draft };
       dispatch({ type: "acknowledged", baseline, draft });
     },
@@ -139,6 +147,7 @@ export const useSettingsModalSnapshotState = ({
   useEffect(() => {
     if (open && connection.drafts.settings.retained && state.draftBaseline && state.snapshotDraft)
       connection.drafts.settings.retained = {
+        runnerId: owner.current,
         baseline: state.draftBaseline,
         draft: state.snapshotDraft,
       };
@@ -148,7 +157,10 @@ export const useSettingsModalSnapshotState = ({
     retainDraft();
     dispatch({ type: "closed" });
   }, [open, retainDraft]);
-  const { loadedSnapshot, draftBaseline, snapshotDraft, selectedWorkspaceId } = state;
+  // Keep the draft in the reducer for rebase. Never expose a previous runner's snapshot.
+  const { loadedSnapshot, draftBaseline, snapshotDraft, selectedWorkspaceId } = savedQuery.data
+    ? state
+    : CLOSED;
   const setSnapshotDraft = useCallback(
     (updater: SettingsSnapshotDraftUpdater) => dispatch({ type: "draftUpdated", updater }),
     [],
@@ -290,6 +302,22 @@ const getUnavailableTargetError = (
   snapshotDraft: SettingsSnapshot | null,
   loadedSnapshot: SettingsSnapshot | null,
 ): string | null => {
+  if (snapshotDraft && draftBaseline && loadedSnapshot) {
+    for (const [workspaceId, workspace] of Object.entries(snapshotDraft.workspaces)) {
+      const before = draftBaseline.workspaces[workspaceId];
+      const saved = loadedSnapshot.workspaces[workspaceId];
+      if (!before || !saved) continue;
+      for (const row of workspace.checkouts) {
+        const prior = before.checkouts.find((binding) => binding.runnerId === row.runnerId);
+        if (!prior || jsonValuesEqual(prior, row)) continue;
+        if (
+          prior.checkout?.repoPath !==
+          saved.checkouts.find((binding) => binding.runnerId === row.runnerId)?.checkout?.repoPath
+        )
+          return `The checkout of ${workspace.workspaceName} moved or is unavailable. Reconnect its runner or copy your edits and cancel before you review the new folder.`;
+      }
+    }
+  }
   const missingRole = snapshotDraft?.customAgentRoles.find((role) => {
     const original = draftBaseline?.customAgentRoles.find((saved) => saved.id === role.id);
     return (

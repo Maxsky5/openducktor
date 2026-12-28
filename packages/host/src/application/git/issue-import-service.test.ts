@@ -218,9 +218,9 @@ const createDatabaseSync = (
     onBackgroundFailure: () => Effect.void,
     settingsConfig: {
       readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()),
+      readWorkspaceCatalogSnapshot: () => Effect.die("Unexpected task sync loop"),
     },
     workspaceSettingsService: {
-      listWorkspaces: () => Effect.succeed([workspace]),
       getWorkspaceCatalog: () =>
         Effect.succeed({
           catalogRevision: 0,

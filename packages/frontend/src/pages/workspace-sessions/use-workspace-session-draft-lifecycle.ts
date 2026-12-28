@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { type SetURLSearchParams, useNavigate } from "react-router";
+import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
   useDraftViewLease,
@@ -48,6 +49,16 @@ type HandedOffSession = {
   /** The saved record, until the session list holds the session. */
   record: WorkspaceSession | null;
   revealed: boolean;
+};
+
+/** Tells the user which items a draft lost, because they belong to its earlier place. */
+const reportRemovedItems = (
+  { feedback }: ClientConnection,
+  place: "workspace" | "runner",
+  removed: readonly string[],
+): void => {
+  if (removed.length > 0)
+    feedback.show("info", `Removed ${andList.format(removed)} after switching ${place}.`);
 };
 
 export function useWorkspaceSessionDraftLifecycle({
@@ -196,7 +207,7 @@ export function useWorkspaceSessionDraftLifecycle({
             sessionDraftPanelOwner({ ...owner, workspaceId: nextWorkspaceId }),
             { isBottomOpen: isBottomPanelOpen },
           );
-          const removed = [
+          reportRemovedItems(connection, "workspace", [
             ...counted(
               removedReferenceCount,
               "1 workspace-specific reference",
@@ -204,13 +215,7 @@ export function useWorkspaceSessionDraftLifecycle({
             ),
             ...counted(removedCommentCount, "1 diff comment", "diff comments"),
             ...counted(removedAnnotationCount, "1 page annotation", "page annotations"),
-          ];
-          if (removed.length > 0) {
-            connection.feedback.show(
-              "info",
-              `Removed ${andList.format(removed)} after switching workspace.`,
-            );
-          }
+          ]);
           void navigate(buildWorkspaceSessionDraftHref(nextWorkspaceId, matchingDraftId), {
             replace: true,
           });
@@ -229,6 +234,30 @@ export function useWorkspaceSessionDraftLifecycle({
       workspaceId,
       workspaces,
     ],
+  );
+
+  /**
+   * Closes the tools of the draft on its runner, then runs `apply`, which moves the draft. It
+   * rejects when a tool cannot close, and the draft then stays.
+   */
+  const handleSwitchDraftRunner = useCallback(
+    async (apply: () => void, isBottomPanelOpen: boolean): Promise<void> => {
+      if (matchingDraftId === null) return;
+      const owner = { workspaceId, sessionId: matchingDraftId };
+      if (!(await releaseSessionDraftTools(connection, owner))) return;
+      if (!draftStore.getDraft(matchingDraftId)) return;
+      const annotationCount = countDraftAnnotations(connection, owner);
+      const commentCount = removeDraftComments(connection.drafts.inlineComments, owner);
+      apply();
+      sessionPanelLayoutStoreOf(connection).keepToolTabs(sessionDraftPanelOwner(owner), {
+        isBottomOpen: isBottomPanelOpen,
+      });
+      reportRemovedItems(connection, "runner", [
+        ...counted(commentCount, "1 diff comment", "diff comments"),
+        ...counted(annotationCount, "1 page annotation", "page annotations"),
+      ]);
+    },
+    [connection, draftStore, matchingDraftId, workspaceId],
   );
 
   const [handedOffSession, setHandedOffSession] = useState<HandedOffSession | null>(null);
@@ -270,6 +299,7 @@ export function useWorkspaceSessionDraftLifecycle({
     handedOffSession,
     setHandedOffSession,
     handleSwitchDraftWorkspace,
+    handleSwitchDraftRunner,
     handleSavedDraftRecord,
   };
 }

@@ -1,3 +1,6 @@
+import { RunnerPicker } from "@/components/features/runners/runner-picker";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { workspaceScopeDetail } from "@/types/workspace-scope";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { ArrowRight, FolderOpen, RotateCcw } from "lucide-react";
 import type { ReactElement } from "react";
@@ -8,7 +11,7 @@ type OpenRepositoryChoicesProps = {
   disabled: boolean;
   error: string | null;
   onChooseNew: () => void;
-  onReopen: (workspaceId: string) => void;
+  onReopen: (workspaceId: string, runnerId: string) => void;
 };
 
 export function OpenRepositoryChoices({
@@ -50,23 +53,12 @@ export function OpenRepositoryChoices({
           </p>
           <div className="mt-5 grid gap-2">
             {closedWorkspaces.map((workspace) => (
-              <Button
+              <ReopenChoice
                 key={workspace.workspaceId}
-                type="button"
-                variant="outline"
-                className="h-auto w-full justify-start gap-3 overflow-hidden p-3 text-left"
                 disabled={disabled}
-                onClick={() => onReopen(workspace.workspaceId)}
-              >
-                <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{workspace.workspaceName}</span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {workspace.checkout?.repoPath}
-                  </span>
-                </span>
-                <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
-              </Button>
+                workspace={workspace}
+                onReopen={onReopen}
+              />
             ))}
           </div>
           {error ? (
@@ -81,6 +73,39 @@ export function OpenRepositoryChoices({
           {error}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+function ReopenChoice({
+  workspace,
+  disabled,
+  onReopen,
+}: Pick<OpenRepositoryChoicesProps, "disabled" | "onReopen"> & { workspace: WorkspaceRecord }) {
+  const choice = useRunnerSelection(workspace);
+  return (
+    <div className="grid min-w-0 gap-2">
+      <RunnerPicker
+        choice={choice}
+        disabled={disabled}
+        label={`Runner for ${workspace.workspaceName}`}
+      />
+      <Button
+        type="button"
+        variant="outline"
+        className="h-auto w-full justify-start gap-3 overflow-hidden p-3 text-left"
+        disabled={disabled || !choice.ready}
+        onClick={() => choice.runnerId && onReopen(workspace.workspaceId, choice.runnerId)}
+      >
+        <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{workspace.workspaceName}</span>
+          <span className="block truncate text-xs text-muted-foreground">
+            {workspaceScopeDetail(workspace)}
+          </span>
+        </span>
+        <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
+      </Button>
     </div>
   );
 }

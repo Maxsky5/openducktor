@@ -1,5 +1,5 @@
+import { checkoutForRunner, type WorkspaceRecord, type WorkspaceRef } from "@openducktor/contracts";
 import { workspaceScopeKey } from "../queries/workspace-scope";
-import type { WorkspaceRecord, WorkspaceRef } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useHostConnection } from "../connection/client-connection-react";
@@ -48,7 +48,7 @@ type HostTaskStreamEvents = {
   trackStart?: () => (start: TaskStreamStart) => void;
 };
 
-type OpenWorkspace = Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkout">;
+type OpenWorkspace = Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkouts">;
 
 const describeWorkspaceFailures = (
   failures: ReadonlyMap<WorkspaceRef, unknown>,
@@ -57,7 +57,7 @@ const describeWorkspaceFailures = (
   [...failures]
     .map(([{ workspaceId }, error]) => {
       const workspace = openWorkspaces.find((entry) => entry.workspaceId === workspaceId);
-      const location = workspace?.checkout?.repoPath;
+      const location = checkoutForRunner(workspace)?.repoPath;
       const name = workspace?.workspaceName ?? workspaceId;
       return `${location ? `${name} (${location})` : name}: ${summarizeTaskLoadError({ error })}`;
     })

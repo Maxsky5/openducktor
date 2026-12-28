@@ -1,3 +1,4 @@
+import { OdtTaskStore } from "./odt-task-store";
 import { describe, expect, spyOn, test } from "bun:test";
 import {
   ODT_BROWSER_BRIDGE_TIMEOUT_MS,
@@ -521,6 +522,39 @@ describe("OdtHostBridgeClient", () => {
       },
     });
     expect(requests[2]?.body).toEqual({ limit: 10, workspaceId: "repo" });
+  });
+
+  test("keeps the managed caller at its startup workspace for a cross-workspace session list", async () => {
+    const baseUrl = "http://127.0.0.1:14327";
+    const requests: unknown[] = [];
+    const client = new OdtHostBridgeClient(
+      { baseUrl },
+      {
+        fetchImpl: async (_input, init) => {
+          requests.push(JSON.parse(String(init?.body)));
+          return jsonResponse({ sessions: [], total: 0, nextCursor: null });
+        },
+      },
+    );
+    const store = new OdtTaskStore(
+      {
+        hostUrl: baseUrl,
+        workspaceId: "repo",
+        resolveCaller: () => ({ runtime: "codex", runtimeSessionId: "thread-1" }),
+      },
+      { client },
+    );
+    await store.callSessionTool(
+      "odt_list_sessions",
+      { workspaceId: "other", limit: 10 },
+      undefined,
+    );
+    expect(requests[0]).toEqual({
+      limit: 10,
+      workspaceId: "other",
+      callerWorkspaceId: "repo",
+      caller: { runtime: "codex", runtimeSessionId: "thread-1" },
+    });
   });
 
   test("callBrowserTool rejects a host result that is not browser content", async () => {

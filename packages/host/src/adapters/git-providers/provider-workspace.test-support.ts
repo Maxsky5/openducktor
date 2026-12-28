@@ -4,8 +4,8 @@ import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 
 /** The provider fields of a workspace config, with the checkout folder that callers pass. */
 const providerWorkspace = (
-  repoConfig: Pick<RepoConfig, "workspaceId" | "git" | "checkout">,
-  repoPath = repoConfig.checkout?.repoPath ?? "/repo",
+  repoConfig: Pick<RepoConfig, "workspaceId" | "git" | "checkouts">,
+  repoPath = repoConfig.checkouts[0]?.checkout?.repoPath ?? "/repo",
 ): GitProviderWorkspace => ({
   workspaceId: repoConfig.workspaceId,
   git: repoConfig.git,

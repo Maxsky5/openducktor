@@ -6,7 +6,7 @@ This document defines the allowed transport and threat model for `@openducktor/m
 
 Use MCP `stdio` only. `packages/openducktor-mcp/src/index.ts` uses `StdioServerTransport`.
 
-Do not expose `streamable-http`, SSE, WebSocket, Lambda, or a reverse-proxied HTTP endpoint.
+Do not expose MCP on `streamable-http`, SSE, WebSocket, Lambda or a reverse proxy. The [runner WebSocket](remote-host-protocol.md#runner-registration) carries typed operations between trusted processes. It cannot accept a direct MCP client.
 
 ## Threat model
 
@@ -30,18 +30,27 @@ The runner of a machine serves the MCP host bridge. The server owns the tasks, t
 - Each `/invoke` request needs the bridge token header. The bridge answers 401 to a request without a token and 403 to a wrong token.
 - The runner checks the body limits of a request before it forwards the call.
 - The runner sends a forwarded call with the `mcp.toolInvoke` server request and reads a saved owner with `owner.read`. Only the runner link carries these requests. No client host command reaches them.
-- The agent environment gets only `ODT_HOST_URL` and `ODT_HOST_TOKEN` of the bridge. It never gets a credential of the runner link or the server.
+- The agent environment gets only `ODT_HOST_URL` and `ODT_HOST_TOKEN` of the bridge. It receives no registration token, runner credential, server credential or headless encryption key. Only the intended runtime receives its profile secrets.
 
 The server checks a caller chain of a runner as follows:
 
-- The link identity is the trust anchor. The server reads the runner ID from the handshake of the link, not from the caller chain.
-- The workspace of the call must have a checkout.
+- The server checks the hello against the embedded identity or the runner credential. It uses this authenticated link for the caller ID.
+- Workspace calls require a binding on the calling runner. The body must match the workspace of the request. Only `odt_list_sessions` can list another workspace. The server verifies the saved caller in its startup workspace before it lists that target.
 - The server reads owners by runtime kind, session IDs, and runner. A runner cannot claim a session that another runner saved.
 - The server cannot check the live parent links and the caller bindings, because they are live state of the runner. A runner speaks for its own sessions only.
 - Tool input never names the caller. The runner sends the caller beside the body, and the strict tool schemas refuse a `caller` field in the body.
 - The native caller of a caller chain must use the runtime kind of the chain.
 - The runner sends a caller that it could not read or resolve as `rejected`. A rejected caller can only fail.
 - The server applies the own-task, role, and Workflow designer checks.
+
+### Runner network access
+
+Registration and reconnection use different bearer proofs. Pairing grants client access only. A paired solo owner can manage runners. Restrict access to the listener and proxy, keep proofs out of URLs and logs, and preserve the configured host, endpoint path and TLS checks. Use [the setup guide](web-runner.md#run-a-solo-server) for HTTP consent and headless key handling.
+
+`remote-work-interface.ts` checks the proof before it admits a runner. Forwarded addresses and a loopback proxy cannot replace authentication. The server checks current registration, workspace membership and saved ownership on each authorized path. Revocation closes affected links. The runner keeps its browser, HTML and file checks. A local shell action needs an embedded runner.
+
+`runner-network.test.ts` covers registration, forwarding headers, revocation and isolation between machines. `remote-work-interface.test.ts` checks invalid and unavailable admission separately.
+
 
 ## Subagent callers
 
@@ -52,8 +61,9 @@ The server checks a caller chain of a runner as follows:
 
 ## Session tool callers
 
-Agents can read sessions in their workspace. Only the direct parent can send a message to its OpenDucktor subagent. Other session messages have no task lock.
+The [session tools](external-mcp.md#session-tools) can use a session link to read or message a session in another workspace. Only the direct parent can send a message to its OpenDucktor subagent. Other session messages have no task lock.
 
+- The server resolves the saved target in the authorized workspace. Native history, files, live state and messages use that target's runner, even when the caller uses another runner. A link loss does not change ownership.
 - A send names the calling root session as its sender. The server resolves the caller chain of the runner as it does for task tools.
 - The target acts with its own role and permissions. A read-only agent can ask a Builder to change code, and the Builder decides with its own permissions.
 - Except for delegated targets, any agent can send a message to a write-capable session with `odt_send_session_message`, and that session acts with its own permissions. Prompt guidance is the only guard, so text that an agent reads, such as a web page, can cause such a message.
@@ -90,6 +100,8 @@ The same route also checks the frame rules of a site outside the host.
 - The iframe of each tab has a sandbox without `allow-top-navigation`, so a framed page cannot navigate the app. A framed page has its own origin, so it cannot reach the app origin or the host API.
 
 ## Supply chain
+
+- Follow [dependency hygiene](dependency-hygiene.md#security-checks) for the WebSocket implementation that accepts runner traffic.
 
 - The root `package.json` override must resolve `hono` to `>=4.12.7`.
 - CI applies the Hono policy through the single-request `bun run deps:audit` step in `bun run deps:check`. It rejects GHSA-`xh87-mx6m-69f3` or GHSA-`v8w9-8mx6-g223`.

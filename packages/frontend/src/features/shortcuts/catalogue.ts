@@ -133,6 +133,7 @@ const BUILTIN_COMMANDS = {
   "settings:general": { label: "Settings: General", group: "Settings", scope: APP },
   "settings:keyboard-shortcuts": { label: "Keyboard shortcuts", group: "Settings", scope: APP },
   "settings:appearance": { label: "Settings: Appearance", group: "Settings", scope: APP },
+  "settings:runners": { label: "Settings: Runners", group: "Settings", scope: APP },
   "settings:remote-access": { label: "Settings: Remote control", group: "Settings", scope: APP },
   "settings:git": { label: "Settings: Git", group: "Settings", scope: APP },
   "settings:runtimes": { label: "Settings: Agent runtimes", group: "Settings", scope: APP },

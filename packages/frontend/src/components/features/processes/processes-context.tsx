@@ -1,7 +1,8 @@
-import type { WorkspaceProcessList } from "@openducktor/contracts";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import { REMOTE_PROCESSES_CAPABILITY, type WorkspaceProcessList } from "@openducktor/contracts";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import {
   workspaceProcessQueryKeys,
   workspaceProcessesQueryOptions,
@@ -47,7 +48,9 @@ export type ProcessesActions = {
   detach(rect: FloatingWindowRect): void;
   /** Turns the floating window back into the flyout of the rail. */
   attach(): void;
-  openUrl(url: string): void;
+  runnerId: string;
+  runnerName: string;
+  openUrl: ((url: string) => void) | null;
 };
 
 /** How the view shows now. */
@@ -83,7 +86,7 @@ const defaultFloatingRect = (): FloatingWindowRect => {
   return { x: 88, y: Math.max(8, window.innerHeight - height - 56), width, height };
 };
 
-// A remote host has no Processes view, so its actions are null.
+// Actions exist only for a connected checkout with process access.
 const ActionsContext = createContext<ProcessesActions | null>(null);
 const ViewStateContext = createContext<ProcessesViewState>({ view: "closed", focus: null });
 const PlacementContext = createContext<FloatingPlacement | null>(null);
@@ -104,16 +107,20 @@ function useAgentStudioTaskId(): string | null {
 export function ProcessesProvider({ children }: PropsWithChildren): ReactElement {
   const localHost = useLocalHost();
   const hostClient = useHostClient();
-  const queryClient = useQueryClient();
   const openExternalUrl = useOpenExternalUrl();
   const { activeWorkspace } = useWorkspaceScope();
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const studioTaskId = useAgentStudioTaskId();
-  const available = localHost !== null;
+  const choice = useRunnerSelection(activeWorkspace);
+  const supported = useHostCapability(REMOTE_PROCESSES_CAPABILITY);
+  const runner = supported && activeWorkspace && choice.ready ? choice.runner : null;
+  const available = !!runner;
+  const runnerId = runner?.runnerId;
+  const canOpen = !!localHost && runner?.kind === "embedded";
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"flyout" | "floating">("flyout");
   const [floatingRect, setFloatingRect] = useState(defaultFloatingRect);
-  const view: ProcessesView = open ? mode : "closed";
+  const view: ProcessesView = available && open ? mode : "closed";
   const focus = useMemo(
     () =>
       studioTaskId && activeWorkspaceId
@@ -140,32 +147,34 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
   }, []);
   const openUrl = useCallback(
     (url: string) => {
+      if (!canOpen || !runnerId) return;
       void (async () => {
         try {
           // The web runner asks its host for the system browser, so a failure has a reason.
-          if (localHost === "web")
-            await hostClient.openExternalUrl(await loadEmbeddedRunnerId(queryClient), url);
+          if (localHost === "web") await hostClient.openExternalUrl(runnerId, url);
           else await openExternalUrl(url);
         } catch (error) {
           toast.error(`Could not open ${url}`, { description: errorMessage(error) });
         }
       })();
     },
-    [hostClient, localHost, openExternalUrl, queryClient],
+    [hostClient, localHost, openExternalUrl, canOpen, runnerId],
   );
   const actions = useMemo(
     (): ProcessesActions | null =>
-      available
+      runner
         ? {
+            runnerId: runner.runnerId,
+            runnerName: runner.displayName,
             activeWorkspaceId,
             toggleProcesses,
             closeProcesses,
             detach,
             attach,
-            openUrl,
+            openUrl: canOpen ? openUrl : null,
           }
         : null,
-    [available, activeWorkspaceId, toggleProcesses, closeProcesses, detach, attach, openUrl],
+    [runner, canOpen, activeWorkspaceId, toggleProcesses, closeProcesses, detach, attach, openUrl],
   );
   const viewState = useMemo(() => ({ view, focus }), [view, focus]);
   const placement = useMemo(
@@ -176,7 +185,7 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
     <ActionsContext value={actions}>
       <ViewStateContext value={viewState}>
         <PlacementContext value={placement}>
-          {available ? <LiveProcessRead open={view !== "closed"} /> : null}
+          {runnerId ? <LiveProcessRead runnerId={runnerId} open={view !== "closed"} /> : null}
           {children}
         </PlacementContext>
       </ViewStateContext>
@@ -200,11 +209,17 @@ const resolveRefreshInterval = (
  * read only while the app has focus, and the query reads again at once when visibility or focus
  * comes back.
  */
-const LiveProcessRead = memo(function LiveProcessRead({ open }: { open: boolean }): null {
+const LiveProcessRead = memo(function LiveProcessRead({
+  open,
+  runnerId,
+}: {
+  open: boolean;
+  runnerId: string;
+}): null {
   const [visible, setVisible] = useState(() => !documentVisibility.isHidden());
   const [focused, setFocused] = useState(() => document.hasFocus());
   const { refetch } = useQuery({
-    ...workspaceProcessesQueryOptions(),
+    ...workspaceProcessesQueryOptions(runnerId),
     refetchInterval: resolveRefreshInterval(visible, open, focused),
   });
   useEffect(() => {
@@ -232,12 +247,12 @@ const LiveProcessRead = memo(function LiveProcessRead({ open }: { open: boolean 
       window.removeEventListener("blur", onBlur);
     };
   }, [open, refetch]);
-  useRefreshWhenWorkspacesClose();
+  useRefreshWhenWorkspacesClose(runnerId);
   return null;
 });
 
 /** A closed workspace leaves the list at once, and the list reads the processes again. */
-function useRefreshWhenWorkspacesClose(): void {
+function useRefreshWhenWorkspacesClose(runnerId: string): void {
   const queryClient = useQueryClient();
   const { workspaces } = useWorkspaceScope();
   const ids = useMemo(() => new Set(workspaces.map((entry) => entry.workspaceId)), [workspaces]);
@@ -245,8 +260,9 @@ function useRefreshWhenWorkspacesClose(): void {
   useEffect(() => {
     const closed = [...previous.current].some((id) => !ids.has(id));
     previous.current = ids;
-    if (closed) void queryClient.invalidateQueries({ queryKey: workspaceProcessQueryKeys.all });
-  }, [ids, queryClient]);
+    if (closed)
+      void queryClient.invalidateQueries({ queryKey: workspaceProcessQueryKeys.list(runnerId) });
+  }, [ids, queryClient, runnerId]);
 }
 
 /**
@@ -255,15 +271,20 @@ function useRefreshWhenWorkspacesClose(): void {
  */
 export function useProcessList<T>(select: (list: WorkspaceProcessList) => T): UseQueryResult<T> {
   // The options keep the read, because the query takes the options of its last reader.
-  return useQuery({ ...workspaceProcessesQueryOptions(), enabled: false, select });
+  const actions = useProcessesActions();
+  return useQuery({
+    ...workspaceProcessesQueryOptions(actions?.runnerId ?? null),
+    enabled: false,
+    select,
+  });
 }
 
-/** The actions of the Processes view, or null for a remote host and outside the app shell. */
+/** The actions of the Processes view, or null without a selected checkout. */
 export function useProcessesActions(): ProcessesActions | null {
   return use(ActionsContext);
 }
 
-/** How the Processes view shows now. Closed for a remote host and outside the app shell. */
+/** How the Processes view shows now. Closed without a selected checkout. */
 export function useProcessesViewState(): ProcessesViewState {
   return use(ViewStateContext);
 }

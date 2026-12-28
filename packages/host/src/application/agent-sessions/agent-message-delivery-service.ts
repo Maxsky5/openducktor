@@ -1,4 +1,6 @@
 import { createQueueActions } from "./agent-message-queue-actions";
+import { acceptanceFact } from "./agent-session-turn-recorder";
+import { createSessionFactCommit } from "./session-fact-commit";
 import { createQueuedMessageDispatch } from "./agent-message-queue-dispatch";
 import {
   createQueuePersistence,
@@ -109,16 +111,24 @@ export type AgentMessageDeliveryService = {
   readonly manage: (
     input: AgentMessageQueueManageInput,
   ) => Effect.Effect<AgentMessageQueueManageResult, HostError>;
+  readonly commitFact: ReturnType<typeof createSessionFactCommit>;
+  readonly recordReceipt: (
+    target: AgentMessageTarget,
+    accepted: AcceptedAgentUserMessage,
+    side: Effect.Effect<void, HostError>,
+  ) => Effect.Effect<void, HostError>;
   readonly matchingSubmission: (
     ref: AgentSessionLiveRef,
-    message: AcceptedAgentUserMessage,
+    message: Pick<AcceptedAgentUserMessage, "messageId" | "submissionId">,
   ) => SubmittedContent | undefined;
   /** Lists the queues of one workspace checkout for a connection snapshot. */
   readonly listQueues: (scope: RunnerWorkspaceRef) => AgentMessageQueueSnapshot[];
   /** Reads live changes in their published order. A completed turn delivers the next message. */
   readonly observeChanges: (
     envelopes: ReadonlyArray<AgentSessionLiveEnvelope>,
+    journaled?: boolean,
   ) => Effect.Effect<void>;
+  readonly verifyRunner: (runnerId: string) => Effect.Effect<void, HostError>;
   readonly initialize: () => Effect.Effect<void, HostError>;
   /** Tells if the queue keeps a submission whose delivery started or has no known result. */
   readonly holdsSubmission: (ref: AgentSessionLiveRef, submissionId: string) => boolean;
@@ -128,7 +138,8 @@ export type AgentMessageDeliveryService = {
    * Pauses each waiting queue whose session runs a foreground turn, because the shutdown
    * interrupts that turn. Call it before the runtimes stop.
    */
-  readonly pauseInterruptedTurns: () => Effect.Effect<void>;
+  readonly pauseInterruptedTurns: (stoppingRunnerId?: string | null) => Effect.Effect<void>;
+  readonly holdRunner: (runnerId: string) => void;
   readonly evict: (cleared: ClearedQueues) => void;
   readonly evictWorkspace: (workspaceId: string) => void;
   /** A stop keeps the queue, but delivery waits until the user resumes it. */
@@ -161,6 +172,7 @@ export const createAgentMessageDeliveryService = (
   const conditions = createSessionConditions(dependencies.subagents?.hold);
   const persistence = createQueuePersistence(registry, dependencies.persistence);
   const { mutate, mutateObserved, holdAfterWriteFailure } = persistence;
+  const commitFact = createSessionFactCommit(persistence.reconcile);
   const { pause, observePause, pauseForStop, resume, releaseAfterCompletedTurn } =
     createQueuePauses({
       isBlockedOnInput: conditions.isBlockedOnInput,
@@ -182,6 +194,7 @@ export const createAgentMessageDeliveryService = (
     registry,
     conditions,
     persistence,
+    releaseAfterCompletedTurn,
   });
 
   const enqueue = createMessageQueueAdmission({ persistence, registry, release });
@@ -196,7 +209,6 @@ export const createAgentMessageDeliveryService = (
       }
       queue.sendingNewTurn = true;
       return yield* Effect.gen(function* () {
-        const completedTurns = queue.completedTurns;
         const outcome = reconcileAcceptedOutcome(
           yield* sendOutcome(dependencies.send({ ...content, delivery: "new_turn" }, options)),
         );
@@ -205,12 +217,12 @@ export const createAgentMessageDeliveryService = (
             if (yield* mutate(queue, (draft) => Effect.sync(() => endPauseIfEmpty(draft, true))))
               publish(queue);
             queue.sendingNewTurn = false;
-            settle(queue, completedTurns, endsWithoutTurn(content.parts, outcome));
+            settle(queue, endsWithoutTurn(content.parts, outcome));
             return { kind: "accepted", acceptedMessage: outcome.acceptedMessage } as const;
           case "busy": {
             const queued = yield* enqueue(queue, content, "first", options);
             queue.sendingNewTurn = false;
-            settle(queue, completedTurns);
+            settle(queue);
             return queued;
           }
           case "unknown":
@@ -232,7 +244,7 @@ export const createAgentMessageDeliveryService = (
         if (yield* mutate(queue, (draft) => Effect.sync(() => endPauseIfEmpty(draft))))
           publish(queue);
         queue.sendingNewTurn = false;
-        settle(queue, completedTurns, outcome.kind === "refused" && queue.entries.length > 0);
+        settle(queue, outcome.kind === "refused" && queue.entries.length > 0);
         return yield* Effect.fail(outcome.error);
       }).pipe(
         Effect.ensuring(
@@ -379,6 +391,15 @@ export const createAgentMessageDeliveryService = (
       resume,
       steerEntry,
     }),
+    commitFact,
+    recordReceipt: (target, accepted, side) =>
+      Effect.gen(function* () {
+        const fact = acceptanceFact(target, accepted);
+        const publications = yield* commitFact(fact, side, (write) =>
+          dependencies.persistence.store.commitReceipt(fact, write),
+        );
+        for (const work of publications) yield* work;
+      }),
     matchingSubmission: (ref, message) => {
       const queue = registry.findFor(ref);
       return queue && findAcceptedEntry(queue, message)?.content;
@@ -398,17 +419,28 @@ export const createAgentMessageDeliveryService = (
       const queue = registry.find(key);
       if (queue) release(queue);
     },
-    pauseInterruptedTurns: () =>
+    holdRunner: (runnerId) => {
+      for (const queue of registry.all()) {
+        if (queue.target.runnerId !== runnerId) continue;
+        queue.runnerGeneration++;
+        conditions.recover(queue.key);
+      }
+    },
+    pauseInterruptedTurns: (stoppingRunnerId) =>
       Effect.forEach(
         registry
           .all()
           .filter(
             (queue) =>
-              queue.pause === null && queue.entries.length > 0 && conditions.isWorking(queue.key),
+              (stoppingRunnerId === undefined || queue.target.runnerId === stoppingRunnerId) &&
+              queue.pause === null &&
+              queue.entries.length > 0 &&
+              conditions.isWorking(queue.key),
           ),
         (queue) => observePause(queue.target, { cause: "turn_interrupted" }),
         { discard: true },
       ),
+    verifyRunner: persistence.verifyRunner,
     initialize: () =>
       persistence.initialize((queue) => {
         conditions.recover(queue.key);
@@ -418,6 +450,7 @@ export const createAgentMessageDeliveryService = (
       evictMatching((target) =>
         cleared.keys.some(
           (key) =>
+            key.runnerId === target.runnerId &&
             key.workspaceId === target.sessionScope.workspaceId &&
             key.runtimeKind === target.runtimeKind &&
             key.externalSessionId === target.externalSessionId &&
@@ -428,9 +461,8 @@ export const createAgentMessageDeliveryService = (
     },
     evictWorkspace: (workspaceId) =>
       evictMatching((target) => target.sessionScope.workspaceId === workspaceId),
-    observeChanges: (envelopes) =>
+    observeChanges: (envelopes, journaled = false) =>
       Effect.gen(function* () {
-        const pendingTurnCompletions = new Set<MessageQueue>();
         const ready = new Set<MessageQueue>();
         const changes = envelopes.flatMap((envelope) => [
           ...sessionChanges(envelope),
@@ -442,26 +474,13 @@ export const createAgentMessageDeliveryService = (
             const queue = registry.find(signal.sessionKey);
             if (queue) ready.add(queue);
           } else if (signal?.kind === "pause") {
-            yield* observePause(signal.ref, signal.pause);
+            yield* observePause(signal.ref, signal.pause, journaled);
           } else if (signal?.kind === "user_message") {
             yield* resolveAccepted(signal.ref, signal.acceptedMessage);
-          } else if (signal?.kind === "turn_completed") {
+          } else if (signal?.kind === "check_completion") {
             const queue = registry.findFor(signal.ref);
-            if (queue) pendingTurnCompletions.add(queue);
+            if (queue) ready.add(queue);
           }
-        }
-        for (const queue of pendingTurnCompletions) {
-          queue.completedTurns += 1;
-          if (queue.pause?.cause === "usage_limit" && !dependencies.isClosing?.()) {
-            const changed = yield* mutateObserved(queue, (draft) =>
-              Effect.sync(() => {
-                releaseAfterCompletedTurn(draft);
-                return draft.pause !== queue.pause;
-              }),
-            );
-            if (changed) publish(queue);
-          }
-          ready.add(queue);
         }
         for (const queue of ready) release(queue);
       }),

@@ -152,7 +152,10 @@ export const useTerminals = (
   const scopeKey = scope?.key ?? null;
   const scopeRunnerId = scope?.runnerId ?? null;
   const queryClient = useQueryClient();
-  const { visibleState, readState, dispatch, cancelledCreates } = useTerminalPresentation(scopeKey);
+  const { visibleState, readState, dispatch, cancelledCreates } = useTerminalPresentation(
+    scopeKey,
+    scopeRunnerId,
+  );
   const { controller, transportError } = useTerminalTransport(terminalBridge);
   const activity = useTerminalActivity(controller, scope);
   const runningCommandTerminalIds = useMemo(
@@ -165,7 +168,7 @@ export const useTerminals = (
     filter: scope === null ? null : listFilter,
   });
   const terminalQuery = useQuery<TerminalListResponse>(terminalOptions);
-  const platformQuery = useQuery(platformQueryOptions());
+  const platformQuery = useQuery(platformQueryOptions(scopeRunnerId));
 
   useEffect(() => {
     if (scopeKey === null || scopeRunnerId === null || controller === null) return;

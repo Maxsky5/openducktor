@@ -26,6 +26,7 @@ import { useHostClient } from "@openducktor/frontend-core/connection/client-conn
 
 /** The props of the model picker, with the favorites of the host. */
 function useModelPickerProps({
+  runnerId,
   runtimes,
   selection,
   sessionRuntimeKind,
@@ -33,6 +34,7 @@ function useModelPickerProps({
   onValueChange,
   onOpenChange,
 }: {
+  runnerId: string | null;
   runtimes: ModelPickerRuntime[];
   selection: AgentModelSelection | null;
   /** The runtime of an existing session, which the picker cannot change. */
@@ -43,6 +45,7 @@ function useModelPickerProps({
 }) {
   const host = useHostClient();
   const favoriteState = useAgentModelFavorites({
+    runnerId,
     saveAgentModelFavorites: host.workspaceUpdateAgentModelFavorites,
   });
   return useMemo(
@@ -72,6 +75,7 @@ export function useCreateModelPickerProps(
 ) {
   const modelPicker = useModelPickerProps({
     runtimes: model.runtimes,
+    runnerId: model.runnerId,
     selection: model.selection,
     sessionRuntimeKind: undefined,
     onValueChange: model.selectModel,
@@ -96,8 +100,8 @@ export function useWorkspaceSessionCreateModelPicker(
 /** The model picker of a chat, with the model selection policies of its session. */
 export function useWorkspaceSessionModelPicker(workspaceId: string, session: SessionModelTarget) {
   const { availableRuntimeDefinitions, allRuntimeDefinitions, loadRepoRuntimeCatalog } =
-    useRuntimeAvailabilityContext();
-  const profiles = useHostRuntimeProfiles();
+    useRuntimeAvailabilityContext(session.runtimeRef.runnerId);
+  const profiles = useHostRuntimeProfiles(session.runtimeRef.runnerId);
   const liveSession = session.identity != null;
   const selection = session.selection;
   const projected = useMemo(
@@ -161,6 +165,7 @@ export function useWorkspaceSessionModelPicker(workspaceId: string, session: Ses
     [refreshRuntimeCatalog, runtimeRef],
   );
   const modelPicker = useModelPickerProps({
+    runnerId: session.runtimeRef.runnerId,
     runtimes,
     selection,
     sessionRuntimeKind,

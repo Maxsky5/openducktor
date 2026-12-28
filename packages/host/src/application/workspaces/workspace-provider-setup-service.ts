@@ -1,3 +1,4 @@
+import { requireCheckoutRoot, type WorkspaceCheckoutService } from "./workspace-checkout-service";
 import type {
   HostEventPayload,
   WorkspaceProviderSetupSelection,
@@ -36,7 +37,8 @@ type Session = WorkspaceProviderSetupSession & {
 };
 /** Keeps completed sessions until acknowledgement so callers can recover a lost commit reply. */
 export const createWorkspaceProviderSetupService = (input: {
-  git: Pick<GitPort, "canonicalizePath" | "isGitRepository" | "readBranchRefs">;
+  checkout: WorkspaceCheckoutService;
+  git: Pick<GitPort, "canonicalizePath" | "readCheckout" | "readBranchRefs">;
   newSetupId: () => string;
   detectRepositories: (
     repoPath: string,
@@ -155,11 +157,16 @@ export const createWorkspaceProviderSetupService = (input: {
       }
     });
   return {
-    begin({ runnerId, repoPath }: { runnerId: string; repoPath: string }) {
+    attachCheckout: input.checkout.attach,
+    setupRunner: (setupId: string) => sessions.get(setupId)?.runnerId,
+    begin(source: import("@openducktor/contracts").WorkspaceProviderSetupBegin) {
       return Effect.gen(function* () {
-        const path = yield* input.git.canonicalizePath(repoPath);
-        if (!(yield* input.git.isGitRepository(path)))
-          return yield* fail("Choose an existing local Git repository.");
+        const { runnerId } = source;
+        const repoPath =
+          source.kind === "clone"
+            ? yield* input.checkout.clone(source.repository, source.destination)
+            : source.repoPath;
+        const path = yield* requireCheckoutRoot(input.git, repoPath);
         const resolution = yield* input.settings.resolveWorkspacePath(path);
         if (resolution.kind !== "new")
           return yield* fail(

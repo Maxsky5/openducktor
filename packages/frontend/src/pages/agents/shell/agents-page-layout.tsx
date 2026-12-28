@@ -1,3 +1,6 @@
+import type { RunnerChoice } from "@openducktor/frontend-core/queries/runners";
+import type { AgentChatDraftIdentity } from "@openducktor/frontend-core/drafts/agent-chat-draft-storage";
+import { RunnerHistoryUnavailable } from "@/components/features/runners/runner-history-unavailable";
 import { isChildPanelKind } from "@/features/session-panels/panel-tab-kinds";
 import { nativeRows } from "@/features/session-panels/session-child-rows";
 import type { SessionNavigationRecovery } from "@openducktor/frontend-core/sessions/navigation/use-session-navigation-recovery";
@@ -225,6 +228,8 @@ const MemoizedAgentChatPane = memo(function AgentChatPane({
 });
 
 type AgentsPageLayoutModel = {
+  owner: RunnerChoice;
+  draftIdentity: AgentChatDraftIdentity | null;
   taskShortcuts?: ReactNode;
   chatFileLinkOwner: ChatFileLinkOwner;
   chatArtifactLinkOwner: ChatArtifactLinkOwner | null;
@@ -273,6 +278,8 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
     onRetryChatSettingsLoad,
     onRetryGitProviderContext,
     hasSelectedTask,
+    owner,
+    draftIdentity,
     unavailableTaskId,
     chatHeaderModel,
     sessionMcpControl,
@@ -352,10 +359,12 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
       subagents,
     ],
   );
+  const { runnerId } = chatFileLinkOwner;
   const repoActions = useMemo(
     () =>
-      activeWorkspace ? (
+      activeWorkspace && owner.ready ? (
         <SessionRepoActions
+          runnerId={runnerId}
           workspace={activeWorkspace}
           terminal={{
             startBlockedReason: panels.startBlockedReason,
@@ -363,7 +372,7 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
           }}
         />
       ) : null,
-    [activeWorkspace, panels.runAction, panels.startBlockedReason],
+    [activeWorkspace, owner.ready, panels.runAction, panels.startBlockedReason, runnerId],
   );
   // Keep the header mounted directly under the session view so warm switches do not tear down or
   // remount its buttons, menus, and tooltips. Open overlays close via `useOnSessionViewHide`.
@@ -371,22 +380,33 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
     () => (
       <AgentStudioHeader
         model={chatHeaderModel}
-        mcpControl={<SessionDetailsOverlay {...sessionDetails} />}
+        mcpControl={
+          owner.ready ? (
+            <SessionDetailsOverlay runnerId={owner.runnerId} {...sessionDetails} />
+          ) : null
+        }
         repoActions={repoActions}
         openIn={
-          <SessionOpenInAction
-            contextMode={openInContextMode}
-            targetPath={openInTargetPath}
-            disabledReason={openInDisabledReason}
-          />
+          owner.ready && (
+            <SessionOpenInAction
+              runnerId={runnerId}
+              contextMode={openInContextMode}
+              targetPath={openInTargetPath}
+              disabledReason={openInDisabledReason}
+            />
+          )
         }
         viewControls={
-          <SessionViewControls bottom={panels.bottomToggle} right={panels.rightToggle} />
+          owner.ready && (
+            <SessionViewControls bottom={panels.bottomToggle} right={panels.rightToggle} />
+          )
         }
       />
     ),
     [
       chatHeaderModel,
+      runnerId,
+      owner,
       sessionDetails,
       repoActions,
       openInContextMode,
@@ -460,20 +480,34 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
     [rightPanelBridge],
   );
   const workspaceContent = useMemo(
-    () => (
-      <AgentsPageWorkspace
-        hasSelectedTask={hasSelectedTask}
-        unavailableTaskId={unavailableTaskId}
-        headerContent={headerContent}
-        workflowContent={workflowContent}
-        chatContent={chatContent}
-        rightPanelContent={rightPanelContent}
-        panels={panels}
-        fileTabs={fileTabs}
-      />
-    ),
+    () =>
+      hasSelectedTask && !unavailableTaskId && !owner.ready && (owner.locked || draftIdentity) ? (
+        <div className="flex h-full flex-col">
+          {headerContent}
+          {workflowContent}
+          <RunnerHistoryUnavailable
+            owner={owner}
+            identity={draftIdentity}
+            taskId={chatFileLinkOwner.taskId ?? null}
+          />
+        </div>
+      ) : (
+        <AgentsPageWorkspace
+          hasSelectedTask={hasSelectedTask}
+          unavailableTaskId={unavailableTaskId}
+          headerContent={headerContent}
+          workflowContent={workflowContent}
+          chatContent={chatContent}
+          rightPanelContent={rightPanelContent}
+          panels={panels}
+          fileTabs={fileTabs}
+        />
+      ),
     [
       chatContent,
+      owner,
+      draftIdentity,
+      chatFileLinkOwner.taskId,
       fileTabs,
       hasSelectedTask,
       unavailableTaskId,

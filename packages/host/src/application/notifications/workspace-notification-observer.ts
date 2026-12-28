@@ -1,3 +1,4 @@
+import { onlineCheckoutIds, type RunnerRegistryPort } from "../../ports/runner-registry-port";
 import type { ServerCatalogRepo } from "../../ports/settings-config-port";
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
 import type {
@@ -10,6 +11,7 @@ import type {
   TaskAutoCloseFailure,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
+import { observeOnlineRunner } from "../runners/observe-online-runner";
 import { createSessionOccurrenceProjector } from "./session-occurrence-projector";
 import type { SessionNotificationOccurrence } from "./session-notification-builder";
 import { createTaskOccurrenceProjector } from "./task-occurrence-projector";
@@ -64,7 +66,7 @@ type WorkspaceState = {
  */
 export const createWorkspaceNotificationObserver = ({
   record,
-  runnerId,
+  registry,
   taskWorkflows,
   tasks,
   live,
@@ -74,8 +76,7 @@ export const createWorkspaceNotificationObserver = ({
   recovered,
 }: {
   record: NotificationWorkspace;
-  /** The runner whose live sessions the observer reads. */
-  runnerId: string;
+  registry: RunnerRegistryPort;
   taskWorkflows: TaskWorkflowResolver;
   tasks: Pick<TaskService, "listTasks" | "agentSessionsListForTasks">;
   live: Pick<AgentSessionLiveStateService, "attach">;
@@ -361,10 +362,18 @@ export const createWorkspaceNotificationObserver = ({
         const sessions = yield* workspaceSessions.listActive(state.record);
         if (!state.active) return;
         for (const session of sessions) setWorkspaceSession(session);
-        // Observe the workspace so the shared runtime restores its saved sessions when it starts.
-        const snapshot = yield* live.attach({ runnerId, workspaceId: state.record.workspaceId });
+        const { workspaceId } = state.record;
+        const runnerIds = yield* onlineCheckoutIds(registry, workspaceId);
+        const snapshots = yield* Effect.forEach(
+          runnerIds,
+          (runnerId) => {
+            const scope = { runnerId, workspaceId };
+            return observeOnlineRunner(registry, scope, live.attach(scope));
+          },
+          { concurrency: "unbounded" },
+        );
         if (!state.active) return;
-        for (const session of snapshot.sessions) {
+        for (const session of snapshots.flatMap((snapshot) => snapshot?.sessions ?? [])) {
           // Captured live inputs, including removals, take precedence over read-derived state.
           if (!state.liveKeys.has(agentSessionRefKey(session.ref))) {
             yield* publishSession(

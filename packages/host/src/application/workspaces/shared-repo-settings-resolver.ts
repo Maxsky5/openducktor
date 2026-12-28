@@ -1,6 +1,8 @@
 import {
   DEFAULT_BRANCH_PREFIX,
-  effectiveRepoActions,
+  effectiveDefaultActionId,
+  type LocalCheckoutValues,
+  type MachineValues,
   SHARED_SETTINGS_FILE_PATH,
   isSharedCommandSetting,
   SHARED_WORKFLOWS_DIRECTORY,
@@ -20,6 +22,7 @@ import {
   type SharedScalarSettingValue,
   type SharedSettingName,
   type SharedSettingSource,
+  type RepoAction,
   type SharedSettingSourceRow,
   type SharedSettingsFileState,
   type SharedWorkflowFileReview,
@@ -187,8 +190,14 @@ const sharedValuesOf = (
   return { values, unmapped, unowned };
 };
 
+type MachineSettings = {
+  readonly local?: LocalCheckoutValues | undefined;
+  readonly overrides?: MachineValues | undefined;
+};
+
 type ResolveContext = {
-  readonly overrides: ReadonlySet<string>;
+  readonly machine: MachineSettings;
+  readonly overrides: Set<string>;
   readonly shared: SharedValuesMapping | null;
   readonly problem: SharedFileProblem | null;
   /** The problem of the command settings when the commands changed after the trust. */
@@ -251,32 +260,106 @@ const optionalModel = <Name extends "defaultModel" | "namingModel">(
     isDefault: (value) => value === undefined,
   });
 
-/**
- * The actions. Each action is one entry: a repository action applies unless its override keeps a
- * local action with its ID. A file problem or changed commands block all actions, which keep their
- * local values.
- */
-const resolveActions: SettingResolver = (config, context) => {
-  const problem = context.problem ?? context.commandsProblem;
-  if (problem) context.blockedNames.push("actions");
-  const repository = context.shared && !problem ? (context.shared.values.actions ?? []) : [];
-  const localIds = new Set(config.actions.items.map(({ id }) => id));
-  const overridden = (entry: string) =>
-    context.overrides.has(sharedSettingKey({ name: "actions", entry }));
-  const usesLocal = (entry: string) => localIds.has(entry) && overridden(entry);
-  const repositoryIds = new Set(repository.map(({ id }) => id));
-  for (const entry of new Set([...repositoryIds, ...localIds]))
+const resolveList = (
+  name: "beforeWorktreeRemoval" | "worktreeCopyPaths",
+  config: RepoConfig,
+  context: ResolveContext,
+) => {
+  const key = sharedSettingKey({ name });
+  const runner = context.machine.overrides?.[name];
+  const saved =
+    name === "beforeWorktreeRemoval"
+      ? config.hooks.beforeWorktreeRemoval
+      : config.worktreeCopyPaths;
+  if (runner !== undefined) {
+    context.overrides.add(key);
+    context.sources.push({ name, source: "runner" });
+    return runner;
+  }
+  if (context.overrides.has(key)) {
+    context.sources.push({ name, source: "server" });
+    return saved;
+  }
+  const shared = context.shared?.values[name];
+  if (
+    context.problem ||
+    (context.commandsProblem && isSharedCommandSetting(name) && shared !== undefined)
+  ) {
+    context.blockedNames.push(name);
+  } else if (shared !== undefined) {
+    context.sources.push({ name, source: "shared" });
+    return shared;
+  }
+  const local = context.machine.local?.[name] ?? saved;
+  context.sources.push({ name, source: local.length ? "local" : "default" });
+  return local;
+};
+
+const resolveEnvironment = (config: RepoConfig, context: ResolveContext) => {
+  const server = config.environment;
+  const runner = context.machine.overrides?.environment ?? {};
+  const shared = context.shared?.values.environment ?? {};
+  const overridden = { ...server, ...runner };
+  for (const entry of Object.keys(overridden))
+    context.overrides.add(sharedSettingKey({ name: "environment", entry }));
+  const blocked =
+    context.problem ||
+    (context.commandsProblem && Object.keys(shared).some((key) => !Object.hasOwn(overridden, key)));
+  if (blocked) context.blockedNames.push("environment");
+  const environment = blocked ? overridden : { ...shared, ...overridden };
+  for (const entry of Object.keys(environment))
     context.sources.push({
-      name: "actions",
+      name: "environment",
       entry,
-      source:
-        repositoryIds.has(entry) && !usesLocal(entry)
-          ? "shared"
-          : overridden(entry)
-            ? "local_override"
-            : "local",
+      source: Object.hasOwn(runner, entry)
+        ? "runner"
+        : Object.hasOwn(server, entry)
+          ? "server"
+          : "shared",
     });
-  return { ...config, actions: effectiveRepoActions(config.actions, repository, usesLocal) };
+  return environment;
+};
+
+/** Reassemble the local list in its saved order. A replacement keeps the position of its ID. */
+const resolveActions: SettingResolver = (config, context) => {
+  const { local, overrides } = context.machine;
+  const saved = [...config.actions.items];
+  const savedIds = new Set(saved.map((action) => action.id));
+  for (const { position, action } of local?.actions ?? []) {
+    if (!savedIds.has(action.id)) saved.splice(position, 0, action);
+  }
+  const runner = overrides?.actions ?? [];
+  const key = (entry: string) => sharedSettingKey({ name: "actions", entry });
+  const repository = context.shared?.values.actions ?? [];
+  const runnerIds = new Set(runner.map(({ id }) => id));
+  const serverOverrides = (entry: string) =>
+    savedIds.has(entry) && context.overrides.has(key(entry));
+  const blocked =
+    context.problem ||
+    (context.commandsProblem &&
+      repository.some(({ id }) => !runnerIds.has(id) && !serverOverrides(id)));
+  if (blocked) context.blockedNames.push("actions");
+  const entries = new Map<string, { action: RepoAction; source: SharedSettingSource }>(
+    (blocked ? [] : repository).map((action) => [action.id, { action, source: "shared" }]),
+  );
+  for (const action of saved) {
+    const explicit = serverOverrides(action.id);
+    if (explicit || !entries.has(action.id))
+      entries.set(action.id, { action, source: explicit ? "server" : "local" });
+  }
+  for (const action of runner) {
+    context.overrides.add(key(action.id));
+    entries.set(action.id, { action, source: "runner" });
+  }
+  const items = Array.from(entries.values(), ({ action, source }) => {
+    context.sources.push({ name: "actions", entry: action.id, source });
+    return action;
+  });
+  const chosen = config.actions.defaultActionId ?? local?.defaultActionId ?? null;
+  return {
+    ...config,
+    actions: { items, defaultActionId: effectiveDefaultActionId(items, chosen) },
+  };
 };
 
 const SETTING_RESOLVERS: readonly SettingResolver[] = [
@@ -293,18 +376,14 @@ const SETTING_RESOLVERS: readonly SettingResolver[] = [
   optionalModel("defaultModel", (values) => values.defaultModel),
   optionalModel("namingModel", (values) => values.namingModel),
   resolveActions,
-  scalar("beforeWorktreeRemoval", {
-    shared: (values) => values.beforeWorktreeRemoval,
-    write: (config, beforeWorktreeRemoval) => ({
-      ...config,
-      hooks: { ...config.hooks, beforeWorktreeRemoval },
-    }),
-    isDefault: (value) => value.length === 0,
-  }),
-  scalar("worktreeCopyPaths", {
-    shared: (values) => values.worktreeCopyPaths,
-    write: (config, worktreeCopyPaths) => ({ ...config, worktreeCopyPaths }),
-    isDefault: (value) => value.length === 0,
+  (config, context) => ({
+    ...config,
+    hooks: {
+      ...config.hooks,
+      beforeWorktreeRemoval: resolveList("beforeWorktreeRemoval", config, context),
+    },
+    worktreeCopyPaths: resolveList("worktreeCopyPaths", config, context),
+    environment: resolveEnvironment(config, context),
   }),
 ];
 
@@ -357,8 +436,9 @@ export const resolveSharedRepoSettings = (
   file: CheckoutSharedSettings,
   trust: SharedFilesTrust,
   owners?: SharedEntryOwners,
+  machine: MachineSettings = {},
 ): SharedSettingsResolution => {
-  const trusted = trust !== "untrusted";
+  const trusted = trust === "trusted" || trust === "commands_changed";
   const problem = trusted ? problemOf(file.state) : null;
   const commandsProblem = trust === "commands_changed" ? COMMANDS_CHANGED_PROBLEM : null;
   const mapping =
@@ -371,6 +451,7 @@ export const resolveSharedRepoSettings = (
       : null;
   const shared = trusted ? mapping : null;
   const context: ResolveContext = {
+    machine,
     overrides: new Set(local.sharedSettingOverrides ?? []),
     shared,
     problem,

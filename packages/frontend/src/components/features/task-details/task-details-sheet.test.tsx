@@ -42,7 +42,7 @@ import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-a
 import { createWorkspaceActivityObserverStub as createActivityStub } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createWorkspaceStateValue = (): WorkspaceStateContextValue => ({
@@ -63,14 +63,18 @@ const createWorkspaceStateValue = (): WorkspaceStateContextValue => ({
     abbreviation: null,
     tileColor: null,
     isActive: true,
-    checkout: {
-      runnerId: TEST_RUNNER_ID,
-      repoPath: "/repo-a",
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: "/tmp/default-worktrees",
-      effectiveWorktreeBasePath: "/tmp/default-worktrees",
-    },
+    checkouts: [
+      {
+        runnerId: TEST_RUNNER_ID,
+        checkout: {
+          repoPath: "/repo-a",
+          hasConfig: true,
+          configuredWorktreeBasePath: null,
+          defaultWorktreeBasePath: "/tmp/default-worktrees",
+          effectiveWorktreeBasePath: "/tmp/default-worktrees",
+        },
+      },
+    ],
   },
   branches: [],
   activeBranch: null,
@@ -568,7 +572,7 @@ describe("TaskDetailsSheet", () => {
             activeWorkspace: {
               workspaceId: "workspace-a",
               workspaceName: "Workspace A",
-              checkout: testWorkspaceRecordCheckout("/repo-a"),
+              checkouts: testWorkspaceRecordCheckouts("/repo-a"),
             },
             task,
             open: true,
@@ -772,7 +776,7 @@ describe("TaskDetailsSheet", () => {
                 activeWorkspace: {
                   workspaceId: "workspace-a",
                   workspaceName: "Workspace A",
-                  checkout: testWorkspaceRecordCheckout("/repo-a"),
+                  checkouts: testWorkspaceRecordCheckouts("/repo-a"),
                 },
                 task,
                 open: true,

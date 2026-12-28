@@ -38,6 +38,7 @@ const toIso = (milliseconds: number): string => new Date(milliseconds).toISOStri
 
 const sessionTurns = (session: AgentSessionTurnSessionKey) =>
   and(
+    eq(agentSessionTurns.runnerId, session.runnerId),
     eq(agentSessionTurns.runtimeKind, session.runtimeKind),
     eq(agentSessionTurns.externalSessionId, session.externalSessionId),
   );
@@ -59,6 +60,7 @@ const toRecord = (row: AgentSessionTurnRow): AgentSessionTurnRecord => {
   const runtimeKind = runtimeKindSchema.parse(row.runtimeKind);
   const model = toModel(row, runtimeKind);
   return {
+    runnerId: row.runnerId,
     runtimeKind,
     externalSessionId: row.externalSessionId,
     userMessageId: row.userMessageId,
@@ -107,6 +109,7 @@ export const createSqliteAgentSessionTurnStore = (
         db
           .insert(agentSessionTurns)
           .values({
+            runnerId: start.runnerId,
             runtimeKind: start.runtimeKind,
             externalSessionId: start.externalSessionId,
             userMessageId: start.userMessageId,

@@ -8,7 +8,7 @@ import type {
 } from "../../../ports/gitlab-connection-port";
 import { type GitlabProject, readGitlabProject } from "./account-api";
 import { type GitlabHttp, type GitlabHttpResponse, gitlabProblemOf, parseGitlabJson } from "./http";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 
 const PAGE_SIZE = 100;
 
@@ -32,7 +32,7 @@ type GitlabApiRequest = {
 
 export type GitlabRestClient = {
   /** Authorizes the linked account and reads the configured project. */
-  resolveProject(repoConfig: GitProviderWorkspace): Effect.Effect<GitlabProjectContext, HostError>;
+  resolveProject(repoConfig: GitProviderReadScope): Effect.Effect<GitlabProjectContext, HostError>;
   /** Sends one request and returns the raw response. */
   send(
     context: GitlabAuthorization,

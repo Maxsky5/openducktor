@@ -206,7 +206,7 @@ const runStartAndBind = (
               }
               const ownershipScope = yield* resolveRuntimeOwnershipScope(
                 { settings, checkoutReads },
-                ref,
+                { ...ref, runnerId: session.runnerId },
               );
               return yield* startupStep(
                 { id: "bind", label: "Save session ID" },

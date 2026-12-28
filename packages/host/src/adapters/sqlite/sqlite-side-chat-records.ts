@@ -31,6 +31,7 @@ export type SideChatPublisher = (
   id: string,
   record: SideChat | null,
   delegatedChild?: AgentChatRef,
+  removedOwner?: string,
 ) => void;
 
 export const subagentLinkOf = (record: SideChat, child: AgentChatRef): SubagentLink => {
@@ -193,12 +194,47 @@ export const publishSideChatRemovals = (
   links: readonly SideChatRow[],
   publish?: SideChatPublisher,
 ) =>
-  tx.afterCommit(
-    Effect.sync(() => {
-      for (const link of links)
-        publish?.(scope, link.id, null, link.delegation ? link.child : undefined);
-    }),
-  );
+  Effect.gen(function* () {
+    if (!publish || !links.length) return;
+    const { workspaceId } = scope;
+    const rows = yield* tx.execute(
+      (db) =>
+        db
+          .select({ id: sideChats.id, task: tasks.runnerId, chat: workspaceSessions.runnerId })
+          .from(sideChats)
+          .leftJoin(
+            tasks,
+            and(eq(tasks.workspaceId, sideChats.workspaceId), eq(tasks.id, sideChats.taskId)),
+          )
+          .leftJoin(
+            workspaceSessions,
+            and(
+              eq(workspaceSessions.workspaceId, sideChats.workspaceId),
+              eq(workspaceSessions.id, sideChats.workspaceSessionId),
+            ),
+          )
+          .where(
+            and(
+              eq(sideChats.workspaceId, workspaceId),
+              inArray(sideChats.id, sqliteValues(links.map((link) => link.id))),
+            ),
+          ),
+      "sideChats.removedOwners",
+    );
+    yield* tx.afterCommit(
+      Effect.sync(() => {
+        const owners = new Map(rows.map((row) => [row.id, row.task ?? row.chat]));
+        for (const link of links)
+          publish(
+            scope,
+            link.id,
+            null,
+            link.delegation ? link.child : undefined,
+            owners.get(link.id) ?? undefined,
+          );
+      }),
+    );
+  });
 
 export const clearTaskSideChats = (
   tx: HostDatabaseSession,
@@ -213,11 +249,11 @@ export const clearTaskSideChats = (
     );
     const removed = yield* readSideChatLinks(tx, scope, filter);
     if (!removed.length) return;
+    yield* publishSideChatRemovals(tx, scope, removed, publish);
     yield* tx.execute(
       (db) => db.delete(sideChats).where(and(eq(sideChats.workspaceId, scope.workspaceId), filter)),
       "sideChats.clearTask",
     );
-    yield* publishSideChatRemovals(tx, scope, removed, publish);
   });
 
 export const readSubagents = (tx: HostDatabaseSession, scope: WorkspaceRef, filter?: SQL) =>

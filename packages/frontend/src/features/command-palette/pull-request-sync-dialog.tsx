@@ -84,7 +84,7 @@ export function PullRequestSyncDialog({
             icon={FolderGit2}
             label={workspace ? `Sync workspace ${workspace.workspaceName}` : "Sync workspace"}
             detail={workspaceScopeDetail(workspace)}
-            detailTitle={workspace?.checkout?.repoPath}
+            detailTitle={workspaceScopeDetail(workspace)}
             labelId={workspaceLabelId}
             detailId={workspacePathId}
             describedBy={workspaceHint ? `${workspacePathId} ${workspaceHintId}` : workspacePathId}

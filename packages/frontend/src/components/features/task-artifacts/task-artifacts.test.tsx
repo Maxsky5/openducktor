@@ -1,12 +1,17 @@
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { workspaceRefFixture } from "@openducktor/frontend-core/test-support/workspace-ref-fixture";
 import { taskQueryKeys } from "@openducktor/frontend-core/queries/tasks";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTaskCardFixture } from "@/test-utils/shared-test-fixtures";
 import { describe, expect, mock, test } from "bun:test";
 import type {
   FreeTaskArtifact,
   TaskArtifact,
   TaskArtifactCollection,
+  WorkflowTaskArtifact,
 } from "@openducktor/contracts";
 import { workflowArtifactId } from "@openducktor/contracts";
 import { ClientConnectionProvider } from "@openducktor/frontend-core";
@@ -46,6 +51,16 @@ const freeArtifact = (artifactId = "file-1", name = "Notes"): FreeTaskArtifact =
   fileName: "notes.txt",
   mediaType: "text/plain",
   byteSize: 5,
+});
+const workflowArtifact = (code: string, name: string): WorkflowTaskArtifact => ({
+  artifactId: workflowArtifactId("task-1", code),
+  taskId: "task-1",
+  name,
+  revision: 1,
+  updatedAt: null,
+  classification: "workflow",
+  code,
+  mediaType: "text/markdown",
 });
 const content = (artifact: TaskArtifact) => ({
   artifact,
@@ -143,19 +158,65 @@ const setup = (
 };
 
 describe("task artifacts collection", () => {
+  test("a document reads images from its task runner even when another runner is selected globally", async () => {
+    const list = testRunnersList();
+    const runnerId = crypto.randomUUID();
+    list.runners.push({ ...list.runners[0]!, runnerId, kind: "remote", displayName: "Laptop" });
+    const localImageRead = mock(async () => ({
+      mediaType: "image/png" as const,
+      bytesBase64: "AAAA",
+    }));
+    const connection = createTestClientConnection({
+      client: {
+        runnersList: async () => list,
+        localImageRead,
+        taskArtifactsList: async () => ({
+          canManageFree: true,
+          artifacts: [workflowArtifact("qaReport", "QA report")],
+        }),
+        workflowArtifactGet: async () => ({
+          markdown: "![Proof](/repo/proof.png)",
+          updatedAt: null,
+        }),
+      },
+    });
+    connection.runnerSelection.select(null, TEST_RUNNER_ID);
+    connection.queryClient.setQueryData(
+      taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace-1" }),
+      { tasks: [createTaskCardFixture({ id: "task-1", runnerId })] },
+    );
+    const view = render(
+      <ClientConnectionProvider connection={connection}>
+        <TaskArtifactsView
+          workspaceId="workspace-1"
+          taskId="task-1"
+          selection={{ kind: "workflow", code: "qaReport" }}
+          onSelectionChange={() => {}}
+        />
+      </ClientConnectionProvider>,
+    );
+    try {
+      const image = await screen.findByRole("img", { name: "Proof" }, { timeout: 500 });
+      fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      expect(dialog.getByRole("img", { name: "Proof" }).getAttribute("src")).toBe(
+        image.getAttribute("src"),
+      );
+      expect(localImageRead).toHaveBeenCalledTimes(1);
+      expect(localImageRead).toHaveBeenCalledWith(
+        { runnerId, path: "/repo/proof.png" },
+        { signal: expect.any(AbortSignal) },
+      );
+    } finally {
+      view.unmount();
+      await connection.dispose();
+    }
+  });
+
   test.each(["spec", "plan"] as const)(
     "a %s preview shares its fresh document with the editor",
     async (code) => {
-      const workflow: TaskArtifact = {
-        artifactId: workflowArtifactId("task-1", code),
-        taskId: "task-1",
-        name: "Workflow output",
-        revision: 1,
-        updatedAt: null,
-        classification: "workflow",
-        code,
-        mediaType: "text/markdown",
-      };
+      const workflow = workflowArtifact(code, "Workflow output");
       const view = setup([workflow]);
       try {
         fireEvent.click(await screen.findByRole("button", { name: /^Workflow output / }));
@@ -180,16 +241,10 @@ describe("task artifacts collection", () => {
   );
 
   test("shows cached workflows at once while their collection is still loading", async () => {
-    const workflows: TaskArtifact[] = (["spec", "plan"] as const).map((code) => ({
-      artifactId: workflowArtifactId("task-1", code),
-      taskId: "task-1",
-      name: code === "spec" ? "Specification" : "Implementation Plan",
-      revision: 1,
-      updatedAt: null,
-      classification: "workflow",
-      code,
-      mediaType: "text/markdown",
-    }));
+    const workflows = [
+      workflowArtifact("spec", "Specification"),
+      workflowArtifact("plan", "Implementation Plan"),
+    ];
     const pendingCollection = Promise.withResolvers<TaskArtifactCollection>();
     const pendingDocument = Promise.withResolvers<TaskDocument>();
     const read = mock(
@@ -280,16 +335,7 @@ describe("task artifacts collection", () => {
   test.each(["missing", "rejected read", "payload error"] as const)(
     "replaces a cached workflow preview with its %s result",
     async (result) => {
-      const workflow: TaskArtifact = {
-        artifactId: workflowArtifactId("task-1", "spec"),
-        taskId: "task-1",
-        name: "Specification",
-        revision: 1,
-        updatedAt: null,
-        classification: "workflow",
-        code: "spec",
-        mediaType: "text/markdown",
-      };
+      const workflow = workflowArtifact("spec", "Specification");
       const view = setup([workflow]);
       try {
         fireEvent.click(await screen.findByRole("button", { name: /^Specification / }));
@@ -332,16 +378,7 @@ describe("task artifacts collection", () => {
   );
 
   test("selects a workflow by kind and requests the collection when navigating back", async () => {
-    const workflow: TaskArtifact = {
-      artifactId: workflowArtifactId("task-1", "qaReport"),
-      taskId: "task-1",
-      name: "QA report",
-      revision: 1,
-      updatedAt: null,
-      classification: "workflow",
-      code: "qaReport",
-      mediaType: "text/markdown",
-    };
+    const workflow = workflowArtifact("qaReport", "QA report");
     const view = setup([freeArtifact(), workflow], {
       selection: { kind: "workflow", code: "qaReport" },
     });
@@ -359,16 +396,7 @@ describe("task artifacts collection", () => {
   });
 
   test("uses the workflow summary before the collection to detect and read a new plan", async () => {
-    const workflow: TaskArtifact = {
-      artifactId: workflowArtifactId("task-1", "plan"),
-      taskId: "task-1",
-      name: "Implementation plan",
-      revision: 1,
-      updatedAt: null,
-      classification: "workflow",
-      code: "plan",
-      mediaType: "text/markdown",
-    };
+    const workflow = workflowArtifact("plan", "Implementation plan");
     const pendingCollection = Promise.withResolvers<TaskArtifactCollection>();
     const read = mock(async (_workspace: WorkspaceRef, _taskId: string, _code: string) => ({
       markdown: "hello",
@@ -710,16 +738,7 @@ describe("task artifacts collection", () => {
     },
   );
   test("workflow Expand keeps its snapshot, hides free controls, and returns focus on close", async () => {
-    const workflow: TaskArtifact = {
-      artifactId: "workflow:task-1:spec",
-      taskId: "task-1",
-      name: "Specification",
-      revision: 1,
-      updatedAt: null,
-      classification: "workflow",
-      code: "spec",
-      mediaType: "text/markdown",
-    };
+    const workflow = workflowArtifact("spec", "Specification");
     const view = setup([workflow]);
     try {
       fireEvent.click(await screen.findByRole("button", { name: /^Specification / }));

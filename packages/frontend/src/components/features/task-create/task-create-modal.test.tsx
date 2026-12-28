@@ -12,7 +12,7 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import * as taskDetailsFormModule from "@/components/features/task-composer/task-details-form";
 import * as taskCreateModalControllerModule from "./use-task-create-modal-controller";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const taskCreateDiscardDialogModule = await import("./task-create-discard-dialog");
 const taskDocumentEditorModule =
@@ -72,7 +72,10 @@ const controllerMock: ReturnType<
   defaultWorkflowId: specPlanBuildWorkflow.reference.id,
   workflowsForType: [],
   selectWorkflow: (_workflowId: string) => {},
+  workflowSources: null,
   workflowRead: {
+    repositoryIssues: undefined,
+    repositorySource: undefined,
     taskWorkflow: specPlanBuildWorkflow,
     workflowChoices: [specPlanBuildWorkflow],
     defaultWorkflow: specPlanBuildWorkflow,
@@ -385,12 +388,12 @@ describe("TaskCreateModal", () => {
     const alphaWork = createWorkspaceRecordFixture({
       workspaceId: "alpha-1",
       workspaceName: "Alpha",
-      checkout: testWorkspaceRecordCheckout("/work/alpha"),
+      checkouts: testWorkspaceRecordCheckouts("/work/alpha"),
     });
     const alphaFork = createWorkspaceRecordFixture({
       workspaceId: "alpha-2",
       workspaceName: "Alpha",
-      checkout: testWorkspaceRecordCheckout("/forks/alpha"),
+      checkouts: testWorkspaceRecordCheckouts("/forks/alpha"),
     });
     controllerForTest = {
       ...controllerMock,

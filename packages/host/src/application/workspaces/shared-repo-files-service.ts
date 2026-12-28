@@ -1,5 +1,5 @@
+import { type RunnerIdSource } from "../../ports/runner-registry-port";
 import {
-  ABSENT_FILE_REVISION,
   SHARED_SETTINGS_FILE_PATH,
   SHARED_WORKFLOWS_DIRECTORY,
   formatSharedSettingsFile,
@@ -10,7 +10,6 @@ import {
   type RepoSharedSettingsReview,
   type SharedFileSaveResult,
   type SharedRepoSettingsFile,
-  type SharedSettingsFileState,
   type WorkspaceRef,
 } from "@openducktor/contracts";
 import { Effect, Result } from "effect";
@@ -33,7 +32,8 @@ import {
   hostWorkflowDefinitions,
   readCheckoutWorkflowFiles,
 } from "../workflow-library/repository-workflow-catalog";
-import { readCheckoutSharedSettings, readSavedRepoConfig } from "./shared-repo-settings-reads";
+import { checkoutReviewRevision } from "./checkout-review";
+import { readCheckoutSharedSettings, readSavedCheckout } from "./shared-repo-settings-reads";
 import { commandsDigestOf } from "./shared-commands";
 import { readCheckoutTrust, sharedFilesTrustOf } from "./shared-files-trust";
 import { resolveSharedRepoSettings } from "./shared-repo-settings-resolver";
@@ -44,7 +44,7 @@ export type SharedRepoFilesServiceDependencies = {
   /** The path text that joins a checkout folder and a repository file for a shown path. */
   readonly pathText: Pick<FilesystemPort, "join">;
   /** The runner of the checkouts. */
-  readonly runnerId: string;
+  readonly runnerId: RunnerIdSource;
   /** The checkouts of the runner, which keep the folder and the trust of each checkout. */
   readonly checkouts: Pick<WorkspaceCheckoutsPort, "read" | "readTrust">;
   /** Writes the trust through the serialized workspace settings writes. */
@@ -68,13 +68,6 @@ const stale = (path: string, retry: string) =>
     field: "expectedRevision",
     message: `${path} changed after you opened it. Review the latest file, then ${retry}.`,
   });
-
-const settingsStateText = (state: SharedSettingsFileState) =>
-  state.state === "valid" || state.state === "invalid"
-    ? state.revision
-    : state.state === "missing"
-      ? ABSENT_FILE_REVISION
-      : `unreadable:${state.problem.message}`;
 
 /** The file of a workflow. Its name follows the rule of the listing, so the review shows it. */
 const workflowFilePath = (workflowId: string) => {
@@ -110,11 +103,12 @@ export const createSharedRepoFilesService = ({
 }: SharedRepoFilesServiceDependencies) => {
   /** The saved settings of the workspace with the folder of its checkout. */
   const readScoped = (scope: WorkspaceRef) =>
-    readSavedRepoConfig({ settingsConfig, runnerId, checkouts }, scope).pipe(
-      Effect.flatMap((config) =>
+    readSavedCheckout({ settingsConfig, runnerId, checkouts }, scope).pipe(
+      Effect.flatMap(({ config, machine }) =>
         requireCheckout(config).pipe(
           Effect.map((checkout) => ({
             ...config,
+            machine,
             runnerId: checkout.runnerId,
             repoPath: checkout.repoPath,
           })),
@@ -154,23 +148,27 @@ export const createSharedRepoFilesService = ({
         ],
         { concurrency: "unbounded" },
       );
-      const trust = sharedFilesTrustOf(checkoutTrust, file);
+      const trust =
+        !checkoutTrust && config.machine?.trustDeclined
+          ? "declined"
+          : sharedFilesTrustOf(checkoutTrust, file);
       // The review and the operations share one owner rule, so the review shows what applies.
-      const resolution = resolveSharedRepoSettings(config, file, trust, {
-        source,
-        workflows: reviews,
-      });
+      const resolution = resolveSharedRepoSettings(
+        config,
+        file,
+        trust,
+        {
+          source,
+          workflows: reviews,
+        },
+        config.machine ?? {},
+      );
       // The schema keeps the shared fields of the effective config and drops the others.
       const effective = sharedRepoSettingsValuesSchema.strip().parse(resolution.config);
-      const reviewRevision = repositoryFiles.revisionOf(
-        JSON.stringify({
-          settings: settingsStateText(file.state),
-          workflows: reviews.map((review) =>
-            review.state === "valid"
-              ? [review.path, review.revision]
-              : [review.path, review.state, review.problem.message],
-          ),
-        }),
+      const reviewRevision = checkoutReviewRevision(
+        repositoryFiles.revisionOf,
+        file.state,
+        reviews,
       );
       return {
         workspaceId: config.workspaceId,
@@ -179,6 +177,7 @@ export const createSharedRepoFilesService = ({
         settingsPath: pathText.join(config.repoPath, SHARED_SETTINGS_FILE_PATH),
         workflowsPath: pathText.join(config.repoPath, SHARED_WORKFLOWS_DIRECTORY),
         trust,
+        overrides: config.machine?.overrides ?? {},
         reviewRevision,
         settings: file.state,
         commands: file.commands,
@@ -223,10 +222,14 @@ export const createSharedRepoFilesService = ({
       });
       // The user wrote these commands, so a trusted checkout trusts them.
       if (trustsCommands)
-        yield* settings.changeSharedFilesTrust(input.scope, {
-          kind: "saved_commands",
-          commandsDigest: commandsDigestOf(repositoryFiles.revisionOf, input.file),
-        });
+        yield* settings.changeSharedFilesTrust(
+          input.scope,
+          {
+            kind: "saved_commands",
+            commandsDigest: commandsDigestOf(repositoryFiles.revisionOf, input.file),
+          },
+          config.repoPath,
+        );
       const result: SharedFileSaveResult = {
         path: pathText.join(config.repoPath, SHARED_SETTINGS_FILE_PATH),
         revision,
@@ -236,18 +239,30 @@ export const createSharedRepoFilesService = ({
 
   const setTrust = (input: {
     readonly scope: WorkspaceRef;
+    readonly expectedRepoPath: string;
     readonly decision:
       | {
           readonly kind: "trust";
           readonly reviewRevision: string;
           readonly commandsDigest: string | null;
         }
-      | { readonly kind: "revoke" };
+      | { readonly kind: "revoke" | "decline" };
   }) =>
     Effect.gen(function* () {
       const config = yield* readScoped(input.scope);
+      if (input.expectedRepoPath !== config.repoPath)
+        return yield* stale(input.expectedRepoPath, "review the current checkout");
       if (input.decision.kind === "trust") {
         const current = yield* reviewOf(config);
+        if (
+          current.settings.state === "unreadable" ||
+          current.workflows.some((review) => review.state === "unreadable")
+        )
+          return yield* new HostValidationError({
+            field: "reviewRevision",
+            message:
+              "Cannot read all shared files. Check their permissions and review the checkout again.",
+          });
         if (current.commands.digest !== input.decision.commandsDigest)
           return yield* new HostValidationError({
             field: "commandsDigest",
@@ -269,12 +284,17 @@ export const createSharedRepoFilesService = ({
             taskIds,
             branchPrefix: config.branchPrefix,
           });
-        yield* settings.changeSharedFilesTrust(input.scope, {
-          kind: "trust",
-          commandsDigest: current.commands.digest,
-        });
+        yield* settings.changeSharedFilesTrust(
+          input.scope,
+          {
+            kind: "trust",
+            commandsDigest: current.commands.digest,
+            reviewRevision: current.reviewRevision,
+          },
+          config.repoPath,
+        );
       } else {
-        yield* settings.changeSharedFilesTrust(input.scope, { kind: "revoke" });
+        yield* settings.changeSharedFilesTrust(input.scope, input.decision, config.repoPath);
       }
       publishLibraryChanged();
       return yield* review(input.scope);

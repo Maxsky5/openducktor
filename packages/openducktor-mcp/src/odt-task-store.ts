@@ -102,7 +102,10 @@ export class OdtTaskStore {
     meta: RequestMeta | undefined,
   ) {
     const caller = this.resolveCaller?.(meta);
-    const workspaceId = this.resolveWorkspaceId(toolName, input);
+    const workspaceId =
+      caller && this.workspaceId && toolName === "odt_list_sessions"
+        ? this.workspaceId
+        : this.resolveWorkspaceId(toolName, input);
     return this.client.callSessionTool(toolName, workspaceId, input, caller);
   }
 

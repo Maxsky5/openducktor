@@ -26,6 +26,14 @@ const readConfig = (source: ConfigSource, workspace: string | WorkspaceRef) =>
  * the saved values of `source`.
  */
 export const savedRepoSettingsReads = (source: ConfigSource) => ({
+  getEffectiveRepoConfig: (workspace: string | WorkspaceRef, scope?: "server") =>
+    readConfig(source, workspace).pipe(
+      Effect.map((saved) => ({
+        ...saved,
+        checkouts: scope === "server" ? [] : saved.checkouts,
+        blockedSharedSettings: null,
+      })),
+    ),
   readRepoSettings: (workspace: string | WorkspaceRef) =>
     readConfig(source, workspace).pipe(Effect.map(localRepoSettingsRead)),
   getLocalRepoConfig: (workspace: string | WorkspaceRef) => readConfig(source, workspace),

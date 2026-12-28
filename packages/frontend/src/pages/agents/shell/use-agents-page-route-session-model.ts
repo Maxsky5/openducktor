@@ -10,7 +10,9 @@ import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useR
 import { useLocation, useNavigationType, useSearchParams } from "react-router";
 import type { AgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import { useAgentSessionReadModelState } from "@/state/app-state-provider";
-import type { RepoSettingsInput } from "@/types/state-slices";
+import { useWorkspaceRepositorySettings } from "@/state/queries/use-workspace-repository-settings";
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import type { ActiveWorkspace } from "@/types/state-slices";
 import type { AgentStudioQueryUpdate } from "../query-sync/agent-studio-navigation";
 import { createAgentStudioStateSnapshot } from "../agent-studio-workspace-state";
 import { useAgentStudioQuerySync } from "../query-sync/use-agent-studio-query-sync";
@@ -34,16 +36,16 @@ import { useSessionViewActive } from "@openducktor/frontend-core/sessions/naviga
 
 type UseAgentsPageRouteSessionModelArgs = {
   activeWorkspaceId: string | null;
-  workspaceRepoPath: string | null;
+  workspace: ActiveWorkspace | null;
   tasks: Parameters<typeof useAgentStudioSelectionController>[0]["tasks"];
   tasksAreCurrent: boolean;
   isForegroundLoadingTasks: boolean;
   sessions: AgentSessionSummary[];
-  repoSettings: RepoSettingsInput | null;
-  isLoadingRepoSettings: boolean;
 };
 
 export type AgentsPageRouteSessionModel = SessionNavigationRecovery & {
+  repository: ReturnType<typeof useWorkspaceRepositorySettings>;
+  workspaceCheckout: ReturnType<typeof useWorkspaceCheckout>;
   scheduleQueryUpdate: (updates: AgentStudioQueryUpdate) => void;
   selection: ReturnType<typeof useAgentStudioSelectionController>;
   selectAgentStudioSelection: SelectAgentStudioSelection;
@@ -53,13 +55,11 @@ export type AgentsPageRouteSessionModel = SessionNavigationRecovery & {
 
 export function useAgentsPageRouteSessionModel({
   activeWorkspaceId,
-  workspaceRepoPath,
+  workspace,
   tasks,
   tasksAreCurrent,
   isForegroundLoadingTasks,
   sessions,
-  repoSettings,
-  isLoadingRepoSettings,
 }: UseAgentsPageRouteSessionModelArgs): AgentsPageRouteSessionModel {
   const isActive = useSessionViewActive();
   const { key: locationKey, state: locationState } = useLocation();
@@ -158,6 +158,13 @@ export function useAgentsPageRouteSessionModel({
     requestContextTransition,
   });
   const selectAgentStudioSelection: SelectAgentStudioSelection = applyAgentStudioSelection;
+  const task = tasks.find((item) => item.id === selectionState.taskId);
+  const target = useWorkspaceCheckout(workspace, task?.runnerId ?? task?.pendingRunnerId);
+  const repository = useWorkspaceRepositorySettings({
+    activeWorkspaceId,
+    runnerId: target?.runnerId,
+  });
+  const { repoSettings, isLoadingRepoSettings } = repository;
   const selection = useAgentStudioSelectionController({
     activeWorkspaceId,
     isWorkspaceRestorePending,
@@ -217,6 +224,10 @@ export function useAgentsPageRouteSessionModel({
     scheduleQueryUpdate(selection.queryUpdate);
   }, [isActive, isRoutePending, scheduleQueryUpdate, selection.queryUpdate]);
 
+  const workspaceCheckout = useWorkspaceCheckout(
+    workspace,
+    selection.view.selectedTask?.runnerId ?? selection.view.selectedTask?.pendingRunnerId,
+  );
   const fileTabsOwnerKey =
     activeWorkspaceId && selection.view.taskId
       ? sessionPanelOwnerKey({
@@ -227,7 +238,7 @@ export function useAgentsPageRouteSessionModel({
       : null;
   const fileTabsLeave = useFileTabsLeaveController({
     ownerKey: fileTabsOwnerKey,
-    repoPath: workspaceRepoPath,
+    repoPath: workspaceCheckout?.repoPath ?? null,
   });
   useLayoutEffect(() => {
     leaveTransition.current = fileTabsLeave.requestContextTransition;
@@ -255,6 +266,8 @@ export function useAgentsPageRouteSessionModel({
 
   return {
     ...navigationRecovery,
+    repository,
+    workspaceCheckout,
     scheduleQueryUpdate,
     selection,
     selectAgentStudioSelection,

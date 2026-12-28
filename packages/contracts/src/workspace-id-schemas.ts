@@ -18,6 +18,12 @@ export const workspaceRefSchema = z.strictObject({
 });
 export type WorkspaceRef = z.infer<typeof workspaceRefSchema>;
 
+/** The Git provider is on the server. An optional checkout supplies its remotes. */
+export const workspaceProviderScopeSchema = workspaceRefSchema.extend({
+  targetRunnerId: runnerIdSchema.optional(),
+});
+export type WorkspaceProviderScope = z.infer<typeof workspaceProviderScopeSchema>;
+
 /** The checkout of a workspace on one runner. */
 export const runnerWorkspaceRefSchema = z.strictObject({
   runnerId: runnerIdSchema,

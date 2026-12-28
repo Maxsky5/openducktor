@@ -12,7 +12,9 @@ import { useSessionRuntimeReadiness, useSessionTarget } from "./session-target";
  */
 export function useSessionSkills(): readonly AgentSkillReference[] {
   const target = useSessionTarget();
-  const { allRuntimeDefinitions, loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext();
+  const { allRuntimeDefinitions, loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext(
+    target.identity.runnerId,
+  );
   const { state: runtimeReadinessState } = useSessionRuntimeReadiness();
   const promptInputRuntime = useMemo(
     () =>

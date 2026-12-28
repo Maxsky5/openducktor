@@ -11,7 +11,7 @@ const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 const baseRepoConfigInput = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
+  checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
   defaultTargetBranch: { remote: "origin", branch: "main" },
 };
 

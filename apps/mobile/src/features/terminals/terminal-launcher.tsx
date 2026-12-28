@@ -81,7 +81,9 @@ export function TerminalLauncher({
   onStart: (action?: RepoAction) => void;
 }): ReactElement {
   const gate = useCommandGate();
-  const repoConfig = useQuery(repoConfigQueryOptions(owner.workspace.workspaceId));
+  const repoConfig = useQuery(
+    repoConfigQueryOptions(owner.workspace.workspaceId, owner.checkout?.runnerId),
+  );
   const actionsState = repoConfig.data ? repoActionsOf(repoConfig.data) : null;
   const repoActions = actionsState?.kind === "ready" ? actionsState.actions : undefined;
   const split = useMemo(() => (repoActions ? splitRepoActions(repoActions) : null), [repoActions]);

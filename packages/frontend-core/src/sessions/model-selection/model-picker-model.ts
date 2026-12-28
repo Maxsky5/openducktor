@@ -1,8 +1,8 @@
 import {
   type AgentModelFavorite,
-  agentModelFavoriteKey,
+  modelProfileKey,
+  type ModelProfileRef,
   defaultRuntimeProfileId,
-  isSameAgentModelFavorite,
   resolveRuntimeProfileId,
   type RuntimeDescriptor,
   type RuntimeKind,
@@ -27,7 +27,7 @@ import type {
   RuntimeModelCatalogResource,
 } from "../../queries/use-runtime-model-catalogs";
 
-export type ModelPickerValue = AgentModelFavorite & { variant?: string | undefined };
+export type ModelPickerValue = ModelProfileRef & { variant?: string | undefined };
 export type ModelPickerView = "favorites" | RuntimeProfileId;
 
 export type ModelPickerCatalogResource =
@@ -387,7 +387,7 @@ export type ModelPickerFavoriteState = {
   mutationError: string | null;
   canMutate: boolean;
   toggleFavorite: (
-    favorite: AgentModelFavorite,
+    favorite: ModelPickerValue,
     savedFavorites?: readonly AgentModelFavorite[],
   ) => void;
   retryRead: () => void;
@@ -423,13 +423,12 @@ export type ModelPickerItem = {
   catalogIndex: number;
 };
 
-export const modelPickerValueKey = (value: ModelPickerValue): string =>
-  agentModelFavoriteKey(value);
+export const modelPickerValueKey = (value: ModelPickerValue): string => modelProfileKey(value);
 
 export const isSameModelPickerValue = (
   left: ModelPickerValue | null,
   right: ModelPickerValue | null,
-): boolean => isSameAgentModelFavorite(left, right);
+): boolean => (left && right ? modelProfileKey(left) === modelProfileKey(right) : left === right);
 
 const normalizeSearchTerms = (query: string): string[] =>
   query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -504,7 +503,7 @@ export const buildModelPickerItems = ({
     const favoritesByModel = new Map<string, AgentModelFavorite[]>();
     for (const favorite of favorites ?? []) {
       if (!matchesFavoriteRuntime(runtime, favorite)) continue;
-      const key = agentModelFavoriteKey(resolveSavedModelAlias(catalog, favorite));
+      const key = modelProfileKey(resolveSavedModelAlias(catalog, favorite));
       favoritesByModel.set(key, [...(favoritesByModel.get(key) ?? []), favorite]);
     }
     return catalog.models.map((model, catalogIndex) => {
@@ -516,7 +515,7 @@ export const buildModelPickerItems = ({
       if (runtime.runtimeProfileId !== undefined) {
         value.runtimeProfileId = runtime.runtimeProfileId;
       }
-      const savedFavorites = favoritesByModel.get(agentModelFavoriteKey(value)) ?? [];
+      const savedFavorites = favoritesByModel.get(modelProfileKey(value)) ?? [];
       const item: ModelPickerItem = {
         value,
         runtime: runtime.descriptor,

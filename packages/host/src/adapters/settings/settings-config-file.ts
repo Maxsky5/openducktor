@@ -1,6 +1,11 @@
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { PersistedGlobalConfigV2 } from "@openducktor/contracts";
+import {
+  unqualifiedModelFavoriteSchema,
+  jsonValuesEqual,
+  isJsonObject,
+  type PersistedGlobalConfigV2,
+} from "@openducktor/contracts";
 import { Clock, Effect } from "effect";
 import { z } from "zod";
 import {
@@ -28,17 +33,42 @@ import {
 import { parseJson } from "../../effect/json";
 import type { SettingsConfigError } from "../../ports/settings-config-port";
 
+type FavoriteOwners = readonly { runnerId: string; kind: "embedded" | "remote" }[];
+const qualifyFavorites = (payload: z.JSONType, owners: FavoriteOwners): z.JSONType => {
+  if (!isJsonObject(payload) || !Array.isArray(payload.agentModelFavorites)) return payload;
+  const embedded = owners.filter((runner) => runner.kind === "embedded");
+  const agentModelFavorites = payload.agentModelFavorites.map((item, index) => {
+    if (!isJsonObject(item)) return item;
+    const favorite = unqualifiedModelFavoriteSchema.parse(item);
+    const runnerId =
+      favorite.runnerId ?? (embedded.length === 1 ? embedded[0]?.runnerId : undefined);
+    if (!runnerId || !owners.some((owner) => owner.runnerId === runnerId))
+      throw new HostValidationError({
+        message: `Cannot identify the runner for agentModelFavorites[${index}]. Restore the matching settings and runner databases.`,
+      });
+    return { ...item, runnerId };
+  });
+  return { ...payload, agentModelFavorites };
+};
+
 /** Run after the database import commits, under the host database write lock. */
-export const migrateSettingsConfig = (configPath: string) => {
+export const migrateSettingsConfig = (configPath: string, owners: FavoriteOwners = []) => {
   const backupPath = `${configPath}.backup`;
   return Effect.gen(function* () {
     const text = yield* readSettingsText(configPath);
     const payload = text === undefined ? undefined : yield* parseSettingsJson(configPath, text);
     const preferences = yield* Effect.try({
-      try: () => parseHostPreferences(payload ?? { version: 5 }),
+      try: () => parseHostPreferences(qualifyFavorites(payload ?? { version: 5 }, owners)),
       catch: (cause) => invalidFileError(configPath, cause),
     });
-    if (preferencesVersionSchema.safeParse(payload).success) return;
+    if (preferencesVersionSchema.safeParse(payload).success) {
+      const original = z
+        .object({ agentModelFavorites: z.array(z.json()).default([]) })
+        .parse(payload);
+      if (!jsonValuesEqual(original.agentModelFavorites, preferences.agentModelFavorites))
+        yield* writePreferences(configPath, preferences);
+      return;
+    }
     if (text !== undefined) {
       const backupText = yield* readBackupText(backupPath);
       if (backupText === undefined) yield* writeSettingsFile(backupPath, text);
@@ -100,8 +130,9 @@ export const loadLegacySettingsConfig = (
   initializeConfig: (
     legacyConfig: PersistedGlobalConfigV2 | null,
   ) => Effect.Effect<LegacyGlobalConfig, SettingsConfigError>,
+  owners: FavoriteOwners = [],
 ): Effect.Effect<LegacyGlobalConfig, SettingsConfigError> =>
-  readSettingsConfigFile(configPath).pipe(
+  readSettingsConfigFile(configPath, owners).pipe(
     Effect.flatMap((config) => {
       if (config === null || config.version === 2) return initializeConfig(config);
       if (config.version === 5)
@@ -129,8 +160,34 @@ export const readHostPreferences = (configPath: string) =>
     ),
   );
 
+const parseConfigFile = (payload: z.JSONType) => {
+  if (preferencesVersionSchema.safeParse(payload).success) return parseHostPreferences(payload);
+  const version = readPersistedGlobalConfigVersion(payload);
+  if (version === 4) return parsePersistedGlobalConfig(payload);
+  if (version === 3) return upgradePersistedGlobalConfigV3(parsePersistedGlobalConfigV3(payload));
+  return parsePersistedGlobalConfigV2(payload);
+};
+
+/** Validate the old row shape without assigning or writing an owner before database startup. */
+export const checkSettingsConfigFile = (configPath: string) =>
+  readSettingsJson(configPath).pipe(
+    Effect.flatMap((payload) =>
+      Effect.try({
+        try: () => {
+          if (payload === undefined) return;
+          if (isJsonObject(payload) && Array.isArray(payload.agentModelFavorites)) {
+            z.array(unqualifiedModelFavoriteSchema).parse(payload.agentModelFavorites);
+            parseConfigFile({ ...payload, agentModelFavorites: [] });
+          } else parseConfigFile(payload);
+        },
+        catch: (cause) => invalidFileError(configPath, cause),
+      }),
+    ),
+  );
+
 export const readSettingsConfigFile = (
   configPath: string,
+  owners?: FavoriteOwners,
 ): Effect.Effect<
   LegacyGlobalConfig | PersistedGlobalConfigV2 | HostPreferences | null,
   SettingsConfigError
@@ -138,16 +195,10 @@ export const readSettingsConfigFile = (
   readSettingsJson(configPath).pipe(
     Effect.flatMap((payload) =>
       Effect.try({
-        try: () => {
-          if (payload === undefined) return null;
-          if (preferencesVersionSchema.safeParse(payload).success)
-            return parseHostPreferences(payload);
-          const version = readPersistedGlobalConfigVersion(payload);
-          if (version === 4) return parsePersistedGlobalConfig(payload);
-          if (version === 3)
-            return upgradePersistedGlobalConfigV3(parsePersistedGlobalConfigV3(payload));
-          return parsePersistedGlobalConfigV2(payload);
-        },
+        try: () =>
+          payload === undefined
+            ? null
+            : parseConfigFile(owners ? qualifyFavorites(payload, owners) : payload),
         catch: (cause) => invalidFileError(configPath, cause),
       }),
     ),

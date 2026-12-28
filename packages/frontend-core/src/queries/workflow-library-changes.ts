@@ -1,3 +1,4 @@
+import { sharedRepoFilesQueryKeys } from "./shared-repo-files";
 import type {
   HostEventPayload,
   WorkflowDraftSaveResult,
@@ -123,7 +124,9 @@ const refreshDraftReads = async (
 const refreshLibraryAndSettingsReads = async (queryClient: QueryClient): Promise<void> => {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: workflowLibraryQueryKeys.all }),
-    queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.settingsSnapshot(), exact: true }),
+    // A checkout trust decision or a repository workflow edit also commits a library change.
+    queryClient.invalidateQueries({ queryKey: sharedRepoFilesQueryKeys.all }),
+    queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.settingsSnapshot() }),
     queryClient.invalidateQueries({ queryKey: [...workspaceQueryKeys.all, "repo-config"] }),
     queryClient.invalidateQueries({ queryKey: autopilotQueryKeys.settings(), exact: true }),
   ]);

@@ -7,11 +7,12 @@ import {
   useMemo,
   useState,
   useSyncExternalStore,
+  Fragment,
+  useLayoutEffect,
 } from "react";
 import {
   createHostRuntimeStatusOwner,
   type HostRuntimeStatusOwnerPorts,
-  type RuntimeGenerationChangeHandler,
 } from "../../runtime/host-runtime-status-owner";
 import { hostRuntimeStatusQueryOptions } from "../../queries/host-runtime-status";
 import { toProfileById, toStatusByProfileId } from "../../lib/runtime-profile-labels";
@@ -19,40 +20,100 @@ import type { HostRuntimeStatusMap, HostStatusSnapshot } from "../../types/diagn
 import type { HostRuntimeStatusContextValue } from "../../types/session-slices";
 import { HostRuntimeStatusContext } from "../../sessions/session-contexts";
 import { useHostConnection } from "../../connection/client-connection-react";
-import { loadEmbeddedRunnerId } from "../../queries/runners";
+import { useRunnerSelection } from "../../queries/runners";
+import { runnerUnavailable } from "../../connection/runner-selection";
+import { isConnectionControlEvent } from "../../recovery/connection-control-events";
 
-type HostRuntimeStatusProviderProps = PropsWithChildren<{
-  ports?: HostRuntimeStatusOwnerPorts;
-  onRuntimeGenerationChange?: RuntimeGenerationChangeHandler;
-}>;
+type Status = HostRuntimeStatusContextValue;
+const inactive = (reason: string | null): Status => ({
+  snapshot: null,
+  statusByKind: {},
+  profilesById: {},
+  statusByProfileId: {},
+  isCurrent: false,
+  isRefreshing: false,
+  readError: reason,
+  streamError: null,
+  isLoading: reason === null,
+  refresh: async () => {},
+  runtimeEvents: {
+    subscribeEvents: () => () => {},
+    getStreamHealth: () => ({ error: reason, epoch: 0 }),
+  },
+});
 
-/**
- * Owns host runtime status for the app session: one subscription, one baseline, one cache.
- * Lifecycle reviews receive host runtime events and stream health through `runtimeEvents`.
- */
-export function HostRuntimeStatusProvider({
-  children,
-  ports: suppliedPorts,
-  onRuntimeGenerationChange,
-}: HostRuntimeStatusProviderProps): ReactElement {
+const createStatusDirectory = () => {
+  let values = new Map<string, Status>();
+  const listeners = new Set<() => void>();
+  const set = (id: string, status: Status | null) => {
+    values = new Map(values);
+    if (status) values.set(id, status);
+    else values.delete(id);
+    for (const listener of listeners) listener();
+  };
+  return {
+    set,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    read: () => values,
+  };
+};
+
+/** Each online runner owns a separate baseline and runtime event stream. */
+export function HostRuntimeStatusProvider({ children }: PropsWithChildren): ReactElement {
+  const { runnerId, list, reason, isPending } = useRunnerSelection();
+  const [directory] = useState(createStatusDirectory);
+  const current = useSyncExternalStore(directory.subscribe, directory.read, directory.read);
+  const value = useMemo(() => {
+    const values = new Map<string, Status>();
+    for (const runner of list?.runners ?? []) {
+      const error = runnerUnavailable(runner);
+      values.set(
+        runner.runnerId,
+        error ? inactive(error) : (current.get(runner.runnerId) ?? inactive(null)),
+      );
+    }
+    const missing = inactive(isPending ? null : (reason ?? "Select a registered runner."));
+    const forRunner = (id: string) => values.get(id) ?? missing;
+    return { ...(runnerId ? forRunner(runnerId) : missing), forRunner };
+  }, [current, runnerId, list, isPending, reason]);
+  return createElement(
+    Fragment,
+    null,
+    list?.runners
+      .filter((runner) => runner.status === "online")
+      .map((runner) =>
+        createElement(RunnerStatusOwner, {
+          key: JSON.stringify([runner.runnerId, runner.instanceId]),
+          runnerId: runner.runnerId,
+          directory,
+        }),
+      ),
+    createElement(HostRuntimeStatusContext.Provider, { value }, children),
+  );
+}
+
+function RunnerStatusOwner({
+  runnerId,
+  directory,
+}: {
+  runnerId: string;
+  directory: ReturnType<typeof createStatusDirectory>;
+}): null {
   const queryClient = useQueryClient();
   const host = useHostConnection();
-  const [ports] = useState<HostRuntimeStatusOwnerPorts>(
-    () =>
-      suppliedPorts ?? {
-        subscribeRuntimeChanges: host.subscribeRuntimeChanges,
-        // Runtimes run on the runner of the host process.
-        runtimeStatus: async () =>
-          host.client.runtimeStatus(await loadEmbeddedRunnerId(queryClient)),
-      },
-  );
-  const [owner] = useState(() =>
-    createHostRuntimeStatusOwner(
-      onRuntimeGenerationChange === undefined
-        ? { queryClient, ports }
-        : { queryClient, ports, onRuntimeGenerationChange },
-    ),
-  );
+  const [ports] = useState<HostRuntimeStatusOwnerPorts>(() => ({
+    subscribeRuntimeChanges: (listener) =>
+      host.subscribeRuntimeChanges((event) => {
+        if (isConnectionControlEvent(event) || event.runnerId === runnerId) return listener(event);
+      }),
+    runtimeStatus: () => host.client.runtimeStatus(runnerId),
+  }));
+  const [owner] = useState(() => createHostRuntimeStatusOwner({ runnerId, ports, queryClient }));
   useEffect(() => {
     owner.start();
     return owner.stop;
@@ -63,7 +124,7 @@ export function HostRuntimeStatusProvider({
     owner.getConnection,
   );
   const snapshotQuery = useQuery({
-    ...hostRuntimeStatusQueryOptions(ports.runtimeStatus),
+    ...hostRuntimeStatusQueryOptions(runnerId, ports.runtimeStatus),
     enabled: false,
   });
   const snapshot = snapshotQuery.data;
@@ -89,7 +150,9 @@ export function HostRuntimeStatusProvider({
     [connection, owner, readError, snapshot],
   );
 
-  return createElement(HostRuntimeStatusContext.Provider, { value }, children);
+  useLayoutEffect(() => directory.set(runnerId, value), [directory, runnerId, value]);
+  useLayoutEffect(() => () => directory.set(runnerId, null), [directory, runnerId]);
+  return null;
 }
 
 const toStatusByKind = (snapshot: HostStatusSnapshot | undefined): HostRuntimeStatusMap => {

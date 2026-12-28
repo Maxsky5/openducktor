@@ -1,3 +1,4 @@
+import { useRuntimeAvailabilityContext } from "../app-state/app-state-contexts";
 import { checkoutRuntimeRef } from "../sessions/agent-orchestrator/support/session-runtime-ref";
 import {
   defaultRuntimeProfileId,
@@ -21,7 +22,7 @@ import {
   useQueries,
   useQueryClient,
 } from "@tanstack/react-query";
-import { use, useCallback, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { isRuntimeProfileEnabled } from "../lib/runtime-profile-eligibility";
 import { sortRuntimeProfiles } from "../lib/runtime-profile-labels";
 import {
@@ -30,7 +31,8 @@ import {
 } from "../lib/runtime-readiness";
 import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
 import {
-  HostRuntimeStatusContext,
+  useOptionalHostRuntimeStatus,
+  useHostRuntimeProfiles,
   useHostRuntimeStatusContext,
 } from "../sessions/session-contexts";
 import {
@@ -138,6 +140,27 @@ export const deriveActiveRuntimeProfileTargets = (
         },
   );
 };
+
+/** The live catalogs shared by workspace drafts and the runner's favorites. */
+export function useWorkspaceModelCatalogs(checkout: WorkspaceCheckoutRef | null) {
+  const runtime = useRuntimeAvailabilityContext(checkout?.runnerId);
+  const hostProfiles = useHostRuntimeProfiles(checkout?.runnerId);
+  const runtimeKinds = useMemo(
+    () => runtime.availableRuntimeDefinitions.map(({ kind }) => kind),
+    [runtime.availableRuntimeDefinitions],
+  );
+  const runtimeProfiles = useMemo(
+    () => (checkout ? deriveActiveRuntimeProfileTargets(hostProfiles, runtimeKinds) : []),
+    [checkout, hostProfiles, runtimeKinds],
+  );
+  const { resources } = useRuntimeModelCatalogs({
+    checkout,
+    runtimeProfiles,
+    enabledRuntimeKinds: runtimeKinds,
+    loadRuntimeCatalog: runtime.loadRepoRuntimeCatalog,
+  });
+  return { runtime, hostProfiles, runtimeProfiles, runtimeKinds, resources };
+}
 
 type CatalogQueryScope = {
   /**
@@ -324,7 +347,7 @@ export function useRuntimeModelCatalogQuery({
   describedModel?: Pick<AgentModelSelection, "providerId" | "modelId"> | null;
 }): RuntimeModelCatalogResource {
   const queryClient = useQueryClient();
-  const runtimeStatus = useHostRuntimeStatusContext();
+  const runtimeStatus = useHostRuntimeStatusContext(runtimeRef?.runnerId);
   const isDescribing = describedModel !== null;
   const subscribeToCatalogs = useCallback(
     (onChange: () => void) =>
@@ -391,7 +414,7 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
     runtimeProfiles,
     enabledProfileIds,
   } = args;
-  const runtimeStatus = use(HostRuntimeStatusContext);
+  const runtimeStatus = useOptionalHostRuntimeStatus(checkout?.runnerId);
   const source = useMemo<LiveCatalogSource | PreviewCatalogSource>(() => {
     if (args.loadPreviewModels) {
       return { loadPreviewModels: args.loadPreviewModels, agentRuntimes: args.agentRuntimes };
@@ -479,11 +502,20 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
             sourceQueryOptions(checkout, target, source, workingDirectory),
           );
         };
+        // A worktree shares the models of this runner and profile.
+        const models =
+          !query.data?.models &&
+          checkout &&
+          workingDirectory &&
+          workingDirectory !== checkout.repoPath &&
+          source.loadRuntimeCatalog
+            ? runnerModelSurface(queryClient, checkoutRuntimeRef(checkout, target))
+            : undefined;
         return {
           runtimeKind: target.runtimeKind,
           runtimeProfileId: target.runtimeProfileId,
           ...toRuntimeModelCatalogResource({
-            query,
+            query: models ? { ...query, data: { ...query.data, models } } : query,
             readiness: readinessByTarget[index] ?? null,
             isEnabled: hasCheckout && isTargetEnabled(target),
             retry,

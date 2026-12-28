@@ -1,16 +1,12 @@
 import {
-  type AgentRuntimes,
-  isRuntimeConfiguredAndEnabled,
-  isRuntimeProfileConfiguredAndEnabled,
+  type AggregateUsageReport,
   jsonValuesEqual,
   type RuntimeKind,
-  type RuntimeProfileSettings,
-  type SettingsSnapshot,
   type UsageRangeInput,
   type UsageReport,
   type UsageSource,
 } from "@openducktor/contracts";
-import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { useUsageScope, type UsageScope } from "./use-usage-scope";
 import { describeRemoteConnectionFailure } from "@openducktor/frontend-core/lib/remote-connection-failure";
 import { useMountedRef } from "@openducktor/frontend-core/lib/use-mounted-ref";
 import { useSingleFlight } from "@openducktor/frontend-core/lib/use-single-flight";
@@ -44,6 +40,11 @@ export type UsageReportState = {
   selectSource: (nextSourceId: string | null, runtimeKind: RuntimeKind | null) => void;
   /** The result of the selection. A failed read of a new selection has none. */
   report: UsageReport | undefined;
+  contributors: string[];
+  incomplete: boolean;
+  missing: AggregateUsageReport["missing"];
+  filterErrors: string[];
+  noResult: boolean;
   error: Error | null;
   /** True while a new selection loads and the page keeps the result of the one before it. */
   loadingSelection: boolean;
@@ -60,34 +61,9 @@ export type UsageReportState = {
 const EMPTY_RUNTIMES: readonly RuntimeKind[] = [];
 const EMPTY_SOURCES: readonly UsageSource[] = [];
 
-const enabledUsageRuntimes = (
-  agentRuntimes: AgentRuntimes,
-  runtimeProfiles?: readonly RuntimeProfileSettings[] | undefined,
-): RuntimeKind[] => {
-  if (runtimeProfiles && runtimeProfiles.length > 0) {
-    const enabledKinds = new Set(
-      runtimeProfiles
-        .filter((profile) => isRuntimeProfileConfiguredAndEnabled(profile))
-        .map((profile) => profile.runtimeKind),
-    );
-    return USAGE_RUNTIMES.filter((candidate) => enabledKinds.has(candidate));
-  }
-  return USAGE_RUNTIMES.filter((candidate) =>
-    isRuntimeConfiguredAndEnabled(agentRuntimes, candidate),
-  );
-};
-
 type SelectedUsageSource = {
   id: string;
   runtimeKind: RuntimeKind;
-};
-
-const usageSourcesScopeKey = (usageSources: readonly UsageSource[] | undefined): string => {
-  if (!usageSources || usageSources.length === 0) return "";
-  return usageSources
-    .map((source) => `${source.runtimeKind}:${source.id}:${source.runtimeProfileNames.join(",")}`)
-    .toSorted()
-    .join("|");
 };
 
 const resolveSelectedRuntime = (
@@ -152,7 +128,7 @@ const useUsageRefresh = ({
   selectedRuntime: RuntimeKind | null;
   selectedSource: SelectedUsageSource | null;
   fallbackSources: readonly UsageSource[];
-  refreshRuntimeSettings: () => Promise<SettingsSnapshot | void>;
+  refreshRuntimeSettings: () => Promise<UsageScope | void>;
   refetchReport: () => void;
 }) => {
   const queryClient = useQueryClient();
@@ -183,20 +159,16 @@ const useUsageRefresh = ({
         setRefreshErrorState(null);
         const snapshot = (await refreshRuntimeSettings()) ?? null;
         if (!mountedRef.current || selectionEpochRef.current !== startEpoch) return;
-        const nextRuntimes = snapshot
-          ? enabledUsageRuntimes(snapshot.agentRuntimes, snapshot.runtimeProfiles)
-          : configuredRuntimes;
-        const nextScopeKey = snapshot
-          ? usageSourcesScopeKey(snapshot.usageSources)
-          : sourceScopeKey;
-        // When eligibility changed, AppRuntimeProvider commits the new runtime set and the page
+        const nextRuntimes = snapshot ? snapshot.runtimes : configuredRuntimes;
+        const nextScopeKey = snapshot ? snapshot.key : sourceScopeKey;
+        // When eligibility changes the page
         // reads the new query key once with refresh: true (preserved across automatic retries).
         if (!jsonValuesEqual(configuredRuntimes, nextRuntimes) || nextScopeKey !== sourceScopeKey) {
           const reconciled = reconcileUsageSelection(
             selectedRuntime,
             selectedSource,
             nextRuntimes,
-            snapshot?.usageSources,
+            snapshot?.sources,
             nextScopeKey === sourceScopeKey ? fallbackSources : EMPTY_SOURCES,
           );
           markUsageReportRefresh(
@@ -274,22 +246,21 @@ const deriveUsageQueryView = (
 export const useUsageReport = (): UsageReportState => {
   const queryClient = useQueryClient();
   const {
-    agentRuntimes,
-    runtimeProfiles,
-    usageSources: hostUsageSources,
+    runtimes,
+    sources: hostUsageSources,
+    key: sourceScopeKey,
+    runners,
+    filterErrors,
     hasRuntimeSettingsSnapshot,
     isLoadingRuntimeSettings,
     runtimeSettingsError,
     refreshRuntimeSettings,
-  } = useRuntimeAvailabilityContext();
+  } = useUsageScope();
   const [range, setRange] = useState<UsageRangeInput>({ kind: "last_30_days" });
   const [runtime, setRuntime] = useState<RuntimeKind | null>(null);
   const [selectedSource, setSelectedSource] = useState<SelectedUsageSource | null>(null);
 
-  const configuredRuntimesKey = hasRuntimeSettingsSnapshot
-    ? enabledUsageRuntimes(agentRuntimes, runtimeProfiles).join(",")
-    : "";
-  const sourceScopeKey = hasRuntimeSettingsSnapshot ? usageSourcesScopeKey(hostUsageSources) : "";
+  const configuredRuntimesKey = hasRuntimeSettingsSnapshot ? runtimes.join(",") : "";
   const configuredRuntimes = useMemo(() => {
     if (!configuredRuntimesKey) return EMPTY_RUNTIMES;
     const enabled = new Set(configuredRuntimesKey.split(","));
@@ -332,8 +303,9 @@ export const useUsageReport = (): UsageReportState => {
         : undefined,
   });
 
-  const reportSources = query.data?.sources;
-  const progress = useUsageProgress(query.isFetching, configuredRuntimes);
+  const aggregate = query.data;
+  const reportSources = aggregate?.report?.sources;
+  const progress = useUsageProgress(query.isFetching, configuredRuntimes, sourceScopeKey);
   const usageSources =
     hostUsageSources ??
     (reportSources && reportSources.length > 0
@@ -378,8 +350,21 @@ export const useUsageReport = (): UsageReportState => {
     selectRange,
     selectRuntime,
     selectSource,
+    noResult: aggregate?.report === null,
+    contributors:
+      aggregate?.contributors.map(
+        (id) => runners.find((row) => row.runnerId === id)?.displayName ?? id,
+      ) ?? [],
+    incomplete: aggregate?.incomplete ?? false,
+    missing: aggregate?.missing ?? [],
+    filterErrors,
     ...deriveUsageQueryView(
-      query,
+      {
+        data: aggregate?.report ?? undefined,
+        error: query.error,
+        isPlaceholderData: query.isPlaceholderData,
+        isFetching: query.isFetching,
+      },
       refreshingSettings,
       refreshSettingsError,
       hasRuntimeSettingsSnapshot,

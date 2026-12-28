@@ -1,4 +1,11 @@
 import { hasQueuedMessages } from "./queued-messages";
+import { readRunnerFailure } from "../runners/runner-failure";
+import { CurrentRunner, readRunnerId } from "../../ports/runner-registry-port";
+import {
+  RUNNER_DURABLE_JOURNAL,
+  RUNNER_SIDE_CHAT_START_ID,
+} from "@openducktor/contracts/runner-link";
+import type { TryGuard } from "../../ports/operation-guard-port";
 import {
   resolveRuntimeProfileId,
   type AgentChatRef,
@@ -11,13 +18,15 @@ import {
   type SideChatStartResult,
   type SideChatUpdateTitle,
   type WorkspaceRef,
+  type RunnerWorkspaceRef,
+  type AgentSessionAuthorizedRoot,
 } from "@openducktor/contracts";
 import {
   agentSessionRefKey,
   type WorkflowRolePolicy,
   type WorkflowRolePolicyScope,
 } from "@openducktor/core";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
 import type { AgentSessionTurnStorePort } from "../../ports/agent-session-turn-store-port";
 import type { RuntimeAdmissionPort } from "../../ports/runtime-admission-port";
@@ -38,7 +47,10 @@ import {
   nativeMember,
   sideChatError,
 } from "./side-chat-context";
-import { AgentSessionMessageAcceptedError } from "../../ports/agent-session-send-error";
+import {
+  AgentSessionMessageAcceptedError,
+  AgentSessionAcceptanceUnknownError,
+} from "../../ports/agent-session-send-error";
 import { SessionOperationError } from "../../ports/session-operation-error";
 
 export type SideChatServices = SideChatDeliveryServices &
@@ -46,8 +58,12 @@ export type SideChatServices = SideChatDeliveryServices &
     turns: Pick<AgentSessionTurnStorePort, "listTurns">;
     admissionGate: RuntimeAdmissionPort;
     sessionMcp: Pick<SessionMcpService, "resolveStrict">;
-    delivery: Pick<AgentMessageDeliveryService, "submit" | "listQueues" | "matchingSubmission">;
+    delivery: Pick<
+      AgentMessageDeliveryService,
+      "submit" | "listQueues" | "matchingSubmission" | "recordReceipt"
+    >;
     sideChatFork: AgentSessionLiveControlPort["sideChatFork"];
+    tryGuard: TryGuard;
     newId: () => string;
   };
 
@@ -87,7 +103,7 @@ export function createSideChatCommands(deps: SideChatCommandDependencies) {
   const context = createSideChatContext(deps);
   const messageDelivery = createSideChatDelivery(deps, context);
   const launch = createSideChatLauncher(deps, context);
-  const starting = new Set<string>();
+  const starting = new Map<string, { workspaceId: string; settled: Deferred.Deferred<void> }>();
 
   const queued = (target: AgentSessionLiveRef) =>
     hasQueuedMessages(deps.delivery.listQueues, target);
@@ -98,7 +114,7 @@ export function createSideChatCommands(deps: SideChatCommandDependencies) {
       const owner = yield* deps.resolveOwner(parent);
       const source = {
         ...owner.active,
-        runnerId: deps.runnerId,
+        runnerId: yield* readRunnerId(deps.runnerId),
         workspaceId: parent.workspaceId,
         sessionScope: owner.scope,
       };
@@ -130,7 +146,12 @@ export function createSideChatCommands(deps: SideChatCommandDependencies) {
           : failure instanceof AgentSessionMessageAcceptedError
             ? failure.failure.acceptedMessage
             : undefined;
-      if (!accepted && !queued(ref)) {
+      const unknown =
+        failure instanceof AgentSessionAcceptanceUnknownError ||
+        readRunnerFailure(failure)?.kind === "outcome_unknown" ||
+        (failure instanceof SessionOperationError &&
+          failure.observation.nativeOutcome === "uncertain");
+      if (!accepted && !unknown && !queued(ref)) {
         context.pending.delete(agentSessionRefKey(ref));
         yield* store.discard(saved);
         yield* runtime.releaseSession(ref);
@@ -149,27 +170,111 @@ export function createSideChatCommands(deps: SideChatCommandDependencies) {
       const key = handoffChatKey(parent);
       if (starting.has(key))
         return Effect.fail(invalidSideChat("A side chat is already starting."));
-      starting.add(key);
-      const id = deps.newId();
+      const settled = Deferred.makeUnsafe<void>();
+      starting.set(key, { workspaceId: parent.workspaceId, settled });
+      const id = input.sideChatId ?? deps.newId();
       const saved = { workspaceId: parent.workspaceId, id };
-      store.stage(id);
-      return Effect.gen(function* () {
-        const child = yield* launchUnderParentLock(input, id);
-        const delivery = question ? yield* deliverQuestion(child, saved, question) : null;
-        store.unstage(id);
-        const current = question ? yield* store.get(saved) : child.sideChat;
-        if (!current.used) yield* store.publish(saved);
-        return { sideChat: current, delivery };
-      }).pipe(
+      let staged = false;
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const connection = yield* CurrentRunner;
+          if (
+            connection?.authority.kind === "remote" &&
+            (!input.sideChatId ||
+              !connection.capabilities.includes(RUNNER_SIDE_CHAT_START_ID) ||
+              !connection.capabilities.includes(RUNNER_DURABLE_JOURNAL))
+          ) {
+            return yield* invalidSideChat(
+              "Update the client and the runner to start a remote side chat with a unique ID.",
+            );
+          }
+          if (
+            !(yield* deps.tryGuard(["sideChat", parent.workspaceId, id])) ||
+            (yield* store.has(saved))
+          )
+            return yield* invalidSideChat(
+              "This side chat ID is already in use. Reopen the original child.",
+            );
+          store.stage(id);
+          staged = true;
+          const child = yield* launchUnderParentLock(input, id);
+          const delivery = question ? yield* deliverQuestion(child, saved, question) : null;
+          store.unstage(id);
+          staged = false;
+          const current = question ? yield* store.get(saved) : child.sideChat;
+          if (!current.used) yield* store.publish(saved);
+          return { sideChat: current, delivery };
+        }),
+      ).pipe(
         Effect.ensuring(
           Effect.sync(() => {
-            store.unstage(id);
+            if (staged) store.unstage(id);
             starting.delete(key);
+            Deferred.doneUnsafe(settled, Effect.void);
           }),
         ),
         Effect.mapError(sideChatError),
       );
     });
+
+  const reconcileStarts = (
+    scope: RunnerWorkspaceRef,
+    roots: readonly AgentSessionAuthorizedRoot[],
+  ) =>
+    Effect.forEach(
+      roots,
+      (root) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const child = root.sideChat;
+            if (!child) return;
+            if (
+              root.runnerId !== scope.runnerId ||
+              root.workspaceId !== scope.workspaceId ||
+              child.parent.workspaceId !== scope.workspaceId
+            )
+              return yield* invalidSideChat(
+                "The provisional child belongs to a different checkout.",
+              );
+            const saved = { workspaceId: scope.workspaceId, id: child.id };
+            const pending = () =>
+              invalidSideChat(
+                `The start of side chat ${child.id} is unresolved. Wait for the original runner to confirm its state and reconnect.`,
+              );
+            if (
+              starting.has(handoffChatKey(child.parent)) ||
+              !(yield* deps.tryGuard(["sideChat", scope.workspaceId, child.id]))
+            )
+              return yield* pending();
+            const link = yield* store.findBySession(root);
+            if (link) {
+              if (
+                link.id !== child.id ||
+                handoffChatKey(link.parent) !== handoffChatKey(child.parent)
+              )
+                return yield* pending();
+              return;
+            }
+            if (
+              (yield* store.has(saved)) ||
+              queued(root) ||
+              context.pending.has(agentSessionRefKey(root))
+            )
+              return yield* pending();
+            const state = yield* runtime.read(root);
+            if (
+              state.type !== "live" ||
+              state.session.activity !== "idle" ||
+              state.session.statusUnavailableReason ||
+              hasForegroundTurn(state.session) ||
+              hasBlockingInput(state.session)
+            )
+              return yield* pending();
+            yield* runtime.releaseSession(root);
+          }),
+        ),
+      { discard: true },
+    ).pipe(Effect.mapError(sideChatError));
 
   const discard = (input: SideChatDiscardUnused) =>
     Effect.gen(function* () {
@@ -177,7 +282,11 @@ export function createSideChatCommands(deps: SideChatCommandDependencies) {
       if (chat.used) return;
       const child = childOwner(chat);
       const owner = yield* deps.resolveOwner(child);
-      const ref = { runnerId: deps.runnerId, workspaceId: input.workspaceId, ...owner.active };
+      const ref = {
+        runnerId: yield* readRunnerId(deps.runnerId),
+        workspaceId: input.workspaceId,
+        ...owner.active,
+      };
       const target = { ...ref, sessionScope: owner.scope };
       yield* deps.withRootLock(
         target,
@@ -217,9 +326,18 @@ export function createSideChatCommands(deps: SideChatCommandDependencies) {
 
   return {
     start,
+    reconcileStarts,
     discard,
     updateTitle,
-    list: (scope: WorkspaceRef) => store.list(scope).pipe(Effect.mapError(sideChatError)),
+    list: (scope: WorkspaceRef) =>
+      Effect.gen(function* () {
+        // A reconnect must not mistake a staged child for a failed start.
+        const pending = [...starting.values()].filter(
+          (item) => item.workspaceId === scope.workspaceId,
+        );
+        yield* Effect.forEach(pending, (item) => Deferred.await(item.settled), { discard: true });
+        return yield* store.list(scope);
+      }).pipe(Effect.mapError(sideChatError)),
     ...messageDelivery,
     inheritance: (chat: AgentChatRef, members: readonly AgentMessageTarget[]) =>
       Effect.gen(function* () {

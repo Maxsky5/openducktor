@@ -3,6 +3,8 @@ import {
   gitRepositoryKey,
   parseGitRepositoryUrl,
   type WorkspaceProviderSetupDetection,
+  cloneUrlSchema,
+  type CloneRepository,
 } from "@openducktor/contracts";
 import {
   azureDevOpsRepositoryKey,
@@ -64,4 +66,16 @@ const detectRepository = (url: string, knownGitlabInstances: readonly string[]) 
   if (github?.host.toLowerCase() === "github.com")
     return { providerId: "github", repository: github, key: gitRepositoryKey(github) };
   return null;
+};
+
+export const validCloneRepository = ({ provider, url }: CloneRepository) => {
+  if (!cloneUrlSchema.safeParse(url).success) return false;
+  switch (provider) {
+    case "github":
+      return parseGitRepositoryUrl(url) !== null;
+    case "gitlab":
+      return parseGitlabRemoteUrl(url) !== null;
+    case "azure_devops":
+      return parseAzureDevOpsRepositoryUrl(url) !== null;
+  }
 };

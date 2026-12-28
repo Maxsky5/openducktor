@@ -61,7 +61,7 @@ const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 const baseRepoConfigInput = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
+  checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
   defaultTargetBranch: { remote: "origin", branch: "main" },
 };
 
@@ -274,6 +274,7 @@ describe("runtime schemas", () => {
       issueType: "task",
       labels: [],
       artifactSummary: { spec: { present: false } },
+      pendingRunnerId: null,
       runnerId: null,
       updatedAt: "2026-01-01T00:00:00.000Z",
       createdAt: "2026-01-01T00:00:00.000Z",
@@ -299,6 +300,7 @@ describe("runtime schemas", () => {
       issueType: "bug",
       labels: [],
       artifactSummary: {},
+      pendingRunnerId: null,
       runnerId: null,
       updatedAt: "2026-01-01T00:00:00.000Z",
       createdAt: "2026-01-01T00:00:00.000Z",
@@ -324,6 +326,7 @@ describe("runtime schemas", () => {
         qaReport: { present: true, updatedAt: "2026-02-20T13:00:00.000Z", verdict: "approved" },
       },
       runnerId: RUNNER_ID,
+      pendingRunnerId: null,
       agentWorkflows: {
         spec: {
           required: true,
@@ -371,6 +374,7 @@ describe("runtime schemas", () => {
       issueType: "task",
       labels: [],
       artifactSummary: {},
+      pendingRunnerId: null,
       runnerId: null,
       ...projection,
       targetBranch: {
@@ -396,6 +400,7 @@ describe("runtime schemas", () => {
       issueType: "task",
       labels: [],
       artifactSummary: {},
+      pendingRunnerId: null,
       runnerId: null,
       ...projection,
       targetBranchError:
@@ -408,30 +413,9 @@ describe("runtime schemas", () => {
     expect(parsed.targetBranchError).toContain("Invalid openducktor.targetBranch metadata");
   });
 
-  test("repo config accepts null worktree base path", () => {
-    const parsed = repoConfigSchema.parse({
-      ...baseRepoConfigInput,
-      checkout: { ...baseRepoConfigInput.checkout, worktreeBasePath: null },
-      branchPrefix: "obp",
-      hooks: { beforeWorktreeRemoval: [] },
-    });
-
-    expect(parsed.checkout?.worktreeBasePath).toBeUndefined();
-    expect(parsed.promptOverrides).toEqual({});
-    expect(parsed.agentDefaults).toEqual({
-      spec: undefined,
-      planner: undefined,
-      build: undefined,
-      qa: undefined,
-    });
-  });
-
   test("repo config parses agent defaults", () => {
     const parsed = repoConfigSchema.parse({
       ...baseRepoConfigInput,
-      checkout: { ...baseRepoConfigInput.checkout, worktreeBasePath: "/tmp/wt" },
-      branchPrefix: "obp",
-      hooks: { beforeWorktreeRemoval: [] },
       agentDefaults: {
         spec: {
           runtimeKind: "opencode",
@@ -453,9 +437,6 @@ describe("runtime schemas", () => {
   test("repo config parses prompt overrides and keeps base version metadata", () => {
     const parsed = repoConfigSchema.parse({
       ...baseRepoConfigInput,
-      checkout: { ...baseRepoConfigInput.checkout, worktreeBasePath: "/tmp/wt" },
-      branchPrefix: "obp",
-      hooks: { beforeWorktreeRemoval: [] },
       promptOverrides: {
         [KICKOFF_KEY]: {
           template: "Custom kickoff for {{task.id}}",
@@ -473,9 +454,6 @@ describe("runtime schemas", () => {
   test("repo config allows empty prompt override templates", () => {
     const parsed = repoConfigSchema.parse({
       ...baseRepoConfigInput,
-      checkout: { ...baseRepoConfigInput.checkout, worktreeBasePath: "/tmp/wt" },
-      branchPrefix: "obp",
-      hooks: { beforeWorktreeRemoval: [] },
       promptOverrides: {
         [GUARDS_KEY]: {
           template: "",
@@ -492,9 +470,6 @@ describe("runtime schemas", () => {
   test("repo config normalizes null agent default fields and entries", () => {
     const parsed = repoConfigSchema.parse({
       ...baseRepoConfigInput,
-      checkout: { ...baseRepoConfigInput.checkout, worktreeBasePath: "/tmp/wt" },
-      branchPrefix: "obp",
-      hooks: { beforeWorktreeRemoval: [] },
       agentDefaults: {
         spec: {
           runtimeKind: "opencode",
@@ -1926,43 +1901,14 @@ describe("runtime schemas", () => {
     expect(parsed.command).toEqual({ command: "bun test" });
   });
 
-  test("repo config rejects missing runtime-bearing defaults", () => {
-    expect(
-      repoConfigSchema.parse({
-        workspaceId: "repo",
-        workspaceName: "Repo",
-        checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
-        defaultTargetBranch: { remote: "origin", branch: "main" },
-        branchPrefix: "obp",
-        hooks: { beforeWorktreeRemoval: [] },
-      }),
-    ).toMatchObject({ workspaceId: "repo" });
-
+  test("requires a runtime for both repository and role model defaults", () => {
+    const model = { providerId: "openai", modelId: "gpt-5" };
+    expect(() => repoConfigSchema.parse({ ...baseRepoConfigInput, defaultModel: model })).toThrow(
+      "runtimeKind",
+    );
     expect(() =>
-      repoConfigSchema.parse({
-        ...baseRepoConfigInput,
-        branchPrefix: "obp",
-        hooks: { beforeWorktreeRemoval: [] },
-        agentDefaults: {
-          spec: {
-            providerId: "openai",
-            modelId: "gpt-5",
-          },
-        },
-      }),
-    ).toThrow();
-
-    expect(() =>
-      repoConfigSchema.parse({
-        ...baseRepoConfigInput,
-        branchPrefix: "obp",
-        hooks: { beforeWorktreeRemoval: [] },
-        defaultModel: {
-          providerId: "openai",
-          modelId: "gpt-5",
-        },
-      }),
-    ).toThrow();
+      repoConfigSchema.parse({ ...baseRepoConfigInput, agentDefaults: { spec: model } }),
+    ).toThrow("runtimeKind");
   });
 
   test("agent session record rejects missing runtime metadata", () => {

@@ -229,7 +229,7 @@ const SubagentRowView = memo(function SubagentRowView({
 }): ReactElement {
   const row = subagentTreeRow(item);
   const { session, title } = row;
-  const profiles = useHostRuntimeProfiles();
+  const profiles = useHostRuntimeProfiles(row.runtime.runnerId);
   const profile = resolveSessionProfileBadge({
     runtimeKind: row.runtime.runtimeKind,
     runtimeProfileId: row.runtime.runtimeProfileId,

@@ -1,4 +1,8 @@
-import type { ReusablePrompt, WorkspaceSession } from "@openducktor/contracts";
+import {
+  checkoutForRunner,
+  type ReusablePrompt,
+  type WorkspaceSession,
+} from "@openducktor/contracts";
 import type { AgentUserMessagePart } from "@openducktor/core";
 import { useQuery } from "@tanstack/react-query";
 import { memo, type ReactElement, useCallback, useLayoutEffect, useMemo, useRef } from "react";
@@ -61,12 +65,13 @@ const WorkspaceSessionChatPaneContent = memo(function WorkspaceSessionChatPaneCo
   isActive,
   decorateOutgoingParts,
 }: ChatPane & { isMounted: () => boolean; isActive: boolean }): ReactElement {
+  const repoPath = checkoutForRunner(workspace, record.runnerId)?.repoPath ?? null;
   const owner = useMemo<ChatFileLinkOwner>(
     () => ({
       kind: "workspace",
       workspaceId: workspace.workspaceId,
       runnerId: record.runnerId,
-      repoPath: workspace.checkout?.repoPath ?? null,
+      repoPath,
       workingDirectory,
       ownerKey: `${record.id}:${branchKey}`,
       workspaceSession: { workspaceId: workspace.workspaceId, sessionId: record.id },
@@ -78,7 +83,7 @@ const WorkspaceSessionChatPaneContent = memo(function WorkspaceSessionChatPaneCo
       record.id,
       record.runnerId,
       workingDirectory,
-      workspace.checkout?.repoPath,
+      repoPath,
       workspace.workspaceId,
     ],
   );

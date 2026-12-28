@@ -113,7 +113,12 @@ describe("settings snapshot edits", () => {
         repo: {
           workspaceId: "repo",
           workspaceName: "Repo",
-          checkout: { runnerId: RUNNER_ID, repoPath: "/repo", worktreeBasePath: "/worktrees" },
+          checkouts: [
+            {
+              runnerId: RUNNER_ID,
+              checkout: { repoPath: "/repo", worktreeBasePath: "/worktrees" },
+            },
+          ],
           defaultTargetBranch: { remote: "origin", branch: "main" },
           abbreviation: "RE",
         },
@@ -176,7 +181,8 @@ describe("settings snapshot edits", () => {
     after.workspaces.repo = {
       workspaceId: "repo",
       workspaceName: "Renamed",
-      checkout: { runnerId: RUNNER_ID, repoPath: "/moved" },
+      environment: { PORT: "" },
+      checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/moved" } }],
       tileColor: "#f08c00",
       defaultModel: model,
       namingModel: { ...model, variant: "low" },
@@ -257,7 +263,7 @@ describe("settings snapshot edits", () => {
         repo: {
           workspaceId: "repo",
           workspaceName: "Repo",
-          checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
+          checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
           defaultTargetBranch: { remote: "origin", branch: "main" },
           defaultModel: {
             runtimeKind: "claude",
@@ -385,7 +391,7 @@ describe("settings snapshot edits", () => {
         repo: {
           workspaceId: "repo",
           workspaceName: "Repo",
-          checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
+          checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
           defaultTargetBranch: { remote: "origin", branch: "main" },
           defaultModel: {
             runtimeKind: "codex",
@@ -425,7 +431,7 @@ describe("settings snapshot edits", () => {
         repo: {
           workspaceId: "repo",
           workspaceName: "Repo",
-          checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
+          checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
           defaultTargetBranch: { remote: "origin", branch: "main" },
           defaultModel: {
             runtimeKind: "codex",

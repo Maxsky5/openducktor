@@ -1,4 +1,8 @@
-import type { RepoConfig, WorkspaceAgentStudioStateAction } from "@openducktor/contracts";
+import type {
+  EffectiveRepoConfig,
+  RepoConfig,
+  WorkspaceAgentStudioStateAction,
+} from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { connectionHost } from "@openducktor/frontend-core/connection/client-connection";
@@ -27,7 +31,7 @@ export const applyWorkspaceAgentStudioStateAction = ({
     const { queryKey } = repoConfigQueryOptions(workspaceId);
     await queryClient.cancelQueries({ queryKey, exact: true }, { revert: false });
     // The write returns the saved config, and the query holds the effective config.
-    queryClient.setQueryData(queryKey, (current) =>
+    queryClient.setQueriesData<EffectiveRepoConfig>({ queryKey }, (current) =>
       current ? { ...current, agentStudioState: repoConfig.agentStudioState } : current,
     );
     return repoConfig;

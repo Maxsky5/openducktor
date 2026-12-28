@@ -26,7 +26,8 @@ const createRepoConfig = (agentStudioState: WorkspaceAgentStudioState): Effectiv
   workspaceId: "repo-a",
   blockedSharedSettings: null,
   workspaceName: "Repo A",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-a" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo-a" } }],
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -252,7 +253,7 @@ describe("useAgentStudioWorkspaceStateLoad", () => {
         ...createRepoConfig(repoBState),
         workspaceId: "repo-b",
         workspaceName: "Repo B",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-b" },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo-b" } }],
       });
       await repoBRead.promise;
     });

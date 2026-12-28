@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, expect, test } from "bun:test";
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -27,7 +28,7 @@ const selection: ProfileModelSelection = {
       repo: {
         workspaceId: "repo",
         workspaceName: "Repo",
-        checkout: { runnerId: "00000000-0000-4000-8000-000000000001", repoPath: "/repo" },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
         defaultTargetBranch: { remote: "origin", branch: "main" },
         defaultModel: {
           runtimeKind: "claude",

@@ -1,3 +1,6 @@
+import { SettingsRunnerFavorites } from "./settings-runner-favorites";
+import { SettingsMachine } from "./settings-machine";
+import { SettingsRunnersSection } from "./settings-runners-section";
 import { SettingsKeyboardShortcutsSection } from "./settings-keyboard-shortcuts-section";
 import { globalPromptLayersOf } from "@openducktor/workflows";
 import type { ReactElement } from "react";
@@ -91,6 +94,7 @@ export function SettingsModalContent({
     updateGlobalPromptLayers,
   } = controller;
 
+  if (section === "runners") return <SettingsRunnersSection />;
   if (section === "keyboard-shortcuts")
     return <SettingsKeyboardShortcutsSection disabled={isInteractionDisabled} />;
   if (settingsError && !snapshotDraft) {
@@ -99,6 +103,7 @@ export function SettingsModalContent({
         role="alert"
         className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
       >
+        {controller.machine.options.length > 1 ? <SettingsMachine controller={controller} /> : null}
         Failed to load settings: {settingsError}
         <Button variant="outline" onClick={controller.retrySettings}>
           <RefreshCw data-icon="inline-start" />
@@ -164,31 +169,43 @@ export function SettingsModalContent({
 
   if (section === "runtimes") {
     return (
-      <AgentRuntimesSection
-        agentRuntimes={snapshotDraft.agentRuntimes}
-        runtimeProfiles={controller.runtimeProfiles}
-        modelSelection={controller.modelSelection}
-        runtimeDefinitions={runtimeDefinitions}
-        isLoadingRuntimeDefinitions={isLoadingRuntimeDefinitions}
-        runtimeDefinitionsError={runtimeDefinitionsError}
-        runtimeDiscoveryError={runtimeDiscoveryError}
-        executableValidation={runtimeExecutableValidation}
-        onRetryRuntimeDefinitions={retryRuntimeDefinitions}
-        onCheckAgain={checkRuntimeExecutablesAgain}
-        isCheckingExecutables={isCheckingRuntimeExecutables}
-        disabled={isInteractionDisabled}
-        requiresClaudeDangerAcknowledgement={controller.requiresClaudeDangerAcknowledgement}
-        isClaudeDangerAcknowledged={controller.isClaudeDangerAcknowledged}
-        onClaudeDangerAcknowledgedChange={controller.setClaudeDangerAcknowledged}
-        requiresCodexDangerAcknowledgement={requiresCodexDangerAcknowledgement}
-        isCodexDangerAcknowledged={isCodexDangerAcknowledged}
-        onCodexDangerAcknowledgedChange={setCodexDangerAcknowledged}
-        onUpdateAgentRuntimes={updateAgentRuntimes}
-        focusRequest={
-          contentFocusRequest?.kind === "runtime-executable" ? contentFocusRequest : null
-        }
-        onFocusRequestHandled={onContentFocusRequestHandled}
-      />
+      <div key={controller.machine.runnerId}>
+        <SettingsMachine controller={controller} />
+        {controller.machine.runner && (
+          <SettingsRunnerFavorites
+            state={controller.favoriteState}
+            runnerName={controller.machine.runner.displayName}
+            disabled={isInteractionDisabled}
+          />
+        )}
+        {controller.machine.ready && (
+          <AgentRuntimesSection
+            agentRuntimes={snapshotDraft.agentRuntimes}
+            runtimeProfiles={controller.runtimeProfiles}
+            modelSelection={controller.modelSelection}
+            runtimeDefinitions={runtimeDefinitions}
+            isLoadingRuntimeDefinitions={isLoadingRuntimeDefinitions}
+            runtimeDefinitionsError={runtimeDefinitionsError}
+            runtimeDiscoveryError={runtimeDiscoveryError}
+            executableValidation={runtimeExecutableValidation}
+            onRetryRuntimeDefinitions={retryRuntimeDefinitions}
+            onCheckAgain={checkRuntimeExecutablesAgain}
+            isCheckingExecutables={isCheckingRuntimeExecutables}
+            disabled={isInteractionDisabled}
+            requiresClaudeDangerAcknowledgement={controller.requiresClaudeDangerAcknowledgement}
+            isClaudeDangerAcknowledged={controller.isClaudeDangerAcknowledged}
+            onClaudeDangerAcknowledgedChange={controller.setClaudeDangerAcknowledged}
+            requiresCodexDangerAcknowledgement={requiresCodexDangerAcknowledgement}
+            isCodexDangerAcknowledged={isCodexDangerAcknowledged}
+            onCodexDangerAcknowledgedChange={setCodexDangerAcknowledged}
+            onUpdateAgentRuntimes={updateAgentRuntimes}
+            focusRequest={
+              contentFocusRequest?.kind === "runtime-executable" ? contentFocusRequest : null
+            }
+            onFocusRequestHandled={onContentFocusRequestHandled}
+          />
+        )}
+      </div>
     );
   }
 

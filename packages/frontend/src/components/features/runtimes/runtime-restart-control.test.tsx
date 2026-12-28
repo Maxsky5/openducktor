@@ -5,7 +5,10 @@ import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/
 import { MINIMUM_LOADER_MS } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { runnersListQueryOptions } from "@openducktor/frontend-core/queries/runners";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { startHostRuntimeEventsHarness } from "@/test-utils/host-runtime-events-harness";
@@ -80,9 +83,7 @@ const renderControl = (
 ) => {
   const connection = createTestClientConnection();
   // The control restarts the runtime on the embedded runner that the host lists.
-  connection.queryClient.setQueryData(runnersListQueryOptions().queryKey, {
-    runners: [{ runnerId: TEST_RUNNER_ID, embedded: true }],
-  });
+  connection.queryClient.setQueryData(runnersListQueryOptions().queryKey, testRunnersList());
   const view = render(
     <ClientConnectionProvider connection={connection}>
       <HostRuntimeStatusContext.Provider
@@ -139,6 +140,7 @@ describe("RuntimeRestartControl", () => {
 
     await openReview(view);
     expect(view.getByText(NO_IMPACT_MESSAGE)).toBeDefined();
+    expect(view.getByText("This computer")).toBeDefined();
     expect(restart).not.toHaveBeenCalled();
     await confirmRestart(view);
 

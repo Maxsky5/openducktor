@@ -18,7 +18,10 @@ const getFolderPickerSessionKey = ({
 export function FolderPickerDialog(props: FolderPickerDialogProps): ReactElement {
   return (
     <FolderPickerDialogSession
-      key={getFolderPickerSessionKey({ initialPath: props.initialPath, open: props.open })}
+      key={JSON.stringify([
+        props.runnerId,
+        getFolderPickerSessionKey({ initialPath: props.initialPath, open: props.open }),
+      ])}
       {...props}
     />
   );

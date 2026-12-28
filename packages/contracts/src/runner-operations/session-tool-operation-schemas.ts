@@ -62,6 +62,7 @@ export const SESSION_IMPORT_OPERATIONS = {
   "sessionImport.readScan": {
     input: z.strictObject({ scanId: scanIdSchema }),
     result: z.strictObject({ done: z.boolean(), sessions: z.array(z.json()) }),
+    access: "read",
   },
   /** Stops a scan. A scan that ended already is not an error. */
   "sessionImport.closeScan": {
@@ -86,6 +87,7 @@ export const SESSION_IMPORT_OPERATIONS = {
       metadata: workspaceSessionExternalSchema,
       selectedModel: agentSessionModelSelectionSchema.nullable(),
     }),
+    access: "read",
   },
   /** Opens the live session of the source that `sessionImport.inspect` read. */
   "sessionImport.attach": {
@@ -119,6 +121,7 @@ export const CLAUDE_SESSION_OPERATIONS = {
   "claudeSessions.readWorkingDirectories": {
     input: z.strictObject({ externalSessionIds: z.array(z.string().min(1)) }),
     result: z.strictObject({ reads: z.array(claudeWorkingDirectoryReadSchema) }),
+    access: "read",
   },
 } satisfies Record<string, RunnerLinkOperationSchema>;
 
@@ -146,6 +149,7 @@ export const SESSION_MCP_OPERATIONS = {
       notices: z.array(sessionMcpNoticeSchema),
       plan: sessionMcpLaunchPlanSchema.optional(),
     }),
+    access: "read",
   },
   /** Drops the saved overrides of servers that are gone, and reports them as notices. */
   "sessionMcp.resolveLenient": {
@@ -159,5 +163,6 @@ export const SESSION_MCP_OPERATIONS = {
       notices: z.array(sessionMcpNoticeSchema),
       plan: sessionMcpLaunchPlanSchema.optional(),
     }),
+    access: "read",
   },
 } satisfies Record<string, RunnerLinkOperationSchema>;

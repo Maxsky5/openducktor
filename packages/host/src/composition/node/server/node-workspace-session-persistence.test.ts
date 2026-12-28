@@ -18,10 +18,7 @@ import { createHostEventBus } from "../../../events/host-event-bus";
 import { createAgentSessionRecord } from "../../../ports/task-store-port-contract-fixtures";
 import { createGitPortTestDouble } from "../../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
-import {
-  workspaceSessionCatalog,
-  workspaceSessionOwnership,
-} from "../../../test-support/workspace-session-ownership";
+import { workspaceSessionOwnership } from "../../../test-support/workspace-session-ownership";
 import { createNodeWorkspaceSessionPersistence } from "./node-workspace-session-persistence";
 import { createInProcessSessionFacts } from "../../../application/agent-sessions/test-support/in-process-session-facts";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
@@ -127,7 +124,6 @@ test("activity still saves after another host closes the running session's task"
 
 const createHarness = async () => {
   const database = await createSqliteTaskStoreHarness();
-  const catalog = workspaceSessionCatalog(database.scope);
   const records: Extract<AgentSessionLiveEnvelope, { type: "task_session_records_updated" }>[] = [];
   const eventBus = createHostEventBus({
     report: (failure) => {
@@ -150,8 +146,10 @@ const createHarness = async () => {
       sideChats: createSqliteSideChatStore(database.contextProvider),
       agentSessionTurnStore: createMemoryAgentSessionTurnStore().store,
     },
+    readOpenWorkspace: () => Effect.succeed(database.scope),
     settings: {
-      getWorkspaceCatalog: () => Effect.succeed(catalog),
+      getLocalRepoConfig: () =>
+        Effect.die(new Error("Activity must not read the runner checkout.")),
       readRepoSettings: () => Effect.die(new Error("unexpected repository settings read")),
     },
     naming: disabledNamingService,
@@ -188,7 +186,6 @@ const createHarness = async () => {
     );
   return {
     database,
-    catalog,
     records,
     session,
     ref,

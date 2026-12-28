@@ -28,7 +28,11 @@ This guide covers the desktop app, the browser runner, and the mobile app. Read 
 
 The host supplies one `RuntimeDriver` per runtime kind to the shared orchestrator, which runs at most one instance per enabled runtime profile. [ADR 0010](adr/0010-own-runtime-orchestration-in-a-platform-independent-package.md) defines this boundary. Both shells use the remote host package. Read [the remote host protocol](remote-host-protocol.md) before you change that transport.
 
-The host has a server core and a runner core that share no service instance, as [ADR 0015](adr/0015-split-the-host-into-a-server-and-runners.md) defines. The `no-restricted-imports` overrides in `.oxlintrc.json` set the folders that each core can import.
+The server and runner cores share no service instance. [ADR 0015](adr/0015-split-the-host-into-a-server-and-runners.md) defines the split. The `no-restricted-imports` overrides in `.oxlintrc.json` set the folders that each core can import.
+
+`createNodeServer` owns the server process, registry and local operator channel. `createNodeServerCore` routes machine operations and reverse requests through [runner links](remote-host-protocol.md#runner-protocol). Desktop and the default web app attach an embedded runner in memory. `createNodeHeadlessServer` starts without one. `createNodeStandaloneRunner` connects to one server over an outbound WebSocket.
+
+The server owns saved work and assignments. A workspace can have one checkout on each runner. The server combines stored bindings with live runner inventory. Each client keys machine reads by runner and resource, follows registry changes and holds assigned work when its runner is unavailable.
 
 The runner owns the paths of its machine. `application/runner-steps/worktrees/worktree-locations.ts` holds the only rule of the managed worktree base, the task worktree, and the Workspace Session folder. The runner applies the rule with its own checkout records and its `MachinePathsPort` (`ports/machine-paths-port.ts`), and its other services get the rule through `WorktreeBasesPort` (`ports/worktree-bases-port.ts`). A runner operation names a worktree by its workspace ID and its task ID. The server gets a worktree path only in the result of a runner operation, and it keeps that value, for example as the working directory of a session record. `runnerSettings.readValues` reports the default and the effective worktree base of each checkout, and the workspace records show these values.
 

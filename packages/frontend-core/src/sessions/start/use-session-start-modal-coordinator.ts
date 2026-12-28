@@ -1,13 +1,10 @@
-import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
+import { useSessionStartTarget, type LaunchWorkspace } from "./use-session-start-target";
 import {
   type WorkflowLaunchActionId as SessionLaunchActionId,
   type WorkflowRoleId as AgentRole,
   workflowRoleLabel,
 } from "@openducktor/workflows";
-import type { GitBranch } from "@openducktor/contracts";
-import type { AgentModelCatalog } from "@openducktor/core";
-import { useCallback } from "react";
-import type { RepoSettingsInput } from "../../types/session-slices";
+import { useCallback, useState } from "react";
 import type { SessionStartModalIntent } from "./session-start-modal-types";
 import { useSessionStartModalState } from "./use-session-start-modal-state";
 
@@ -45,38 +42,16 @@ export type SessionStartModalOpenRequest = Omit<
   description?: string;
 };
 
-type UseSessionStartModalCoordinatorArgs = {
-  branches?: GitBranch[];
-  repoSettings: RepoSettingsInput | null;
-  initialCatalog?: AgentModelCatalog | null;
-  workspaceCheckout: WorkspaceCheckoutRef | null;
-};
-
-type UseSessionStartModalCoordinatorResult = Omit<
-  ReturnType<typeof useSessionStartModalState>,
-  "openStartModal"
-> & {
-  openStartModal: (request: SessionStartModalOpenRequest) => void;
-};
-
-export function useSessionStartModalCoordinator({
-  branches = [],
-  repoSettings,
-  initialCatalog,
-  workspaceCheckout,
-}: UseSessionStartModalCoordinatorArgs): UseSessionStartModalCoordinatorResult {
-  const modalStateArgs: Parameters<typeof useSessionStartModalState>[0] = {
-    branches,
-    repoSettings,
-    workspaceCheckout,
-  };
-
-  if (initialCatalog !== undefined) {
-    modalStateArgs.initialCatalog = initialCatalog;
-  }
-
-  const { openStartModal: openRawStartModal, ...modalState } =
-    useSessionStartModalState(modalStateArgs);
+export function useSessionStartModalCoordinator(workspace: LaunchWorkspace | null) {
+  const [intent, setIntent] = useState<SessionStartModalIntent | null>(null);
+  const target = useSessionStartTarget(workspace, intent);
+  const { openStartModal: openRawStartModal, ...modalState } = useSessionStartModalState({
+    intent,
+    setIntent,
+    branches: target.branches,
+    repoSettings: target.repoSettings,
+    workspaceCheckout: target.workspaceCheckout,
+  });
 
   const openStartModal = useCallback(
     (request: SessionStartModalOpenRequest): void => {
@@ -95,6 +70,7 @@ export function useSessionStartModalCoordinator({
   );
 
   return {
+    ...target,
     ...modalState,
     openStartModal,
   };

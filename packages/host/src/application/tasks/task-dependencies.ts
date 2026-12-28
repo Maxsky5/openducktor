@@ -1,3 +1,6 @@
+import type { TaskPlacementCoordinator } from "./worktrees/task-placement";
+import type { TaskRunnerAccess } from "./sync/task-sync-targets";
+import { type RunnerIdSource } from "../../ports/runner-registry-port";
 import type { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
@@ -26,8 +29,8 @@ import type { TaskWorktreeService } from "./worktrees/task-worktree-service";
 
 /** The dependencies of the task service. Optional ports fail only the commands that need them. */
 export type TaskTerminalCleanupPort = Pick<TerminalService, "acquireTaskCleanup">;
-export type CreateTaskServiceInput = {
-  /** Publishes the completion progress of a task. The publisher adds the embedded runner. */
+export type CreateTaskServiceInput = TaskRunnerAccess & {
+  /** Publishes the completion progress of a task. The publisher adds the task runner. */
   publishCompletion?:
     | ((observation: TaskCompletionProgress) => Effect.Effect<void, HostError>)
     | undefined;
@@ -47,10 +50,11 @@ export type CreateTaskServiceInput = {
   taskCleanup: TaskCleanupPort;
   gitProviderResolver?: GitProviderResolver;
   taskStore: TaskStorePort;
-  /** The branch claims of the embedded runner. Commands that create or delete task branches need it. */
+  /** The branch claims of the selected runner. Commands that create or delete task branches need it. */
   taskBranchClaims: TaskBranchClaimsPort;
-  /** The embedded runner. A task gets it with its first worktree or session. */
-  runnerId: string;
+  /** The selected runner. A task gets it with its first worktree or session. */
+  runnerId: RunnerIdSource;
+  reconcileForReset: TaskPlacementCoordinator["reconcileForReset"];
   taskWorkflows: TaskWorkflowResolver;
   /** The workflow choices of a workspace. Task creation needs it. */
   workspaceWorkflows?: WorkspaceWorkflowPort;

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
-import { runnerIdSchema } from "./runner-id-schemas";
+import { runnerIdSchema, runnerStatusSchema } from "./runner-id-schemas";
 
 const count = z.number().int().nonnegative();
 
@@ -35,8 +35,6 @@ export const usageRangeInputSchema = z.discriminatedUnion("kind", [
 export type UsageRangeInput = z.infer<typeof usageRangeInputSchema>;
 
 export const usageReportReadInputSchema = z.strictObject({
-  /** The runner whose runtime history the report reads. */
-  runnerId: runnerIdSchema,
   range: usageRangeInputSchema,
   /** `null` selects all runtimes. */
   runtime: runtimeKindSchema.nullable(),
@@ -186,6 +184,7 @@ const progressCountSchema = z.number().int().nonnegative();
  * `openducktor://usage-index-progress` only while a read parses sources.
  */
 export const usageIndexProgressSchema = z.strictObject({
+  runnerId: runnerIdSchema.optional(),
   /**
    * `preparing` finds the history of a first read; `reading` parses the sources; `summarizing`
    * rolls them up into days.
@@ -225,3 +224,18 @@ export const usageIndexProgressSchema = z.strictObject({
   availableSources: z.array(usageSourceSchema).optional(),
 });
 export type UsageIndexProgress = z.infer<typeof usageIndexProgressSchema>;
+
+export const aggregateUsageReportSchema = z.strictObject({
+  report: usageReportSchema.nullable(),
+  incomplete: z.boolean(),
+  contributors: z.array(runnerIdSchema),
+  missing: z.array(
+    z.strictObject({
+      runnerId: runnerIdSchema,
+      displayName: z.string(),
+      status: runnerStatusSchema,
+      message: z.string(),
+    }),
+  ),
+});
+export type AggregateUsageReport = z.infer<typeof aggregateUsageReportSchema>;

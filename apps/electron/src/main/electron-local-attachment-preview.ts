@@ -1,30 +1,18 @@
 import {
   LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE,
-  localAttachmentUnavailableDetailsSchema,
+  LOCAL_ATTACHMENT_NOT_STAGED_MESSAGE,
+  localAttachmentPathInputSchema,
 } from "@openducktor/contracts";
-import type { EffectNodeHostCommandRouter } from "@openducktor/host";
-import { pathToFileURL } from "node:url";
-import { Cause, Effect, Exit, Option } from "effect";
+import type { EffectNodeHostCommandRouter, HostCommandHandlerError } from "@openducktor/host";
+import { localAttachmentPreviewResponse } from "@openducktor/remote-host/local-attachment-preview";
+import { ElectronValidationError, errorMessage } from "../effect/electron-errors";
+import { Effect } from "effect";
 import { z } from "zod";
 import type { ElectronLocalAttachmentPreviewResult } from "../shared/electron-bridge-contract";
-import {
-  ElectronOperationError,
-  type ElectronOperationErrorAggregate,
-  ElectronValidationError,
-  type ElectronValidationErrorAggregate,
-  errorMessage,
-} from "../effect/electron-errors";
-import { runElectronEffect } from "../effect/electron-boundary";
-
 export const ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL = "openducktor-local-attachment";
 
 const ELECTRON_LOCAL_ATTACHMENT_PREVIEW_HOST = "preview";
 const localAttachmentPreviewPathSchema = z.string().refine((path) => path.trim().length > 0);
-const unavailableHostAttachmentErrorSchema = z.object({
-  _tag: z.literal("HostValidationError"),
-  details: localAttachmentUnavailableDetailsSchema,
-});
-
 type ElectronPreviewProtocol = {
   handle(scheme: string, handler: (request: Request) => Response | Promise<Response>): void;
 };
@@ -33,17 +21,7 @@ type ElectronPreviewSession = {
   protocol: ElectronPreviewProtocol;
 };
 
-type ElectronPreviewNet = {
-  fetch(url: string): Promise<Response>;
-};
-
-type RegisterElectronLocalAttachmentPreviewProtocolInput = {
-  net: ElectronPreviewNet;
-  resolveLocalAttachmentPath: (filePath: string) => Promise<string>;
-  session: ElectronPreviewSession;
-};
-
-export const readLocalAttachmentPreviewPath = (filePath: string): string => {
+const readLocalAttachmentPreviewPath = (filePath: string): string => {
   const parsedPath = localAttachmentPreviewPathSchema.safeParse(filePath);
   if (!parsedPath.success) {
     throw new ElectronValidationError({
@@ -57,73 +35,46 @@ export const readLocalAttachmentPreviewPath = (filePath: string): string => {
   return parsedPath.data.trim();
 };
 
-const readLocalAttachmentPreviewPathEffect = (
-  filePath: string,
-): Effect.Effect<string, ElectronValidationErrorAggregate> =>
-  Effect.try({
-    try: () => readLocalAttachmentPreviewPath(filePath),
-    catch: (cause) =>
-      cause instanceof ElectronValidationError
-        ? cause
-        : new ElectronValidationError({
-            operation: "electron.preview.read-path",
-            message: errorMessage(cause),
-            field: "path",
-            cause,
-          }),
-  });
-
-export const createElectronLocalAttachmentPreviewUrl = (filePath: string): string => {
-  const previewPath = readLocalAttachmentPreviewPath(filePath);
-  return `${ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL}://${ELECTRON_LOCAL_ATTACHMENT_PREVIEW_HOST}/${encodeURIComponent(previewPath)}`;
-};
+const createElectronLocalAttachmentPreviewUrl = ({
+  runnerId,
+  path,
+}: {
+  runnerId: string;
+  path: string;
+}): string =>
+  `${ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL}://${ELECTRON_LOCAL_ATTACHMENT_PREVIEW_HOST}/${encodeURIComponent(readLocalAttachmentPreviewPath(path))}?runnerId=${encodeURIComponent(runnerId)}`;
 
 export const resolveElectronLocalAttachmentPreview = async (
-  resolveLocalAttachmentPath: (filePath: string) => Promise<string>,
-  filePath: string,
+  resolve: (
+    request: z.infer<typeof localAttachmentPathInputSchema>,
+  ) => Effect.Effect<{ path: string }, HostCommandHandlerError>,
+  request: z.JSONType,
   reportFailure: (cause: unknown) => void,
 ): Promise<ElectronLocalAttachmentPreviewResult> => {
-  let requestedPath: string;
+  const parsed = localAttachmentPathInputSchema.safeParse(request);
+  if (!parsed.success || !parsed.data.path.trim())
+    return { ok: false, message: "A preview needs the runner ID and staged file path." };
   try {
-    requestedPath = readLocalAttachmentPreviewPath(filePath);
+    const { path } = await Effect.runPromise(
+      resolve({ ...parsed.data, path: readLocalAttachmentPreviewPath(parsed.data.path) }),
+    );
+    return {
+      ok: true,
+      src: createElectronLocalAttachmentPreviewUrl({ runnerId: parsed.data.runnerId, path }),
+    };
   } catch (cause) {
+    const message = errorMessage(cause);
     if (
-      !(
-        cause instanceof ElectronValidationError && cause.operation === "electron.preview.read-path"
-      )
-    ) {
-      reportFailure(cause);
-    }
-    return { ok: false, message: errorMessage(cause) };
-  }
-
-  try {
-    const resolvedPath = await resolveLocalAttachmentPath(requestedPath);
-    return { ok: true, src: createElectronLocalAttachmentPreviewUrl(resolvedPath) };
-  } catch (cause) {
-    if (
-      cause instanceof ElectronValidationError &&
-      cause.operation === "electron.preview.resolve-staged-path" &&
-      unavailableHostAttachmentErrorSchema.safeParse(cause.cause).success
-    ) {
-      return {
-        ok: false,
-        message: LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE,
-      };
-    }
-    if (
-      !(
-        cause instanceof ElectronValidationError &&
-        cause.operation === "electron.preview.resolve-staged-path"
-      )
-    ) {
-      reportFailure(cause);
-    }
-    return { ok: false, message: errorMessage(cause) };
+      message === LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE ||
+      message === LOCAL_ATTACHMENT_NOT_STAGED_MESSAGE
+    )
+      return { ok: false, message: LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE };
+    reportFailure(cause);
+    return { ok: false, message };
   }
 };
 
-export const readElectronLocalAttachmentPreviewRequestPath = (requestUrl: string): string => {
+const readElectronLocalAttachmentPreviewRequestPath = (requestUrl: string): string => {
   let parsedUrl: URL;
   try {
     parsedUrl = new URL(requestUrl);
@@ -176,149 +127,32 @@ export const readElectronLocalAttachmentPreviewRequestPath = (requestUrl: string
   }
 };
 
-const readElectronLocalAttachmentPreviewRequestPathEffect = (
-  requestUrl: string,
-): Effect.Effect<string, ElectronValidationErrorAggregate> =>
-  Effect.try({
-    try: () => readElectronLocalAttachmentPreviewRequestPath(requestUrl),
-    catch: (cause) =>
-      cause instanceof ElectronValidationError
-        ? cause
-        : new ElectronValidationError({
-            operation: "electron.preview.read-request-path",
-            message: errorMessage(cause),
-            field: "url",
-            cause,
-            details: { requestUrl },
-          }),
-  });
-
-const createLocalAttachmentPreviewErrorResponse = (cause: unknown, status: 400 | 500): Response =>
-  new Response(errorMessage(cause) || "Local attachment preview failed.", {
-    status,
-  });
-
-const resolveLocalAttachmentPathEffect = (
-  resolveLocalAttachmentPath: (filePath: string) => Promise<string>,
-  requestedPath: string,
-): Effect.Effect<string, ElectronOperationErrorAggregate | ElectronValidationErrorAggregate> =>
-  Effect.tryPromise({
-    try: () => resolveLocalAttachmentPath(requestedPath),
-    catch: (cause) =>
-      cause instanceof ElectronValidationError || cause instanceof ElectronOperationError
-        ? cause
-        : new ElectronOperationError({
-            operation: "electron.preview.resolve-path",
-            message: errorMessage(cause),
-            path: requestedPath,
-            cause,
-          }),
-  }).pipe(
-    Effect.flatMap((resolvedPath) =>
-      readLocalAttachmentPreviewPathEffect(resolvedPath).pipe(
-        Effect.mapError(
-          (cause) =>
-            new ElectronValidationError({
-              operation: "electron.preview.validate-resolved-path",
-              message: cause.message,
-              field: "path",
-              cause,
-              details: { requestedPath },
-            }),
-        ),
-      ),
-    ),
-  );
-
-const fetchLocalAttachmentPreviewEffect = (
-  net: ElectronPreviewNet,
-  resolvedPath: string,
-): Effect.Effect<Response, ElectronOperationError> =>
-  Effect.tryPromise({
-    try: () => net.fetch(pathToFileURL(resolvedPath).href),
-    catch: (cause) =>
-      new ElectronOperationError({
-        operation: "electron.preview.fetch-file",
-        message: errorMessage(cause),
-        path: resolvedPath,
-        cause,
-      }),
-  });
-
 export const registerElectronLocalAttachmentPreviewProtocol = ({
-  net,
-  resolveLocalAttachmentPath,
+  previewAttachment,
   session,
-}: RegisterElectronLocalAttachmentPreviewProtocolInput): void => {
+}: {
+  previewAttachment: EffectNodeHostCommandRouter["previewAttachment"];
+  session: ElectronPreviewSession;
+}) => {
   session.protocol.handle(ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL, async (request) => {
-    const effect = Effect.gen(function* () {
-      const requestedPath = yield* readElectronLocalAttachmentPreviewRequestPathEffect(request.url);
-      const resolvedPath = yield* resolveLocalAttachmentPathEffect(
-        resolveLocalAttachmentPath,
-        requestedPath,
-      );
-      return yield* fetchLocalAttachmentPreviewEffect(net, resolvedPath);
-    });
-
-    const exit = await Effect.runPromiseExit(effect);
-    if (Exit.isSuccess(exit)) {
-      return exit.value;
-    }
-
-    const firstFailure = Cause.findErrorOption(exit.cause);
-    if (Option.isSome(firstFailure) && firstFailure.value instanceof ElectronValidationError) {
-      return createLocalAttachmentPreviewErrorResponse(firstFailure.value, 400);
-    }
-    if (Option.isSome(firstFailure)) {
-      return createLocalAttachmentPreviewErrorResponse(firstFailure.value, 500);
-    }
-    return createLocalAttachmentPreviewErrorResponse(
-      new ElectronOperationError({
-        operation: "electron.preview.handle-request",
-        message: "Local attachment preview failed.",
-        details: { defect: true },
-      }),
-      500,
-    );
-  });
-};
-
-/** Resolves the path of a staged attachment with the attachments of the embedded runner. */
-export const resolveHostLocalAttachmentPreviewPath = (
-  attachments: EffectNodeHostCommandRouter["localAttachmentService"],
-  filePath: string,
-): Promise<string> =>
-  runElectronEffect(
-    attachments.resolve({ path: filePath }).pipe(
-      Effect.mapError((cause) =>
-        cause._tag === "HostValidationError"
-          ? new ElectronValidationError({
-              operation: "electron.preview.resolve-staged-path",
-              message: cause.message,
-              field: cause.field ?? "path",
-              cause,
-              details: { filePath },
-            })
-          : new ElectronOperationError({
-              operation: "electron.preview.resolve-host-path",
-              message: errorMessage(cause),
-              path: filePath,
-              cause,
-            }),
-      ),
-      Effect.flatMap(({ path }) =>
-        readLocalAttachmentPreviewPathEffect(path).pipe(
-          Effect.mapError(
-            (cause) =>
-              new ElectronValidationError({
-                operation: "electron.preview.validate-host-path",
-                message: cause.message,
-                field: "path",
-                cause,
-                details: { filePath },
-              }),
+    try {
+      const path = readElectronLocalAttachmentPreviewRequestPath(request.url);
+      const url = new URL(request.url);
+      url.searchParams.set("path", path);
+      return await Effect.runPromise(
+        localAttachmentPreviewResponse(
+          new Request(url, { signal: request.signal }),
+          previewAttachment,
+          {},
+        ).pipe(
+          Effect.catch((error) =>
+            Effect.succeed(new Response(error.message, { status: error.status })),
           ),
         ),
-      ),
-    ),
-  );
+        { signal: request.signal },
+      );
+    } catch (cause) {
+      return new Response(errorMessage(cause), { status: 400 });
+    }
+  });
+};

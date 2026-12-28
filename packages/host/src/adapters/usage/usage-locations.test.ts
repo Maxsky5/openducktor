@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -5,6 +6,7 @@ import path from "node:path";
 import type { RuntimeKind, RuntimeProfileSettings } from "@openducktor/contracts";
 import {
   resolveUsageLocations,
+  usageHistoryKeys,
   resolveUsageSourcesAsync,
   toPublicUsageSource,
 } from "./usage-locations";
@@ -62,6 +64,32 @@ const profile = (
   arguments: [],
   environment: [],
   ...overrides,
+});
+
+test("history keys identify shared folders without disclosing paths or matching a different folder", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "odt-usage-keys-"));
+  try {
+    const first = path.join(root, "first");
+    const link = path.join(root, "link");
+    const second = path.join(root, "second");
+    mkdirSync(first);
+    symlinkSync(first, link);
+    mkdirSync(second);
+    const identify = (loginFolder: string) =>
+      Effect.runPromise(
+        usageHistoryKeys({}, home, [
+          profile({ id: "work", name: "Work", runtimeKind: "codex", loginFolder }),
+        ]),
+      );
+    const sources = await identify(first);
+    expect(sources).toHaveLength(1);
+    expect(JSON.stringify(sources)).not.toContain(root);
+    expect(await identify(link)).toEqual(sources);
+    expect((await identify(second))[0]?.key).not.toEqual(sources[0]?.key);
+    expect(await identify(path.join(root, "absent"))).toEqual([]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe("resolveUsageSourcesAsync", () => {

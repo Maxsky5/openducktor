@@ -1,3 +1,4 @@
+import { QueryProvider } from "@/test-utils/query-provider";
 import { createTaskWorkflowActionsFixture } from "@/test-utils/shared-test-fixtures";
 import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { describe, expect, test } from "bun:test";
@@ -14,7 +15,7 @@ const renderCardMarkup = (element: Parameters<typeof renderToStaticMarkup>[0]): 
     createElement(
       TaskWorkflowActionsContext,
       { value: createTaskWorkflowActionsFixture() },
-      createElement(TooltipProvider, null, element),
+      createElement(QueryProvider, null, createElement(TooltipProvider, null, element)),
     ),
   );
 

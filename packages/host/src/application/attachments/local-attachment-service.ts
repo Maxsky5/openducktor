@@ -120,10 +120,18 @@ const requireAttachmentInput = (value: string, label: string): string => {
   }
   return trimmed;
 };
-const normalizeStageInput = (input: LocalAttachmentStageInput): LocalAttachmentStageInput => ({
-  base64Data: requireAttachmentInput(input.base64Data, "Attachment payload"),
-  name: requireAttachmentInput(input.name, "Attachment name"),
-});
+export const decodeStageInput = (input: LocalAttachmentStageInput) =>
+  Effect.try({
+    try: () => ({
+      name: requireAttachmentInput(input.name, "Attachment name"),
+      bytes: decodeBase64(requireAttachmentInput(input.base64Data, "Attachment payload")),
+    }),
+    catch: (cause) =>
+      cause instanceof HostValidationError
+        ? cause
+        : new HostValidationError({ message: errorMessage(cause), cause }),
+  });
+
 const isWithinDirectory = (
   localAttachmentPort: LocalAttachmentPort,
   directory: string,
@@ -178,10 +186,20 @@ const completeIndexLoadFlight = (
       }),
     ),
   );
+export type RunnerAttachments = LocalAttachmentService & {
+  stageBytes(input: {
+    name: string;
+    bytes: Uint8Array;
+  }): ReturnType<LocalAttachmentService["stage"]>;
+  preview(
+    path: string,
+  ): Effect.Effect<{ name: string; bytes: Uint8Array<ArrayBuffer> }, LocalAttachmentServiceError>;
+};
+
 export const createLocalAttachmentService = (
   localAttachmentPort: LocalAttachmentPort,
   attachmentIdFactory: () => string = () => crypto.randomUUID(),
-): LocalAttachmentService => {
+): RunnerAttachments => {
   let stagedAttachmentIndex: StagedAttachmentIndex | undefined;
   let stagedAttachmentIndexFlight: StagedAttachmentIndexFlight | undefined;
   let latestLocalModifiedTimeMs = 0;
@@ -300,119 +318,114 @@ export const createLocalAttachmentService = (
         },
       );
     });
-  return {
-    stage(input) {
-      return Effect.gen(function* () {
-        const { name, base64Data } = yield* Effect.try({
-          try: () => normalizeStageInput(input),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
+  const stageBytes = ({ name, bytes }: { name: string; bytes: Uint8Array }) =>
+    Effect.gen(function* () {
+      if (!bytes.length || bytes.length > LOCAL_ATTACHMENT_BYTE_LIMIT)
+        return yield* new HostValidationError({
+          field: "base64Data",
+          message: "The attachment must contain between 1 byte and 32 MiB.",
         });
-        const bytes = yield* Effect.try({
-          try: () => decodeBase64(base64Data),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
-        });
-        const attachmentDirectory = localAttachmentPort.stageDirectory();
-        yield* localAttachmentPort.ensureDirectory(attachmentDirectory);
-        const fileName = `${attachmentIdFactory()}-${sanitizeAttachmentFilename(name)}`;
-        const stagedPath = localAttachmentPort.joinPath(attachmentDirectory, fileName);
-        yield* localAttachmentPort.writeFile(stagedPath, bytes);
-        yield* addStagedAttachmentToLoadedIndex(attachmentDirectory, fileName, stagedPath);
-        return { path: stagedPath };
-      });
-    },
-    resolve(input) {
-      return Effect.gen(function* () {
-        const { path } = input;
-        const trimmedPath = path.trim();
-        const attachmentDirectory = localAttachmentPort.stageDirectory();
-        if (localAttachmentPort.isAbsolutePath(trimmedPath)) {
-          const stageDirectory = yield* localAttachmentPort
-            .canonicalizePath(attachmentDirectory)
-            .pipe(
-              Effect.catchIf(isMissingAttachmentPath, () => Effect.succeed(null)),
-              Effect.mapError((error) =>
-                resolvePathError(
-                  error,
-                  "local_attachment.resolve_stage_directory",
-                  "Failed to resolve staged attachment directory",
-                ),
-              ),
-            );
-          const canonicalPath = yield* localAttachmentPort
-            .canonicalizePath(trimmedPath)
-            .pipe(
-              Effect.mapError((error) =>
-                resolvePathError(
-                  error,
-                  "local_attachment.resolve_path",
-                  "Failed to resolve staged attachment path",
-                ),
-              ),
-            );
-          const info = yield* localAttachmentPort.fileInfo(canonicalPath).pipe(
-            Effect.mapError((error) =>
-              error._tag === "HostPathNotFoundError"
-                ? attachmentUnavailableError()
-                : new HostOperationError({
-                    operation: "local_attachment.resolve_path",
-                    message: "Failed to inspect attachment.",
-                    cause: error,
-                  }),
+      const attachmentDirectory = localAttachmentPort.stageDirectory();
+      yield* localAttachmentPort.ensureDirectory(attachmentDirectory);
+      const fileName = `${attachmentIdFactory()}-${sanitizeAttachmentFilename(name)}`;
+      const stagedPath = localAttachmentPort.joinPath(attachmentDirectory, fileName);
+      yield* localAttachmentPort.writeFile(stagedPath, bytes);
+      yield* addStagedAttachmentToLoadedIndex(attachmentDirectory, fileName, stagedPath);
+      return { path: stagedPath };
+    });
+  const inspectFile = (trimmedPath: string, attachmentDirectory: string) =>
+    Effect.gen(function* () {
+      const stageDirectory = yield* localAttachmentPort.canonicalizePath(attachmentDirectory).pipe(
+        Effect.catchIf(isMissingAttachmentPath, () => Effect.succeed(null)),
+        Effect.mapError((error) =>
+          resolvePathError(
+            error,
+            "local_attachment.resolve_stage_directory",
+            "Failed to resolve staged attachment directory",
+          ),
+        ),
+      );
+      const canonicalPath = yield* localAttachmentPort
+        .canonicalizePath(trimmedPath)
+        .pipe(
+          Effect.mapError((error) =>
+            resolvePathError(
+              error,
+              "local_attachment.resolve_path",
+              "Failed to resolve staged attachment path",
             ),
-          );
-          if (
-            info.isFile &&
-            stageDirectory &&
-            isWithinDirectory(localAttachmentPort, stageDirectory, canonicalPath)
-          )
-            return { path: trimmedPath };
-          const queueDirectory = localAttachmentPort.queueDirectory?.();
-          if (info.isFile && queueDirectory) {
-            const canonicalQueueDirectory = yield* localAttachmentPort
-              .canonicalizePath(queueDirectory)
-              .pipe(Effect.catchIf(isMissingAttachmentPath, () => Effect.succeed(null)));
-            if (
-              canonicalQueueDirectory &&
-              isWithinDirectory(localAttachmentPort, canonicalQueueDirectory, canonicalPath)
-            )
-              return { path: trimmedPath };
-          }
-          return yield* Effect.fail(
-            new HostValidationError({
-              message: LOCAL_ATTACHMENT_NOT_STAGED_MESSAGE,
-              field: "path",
-              details: { reason: LOCAL_ATTACHMENT_UNAVAILABLE_REASON },
-            }),
-          );
-        }
-        const lookupToken = yield* Effect.try({
-          try: () => sanitizeAttachmentLookupToken(trimmedPath),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-              details: {
-                field: "path",
-              },
-            }),
-        });
-        const index = yield* getStagedAttachmentIndex(attachmentDirectory);
-        const match = yield* resolveIndexedStagedAttachment(
-          localAttachmentPort,
-          index,
-          lookupToken,
+          ),
         );
-        return { path: match.entry.path };
+      const info = yield* localAttachmentPort.fileInfo(canonicalPath).pipe(
+        Effect.mapError((error) =>
+          error._tag === "HostPathNotFoundError"
+            ? attachmentUnavailableError()
+            : new HostOperationError({
+                operation: "local_attachment.resolve_path",
+                message: "Failed to inspect attachment.",
+                cause: error,
+              }),
+        ),
+      );
+      const located = { path: trimmedPath, canonicalPath, byteSize: info.byteSize };
+      if (
+        info.isFile &&
+        stageDirectory &&
+        isWithinDirectory(localAttachmentPort, stageDirectory, canonicalPath)
+      )
+        return located;
+      const queueDirectory = localAttachmentPort.queueDirectory?.();
+      if (info.isFile && queueDirectory) {
+        const canonicalQueueDirectory = yield* localAttachmentPort
+          .canonicalizePath(queueDirectory)
+          .pipe(Effect.catchIf(isMissingAttachmentPath, () => Effect.succeed(null)));
+        if (
+          canonicalQueueDirectory &&
+          isWithinDirectory(localAttachmentPort, canonicalQueueDirectory, canonicalPath)
+        )
+          return located;
+      }
+      return yield* new HostValidationError({
+        message: LOCAL_ATTACHMENT_NOT_STAGED_MESSAGE,
+        field: "path",
+        details: { reason: LOCAL_ATTACHMENT_UNAVAILABLE_REASON },
       });
-    },
+    });
+  const locate = (input: LocalAttachmentResolveInput) =>
+    Effect.gen(function* () {
+      const trimmedPath = input.path.trim();
+      const attachmentDirectory = localAttachmentPort.stageDirectory();
+      if (localAttachmentPort.isAbsolutePath(trimmedPath))
+        return yield* inspectFile(trimmedPath, attachmentDirectory);
+      const lookupToken = yield* Effect.try({
+        try: () => sanitizeAttachmentLookupToken(trimmedPath),
+        catch: (cause) =>
+          new HostValidationError({
+            message: errorMessage(cause),
+            cause,
+            details: { field: "path" },
+          }),
+      });
+      const index = yield* getStagedAttachmentIndex(attachmentDirectory);
+      const match = yield* resolveIndexedStagedAttachment(localAttachmentPort, index, lookupToken);
+      return yield* inspectFile(match.entry.path, attachmentDirectory);
+    });
+  return {
+    stageBytes,
+    stage: (input) => decodeStageInput(input).pipe(Effect.flatMap(stageBytes)),
+    resolve: (input) => locate(input).pipe(Effect.map(({ path }) => ({ path }))),
+    preview: (path) =>
+      Effect.gen(function* () {
+        const { canonicalPath, byteSize } = yield* locate({ path });
+        if (byteSize > LOCAL_ATTACHMENT_BYTE_LIMIT)
+          return yield* new HostValidationError({
+            message: "A preview needs a staged file of at most 32 MiB.",
+          });
+        const bytes = yield* localAttachmentPort.readFile(canonicalPath);
+        if (bytes.length > LOCAL_ATTACHMENT_BYTE_LIMIT)
+          return yield* new HostValidationError({ message: "The staged file exceeds 32 MiB." });
+        return { bytes, name: canonicalPath.split(/[\\/]/).at(-1)! };
+      }),
     readImage: (input) => readLocalImage(localAttachmentPort, input),
   };
 };

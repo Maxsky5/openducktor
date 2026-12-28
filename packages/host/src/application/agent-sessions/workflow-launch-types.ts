@@ -28,9 +28,7 @@ import type { AgentMessageDeliveryService } from "./agent-message-delivery-servi
 import type { EventPublishingTaskService } from "../tasks/event-publishing-task-service";
 
 export type WorkflowLaunchPreparationDependencies = LaunchModelDependencies & {
-  supportsSubagents: boolean;
-  /** The runner of the sessions that the launch starts. */
-  runnerId: string;
+  supportsSubagents: Effect.Effect<boolean, HostError>;
   resolveParts: (
     parts: Parameters<typeof resolveSessionMessageParts>[0],
   ) => ReturnType<typeof resolveSessionMessageParts>;

@@ -1,29 +1,18 @@
 import type { AttachmentStager } from "@openducktor/frontend-core/platform/device-file";
-import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
+import { attachmentBase64 } from "./draft-files";
 import type { HostClient } from "@openducktor/host-client";
-import type { QueryClient } from "@tanstack/react-query";
 import { pickedFileUri } from "./device-files";
 import { localFiles } from "./local-file-system";
 
 type StageLocalAttachmentInput = Parameters<HostClient["workspaceStageLocalAttachment"]>[0];
 
-/**
- * Copies a picked device file to the embedded runner of the host and returns the host path of the copy. The demo client
- * keeps the bytes in memory on the device.
- */
+/** Copy a device file to the selected runner only when the user submits it. */
 export const createAttachmentStager =
-  (
-    client: Pick<HostClient, "workspaceStageLocalAttachment">,
-    queryClient: QueryClient,
-  ): AttachmentStager =>
-  async (file) => {
-    const uri = pickedFileUri(file);
-    if (!uri) {
-      throw new Error(`${file.name} is no longer available on this device. Attach the file again.`);
-    }
-    const base64Data = await localFiles.readBase64(uri);
+  (client: Pick<HostClient, "workspaceStageLocalAttachment">): AttachmentStager =>
+  async (file, runnerId) => {
+    const base64Data = await attachmentBase64(file);
     const input: StageLocalAttachmentInput = {
-      runnerId: await loadEmbeddedRunnerId(queryClient),
+      runnerId,
       name: file.name,
       base64Data,
     };

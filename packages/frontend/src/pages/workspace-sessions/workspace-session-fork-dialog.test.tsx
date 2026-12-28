@@ -1,7 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   type EffectiveRepoConfig,
@@ -120,7 +120,7 @@ function mountFork(
   const workspace = createWorkspaceRecordFixture({
     workspaceId: "workspace",
     workspaceName: "Workspace",
-    checkout: testWorkspaceRecordCheckout("/repo"),
+    checkouts: testWorkspaceRecordCheckouts("/repo"),
   });
   function Dialog() {
     const queryClient = useQueryClient();

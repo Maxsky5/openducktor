@@ -1,5 +1,5 @@
 import type { LinkTransportEnd, LinkTransportReceiver } from "../../ports/link-transport-port";
-export type { LinkTransportEnd } from "../../ports/link-transport-port";
+
 type EndState = {
   receiver: LinkTransportReceiver | null;
   /** The frames that the other end sent to this end and this end did not read yet. */

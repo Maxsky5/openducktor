@@ -1,17 +1,20 @@
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import type { TaskPlacement } from "@openducktor/frontend-core/connection/runner-selection";
 import type {
   GitBranch,
   RepositoryGitProviderContext,
   WorkspaceRecord,
 } from "@openducktor/contracts";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
-import { workspaceCheckoutMissingMessage } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { repositoryGitProviderContextQueryOptions } from "@openducktor/frontend-core/queries/git-provider-context";
+import {
+  repositoryGitProviderContextQueryOptions,
+  repositoryGitProviderContextQueryOptionsOrSkip,
+} from "@openducktor/frontend-core/queries/git-provider-context";
 import { repoBranchesQueryOptions } from "@openducktor/frontend-core/queries/git";
 import {
   repoConfigQueryOptions,
   toRepoSettingsInput,
-  workspaceListQueryOptions,
 } from "@openducktor/frontend-core/queries/workspace";
 import type { RepoSettingsInput } from "@openducktor/frontend-core/types/session-slices";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,24 +29,35 @@ export type BranchesFailure = { message: string; retry: () => void };
  * settings again when it opens. Cached settings let the form open at once while the read checks
  * for changes in another client.
  */
-export function useWorkspaceRepoSettings(workspace: WorkspaceRecord) {
+export function useWorkspaceRepoSettings(workspace: WorkspaceRecord, task?: TaskPlacement) {
   const queryClient = useQueryClient();
-  const { workspaceId, workspaceName } = workspace;
-  const checkout = useWorkspaceCheckout(workspace);
-  const config = useQuery({ ...repoConfigQueryOptions(workspaceId), refetchOnMount: "always" });
+  const { workspaceId } = workspace;
+  const choice = useRunnerSelection(workspace, task);
+  const checkout = useWorkspaceCheckout(workspace, choice.runnerId);
+  const config = useQuery({
+    ...repoConfigQueryOptions(workspaceId, checkout?.runnerId),
+    refetchOnMount: "always",
+  });
   const branches = useQuery(repoBranchesQueryOptions(checkout));
-  const provider = useQuery(repositoryGitProviderContextQueryOptions({ workspaceId }));
+  const provider = useQuery(
+    repositoryGitProviderContextQueryOptionsOrSkip(
+      checkout ? { workspaceId, targetRunnerId: checkout.runnerId } : null,
+    ),
+  );
   const repoSettings = useMemo<RepoSettingsInput | null>(
     () => (config.data ? toRepoSettingsInput(config.data) : null),
     [config.data],
   );
   const loadGitProviderContext = useCallback(
-    (): Promise<RepositoryGitProviderContext> =>
-      queryClient.fetchQuery({
-        ...repositoryGitProviderContextQueryOptions({ workspaceId }),
+    (targetRunnerId?: string): Promise<RepositoryGitProviderContext> => {
+      const id = targetRunnerId ?? checkout?.runnerId;
+      if (!id) return Promise.reject(new Error(choice.reason ?? "Select a runner."));
+      return queryClient.fetchQuery({
+        ...repositoryGitProviderContextQueryOptions({ workspaceId, targetRunnerId: id }),
         staleTime: 0,
-      }),
-    [queryClient, workspaceId],
+      });
+    },
+    [queryClient, workspaceId, checkout, choice.reason],
   );
   const { refetch } = config;
   const retryRepoSettings = useCallback(async () => {
@@ -53,22 +67,13 @@ export function useWorkspaceRepoSettings(workspace: WorkspaceRecord) {
   const retryBranches = useCallback(() => {
     void refetchBranches();
   }, [refetchBranches]);
-  const refreshWorkspaces = useCallback(() => {
-    void queryClient.refetchQueries({
-      queryKey: workspaceListQueryOptions().queryKey,
-      exact: true,
-    });
-  }, [queryClient]);
-  const branchesFailure = useMemo<BranchesFailure | null>(() => {
-    // Without a repository folder, the branches cannot read until the host lists the folder again.
-    if (checkout === null) {
-      return {
-        message: workspaceCheckoutMissingMessage(workspaceName),
-        retry: refreshWorkspaces,
-      };
-    }
-    return branches.error ? { message: errorMessage(branches.error), retry: retryBranches } : null;
-  }, [branches.error, checkout, refreshWorkspaces, retryBranches, workspaceName]);
+  const branchesFailure = useMemo<BranchesFailure | null>(
+    () =>
+      checkout && branches.error
+        ? { message: errorMessage(branches.error), retry: retryBranches }
+        : null,
+    [branches.error, checkout, retryBranches],
+  );
   return {
     repoSettings,
     repoSettingsReady: config.data !== undefined,

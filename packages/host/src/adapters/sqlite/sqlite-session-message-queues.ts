@@ -1,3 +1,4 @@
+import { agentSessionTurns as turns } from "./sqlite-agent-session-turn-schema";
 import {
   sessionMessageQueueEntries as entries,
   sessionMessageQueues as queues,
@@ -10,7 +11,7 @@ import {
   type AgentMessageTarget,
 } from "@openducktor/contracts";
 import { hasSameAgentSessionIdentity } from "../../domain/agent-session-identity";
-import { and, asc, eq, isNull, ne, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, type SQL, desc, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import {
   HostOperationError,
@@ -25,6 +26,7 @@ import type {
   PersistedQueueState,
   QueuePause,
   QueueWrite,
+  QueuePermit,
 } from "../../ports/session-message-queue-store-port";
 import {
   tasks,
@@ -40,6 +42,7 @@ type QueueRow = typeof queues.$inferSelect;
 type EntryRow = typeof entries.$inferSelect;
 
 const keyOf = (target: AgentMessageTarget): PersistedQueueKey => ({
+  runnerId: target.runnerId,
   workspaceId: target.sessionScope.workspaceId,
   runtimeKind: target.runtimeKind,
   externalSessionId: target.externalSessionId,
@@ -48,6 +51,7 @@ const keyOf = (target: AgentMessageTarget): PersistedQueueKey => ({
 
 export const queueIdentityFilter = (key: PersistedQueueKey) =>
   and(
+    eq(queues.runnerId, key.runnerId),
     eq(queues.workspaceId, key.workspaceId),
     eq(queues.runtimeKind, key.runtimeKind),
     eq(queues.externalSessionId, key.externalSessionId),
@@ -56,6 +60,7 @@ export const queueIdentityFilter = (key: PersistedQueueKey) =>
 
 const entryFilter = (key: Omit<PersistedQueueKey, "runtimeKind"> & { runtimeKind: string }) =>
   and(
+    eq(entries.runnerId, key.runnerId),
     eq(entries.workspaceId, key.workspaceId),
     eq(entries.runtimeKind, key.runtimeKind),
     eq(entries.externalSessionId, key.externalSessionId),
@@ -150,7 +155,7 @@ export const readEntries = (session: HostDatabaseSession, key: Parameters<typeof
     operation,
   );
 
-const readSavedQueue = (session: HostDatabaseSession, key: PersistedQueueKey) =>
+export const readSavedQueue = (session: HostDatabaseSession, key: PersistedQueueKey) =>
   Effect.gen(function* () {
     const [row] = yield* session.execute(
       (db) => db.select().from(queues).where(queueIdentityFilter(key)).limit(1),
@@ -210,6 +215,7 @@ const requireOpenQueueOwner = (session: HostDatabaseSession, target: AgentMessag
                 eq(tasks.workspaceId, scope.workspaceId),
                 eq(tasks.id, scope.taskId),
                 ne(tasks.status, TASK_CLOSED_STATE),
+                eq(taskSessions.runnerId, target.runnerId),
                 eq(taskSessions.role, scope.role),
                 eq(taskSessions.runtimeKind, target.runtimeKind),
                 eq(taskSessions.externalSessionId, target.externalSessionId),
@@ -228,6 +234,7 @@ const requireOpenQueueOwner = (session: HostDatabaseSession, target: AgentMessag
           .where(
             and(
               eq(workspaceSessions.workspaceId, scope.workspaceId),
+              eq(workspaceSessions.runnerId, target.runnerId),
               eq(workspaceSessions.runtimeKind, target.runtimeKind),
               eq(workspaceSessions.externalSessionId, target.externalSessionId),
               isNull(workspaceSessions.archivedAt),
@@ -244,10 +251,47 @@ const requireOpenQueueOwner = (session: HostDatabaseSession, target: AgentMessag
  * Saves `after` as the whole queue of the target. It fails when the saved queue differs from
  * `before`, so a host never overwrites a queue that another host changed.
  */
-export const saveQueue = (session: HostDatabaseSession, { target, before, after }: QueueWrite) =>
+export const saveQueue = (
+  session: HostDatabaseSession,
+  { target, before, after }: QueueWrite,
+  permit?: QueuePermit,
+) =>
   Effect.gen(function* () {
     const key = keyOf(target);
     const saved = yield* readSavedQueue(session, key);
+    if (permit) {
+      const head = saved.state.entries[0];
+      const claimed = after.entries[0];
+      if (
+        !head ||
+        head.state !== "queued" ||
+        claimed?.state !== "sending" ||
+        head.submissionId !== claimed.submissionId ||
+        !isDeepStrictEqual(saved.state, before)
+      )
+        return false;
+      if (permit.kind === "completed") {
+        const [latest] = yield* session.execute(
+          (db) =>
+            db
+              .select({ messageId: turns.userMessageId, outcome: turns.outcome })
+              .from(turns)
+              .where(
+                and(
+                  eq(turns.runnerId, key.runnerId),
+                  eq(turns.workspaceId, key.workspaceId),
+                  eq(turns.runtimeKind, key.runtimeKind),
+                  eq(turns.externalSessionId, key.externalSessionId),
+                ),
+              )
+              .orderBy(desc(turns.startedAt), desc(sql`rowid`))
+              .limit(1),
+          operation,
+        );
+        if (latest?.outcome !== "completed" || latest.messageId !== permit.userMessageId)
+          return false;
+      }
+    }
     if (!isDeepStrictEqual(saved.state, before))
       return yield* new HostValidationError({
         field: "queue",
@@ -266,7 +310,7 @@ export const saveQueue = (session: HostDatabaseSession, { target, before, after 
           (db) => db.delete(queues).where(queueIdentityFilter(key)),
           operation,
         );
-      return;
+      return true;
     }
     if (saved.row)
       yield* session.execute(
@@ -300,6 +344,7 @@ export const saveQueue = (session: HostDatabaseSession, { target, before, after 
             .values(after.entries.map((entry, position) => entryValues(key, entry, position))),
         operation,
       );
+    return true;
   });
 
 /** Deletes the queues that match `filter` and reports them after the commit. */
@@ -314,15 +359,18 @@ export const clearMessageQueues = (
     const cleared = yield* Effect.forEach(rows, (row) => readEntries(session, row));
     yield* session.execute((db) => db.delete(queues).where(filter), operation);
     if (!onCleared) return;
-    const keys = rows.map(({ workspaceId, runtimeKind, workingDirectory, externalSessionId }) => ({
-      workspaceId,
-      runtimeKind: runtimeKindSchema.parse(runtimeKind),
-      workingDirectory,
-      externalSessionId,
-    }));
+    const keys = rows.map(
+      ({ runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId }) => ({
+        runnerId,
+        workspaceId,
+        runtimeKind: runtimeKindSchema.parse(runtimeKind),
+        workingDirectory,
+        externalSessionId,
+      }),
+    );
     const clearedEntries = cleared
       .flat()
-      .map(({ workspaceId, submissionId }) => ({ workspaceId, submissionId }));
+      .map(({ runnerId, workspaceId, submissionId }) => ({ runnerId, workspaceId, submissionId }));
     yield* session.afterCommit(Effect.sync(() => onCleared({ keys, entries: clearedEntries })));
   });
 

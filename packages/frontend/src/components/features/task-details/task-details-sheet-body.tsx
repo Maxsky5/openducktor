@@ -1,4 +1,5 @@
 import { TASK_DOCUMENT_SECTION_COPY } from "@openducktor/frontend-core/tasks/details/task-details-sheet-model";
+import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import { CircleHelp } from "lucide-react";
 import type { ReactElement } from "react";
 import { TaskArtifactsSection } from "@/components/features/task-artifacts/task-artifacts";
@@ -19,35 +20,37 @@ export function TaskDetailsSheetBody({
   return (
     <div className="space-y-2 px-5 py-4">
       <TaskWorkflowSection task={task} workspace={workspaceId ? { workspaceId } : null} />
-      <TaskDetailsDocumentSection
-        key={`${task.id}:description`}
-        icon={DESCRIPTION_ICON}
-        title={TASK_DOCUMENT_SECTION_COPY.description.title}
-        markdown={task.description}
-        empty={TASK_DOCUMENT_SECTION_COPY.description.empty}
-        defaultExpanded
-        taskId={task.id}
-        stripTaskDescriptionFrontMatter
-        {...(workspaceId && task.sourceIssue
-          ? {
-              issueImageContext: {
-                workspaceId,
-                sourceId: task.sourceIssue.sourceId,
-                providerId: task.sourceIssue.providerId,
-                taskId: task.id,
-              },
-            }
-          : {})}
-        {...(workspaceId
-          ? {
-              taskAssetContext: {
-                workspaceId,
-                taskId: task.id,
-                scope: "description" as const,
-              },
-            }
-          : {})}
-      />
+      <LocalImageRunnerContext value={task.runnerId}>
+        <TaskDetailsDocumentSection
+          key={`${task.id}:description`}
+          icon={DESCRIPTION_ICON}
+          title={TASK_DOCUMENT_SECTION_COPY.description.title}
+          markdown={task.description}
+          empty={TASK_DOCUMENT_SECTION_COPY.description.empty}
+          defaultExpanded
+          taskId={task.id}
+          stripTaskDescriptionFrontMatter
+          {...(workspaceId && task.sourceIssue
+            ? {
+                issueImageContext: {
+                  workspaceId,
+                  sourceId: task.sourceIssue.sourceId,
+                  providerId: task.sourceIssue.providerId,
+                  taskId: task.id,
+                },
+              }
+            : {})}
+          {...(workspaceId
+            ? {
+                taskAssetContext: {
+                  workspaceId,
+                  taskId: task.id,
+                  scope: "description" as const,
+                },
+              }
+            : {})}
+        />
+      </LocalImageRunnerContext>
       {workspaceId ? (
         <TaskArtifactsSection
           task={task}

@@ -5,7 +5,7 @@ import {
 } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
 import { terminalCloseNeedsConfirmation } from "@openducktor/frontend-core/terminals/terminal-tab-presentation";
 import type { TerminalSessionsModel } from "@openducktor/frontend-core/terminals/use-terminals";
-import { isOutcomeUnknown } from "@openducktor/frontend-core/lib/command-outcome";
+import { unknownOutcomeDetails } from "@openducktor/frontend-core/lib/command-outcome";
 
 export type TerminalCloseOutcome =
   | { kind: "closed" }
@@ -42,8 +42,9 @@ export const closeTerminalTab = async (
     }
     return result.closed ? { kind: "closed" } : { kind: "kept" };
   } catch (cause) {
-    if (isOutcomeUnknown(cause)) {
-      return { kind: "unknown", guidance: cause.failure.nextAction };
+    const unknown = unknownOutcomeDetails(cause);
+    if (unknown) {
+      return { kind: "unknown", guidance: unknown.nextAction };
     }
     return { kind: "failed", message: errorMessage(cause) };
   }

@@ -1,4 +1,4 @@
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { useWorkspaceDraftRunner } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-draft-runner";
 import type { WorkspaceRecord, WorkspaceSession } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
@@ -47,15 +47,12 @@ export type SavedUnboundState = {
 
 export type NewChatDraftViewProps = {
   workspace: WorkspaceRecord;
-  /** The checkout of the workspace on the runner that runs the new session. */
-  checkout: WorkspaceCheckoutRef;
   draft: WorkspaceSessionDraft;
   onSavedUnbound: (recovery: SavedUnboundState) => void;
 };
 
 export function useNewChatDraftController({
   workspace,
-  checkout,
   draft,
   onSavedUnbound,
 }: NewChatDraftViewProps) {
@@ -63,7 +60,9 @@ export function useNewChatDraftController({
   const draftStore = connection.drafts.newWorkspaceSessions;
   const { feedback } = useFeedbackStore();
   const { workspaces } = useMobileWorkspaces();
-  const { favorites } = useModelFavorites();
+  const runner = useWorkspaceDraftRunner(workspace, draft);
+  const { choice, checkout } = runner;
+  const { favorites } = useModelFavorites(choice.runnerId);
   const gate = useCommandGate();
   const navigation = useNavigation();
   const router = useRouter();
@@ -96,6 +95,7 @@ export function useNewChatDraftController({
   });
   const core = useWorkspaceSessionDraftCore({
     checkout,
+    runnerBlockedReason: choice.reason,
     draft,
     composer: draftState.draft,
     isHostConnected: gate.open,
@@ -135,8 +135,11 @@ export function useNewChatDraftController({
   );
 
   const pullRequestSource = useMemo(
-    () => ({ workspace: { workspaceId: workspace.workspaceId } }),
-    [workspace.workspaceId],
+    () =>
+      checkout
+        ? { workspace: { workspaceId: checkout.workspaceId, targetRunnerId: checkout.runnerId } }
+        : null,
+    [checkout],
   );
   const isReadOnly = core.startup.showingTranscript;
   const policyModel: ComposerPolicyModel = {
@@ -154,7 +157,7 @@ export function useNewChatDraftController({
     speed: model.speed,
     // The draft validation and the launch handle a typed `/goal` of a new session.
     typedGoalIsCommand: false,
-    supportsAttachments: core.promptInput.support.supportsAttachments,
+    supportsAttachments: !model.runtimeKind || core.promptInput.support.supportsAttachments,
     steerBlockedReason: null,
     supportsFileSearch: core.promptInput.support.supportsFileSearch,
     supportsSubagentReferences: core.promptInput.support.supportsSubagentReferences,
@@ -274,6 +277,7 @@ export function useNewChatDraftController({
     draft: draftState.draft,
     editor,
     promptInput: core.promptInput,
+    selectingModel: !model.selectedModelEntry,
     attachmentSupport: model.selectedModelEntry?.attachmentSupport,
     isInputDisabled: policy.isComposerInputDisabled,
     attachmentsEnabled: !core.startup.showingTranscript && !policy.isComposerInputDisabled,
@@ -304,6 +308,7 @@ export function useNewChatDraftController({
   const submittedAttachmentCount = submittedSource.attachments?.length ?? 0;
 
   return {
+    runner,
     ui: {
       workspaces,
       preSaveError: core.preSaveError,

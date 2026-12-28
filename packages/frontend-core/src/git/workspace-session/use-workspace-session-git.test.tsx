@@ -1,4 +1,4 @@
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckouts } from "../../test-support/runner-fixture";
 import "../../test-support/dom-environment";
 import { expect, test } from "bun:test";
 import {
@@ -17,13 +17,14 @@ import {
 import { VISIBLE_APP } from "../../test-support/app-visibility-fake";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import type { ActiveWorkspace } from "../../types/session-slices";
+import { requireWorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import { sessionWorkFolder } from "../../workspace-sessions/session-work-folder";
 import { useSessionTarget, useWorkspaceSessionGit } from "./use-workspace-session-git";
 
 const workspace: ActiveWorkspace = {
   workspaceId: "workspace-1",
   workspaceName: "Repo",
-  checkout: testWorkspaceRecordCheckout("/repo"),
+  checkouts: testWorkspaceRecordCheckouts("/repo"),
 };
 
 const chat = (targetBranch: GitTargetBranch | null): WorkspaceSession => ({
@@ -42,6 +43,9 @@ const chat = (targetBranch: GitTargetBranch | null): WorkspaceSession => ({
   archivedAt: null,
 });
 
+/** A view keeps one checkout object while the workspace does not change. */
+const CHECKOUT = requireWorkspaceCheckoutRef(workspace, TEST_RUNNER_ID);
+
 const renderGit = (record: WorkspaceSession, client: Partial<HostClient>) => {
   const connection = createTestClientConnection({
     client: {
@@ -49,7 +53,8 @@ const renderGit = (record: WorkspaceSession, client: Partial<HostClient>) => {
         effectiveRepoConfigSchema.parse({
           workspaceId: "workspace-1",
           workspaceName: "Repo",
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+          environment: {},
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
           defaultTargetBranch: { remote: "origin", branch: "develop" },
         }),
       ...client,
@@ -62,7 +67,7 @@ const renderGit = (record: WorkspaceSession, client: Partial<HostClient>) => {
     ({ session }) => {
       const target = useSessionTarget(workspace.workspaceId, { kind: "session", record: session });
       const git = useWorkspaceSessionGit({
-        workspace,
+        repo: CHECKOUT,
         folder: sessionWorkFolder({ kind: "session", record: session }, "/repo"),
         target,
         activeBranch: { name: "feature/local", detached: false },
@@ -132,7 +137,8 @@ test("a worktree chat with no saved target cannot use a Tracked upstream default
       effectiveRepoConfigSchema.parse({
         workspaceId: "workspace-1",
         workspaceName: "Repo",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+        environment: {},
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
         defaultTargetBranch: { branch: "@{upstream}" },
       }),
   });

@@ -214,7 +214,7 @@ describe("task worktree cleanup", () => {
         scope,
         repoConfigFixture({
           workspaceId: "repo",
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
         }),
       ),
     );

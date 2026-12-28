@@ -20,6 +20,24 @@ export const rebaseSettingsDraft = (
       (profile) => profile.id,
     );
   }
+  for (const [id, before] of Object.entries(baseline.workspaces)) {
+    const edits = draft.workspaces[id];
+    const current = fresh.workspaces[id];
+    if (!edits || !current || jsonValuesEqual(before.checkouts, edits.checkouts)) continue;
+    const rows = new Map(current.checkouts.map((row) => [row.runnerId, row]));
+    for (const row of edits.checkouts) {
+      const prior = before.checkouts.find((binding) => binding.runnerId === row.runnerId);
+      if (!prior || jsonValuesEqual(prior, row)) continue;
+      const saved = rows.get(row.runnerId);
+      rows.set(
+        row.runnerId,
+        saved && prior.checkout?.repoPath === saved.checkout?.repoPath
+          ? rebaseFields(prior, row, saved)
+          : row,
+      );
+    }
+    result.workspaces[id] = { ...result.workspaces[id]!, checkouts: [...rows.values()] };
+  }
   result.customAgentRoles = rebaseRecords(
     baseline.customAgentRoles,
     draft.customAgentRoles,

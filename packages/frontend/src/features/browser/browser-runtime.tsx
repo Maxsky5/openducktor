@@ -16,7 +16,8 @@ import {
   type FrameBrowserBridge,
 } from "@/lib/shell-bridge";
 import { useShellPlatform } from "@/lib/shell-platform";
-import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
+import { embeddedRunner } from "@openducktor/frontend-core/connection/runner-selection";
+import { runnersListQueryOptions } from "@openducktor/frontend-core/queries/runners";
 import { type BrowserChannel, createBrowserChannel } from "./browser-channel";
 import { type BrowserTabRequests, createBrowserTabRequests } from "./browser-tab-requests";
 import {
@@ -141,12 +142,18 @@ export function BrowserRuntimeProvider({ children }: { children: ReactNode }) {
     createBrowserRuntime(
       host,
       browser,
-      () => loadEmbeddedRunnerId(queryClient),
+      async () => {
+        const local = embeddedRunner(await queryClient.ensureQueryData(runnersListQueryOptions()));
+        if (local?.status !== "online")
+          throw new Error("Interactive browser tabs require a connected local runner.");
+        return local.runnerId;
+      },
       (owner) =>
         owner && isSessionDraftOwner(drafts.newWorkspaceSessions, owner) ? { draft: true } : {},
     ),
   );
   useEffect(() => {
+    if (runtime.surface === "frame" && !runtime.bridge.frames) return;
     void runtime.store.start();
     if (runtime.surface === "electron") void runtime.channel.connect();
     const stopPans = runtime.surface === "electron" ? runtime.pans.start() : null;

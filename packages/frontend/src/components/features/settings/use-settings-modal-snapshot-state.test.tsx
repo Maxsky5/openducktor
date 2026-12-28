@@ -24,6 +24,47 @@ const createSnapshotHarness = (
     ),
   });
 
+test("a failed runner change hides the previous machine settings and keeps server edits", async () => {
+  const snapshot = createSettingsSnapshotFixture();
+  const connection = createTestClientConnection({
+    client: {
+      workspaceGetSettingsSnapshot: async () => {
+        throw new Error("Runner unavailable.");
+      },
+    },
+  });
+  const props = {
+    open: true,
+    workspaceSelectionPolicy: { kind: "preferred" as const, workspaceId: null },
+    targetRunnerId: crypto.randomUUID(),
+  };
+  connection.queryClient.setQueryData(
+    workspaceQueryKeys.settingsSnapshot(props.targetRunnerId),
+    snapshot,
+  );
+  const harness = createSnapshotHarness(connection, props);
+  try {
+    await harness.mount();
+    await harness.run((state) =>
+      state.setSnapshotDraft(() => ({
+        ...snapshot,
+        chat: { ...snapshot.chat, showThinkingMessages: !snapshot.chat.showThinkingMessages },
+      })),
+    );
+    await harness.update({ ...props, targetRunnerId: crypto.randomUUID() });
+    await waitFor(() => expect(harness.getLatest().settingsError).toBe("Runner unavailable."));
+    expect(harness.getLatest().snapshotDraft).toBeNull();
+    expect(harness.getLatest().loadedSnapshot).toBeNull();
+    await harness.update(props);
+    expect(harness.getLatest().snapshotDraft?.chat.showThinkingMessages).toBe(
+      !snapshot.chat.showThinkingMessages,
+    );
+  } finally {
+    await harness.unmount();
+    await connection.dispose();
+  }
+});
+
 test("a failed settings read ends loading and shows its error only while open", async () => {
   let rejectRead!: (cause: Error) => void;
   const pending = new Promise<SettingsSnapshot>((_resolve, reject) => {

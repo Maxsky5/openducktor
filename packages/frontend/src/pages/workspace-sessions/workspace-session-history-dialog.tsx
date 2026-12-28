@@ -1,7 +1,6 @@
 import type {
   GitBranch,
   GitTargetBranch,
-  RunnerWorkspaceRef,
   WorkspaceRecord,
   WorkspaceSession,
 } from "@openducktor/contracts";
@@ -15,11 +14,10 @@ import {
   isArchivedWorktreeRemoved,
   useRestoreWorkspaceSession,
 } from "@openducktor/frontend-core/workspace-sessions/archived-workspace-sessions";
-import {
-  workspaceCheckoutMissingMessage,
-  workspaceCheckoutRef,
-} from "@openducktor/frontend-core/workspaces/workspace-runner";
-import { useQuery } from "@tanstack/react-query";
+import { runnerBlockReason } from "@openducktor/frontend-core/connection/runner-selection";
+import { useRunners } from "@openducktor/frontend-core/queries/runners";
+import { onlineWorkspaceRunners } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
 import { type ReactElement, type ReactNode, useCallback, useId, useState } from "react";
 import { toast } from "sonner";
@@ -43,7 +41,7 @@ type HistoryDialogProps = {
   initialSideChatId?: string | undefined;
   /** The archived session that the dialog shows first and marks. */
   initialSessionId?: string | undefined;
-  workspace: Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkout">;
+  workspace: Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkouts">;
   onOpenSession: (record: WorkspaceSession) => void;
   onClose: () => void;
   onCloseAutoFocus?: ((event: Event) => void) | undefined;
@@ -58,17 +56,7 @@ export function WorkspaceSessionHistoryDialog({
   onCloseAutoFocus,
 }: HistoryDialogProps): ReactElement {
   const [sideChatId, setSideChatId] = useState(initialSideChatId ?? null);
-  const checkout = workspaceCheckoutRef(workspace);
   const frame = { onClose, onCloseAutoFocus };
-  if (checkout === null) {
-    return (
-      <ArchiveDialogFrame {...frame}>
-        <p role="alert" className="text-sm text-destructive">
-          {workspaceCheckoutMissingMessage(workspace.workspaceName)}
-        </p>
-      </ArchiveDialogFrame>
-    );
-  }
   if (sideChatId !== null) {
     return (
       <ArchivedSideChatDialog
@@ -82,7 +70,7 @@ export function WorkspaceSessionHistoryDialog({
   return (
     <ArchivedSessionsDialog
       {...frame}
-      checkout={checkout}
+      workspace={workspace}
       initialSessionId={initialSessionId}
       onOpenSession={onOpenSession}
     />
@@ -162,29 +150,43 @@ function ArchivedSideChatDialog({
 }
 
 function ArchivedSessionsDialog({
-  checkout,
+  workspace,
   initialSessionId,
   onOpenSession,
   ...frame
 }: FrameProps & {
-  checkout: RunnerWorkspaceRef;
+  workspace: HistoryDialogProps["workspace"];
   initialSessionId: string | undefined;
   onOpenSession: (record: WorkspaceSession) => void;
 }): ReactElement {
-  const { workspaceId } = checkout;
+  const { workspaceId } = workspace;
   const filterId = useId();
   const [filter, setFilter] = useState("");
   const archived = useQuery(workspaceSessionListQueryOptions(workspaceId, true));
-  const needsTarget = archived.data?.some(isArchivedWorktreeRemoved) ?? false;
-  const repoConfig = useQuery({ ...repoConfigQueryOptions(workspaceId), enabled: needsTarget });
-  const branches = useQuery({ ...repoBranchesQueryOptions(checkout), enabled: needsTarget });
-  const restore = useRestoreWorkspaceSession(checkout);
+  const runners = useRunners();
+  const needsTarget = new Set(
+    archived.data?.filter(isArchivedWorktreeRemoved).map((record) => record.runnerId),
+  );
+  const targets = onlineWorkspaceRunners(workspace, runners.data?.runners ?? []).filter(
+    ({ runnerId }) => needsTarget.has(runnerId),
+  );
+  const configs = useQueries({
+    queries: targets.map(({ runnerId }) => repoConfigQueryOptions(workspaceId, runnerId)),
+  });
+  const branches = useQueries({
+    queries: targets.map(({ runnerId }) => repoBranchesQueryOptions({ workspaceId, runnerId })),
+  });
+  const restore = useRestoreWorkspaceSession(workspaceId);
   const { mutateAsync } = restore;
   // The promise settles also after the dialog closed, so each restore reports its result.
   const restoreSession = useCallback(
     (record: WorkspaceSession, targetBranch?: GitTargetBranch): void => {
       const title = workspaceSessionTitle(record);
-      mutateAsync({ sessionId: record.id, ...(targetBranch && { targetBranch }) }).then(
+      mutateAsync({
+        sessionId: record.id,
+        runnerId: record.runnerId,
+        ...(targetBranch && { targetBranch }),
+      }).then(
         (restored) =>
           toast.success("Session restored", {
             description: title,
@@ -223,22 +225,35 @@ function ArchivedSessionsDialog({
           onRetry={() => void archived.refetch()}
         />
       ) : null}
-      {branches.isError ? (
-        <ReadFailure
-          error={branches.error}
-          retryLabel="Retry branches"
-          disabled={branches.isFetching}
-          onRetry={() => void branches.refetch()}
-        />
-      ) : null}
+      {targets.map(({ runnerId }, index) => {
+        const failed = [configs[index], branches[index]].find((result) => result?.isError);
+        return failed?.error ? (
+          <ReadFailure
+            key={runnerId}
+            error={failed.error}
+            retryLabel={failed === branches[index] ? "Retry branches" : "Retry settings"}
+            disabled={failed.isFetching}
+            onRetry={() => void failed.refetch()}
+          />
+        ) : null;
+      })}
       {sessions.length > 0 ? (
         <ArchivedSessionList
           sessions={sessions}
           filter={filter}
           settled={settled}
           initialSessionId={initialSessionId}
-          defaultTarget={repoConfig.data?.defaultTargetBranch ?? null}
-          branches={branches.data ?? NO_BRANCHES}
+          restoreTarget={(record) => {
+            const index = targets.findIndex((row) => row.runnerId === record.runnerId);
+            return {
+              defaultTarget: configs[index]?.data?.defaultTargetBranch ?? null,
+              branches: branches[index]?.data ?? NO_BRANCHES,
+              runner: runners.data?.runners.find((row) => row.runnerId === record.runnerId),
+              blocked:
+                runners.error?.message ??
+                runnerBlockReason(runners.data, record.runnerId, workspace),
+            };
+          }}
           restoringId={restore.isPending ? restore.variables.sessionId : null}
           onRestore={restoreSession}
         />

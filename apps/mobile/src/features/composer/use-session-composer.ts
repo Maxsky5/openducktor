@@ -3,7 +3,7 @@ import { useSessionMentionScope } from "@openducktor/frontend-core/sessions/comp
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import { useSessionBackgroundTasks } from "@openducktor/frontend-core/sessions/background-tasks/use-session-background-tasks";
 import { useSessionGoalRow } from "@openducktor/frontend-core/sessions/goals/use-agent-session-goal-row";
-import type { AgentMessageSubmitMode } from "@openducktor/contracts";
+import type { AgentMessageSubmitMode, HandoffNativeSession } from "@openducktor/contracts";
 import { sessionModelDescriptor } from "@openducktor/core";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -12,7 +12,10 @@ import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inlin
 import { matchesAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { getAgentSessionWaitingInputPlaceholder } from "@openducktor/frontend-core/lib/agent-session-waiting-input";
 import { useAsyncActivityTracker } from "@openducktor/frontend-core/lib/use-async-activity-tracker";
-import { createAgentStudioChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
+import {
+  createAgentStudioChatDraftPersistence,
+  taskDraftSession,
+} from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
 import {
   type ComposerPolicyModel,
   useComposerPolicy,
@@ -102,7 +105,7 @@ const RECIPIENT_CHANGED =
   "The session of this composer changed. Open the session again to send your draft.";
 
 /** The draft of a composer, saved for its chat or for its task session. */
-const useComposerDraft = (target: SessionTarget, taskChatAnchor?: SessionTarget["identity"]) => {
+const useComposerDraft = (target: SessionTarget, taskChatFirst?: HandoffNativeSession) => {
   const { drafts } = useClientConnection();
   const { identity, workspace, owner } = target;
   const chatRecordId = owner.kind === "chat" ? owner.record.id : null;
@@ -120,11 +123,11 @@ const useComposerDraft = (target: SessionTarget, taskChatAnchor?: SessionTarget[
         drafts: drafts.chat,
         workspaceId: workspace.workspaceId,
         taskId,
-        session: taskChatAnchor ?? identity,
+        session: taskDraftSession(identity, taskChatFirst),
       });
     }
     return null;
-  }, [chatRecordId, drafts.chat, identity, taskChatAnchor, taskId, workspace.workspaceId]);
+  }, [chatRecordId, drafts.chat, identity, taskChatFirst, taskId, workspace.workspaceId]);
   const draftScope = useMemo(
     () => ({ key: persistence?.targetKey ?? target.sessionKey, persistence }),
     [persistence, target.sessionKey],
@@ -162,7 +165,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   const { target, interaction } = useSessionScreen();
   const gate = useCommandGate();
   const operations = useAgentOperationsContext();
-  const { allRuntimeDefinitions } = useRuntimeAvailabilityContext();
+  const { allRuntimeDefinitions } = useRuntimeAvailabilityContext(target.identity.runnerId);
   const facts = useSessionFacts();
   const composerFacts = useSessionSelector(target.identity, selectComposerFacts);
   const runtimeInfo = useSessionRuntimeInfo();
@@ -201,13 +204,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     [composerFacts.runningTurnMessage],
   );
 
-  // The sessions of a task handoff run on the runner of this session.
-  const taskChatFirst = taskHandoff?.chat.first;
-  const taskChatAnchor = useMemo(
-    () => (taskChatFirst ? { ...taskChatFirst, runnerId: identity.runnerId } : undefined),
-    [identity.runnerId, taskChatFirst],
-  );
-  const { draftScope, draftState } = useComposerDraft(target, taskChatAnchor);
+  const { draftScope, draftState } = useComposerDraft(target, taskHandoff?.chat.first);
 
   const [failure, setFailure] = useState<ComposerFailure | null>(null);
   const activity = useAsyncActivityTracker();
@@ -244,6 +241,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     target.workspace.workspaceId,
     sessionAddressOfTarget(target),
     identity.workingDirectory,
+    identity.runnerId,
   );
   const delivery = useAgentChatSend({
     identity,
@@ -299,8 +297,8 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   const workspaceId = target.workspace.workspaceId;
   const taskId = target.owner.kind === "task" ? target.owner.taskId : undefined;
   const pullRequestSource = useMemo<PullRequestPickerSource>(
-    () => ({ workspace: { workspaceId }, taskId }),
-    [taskId, workspaceId],
+    () => ({ workspace: { workspaceId, targetRunnerId: target.identity.runnerId }, taskId }),
+    [taskId, workspaceId, target.identity.runnerId],
   );
   const policyModel: ComposerPolicyModel = {
     selectedModelDescriptor,

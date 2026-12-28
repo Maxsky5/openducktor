@@ -26,7 +26,7 @@ import { type CatalogForRuntime, useSharedSettingNames } from "./use-shared-sett
 const showsTrust = (review: RepoSharedSettingsReview) =>
   review.settings.state !== "missing" ||
   review.workflows.length > 0 ||
-  review.trust !== "untrusted";
+  (review.trust !== "untrusted" && review.trust !== "declined");
 
 type NoticeProps = {
   readonly variant: "success" | "warning" | "destructive";
@@ -98,7 +98,7 @@ function TrustBanner({
         icon={TriangleAlert}
         title={problem.message}
         description={problem.nextAction}
-        action={review.trust === "untrusted" ? null : revoke}
+        action={review.trust === "untrusted" || review.trust === "declined" ? null : revoke}
         error={trust.error}
       />
     );

@@ -1,5 +1,5 @@
 import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inline-comment-owner";
-import type { GitChangeGroup, PullRequest, SystemOpenInToolId } from "@openducktor/contracts";
+import type { GitChangeGroup, PullRequest } from "@openducktor/contracts";
 import type { ReactNode } from "react";
 import type { ComboboxOption } from "@/components/ui/combobox";
 import type { PierreDiffStyle } from "@/components/features/agents/pierre-diff-viewer";
@@ -82,7 +82,6 @@ export type AgentStudioGitPanelModel = DiffDataState & {
   askBuilderToResolveGitConflict?: (() => Promise<void>) | undefined;
   pullFromUpstream?: () => Promise<void>;
   onDetectPullRequest?: () => Promise<void> | void;
-  openDirectoryInTool?: (toolId: SystemOpenInToolId) => Promise<void>;
   targetBranchEditable?: boolean | undefined;
   targetBranchHelpText?: string | undefined;
   targetBranchesPending?: boolean | undefined;

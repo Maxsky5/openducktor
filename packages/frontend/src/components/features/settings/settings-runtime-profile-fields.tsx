@@ -192,6 +192,7 @@ export function RuntimeProfileHeader({
 }
 
 type RuntimeProfileExecutableFieldProps = {
+  runnerId: string | null | undefined;
   baseId: string;
   profile: RuntimeProfileSettings;
   definition: RuntimeDescriptor;
@@ -207,6 +208,7 @@ type RuntimeProfileExecutableFieldProps = {
 };
 
 export function RuntimeProfileExecutableField({
+  runnerId,
   baseId,
   profile,
   definition,
@@ -293,6 +295,7 @@ export function RuntimeProfileExecutableField({
         </Button>
       </div>
       <FolderPickerDialog
+        runnerId={runnerId}
         open={pickerOpen}
         onOpenChange={setPickerOpen}
         title="Choose coding agent executable"
@@ -310,21 +313,27 @@ export function RuntimeProfileExecutableField({
 }
 
 type RuntimeProfileLoginFolderFieldProps = {
+  runnerId: string | null | undefined;
   baseId: string;
   profile: RuntimeProfileSettings;
+  isDefault: boolean;
   definition: RuntimeDescriptor;
   disabled: boolean;
   onLoginFolderChange: (loginFolder: string | null) => void;
 };
 
 export function RuntimeProfileLoginFolderField({
+  runnerId,
   baseId,
   profile,
+  isDefault,
   definition,
   disabled,
   onLoginFolderChange,
 }: RuntimeProfileLoginFolderFieldProps): ReactElement | null {
   const [pickerOpen, setPickerOpen] = useState(false);
+  if (isDefault && !profile.loginFolder) return null;
+
   const loginGuidance = resolveLoginFolderGuidance(profile.runtimeKind);
   const sharedLogin = SHARED_LOGIN_NOTICES[profile.runtimeKind];
 
@@ -381,13 +390,16 @@ export function RuntimeProfileLoginFolderField({
           Browse
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">
-        Sign in outside OpenDucktor before first use:{" "}
-        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
-          {loginGuidance.commandExample}
-        </code>
-      </p>
+      {profile.loginFolder && (
+        <p className="text-xs text-muted-foreground">
+          Sign in on this runner with{" "}
+          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+            {loginGuidance.commandExample}
+          </code>
+        </p>
+      )}
       <FolderPickerDialog
+        runnerId={runnerId}
         open={pickerOpen}
         onOpenChange={setPickerOpen}
         title={`Choose ${definition.label} login folder`}

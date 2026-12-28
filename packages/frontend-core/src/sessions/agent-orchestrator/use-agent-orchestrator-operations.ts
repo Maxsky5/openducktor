@@ -134,7 +134,8 @@ export function useAgentOrchestratorOperations({
     [sessionStore],
   );
   const queryBackedPromptSettings = useCallback(
-    (workspaceId: string) => loadPromptSettings(workspaceId, queryClient),
+    (workspaceId: string, runnerId?: string) =>
+      loadPromptSettings(workspaceId, queryClient, runnerId),
     [queryClient],
   );
   const transcriptEvents = useMemo(
@@ -217,7 +218,7 @@ export function useAgentOrchestratorOperations({
     updateSession,
     workspaceId,
   ]);
-  const currentSessionReadModel = useRepoSessionReadModel({
+  const readModelState = useRepoSessionReadModel({
     workspace: activeWorkspace,
     taskIds,
     isLoadingTasks,
@@ -269,15 +270,6 @@ export function useAgentOrchestratorOperations({
       updateSession,
       workspaceId,
     ],
-  );
-  const readModelState = useMemo<AgentSessionReadModelStateContextValue>(
-    () => ({
-      sessionReadModelLoadState: currentSessionReadModel.sessionReadModelLoadState,
-      workspaceSessionRecordsError: currentSessionReadModel.workspaceSessionRecordsError,
-      reloadSessionReadModel: currentSessionReadModel.reloadSessionReadModel,
-      getSessionFault: currentSessionReadModel.getSessionFault,
-    }),
-    [currentSessionReadModel],
   );
   const operations = useMemo<AgentOperationsContextValue>(
     () =>

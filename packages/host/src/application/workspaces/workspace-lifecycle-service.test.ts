@@ -81,7 +81,7 @@ const repoConfig = ({
   repoConfigFixture({
     workspaceId: "ws",
     workspaceName: "Workspace",
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
     agentStudioState: { openTaskIds: [] },
     ...overrides,
   });
@@ -96,14 +96,18 @@ const peerWorkspace = (
     workspaceId: "other",
     workspaceName: "Other",
     isActive: false,
-    checkout: {
-      runnerId: TEST_RUNNER_ID,
-      repoPath,
-      hasConfig: true,
-      configuredWorktreeBasePath,
-      defaultWorktreeBasePath: "/managed/other",
-      effectiveWorktreeBasePath,
-    },
+    checkouts: [
+      {
+        runnerId: TEST_RUNNER_ID,
+        checkout: {
+          repoPath,
+          hasConfig: true,
+          configuredWorktreeBasePath,
+          defaultWorktreeBasePath: "/managed/other",
+          effectiveWorktreeBasePath,
+        },
+      },
+    ],
   });
 
 /** The checkout of `peerWorkspace` with the worktree base of workspace `ws`, on the runner. */
@@ -191,6 +195,7 @@ const createAdmissionDouble = (): Pick<
 });
 
 const createService = ({
+  bound = true,
   activity = noActivity,
   admission = createAdmissionDouble(),
   hasUnresolvedHandoff = () => false,
@@ -211,6 +216,7 @@ const createService = ({
   removeWorkspaceRegistration = () => Effect.succeed(catalog()),
   removeWorkspaceTaskAssets = () => Effect.void,
   removeWorkspaceCredentials = () => Effect.void,
+  releaseWorkspaceAccounts = () => Effect.void,
   taskSessionLifecycleCoordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates()),
   taskStore = createTaskStoreDouble(),
   taskOwnership = {
@@ -240,6 +246,7 @@ const createService = ({
   resolvedPathKind = "descendant" as const,
   peerCheckouts = [],
 }: {
+  bound?: boolean;
   activity?: WorkspaceActivityPort;
   admission?: ReturnType<typeof createAdmissionDouble>;
   hasUnresolvedHandoff?: (workspaceId: string) => boolean;
@@ -261,6 +268,7 @@ const createService = ({
   removeWorkspaceRegistration?: () => Effect.Effect<WorkspaceCatalog, never>;
   removeWorkspaceTaskAssets?: WorkspaceStoragePort["removeWorkspaceTaskAssets"];
   removeWorkspaceCredentials?: WorkspaceStoragePort["removeWorkspaceCredentials"];
+  releaseWorkspaceAccounts?: WorkspaceStoragePort["releaseWorkspaceAccounts"];
   taskSessionLifecycleCoordinator?: ReturnType<typeof createTaskSessionLifecycleCoordinator>;
   taskStore?: TaskStoreDouble;
   taskOwnership?: Pick<TaskOwnershipReader, "listTaskDirectoriesForWorktreeOwnership">;
@@ -278,7 +286,8 @@ const createService = ({
     removeWorkspaceCredentials,
     removeWorkspaceBrowserData: () => Effect.void,
     removeWorkspaceSessionHtmlPreviews: () => Effect.void,
-    releaseWorkspaceAccounts: () => Effect.void,
+    removeWorkspaceQueueAttachments: () => Effect.void,
+    releaseWorkspaceAccounts,
   };
   const gitPort = createGitPortTestDouble({
     canonicalizePath,
@@ -292,11 +301,11 @@ const createService = ({
       Effect.map(
         (repo): WorkspaceCheckoutRecord | null =>
           peerCheckouts.find((peer) => peer.workspaceId === workspaceId) ??
-          (repo?.checkout
+          (repo?.checkouts[0]?.checkout
             ? {
                 workspaceId,
-                repoPath: repo.checkout.repoPath,
-                worktreeBasePath: repo.checkout.worktreeBasePath ?? null,
+                repoPath: repo.checkouts[0].checkout.repoPath,
+                worktreeBasePath: repo.checkouts[0].checkout.worktreeBasePath ?? null,
               }
             : null),
       ),
@@ -311,19 +320,20 @@ const createService = ({
     resolveConfiguredPath: (path) => path,
   });
   return createWorkspaceLifecycleService({
+    owners: () => Effect.succeed(bound ? [{ runnerId: TEST_RUNNER_ID, run: (work) => work }] : []),
+    onRemoved: () => Effect.void,
     onWorkspaceReopened,
     activity,
     admission,
     hasUnresolvedHandoff,
     gitPort,
-    filesystem: { canonicalize: canonicalizePath, exists: pathExists },
+    filesystem: { canonicalize: canonicalizePath, exists: pathExists, join: paths.join },
     settingsConfig,
     storage,
     taskSessionLifecycleCoordinator,
     taskStore,
     // The task store doubles create no branch claims.
     branchClaims: { list: () => Effect.succeed([]) },
-    runnerId: TEST_RUNNER_ID,
     checkouts: { read: readRunnerCheckout, forget: () => Effect.void },
     taskOwnership,
     workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
@@ -687,112 +697,135 @@ describe("workspace lifecycle service", () => {
     expect(onWorkspaceReopened).not.toHaveBeenCalled();
   });
 
-  test("removeWorkspace writes the removal record before deleting data", async () => {
-    const calls: string[] = [];
-    const service = createService({
-      beginWorkspaceRemoval: (input) => {
-        calls.push("beginRemoval");
-        return Effect.succeed(
-          removalRecord({
-            removeTaskWorktrees: input.removeTaskWorktrees,
-            phase: input.removeTaskWorktrees ? "worktrees" : "attachments",
+  test.each([
+    { checkout: "absent", bound: false, phase: "attachments", expectedAssets: ["ws"] },
+    { checkout: "already removed", bound: true, phase: "task_store", expectedAssets: [] },
+  ] as const)(
+    "finishes server cleanup when the checkout is $checkout",
+    async ({ bound, phase, expectedAssets }) => {
+      const progress = removalRecord({ phase, removeTaskWorktrees: false });
+      const assetsRemoved: string[] = [];
+      const removeWorkspaceCredentials = mock(() => Effect.void);
+      const released: string[] = [];
+      let registered = true;
+      const service = createService({
+        bound,
+        readRepoConfig: () =>
+          Effect.succeed(repoConfig({ checkouts: [], ...(bound && { removal: progress }) })),
+        beginWorkspaceRemoval: () => Effect.succeed(progress),
+        removeWorkspaceTaskAssets: (workspaceId) =>
+          Effect.sync(() => {
+            assetsRemoved.push(workspaceId);
           }),
-        );
+        removeWorkspaceCredentials,
+        removeWorkspaceRegistration: () =>
+          Effect.sync(() => {
+            registered = false;
+            return catalog();
+          }),
+        releaseWorkspaceAccounts: ({ workspaceId }) =>
+          Effect.sync(() => {
+            // A registered workspace still holds its account link.
+            if (!registered) released.push(workspaceId);
+          }),
+      });
+
+      await Effect.runPromise(
+        service.removeWorkspace({ workspaceId: "ws", removeTaskWorktrees: false }),
+      );
+
+      expect(assetsRemoved).toEqual([...expectedAssets]);
+      expect(removeWorkspaceCredentials).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceId: "ws" }),
+        [],
+      );
+      expect(released).toEqual(["ws"]);
+    },
+  );
+
+  test("keeps the registration until Azure credentials are removed and retries only unfinished cleanup", async () => {
+    const saved = repoConfig({
+      git: {
+        provider: {
+          id: "azure_devops",
+          enabled: false,
+          autoDetected: false,
+          repository: {
+            providerId: "azure_devops",
+            deployment: "server",
+            serviceUrl: "https://azure.example.test/installation",
+            organization: "DefaultCollection",
+            project: "Project",
+            name: "Repo",
+          },
+        },
       },
-      removeWorkspaceTaskAssets: () =>
+    });
+    let pendingPath: string | null = null;
+    let blocked = false;
+    let registered = true;
+    let secureStoreAvailable = false;
+    const assetsRemoved: string[] = [];
+    const credentialsRemoved: string[] = [];
+    const service = createService({
+      admission: {
+        ...createAdmissionDouble(),
+        blockWorkspace: ({ reason, workspaceId }) => {
+          blocked = workspaceId === "ws" && reason === "removal";
+        },
+      },
+      readRepoConfig: () => Effect.succeed(saved),
+      readPendingRemovalWorktree: () => Effect.succeed(pendingPath),
+      beginWorkspaceRemoval: ({ removeTaskWorktrees }) =>
         Effect.sync(() => {
-          calls.push("removeAssets");
+          saved.removal ??= removalRecord({ removeTaskWorktrees, phase: "attachments" });
+          return saved.removal;
         }),
+      recordWorkspaceRemovalProgress: ({ phase, pendingWorktreePath }) =>
+        Effect.sync(() => {
+          if (!saved.removal) throw new Error("Removal has not started.");
+          saved.removal.phase = phase;
+          pendingPath = pendingWorktreePath;
+        }),
+      removeWorkspaceTaskAssets: (workspaceId) =>
+        Effect.sync(() => {
+          if (!blocked || saved.removal?.phase !== "attachments")
+            throw new Error("Removal must block new work and save progress before deletion.");
+          assetsRemoved.push(workspaceId);
+        }),
+      removeWorkspaceCredentials: (config, paths) => {
+        if (!secureStoreAvailable)
+          return Effect.fail(
+            new HostOperationError({
+              operation: "azureDevOps.connection.disconnect",
+              message: "Secure storage is unavailable.",
+            }),
+          );
+        return Effect.sync(() => {
+          if (config.git.provider?.id === "azure_devops") credentialsRemoved.push(...paths);
+        });
+      },
       removeWorkspaceRegistration: () =>
         Effect.sync(() => {
-          calls.push("unregister");
+          registered = false;
           return catalog();
         }),
     });
-
-    const { result } = await Effect.runPromise(
-      service.removeWorkspace({
-        workspaceId: "ws",
-        removeTaskWorktrees: false,
-      }),
-    );
-
-    expect(calls).toEqual(["beginRemoval", "removeAssets", "unregister"]);
-    expect(result.removedWorktrees).toEqual([]);
-  });
-
-  test("keeps workspace registration when Azure credential cleanup fails, then retries", async () => {
-    let cleanupFails = true;
-    const removeWorkspaceRegistration = mock(() => Effect.succeed(catalog()));
-    const service = createService({
-      readRepoConfig: () =>
-        Effect.succeed(
-          repoConfig({
-            git: {
-              provider: {
-                id: "azure_devops",
-                enabled: true,
-                autoDetected: false,
-                repository: {
-                  providerId: "azure_devops",
-                  deployment: "server",
-                  serviceUrl: "https://azure.example.test/installation",
-                  organization: "DefaultCollection",
-                  project: "Project",
-                  name: "Repo",
-                },
-              },
-            },
-          }),
-        ),
-      removeWorkspaceCredentials: () =>
-        cleanupFails
-          ? Effect.fail(
-              new HostOperationError({
-                operation: "azureDevOps.connection.disconnect",
-                message: "Secure storage is unavailable.",
-              }),
-            )
-          : Effect.void,
-      removeWorkspaceRegistration,
-    });
     const input = { workspaceId: "ws", removeTaskWorktrees: false };
 
-    const failed = await Effect.runPromiseExit(service.removeWorkspace(input));
-    expect(failed._tag).toBe("Failure");
-    expect(removeWorkspaceRegistration).not.toHaveBeenCalled();
-
-    cleanupFails = false;
-    await Effect.runPromise(service.removeWorkspace(input));
-    expect(removeWorkspaceRegistration).toHaveBeenCalledTimes(1);
-  });
-
-  test("removeWorkspace records progress and blocks task work before deleting", async () => {
-    const progress: Array<{ phase: string; pendingWorktreePath: string | null }> = [];
-    const blockWorkspace = mock(() => {});
-    const service = createService({
-      admission: { ...createAdmissionDouble(), blockWorkspace },
-      recordWorkspaceRemovalProgress: (input) =>
-        Effect.sync(() => {
-          progress.push({
-            phase: input.phase,
-            pendingWorktreePath: input.pendingWorktreePath,
-          });
-        }),
-    });
-
-    await Effect.runPromise(
-      service.removeWorkspace({
-        workspaceId: "ws",
-        removeTaskWorktrees: false,
-      }),
+    await expect(Effect.runPromise(service.removeWorkspace(input))).rejects.toThrow(
+      "Secure storage is unavailable.",
     );
+    expect(registered).toBe(true);
+    expect(saved.removal).toEqual({ phase: "task_store", removeTaskWorktrees: false });
+    expect(pendingPath).toBeNull();
 
-    expect(progress).toEqual([{ phase: "task_store", pendingWorktreePath: null }]);
-    expect(blockWorkspace).toHaveBeenCalledWith({
-      reason: "removal",
-      workspaceId: "ws",
-    });
+    secureStoreAvailable = true;
+    const { result } = await Effect.runPromise(service.removeWorkspace(input));
+    expect(assetsRemoved).toEqual(["ws"]);
+    expect(credentialsRemoved).toEqual(["/repos/ws"]);
+    expect(registered).toBe(false);
+    expect(result.removedWorktrees).toEqual([]);
   });
 
   test("removeWorkspace leaves idle sessions and worktrees intact until a handoff settles", async () => {
@@ -1282,6 +1315,19 @@ describe("workspace lifecycle service", () => {
       ),
     ).rejects.toThrow("Removed 1 task worktree(s)");
     expect(pendingPaths.at(-1)).toBe("/custom/worktrees/task-2");
+  });
+
+  test("blocks reopening if an online runner has lost its repository", async () => {
+    const reopenWorkspace = mock(() => Effect.succeed(catalog()));
+    const service = createService({
+      pathExists: () => Effect.succeed(false),
+      readRepoConfig: () => Effect.succeed(repoConfig({ closed: true })),
+      reopenWorkspace,
+    });
+    await expect(Effect.runPromise(service.reopenWorkspace({ workspaceId: "ws" }))).rejects.toThrow(
+      "Workspace path does not exist: /repos/ws",
+    );
+    expect(reopenWorkspace).not.toHaveBeenCalled();
   });
 
   test("reopens a workspace through settings and clears its admission block", async () => {

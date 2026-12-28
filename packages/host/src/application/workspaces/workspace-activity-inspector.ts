@@ -1,3 +1,4 @@
+import { readRunnerId, type RunnerIdSource } from "../../ports/runner-registry-port";
 import { Effect } from "effect";
 import { HostOperationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
@@ -29,8 +30,7 @@ export const createWorkspaceActivityInspector = ({
   subagents,
   terminalService,
 }: {
-  /** The embedded runner, which runs the sessions of the workspace. */
-  runnerId: string;
+  runnerId: RunnerIdSource;
   subagents?: Pick<
     import("../subagents/subagent-coordinator").SubagentCoordinator,
     "hasWork" | "withOwnerCleanup"
@@ -42,7 +42,7 @@ export const createWorkspaceActivityInspector = ({
     Effect.gen(function* () {
       const blockers: WorkspaceActivityBlocker[] = [];
       const sessions = yield* agentSessionLiveStateService
-        .list({ runnerId, workspaceId })
+        .list({ runnerId: yield* readRunnerId(runnerId), workspaceId })
         .pipe(
           Effect.mapError((cause) =>
             toHostOperationError(
@@ -93,7 +93,7 @@ export const createWorkspaceActivityInspector = ({
   releaseSessions: (workspaceId) =>
     Effect.gen(function* () {
       const sessions = yield* agentSessionLiveStateService
-        .list({ runnerId, workspaceId })
+        .list({ runnerId: yield* readRunnerId(runnerId), workspaceId })
         .pipe(
           Effect.mapError((cause) =>
             toHostOperationError(

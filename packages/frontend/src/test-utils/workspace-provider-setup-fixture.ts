@@ -39,7 +39,9 @@ type LocalOnlyProviderSetupClient = Pick<
  */
 export function localOnlyProviderSetupClient(): LocalOnlyProviderSetupClient {
   return {
-    workspaceProviderSetupBegin: async ({ runnerId, repoPath }) => {
+    workspaceProviderSetupBegin: async (input) => {
+      const { runnerId } = input;
+      const repoPath = input.kind === "folder" ? input.repoPath : input.destination;
       const value = { setupId: crypto.randomUUID(), runnerId, repoPath, revision: 0 };
       sessions.set(value.setupId, value);
       return value;

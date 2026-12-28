@@ -1,3 +1,7 @@
+import { createRuntimeHistoryInput } from "../../../application/runtimes/session-runtime-policy";
+import type { AgentMessageTarget } from "@openducktor/contracts";
+import { createTaskPlacement } from "../../../application/tasks/worktrees/task-placement";
+import { readRunnerId, type RunnerIdSource } from "../../../ports/runner-registry-port";
 import { randomUUID } from "node:crypto";
 import { createSessionGoalRules } from "../../../application/agent-sessions/session-goal-rules";
 import { createWorkflowReads } from "../../../application/tasks/workflow-reads";
@@ -44,7 +48,7 @@ import { createNodeWorkflowLibraryService } from "./node-workflow-library-compos
 
 type TaskServiceInput = Omit<
   Parameters<typeof createTaskServiceWithMutationProgress>[0],
-  "taskActivityGuard" | "runnerId" | "taskBranchClaims"
+  "taskActivityGuard" | "runnerId" | "taskBranchClaims" | "reconcileForReset"
 > &
   Required<
     Pick<
@@ -72,6 +76,7 @@ export const createNodeTaskSessionServices = ({
   mergeGit,
   live,
   runnerId,
+  placement,
   taskBranchClaims,
   checkoutSettings,
   runtimeAdmission,
@@ -110,8 +115,8 @@ export const createNodeTaskSessionServices = ({
   mergeGit: CreateTaskMergeDetectionServiceInput["mergeGit"];
   /** The live sessions of the runner, through runner operations. */
   live: AgentSessionLiveControlPort;
-  /** The embedded runner that runs the sessions and owns the task worktrees. */
-  runnerId: string;
+  placement: Omit<Parameters<typeof createTaskPlacement>[0], "store" | "sync">;
+  runnerId: RunnerIdSource;
   taskBranchClaims: TaskBranchClaimsPort;
   /** The settings with the checkouts of the runner, for the owners of a worktree. */
   checkoutSettings: CheckoutSettingsReads;
@@ -133,7 +138,7 @@ export const createNodeTaskSessionServices = ({
     /** The message queues of the server. Queued messages also block a runtime handoff. */
     messageDelivery: Pick<
       ReturnType<typeof import("./node-message-delivery").createNodeMessageDelivery>,
-      "submit" | "listQueues" | "runBackground" | "matchingSubmission"
+      "submit" | "listQueues" | "runBackground" | "matchingSubmission" | "recordReceipt"
     >;
     /** The runtime query reads of the runner, through runner operations. */
     queryReads: AgentRuntimeQueryDependencies["reads"];
@@ -178,6 +183,7 @@ export const createNodeTaskSessionServices = ({
     taskMergeGit: mergeGit,
     runnerId,
     taskBranchClaims,
+    reconcileForReset: (target) => taskPlacement.reconcileForReset(target),
     worktreeOwners: createTaskWorktreeOwnerReader({
       store,
       taskOwnership,
@@ -186,10 +192,14 @@ export const createNodeTaskSessionServices = ({
       claudeSessionMetadata,
     }),
     publishCompletion: (observation) =>
-      live.publishOperation({
-        type: "task_completion_updated",
-        observation: { ...observation, runnerId },
-      }),
+      readRunnerId(runnerId).pipe(
+        Effect.flatMap((id) =>
+          live.publishOperation({
+            type: "task_completion_updated",
+            observation: { ...observation, runnerId: id },
+          }),
+        ),
+      ),
     taskActivityGuard: createRuntimeTaskActivityGuard({
       withOwnerCleanup: (refs, work) => subagents().withOwnerCleanup(refs, work),
       runnerId,
@@ -202,6 +212,7 @@ export const createNodeTaskSessionServices = ({
   });
   // The task sync loop runs the scheduled merge detection passes.
   const mergeDetection = createTaskMergeDetectionService({
+    syncTargets: taskServiceInput.syncTargets,
     taskStore: taskServiceInput.taskStore,
     mergeGit,
     remoteFetch,
@@ -233,7 +244,13 @@ export const createNodeTaskSessionServices = ({
       input: Parameters<typeof eventServices.taskService.linkMergedPullRequest>[0],
     ) => completionWorkers.run(eventServices.taskService.linkMergedPullRequest(input)),
   };
+  const taskPlacement = createTaskPlacement({
+    ...placement,
+    store: taskServiceInput.taskStore,
+    sync: eventServices.taskSyncService,
+  });
   const taskSessionStart = createTaskSessionStartPreparationService({
+    placement: taskPlacement,
     ...taskServiceInput,
     runnerId,
     naming,
@@ -271,6 +288,15 @@ export const createNodeTaskSessionServices = ({
     },
   };
   const agentRuntimeQueries = createAgentRuntimeQueryService(agentRuntimeQueryInput);
+  const historyInput = createRuntimeHistoryInput({
+    settingsConfig: taskServiceInput.settingsConfig,
+    readWorkflowRolePolicy,
+  });
+  const readVerificationHistory = (target: AgentMessageTarget, runtimeProfileId?: string) =>
+    historyInput({ ...target, runtimeProfileId }).pipe(
+      Effect.flatMap(agentRuntimeQueries.loadVerificationHistory),
+      Effect.mapError((cause) => toHostOperationError(cause, "session.verifyHistory")),
+    );
   const turnPreparation = createSessionTurnPreparation({
     supportsSubagents: workflowLaunch.supportsSubagents,
     settings: taskServiceInput.workspaceSettingsService,
@@ -325,6 +351,7 @@ export const createNodeTaskSessionServices = ({
       },
       sideChatServices: {
         store: savedSessions.sideChats,
+        readVerificationHistory,
         turns: savedSessions.agentSessionTurnStore,
         settings: taskServiceInput.workspaceSettingsService,
         checkoutReads: taskServiceInput.checkoutReads,
@@ -336,6 +363,7 @@ export const createNodeTaskSessionServices = ({
         delivery: workflowLaunch.messageDelivery,
         sideChatFork: live.sideChatFork,
         newId: randomUUID,
+        tryGuard: placement.tryGuard,
       },
       taskWorkflows: taskServiceInput.taskWorkflows,
       readWorkflowRolePolicy,
@@ -419,7 +447,6 @@ export const createNodeTaskSessionServices = ({
     stop: live.stopSession,
   });
   const workflowLaunchService = createWorkflowLaunchService({
-    runnerId,
     supportsSubagents: workflowLaunch.supportsSubagents,
     messageDelivery: workflowLaunch.messageDelivery,
     readModelPreferences: workflowLaunch.readModelPreferences,
@@ -449,6 +476,8 @@ export const createNodeTaskSessionServices = ({
   });
   return {
     ...eventServices,
+    taskPlacement,
+    readVerificationHistory,
     mergeDetection,
     taskService,
     shutdownCompletionOperations: completionWorkers.shutdown,

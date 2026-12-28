@@ -18,7 +18,7 @@ import {
 /** A live change that matters to the queue of its session. */
 export type QueueSignal =
   | { readonly kind: "pause"; readonly ref: AgentSessionLiveRef; readonly pause: QueuePause }
-  | { readonly kind: "turn_completed"; readonly ref: AgentSessionLiveRef }
+  | { readonly kind: "check_completion"; readonly ref: AgentSessionLiveRef }
   | {
       readonly kind: "user_message";
       readonly ref: AgentSessionLiveRef;
@@ -125,7 +125,7 @@ const sessionLeftRuntime = (envelope: AgentSessionLiveEnvelope): AgentSessionLiv
   return null;
 };
 
-/** Only a turn that completed normally releases the next message. Other turn ends pause. */
+/** A completion prompts a check. Only the durable turn record can permit automatic delivery. */
 const transcriptSignal = (
   event: Extract<AgentSessionLiveEnvelope, { type: "transcript_event" }>["event"],
 ): QueueSignal | null => {
@@ -152,7 +152,7 @@ const transcriptSignal = (
         : null;
     case "session_idle":
     case "session_turn_finished":
-      if (event.turnOutcome === "completed") return { kind: "turn_completed", ref };
+      if (event.turnOutcome === "completed") return { kind: "check_completion", ref };
       if (event.turnOutcome === "interrupted") {
         return { kind: "pause", ref, pause: { cause: "turn_interrupted" } };
       }

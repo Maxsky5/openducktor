@@ -59,15 +59,15 @@ function ApproveTaskContent({
     branchesFailure,
     gitProvider,
     backgroundAttemptId,
-  } = useTaskStartFlow(workspace);
+  } = useTaskStartFlow(workspace, taskId);
   const { closeTask, resetTaskImplementation } = useRequiredContext(
     TasksStateContext,
     "ApproveTaskContent",
   );
-  const { workspaceId, workspaceName, checkout } = workspace;
+  const { workspaceId, workspaceName, checkouts } = workspace;
   const activeWorkspace = useMemo(
-    () => ({ workspaceId, workspaceName, checkout }),
-    [checkout, workspaceId, workspaceName],
+    () => ({ workspaceId, workspaceName, checkouts }),
+    [checkouts, workspaceId, workspaceName],
   );
   const workspaceIdentity = useMemo(() => ({ workspaceId }), [workspaceId]);
   const task = tasks.find((entry) => entry.id === taskId) ?? null;

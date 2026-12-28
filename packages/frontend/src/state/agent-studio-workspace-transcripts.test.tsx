@@ -7,7 +7,7 @@ import type {
 } from "@openducktor/contracts";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import { QueryClient } from "@tanstack/react-query";
@@ -47,11 +47,11 @@ import { WorkspaceActivityProvider } from "@openducktor/frontend-core/app-state/
 
 const workspaceA = createWorkspaceRecordFixture({
   workspaceId: "a",
-  checkout: testWorkspaceRecordCheckout("/a"),
+  checkouts: testWorkspaceRecordCheckouts("/a"),
 });
 const workspaceB = createWorkspaceRecordFixture({
   workspaceId: "b",
-  checkout: testWorkspaceRecordCheckout("/b"),
+  checkouts: testWorkspaceRecordCheckouts("/b"),
 });
 /** The workspace of a test repository folder: `/a` belongs to workspace `a`. */
 const workspaceIdOf = (repoPath: string): string => repoPath.slice(1);
@@ -185,7 +185,7 @@ const createHarness = (history?: Promise<AgentSessionHistoryMessage[]>) => {
       const store = useAgentSessionsContext();
       const readModel = useAgentSessionReadModelStateContext();
       const operations = useAgentOperationsContext();
-      const identity = live(workspace.activeWorkspace!.checkout!.repoPath).ref;
+      const identity = live(workspace.activeWorkspace!.checkouts[0]!.checkout!.repoPath).ref;
       const session = useSyncExternalStore(store.subscribe, () =>
         store.getSessionSnapshot(identity),
       );

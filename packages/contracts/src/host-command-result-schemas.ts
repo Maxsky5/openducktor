@@ -2,7 +2,12 @@ import { subagentLinkSchema } from "./managed-subagent-schemas";
 import { sideChatSchema, sideChatStartResultSchema } from "./side-chat-schemas";
 import { sessionSnoozeSchema } from "./session-snooze-schemas";
 import { z } from "zod";
-import { runnersListResultSchema } from "./runner-id-schemas";
+import {
+  runnersListResultSchema,
+  runnerTokenSummarySchema,
+  runnerTokenIssuedSchema,
+  runnerSummarySchema,
+} from "./runner-id-schemas";
 import { AGENT_ASSET_COMMAND_CONTRACTS } from "./agent-asset-schemas";
 import { SESSION_MCP_COMMAND_CONTRACTS } from "./session-mcp-schemas";
 import { AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS } from "./agent-runtime-query-command-contracts";
@@ -49,6 +54,7 @@ import {
   repoConfigSchema,
   settingsSnapshotSchema,
   sidebarSessionGroupingSchema,
+  themePreferenceSchema,
 } from "./config-schemas";
 import { taskArtifactSaveResultSchema } from "./external-task-sync-schemas";
 import {
@@ -151,7 +157,7 @@ import {
   terminalPreparePathInputResponseSchema,
   terminalRestartResponseSchema,
 } from "./terminal-schemas";
-import { usageReportSchema } from "./usage-schemas";
+import { aggregateUsageReportSchema, usageSourceSchema } from "./usage-schemas";
 import { workflowCatalogSchema, workspaceWorkflowContextSchema } from "./workflow-client-schemas";
 import { workflowLaunchResultSchema } from "./workflow-launch-schemas";
 import {
@@ -311,6 +317,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   filesystem_refresh_tree: z.lazy(() => z.compile(workspaceFileTreeRefreshResultSchema)),
   filesystem_resolve_path: filesystemResolvedPathSchema,
   filesystem_write_text_file: workspaceTextFileWriteResultSchema,
+  get_theme: themePreferenceSchema.unwrap(),
   git_abort_conflict: gitConflictAbortResultSchema,
   git_canonicalize_path: gitCanonicalPathSchema,
   git_change_selection: gitChangeSelectionResultSchema,
@@ -350,6 +357,11 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   pull_request_review_context_get: pullRequestReviewContextSchema,
   repo_pull_request_sync: repoPullRequestSyncResponseSchema,
   repo_pull_requests_search: pullRequestsSearchResultSchema,
+  runner_rename: runnerSummarySchema,
+  runner_revoke: voidResultSchema,
+  runner_token_create: runnerTokenIssuedSchema,
+  runner_token_list: z.array(runnerTokenSummarySchema),
+  runner_token_revoke: voidResultSchema,
   runners_list: runnersListResultSchema,
   runtime_definitions_list: z.array(runtimeDescriptorSchema),
   runtime_executables_check: runtimeExecutableCheckSchema,
@@ -414,7 +426,8 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   terminal_prepare_path_input: terminalPreparePathInputResponseSchema,
   terminal_restart: terminalRestartResponseSchema,
   terminal_run_action: terminalCreateResponseSchema,
-  usage_report_read: usageReportSchema,
+  usage_report_read: aggregateUsageReportSchema,
+  usage_sources_list: z.array(usageSourceSchema),
   workflow_artifact_get: taskMetadataArtifactSchema,
   workflow_artifact_save: taskArtifactSaveResultSchema,
   workflow_availability_set: voidResultSchema,
@@ -443,6 +456,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   workspace_apply_agent_studio_state_action: repoConfigSchema,
   workspace_cancel_azure_devops_sign_in: voidResultSchema,
   workspace_catalog_get: workspaceCatalogSchema,
+  workspace_checkout_attach: workspaceRecordSchema,
   workspace_close: workspaceCatalogSchema,
   workspace_detect_azure_devops_repository: gitProviderRepositorySchema,
   workspace_detect_github_repository: gitProviderRepositorySchema.nullable(),

@@ -1,3 +1,4 @@
+import { readRunnerId } from "../../ports/runner-registry-port";
 import {
   textAfterLeadingGoalCommand,
   type AgentChatRef,
@@ -30,7 +31,7 @@ const readQuestion = (deps: SideChatCommandDependencies, child: AgentChatRef) =>
     const member = handoff?.to ?? owner.links[0]?.from ?? owner.active;
     const target = {
       ...member,
-      runnerId: deps.runnerId,
+      runnerId: yield* readRunnerId(deps.runnerId),
       workspaceId: child.workspaceId,
       sessionScope: owner.scope,
     };

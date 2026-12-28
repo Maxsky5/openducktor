@@ -1,4 +1,5 @@
 import { createMediaPreviews } from "@openducktor/remote-host/media-preview";
+import type { EffectNodeHostCommandRouter } from "@openducktor/host";
 import {
   MEDIA_PREVIEW_PATH,
   HOST_CHANNEL_SUBPROTOCOL,
@@ -34,14 +35,16 @@ export type ElectronHostChannelServer = {
  */
 export const startElectronHostChannelServer = async ({
   rendererOrigins,
+  streamMedia,
   channel,
   onError,
 }: {
   rendererOrigins: ReadonlySet<string>;
+  streamMedia: EffectNodeHostCommandRouter["streamMedia"];
   channel: HostChannelOptions;
   onError(cause: unknown): void;
 }): Promise<ElectronHostChannelServer> => {
-  const mediaPreviews = createMediaPreviews();
+  const mediaPreviews = createMediaPreviews(streamMedia);
   const token = randomBytes(32).toString("base64url");
   const authorization = `${REMOTE_SOCKET_AUTHORIZATION_PREFIX}${token}`;
   const server = await startNodeFetchServer<HostWebSocketData>({

@@ -4,7 +4,7 @@ import {
   type PullRequestsSearchInput,
   type PullRequestsSearchResult,
 } from "@openducktor/contracts";
-import { gitProviderWorkspaceOf } from "../git/git-provider-workspace";
+import { readGitProviderScope, type ProviderSettings } from "../git/git-provider-workspace";
 import { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
 import type {
@@ -14,10 +14,7 @@ import type {
 } from "../../ports/git-provider-errors";
 import type { TaskReader, TaskStoreError } from "../../ports/task-repository-ports";
 import type { GitProviderResolver } from "../git/git-provider-resolver";
-import type {
-  WorkspaceSettingsError,
-  WorkspaceSettingsService,
-} from "../workspaces/workspace-settings-service";
+import type { WorkspaceSettingsError } from "../workspaces/workspace-settings-service";
 
 type PullRequestSearchServiceError =
   | HostError
@@ -40,13 +37,11 @@ export const createPullRequestSearchService = ({
 }: {
   resolver: GitProviderResolver;
   taskReader: Pick<TaskReader, "getTask">;
-  workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
+  workspaceSettingsService: ProviderSettings;
 }): PullRequestSearchService => ({
   search(input) {
     return Effect.gen(function* () {
-      const repoConfig = yield* gitProviderWorkspaceOf(
-        yield* workspaceSettingsService.getLocalRepoConfig(input),
-      );
+      const repoConfig = yield* readGitProviderScope(workspaceSettingsService, input);
       const provider = yield* resolver.resolve(repoConfig);
       const pullRequests = yield* provider.pullRequests();
       const search = (query: PullRequestsSearchInput["query"]) =>

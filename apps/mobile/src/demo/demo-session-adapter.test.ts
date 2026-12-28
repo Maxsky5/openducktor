@@ -293,6 +293,7 @@ describe("demo backend", () => {
     const backlog = await taskOf(demo, "Pin notes to the top of a notebook");
     // Every task session works in the task worktree, so the Spec start sets it up first.
     const specLaunch = demo.client.agentSessionWorkflowLaunch({
+      runnerId: DEMO_RUNNER_ID,
       ...FIELDNOTES,
       taskId: backlog.id,
       startup: { startupAttemptId: "a1", operationId: "o1" },
@@ -314,6 +315,7 @@ describe("demo backend", () => {
 
     const ready = await taskOf(demo, "Restore focus after closing search");
     const launch = demo.client.agentSessionWorkflowLaunch({
+      runnerId: DEMO_RUNNER_ID,
       ...FIELDNOTES,
       taskId: ready.id,
       startup: { startupAttemptId: "a2", operationId: "o2" },
@@ -371,6 +373,7 @@ describe("demo backend", () => {
     expect((await send("11111111-1111-4111-8111-000000000002", earlier)).kind).toBe("queued");
 
     const launch = await demo.client.agentSessionWorkflowLaunch({
+      runnerId: DEMO_RUNNER_ID,
       ...FIELDNOTES,
       taskId: task.id,
       startup: { startupAttemptId: "pr-reuse", operationId: "pr-reuse-operation" },
@@ -423,6 +426,7 @@ describe("demo backend", () => {
     await observeLive(demo);
     const backlog = await taskOf(demo, "Add a print style for notes");
     const launch = demo.client.agentSessionWorkflowLaunch({
+      runnerId: DEMO_RUNNER_ID,
       ...FIELDNOTES,
       taskId: backlog.id,
       policy: {
@@ -455,6 +459,7 @@ describe("demo backend", () => {
     const { envelopes } = await observeLive(demo);
     const backlog = await taskOf(demo, "Pin notes to the top of a notebook");
     const launch = demo.client.agentSessionWorkflowLaunch({
+      runnerId: DEMO_RUNNER_ID,
       ...FIELDNOTES,
       taskId: backlog.id,
       policy: {
@@ -662,6 +667,7 @@ describe("demo backend", () => {
     const demo = openDemo();
     await observeLive(demo);
     const launchPromise = demo.client.workspaceSessionLaunch({
+      runnerId: DEMO_RUNNER_ID,
       workspaceId: FIELDNOTES.workspaceId,
       draftId: "draft-demo-1",
       runtimeKind: "codex",

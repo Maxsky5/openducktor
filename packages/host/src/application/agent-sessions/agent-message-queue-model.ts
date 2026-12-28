@@ -50,9 +50,11 @@ export type MessageQueue = {
    * entry. It keeps the queue, because the result of the send can still change it.
    */
   sendingNewTurn: boolean;
+  /** A send prepared on a lost link stays obsolete even after a quick reattachment. */
+  runnerGeneration: number;
   queuedSteerInFlight: boolean;
-  /** Counts completed turns, so a refused new turn can tell if a turn ended meanwhile. */
-  completedTurns: number;
+  /** A batch can end while the send that started the turn still awaits its receipt. */
+  checkAfterSend?: boolean;
 };
 
 /** No message can reach a session that left its runtime until the user reopens it. */
@@ -150,7 +152,7 @@ export const markAcceptanceUnknown = (entry: QueueEntry, messageId?: string): vo
 /** Finds the pending entry of an accepted message by its submission or unknown native ID. */
 export const findAcceptedEntry = (
   queue: MessageQueue,
-  message: AcceptedAgentUserMessage,
+  message: Pick<AcceptedAgentUserMessage, "messageId" | "submissionId">,
 ): QueueEntry | undefined =>
   queue.entries.find((candidate) =>
     candidate.state === "acceptance_unknown"
@@ -178,7 +180,7 @@ export const removeEntry = (queue: MessageQueue, entry: QueueEntry): void => {
 
 export const removeAcceptedEntry = (
   draft: MessageQueue,
-  acceptedMessage: AcceptedAgentUserMessage,
+  acceptedMessage: Pick<AcceptedAgentUserMessage, "messageId" | "submissionId">,
 ) => {
   const entry = findAcceptedEntry(draft, acceptedMessage);
   if (!entry) return undefined;
@@ -279,6 +281,7 @@ export const changeEntry = (
     case "dismiss":
       return transitionEntry(entry, ["acceptance_unknown"], () => {
         removeEntry(queue, entry);
+        if (queue.pause && queue.pause.cause !== "acceptance_unknown") return;
         queue.pause =
           queue.entries.length === 0
             ? null
@@ -305,3 +308,17 @@ export const changeEntry = (
       );
   }
 };
+
+/** These edits manage saved entries without sending a message to the runtime. */
+export const isQueueMaintenance = (
+  action: AgentMessageQueueAction,
+  queue: MessageQueue | undefined,
+): boolean =>
+  action.kind === "dismiss" ||
+  action.kind === "remove" ||
+  action.kind === "begin_edit" ||
+  action.kind === "cancel_edit" ||
+  (action.kind === "resume" &&
+    queue !== undefined &&
+    (queue.entries.length === 0 ||
+      queue.entries.some((entry) => entry.state === "acceptance_unknown")));

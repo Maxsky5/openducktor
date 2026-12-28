@@ -6,6 +6,7 @@ import type {
   ServerRequestResult,
   SessionFact,
 } from "@openducktor/contracts/runner-link";
+import type { HostError } from "../effect/host-errors";
 import type { Effect } from "effect";
 
 /**
@@ -13,22 +14,28 @@ import type { Effect } from "effect";
  * services of the server in another way.
  */
 export type ServerRequestPort = {
-  /** `onEvent` gets each event of the request, such as an admission, before the result. */
+  /**
+   * `onEvent` gets each event of the request, such as an admission, before the result. `onSend`
+   * runs when the request goes out. After it, a failure can hide work that the server did.
+   */
   request<Name extends ServerRequestName>(
     name: Name,
     input: ServerRequestInput<Name>,
-    options?: { onEvent?: ((event: ServerRequestEvent<Name>) => void) | undefined },
+    options?: {
+      onEvent?: ((event: ServerRequestEvent<Name>) => void) | undefined;
+      onSend?: (() => void) | undefined;
+    },
   ): Effect.Effect<ServerRequestResult<Name>, Error>;
 };
 
 /** The session fact journal of a runner. The server applies each fact in cursor order. */
-type SessionFactJournalPort = {
+export type SessionFactJournalPort = {
   /** Journals one fact. A sealed journal refuses it. */
-  append(fact: SessionFact): void;
+  append(fact: SessionFact): Effect.Effect<void, HostError>;
   /** The cursor of the last journaled fact. */
-  lastCursor(): number;
+  lastCursor(): Effect.Effect<number, HostError>;
   /** Refuses later facts and returns the cursor of the last fact. */
-  seal(): number;
+  seal(): Effect.Effect<number, HostError>;
 };
 
 /** What a runner uses of its runner link. */

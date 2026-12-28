@@ -1,3 +1,4 @@
+import { connectionScope, readConnectionScope } from "./connection-scope";
 import { randomUUID } from "node:crypto";
 import {
   type AzureDevOpsConnectionState,
@@ -5,10 +6,7 @@ import {
   type AzureDevOpsRepository,
   type HostEventPayload,
 } from "@openducktor/contracts";
-import {
-  azureDevOpsConnectionConfigurationFingerprint,
-  azureDevOpsRepositoryKey,
-} from "@openducktor/core";
+import { azureDevOpsConnectionConfigurationFingerprint } from "@openducktor/core";
 import { type AccountInfo, type DeviceCodeRequest } from "@azure/msal-node";
 import { Effect, Fiber } from "effect";
 import {
@@ -125,80 +123,104 @@ export const createAzureDevOpsConnectionAdapter = ({
   const getAuthorization: AzureDevOpsConnectionPort["getAuthorization"] = (
     repoConfig,
     repository,
-  ) => {
-    const scope = connectionScope(repoConfig, repository);
-    const generation = scopeGate.currentGeneration(scope);
-    return scopeGate.run(
-      scope,
-      Effect.gen(function* () {
-        yield* scopeGate.requireCurrent(scope, generation);
-        yield* requireConnectionTransport(repoConfig, repository);
-        const connection = yield* loadConnection(protectedStorage, scope);
-        if (connection?.kind === "server_pat") {
+  ) =>
+    Effect.gen(function* () {
+      const scope = yield* readConnectionScope(
+        credentialIndex,
+        protectedStorage,
+        repoConfig,
+        repository,
+      );
+      if (!scope)
+        return yield* new HostValidationError({
+          field: "git.provider.connection",
+          message: "Connect to Azure DevOps for this repository in Settings.",
+        });
+      const generation = scopeGate.currentGeneration(scope);
+      return yield* scopeGate.run(
+        scope,
+        Effect.gen(function* () {
           yield* scopeGate.requireCurrent(scope, generation);
-          return {
-            headerValue: `Basic ${Buffer.from(`:${connection.pat}`).toString("base64")}`,
-            account: null,
-          };
-        }
+          yield* requireConnectionTransport(repoConfig, repository);
+          const connection = yield* loadConnection(protectedStorage, scope);
+          if (connection?.kind === "server_pat") {
+            yield* scopeGate.requireCurrent(scope, generation);
+            return {
+              headerValue: `Basic ${Buffer.from(`:${connection.pat}`).toString("base64")}`,
+              account: null,
+            };
+          }
 
-        if (repository.deployment === "server") {
-          return yield* Effect.fail(
-            new HostValidationError({
-              field: "git.provider.connection",
-              message:
-                "Azure DevOps Server requires a personal access token in repository settings.",
-            }),
-          );
-        }
+          if (repository.deployment === "server") {
+            return yield* Effect.fail(
+              new HostValidationError({
+                field: "git.provider.connection",
+                message:
+                  "Azure DevOps Server requires a personal access token in repository settings.",
+              }),
+            );
+          }
 
-        const configuredClientId = yield* requireClientId(clientId);
-        if (connection?.kind !== "cloud") {
-          return yield* Effect.fail(
-            new HostValidationError({
-              field: "git.provider.connection",
-              message:
-                "Sign in with a work or school account, or add a personal access token for this Azure DevOps organization.",
-            }),
+          const configuredClientId = yield* requireClientId(clientId);
+          if (connection?.kind !== "cloud") {
+            return yield* Effect.fail(
+              new HostValidationError({
+                field: "git.provider.connection",
+                message:
+                  "Sign in with a work or school account, or add a personal access token for this Azure DevOps organization.",
+              }),
+            );
+          }
+          const application = yield* publicClientFactory(
+            configuredClientId,
+            protectedStorage,
+            scope,
           );
-        }
-        const application = yield* publicClientFactory(configuredClientId, protectedStorage, scope);
-        const accounts = yield* tryMsal(() => application.getAllAccounts(), "list cached accounts");
-        const account = accounts.find(
-          (candidate) => candidate.homeAccountId === connection.homeAccountId,
-        );
-        if (!account) {
-          return yield* Effect.fail(
-            new HostValidationError({
-              field: "git.provider.connection",
-              message: "The saved Azure DevOps account is no longer available. Sign in again.",
-            }),
+          const accounts = yield* tryMsal(
+            () => application.getAllAccounts(),
+            "list cached accounts",
           );
-        }
-        const result = yield* tryMsal(
-          () => application.acquireTokenSilent({ account, scopes: [AZURE_DEVOPS_SCOPE] }),
-          "renew Azure DevOps access",
-        );
-        if (!result?.accessToken) {
-          return yield* Effect.fail(
-            new HostOperationError({
-              operation: "azureDevOps.connection.acquireTokenSilent",
-              message:
-                "Microsoft Entra did not return an Azure DevOps access token. Sign in again.",
-            }),
+          const account = accounts.find(
+            (candidate) => candidate.homeAccountId === connection.homeAccountId,
           );
-        }
-        yield* scopeGate.requireCurrent(scope, generation);
-        return { headerValue: `Bearer ${result.accessToken}`, account: connection.account };
-      }),
-    );
-  };
+          if (!account) {
+            return yield* Effect.fail(
+              new HostValidationError({
+                field: "git.provider.connection",
+                message: "The saved Azure DevOps account is no longer available. Sign in again.",
+              }),
+            );
+          }
+          const result = yield* tryMsal(
+            () => application.acquireTokenSilent({ account, scopes: [AZURE_DEVOPS_SCOPE] }),
+            "renew Azure DevOps access",
+          );
+          if (!result?.accessToken) {
+            return yield* Effect.fail(
+              new HostOperationError({
+                operation: "azureDevOps.connection.acquireTokenSilent",
+                message:
+                  "Microsoft Entra did not return an Azure DevOps access token. Sign in again.",
+              }),
+            );
+          }
+          yield* scopeGate.requireCurrent(scope, generation);
+          return { headerValue: `Bearer ${result.accessToken}`, account: connection.account };
+        }),
+      );
+    });
 
   return {
     getAuthorization,
     getState(repoConfig, repository) {
       return Effect.gen(function* () {
-        const scope = connectionScope(repoConfig, repository);
+        const scope = yield* readConnectionScope(
+          credentialIndex,
+          protectedStorage,
+          repoConfig,
+          repository,
+        );
+        if (!scope) return { status: "disconnected" } satisfies AzureDevOpsConnectionState;
         const pending = pendingByScope.get(scope);
         if (pending) {
           return { status: "pending", deviceCode: pending } satisfies AzureDevOpsConnectionState;
@@ -414,7 +436,7 @@ export const createAzureDevOpsConnectionAdapter = ({
         repository.deployment,
       );
     },
-    removeWorkspaceCredentials(repoConfig) {
+    removeWorkspaceCredentials(repoConfig, repoPaths) {
       return Effect.gen(function* () {
         const credentials = yield* credentialIndex.list(repoConfig.workspaceId);
         const provider = repoConfig.git.provider;
@@ -423,9 +445,12 @@ export const createAzureDevOpsConnectionAdapter = ({
           provider.repository &&
           "deployment" in provider.repository
         ) {
-          const scope = connectionScope(repoConfig, provider.repository);
-          if (!credentials.some((entry) => entry.scope === scope)) {
-            credentials.push({ scope, deployment: provider.repository.deployment });
+          // Older connections can predate the workspace credential index.
+          for (const repoPath of repoPaths) {
+            const scope = connectionScope({ ...repoConfig, repoPath }, provider.repository);
+            if (!credentials.some((entry) => entry.scope === scope)) {
+              credentials.push({ scope, deployment: provider.repository.deployment });
+            }
           }
         }
         yield* Effect.forEach(
@@ -437,12 +462,6 @@ export const createAzureDevOpsConnectionAdapter = ({
     },
   };
 };
-
-export const connectionScope = (
-  repoConfig: GitProviderWorkspace,
-  repository: AzureDevOpsRepository,
-): string =>
-  [repoConfig.workspaceId, repoConfig.repoPath, azureDevOpsRepositoryKey(repository)].join("\n");
 
 const connectionUpdate = (
   repoConfig: GitProviderWorkspace,

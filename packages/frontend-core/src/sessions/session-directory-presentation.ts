@@ -202,7 +202,7 @@ export const sessionChipRuntime = (
 });
 
 export const useSessionChipRuntime = (entry: SessionDirectoryEntry | null) => {
-  const profiles = useHostRuntimeProfiles();
+  const profiles = useHostRuntimeProfiles(entry?.runnerId);
   return entry?.sideChat ? sessionChipRuntime(entry, profiles) : undefined;
 };
 

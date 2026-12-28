@@ -1,3 +1,6 @@
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { CheckoutTrustPrompt } from "@/components/features/settings/repository-sharing/checkout-trust-prompt";
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { DiagnosticsTrigger } from "@/components/features/diagnostics";
 import { ChartSpline } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -94,10 +97,19 @@ const persistLeftSidebarPreference = (preference: AppShellSidebarPreference): vo
 
 // These read workspace state in their own components, so a workspace switch does not render the
 // whole shell again.
-function ActiveRepoConfigQuery(): null {
+function ActiveRepoConfigQuery(): ReactElement | null {
   const activeWorkspace = useActiveWorkspace();
-  useQuery(repoConfigQueryOptionsOrSkip(activeWorkspace?.workspaceId ?? null));
-  return null;
+  const owner = useRunnerSelection(activeWorkspace);
+  const checkout = useWorkspaceCheckout(activeWorkspace, owner.runnerId);
+  const target = owner.ready ? checkout : null;
+  useQuery(repoConfigQueryOptionsOrSkip(target?.workspaceId ?? null, target?.runnerId));
+  return target && activeWorkspace ? (
+    <CheckoutTrustPrompt
+      key={JSON.stringify(target)}
+      scope={target}
+      workspaceName={activeWorkspace.workspaceName}
+    />
+  ) : null;
 }
 
 /** Removes the drafts of removed workspaces, and the drafts whose session exists. */

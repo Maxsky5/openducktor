@@ -27,7 +27,6 @@ import {
 import { useHostRuntimeProfiles } from "../session-contexts";
 
 type UseSessionStartModalRuntimeStateArgs = {
-  initialCatalog: AgentModelCatalog | null | undefined;
   defaultRuntimeKind: RuntimeKind | null;
   defaultRuntimeProfileId?: RuntimeProfileId | null | undefined;
   lockedRuntimeProfileId?: RuntimeProfileId | null | undefined;
@@ -82,13 +81,13 @@ function resolveSelectedStartModalProfile({
     const requested = eligibleRuntimeProfiles.find(
       (profile) => profile.runtimeProfileId === requestedRuntimeProfileId,
     );
-    if (requested) return requested;
+    return requested ?? null;
   }
   if (requestedRuntimeKind) {
     const byRequestedKind = eligibleRuntimeProfiles.find(
       (profile) => profile.runtimeKind === requestedRuntimeKind,
     );
-    if (byRequestedKind) return byRequestedKind;
+    return byRequestedKind ?? null;
   }
   if (resolvedDefaultProfileId) {
     return (
@@ -113,38 +112,16 @@ function resolveEnabledStartProfileIds(
   isOpen: boolean,
   selectedStartMode: AgentSessionStartMode,
   reuseNeedsSpeedCatalog: boolean,
-  usesInitialCatalog: boolean,
   selectedRuntimeProfileId: RuntimeProfileId | null,
   eligibleProfileIds: readonly RuntimeProfileId[],
-): RuntimeProfileId[] {
+): readonly RuntimeProfileId[] {
   if (!isOpen) return EMPTY_PROFILE_IDS;
   if (selectedStartMode === "reuse") {
-    return !reuseNeedsSpeedCatalog || !selectedRuntimeProfileId || usesInitialCatalog
-      ? EMPTY_PROFILE_IDS
-      : [selectedRuntimeProfileId];
+    return reuseNeedsSpeedCatalog && selectedRuntimeProfileId
+      ? [selectedRuntimeProfileId]
+      : EMPTY_PROFILE_IDS;
   }
-  if (!usesInitialCatalog || !selectedRuntimeProfileId) return [...eligibleProfileIds];
-  return eligibleProfileIds.filter((profileId) => profileId !== selectedRuntimeProfileId);
-}
-
-function mergeInitialCatalogIntoResources(
-  resources: RuntimeModelCatalogQueryResource[],
-  selectedRuntimeProfileId: RuntimeProfileId | null,
-  usesInitialCatalog: boolean,
-  initialCatalog: AgentModelCatalog | null | undefined,
-): RuntimeModelCatalogQueryResource[] {
-  if (!usesInitialCatalog || !selectedRuntimeProfileId) return resources;
-  return resources.map((resource) =>
-    resource.runtimeProfileId === selectedRuntimeProfileId
-      ? {
-          ...resource,
-          catalog: initialCatalog ?? null,
-          isLoading: false,
-          error: null,
-          isEnabled: true,
-        }
-      : resource,
-  );
+  return eligibleProfileIds;
 }
 
 function resolveSelectedCatalogState(
@@ -172,7 +149,6 @@ function resolveSelectedCatalogState(
 }
 
 export function useSessionStartModalRuntimeState({
-  initialCatalog,
   defaultRuntimeKind,
   defaultRuntimeProfileId: defaultProfileId = null,
   lockedRuntimeProfileId = null,
@@ -185,7 +161,7 @@ export function useSessionStartModalRuntimeState({
   const [requestedRuntimeKind, setRequestedRuntimeKind] = useState<RuntimeKind | null>(null);
   const [requestedRuntimeProfileId, setRequestedRuntimeProfileId] =
     useState<RuntimeProfileId | null>(null);
-  const allProfiles = useHostRuntimeProfiles();
+  const allProfiles = useHostRuntimeProfiles(workspaceCheckout?.runnerId);
 
   const eligibleRuntimeDefinitions = useMemo(() => {
     const locked = allProfiles.find(
@@ -251,9 +227,6 @@ export function useSessionStartModalRuntimeState({
     () => eligibleRuntimeProfiles.map((profile) => profile.runtimeProfileId),
     [eligibleRuntimeProfiles],
   );
-  const usesInitialCatalog =
-    initialCatalog !== undefined &&
-    (initialCatalog === null || initialCatalog.runtime?.kind === selectedRuntimeKind);
   // The catalog hook reads each requested profile only when that profile is ready.
   const reuseNeedsSpeedCatalog =
     selectedStartMode === "reuse" &&
@@ -265,7 +238,6 @@ export function useSessionStartModalRuntimeState({
         isOpen,
         selectedStartMode,
         reuseNeedsSpeedCatalog,
-        usesInitialCatalog,
         selectedRuntimeProfileId,
         eligibleProfileIds,
       ),
@@ -275,25 +247,14 @@ export function useSessionStartModalRuntimeState({
       reuseNeedsSpeedCatalog,
       selectedRuntimeProfileId,
       selectedStartMode,
-      usesInitialCatalog,
     ],
   );
-  const { resources } = useRuntimeModelCatalogs({
+  const { resources: catalogResources } = useRuntimeModelCatalogs({
     checkout: workspaceCheckout,
     runtimeProfiles: eligibleRuntimeProfiles,
     enabledProfileIds,
     loadRuntimeCatalog,
   });
-  const catalogResources = useMemo(
-    () =>
-      mergeInitialCatalogIntoResources(
-        resources,
-        selectedRuntimeProfileId,
-        usesInitialCatalog,
-        initialCatalog,
-      ),
-    [initialCatalog, resources, selectedRuntimeProfileId, usesInitialCatalog],
-  );
   return {
     ...resolveSelectedCatalogState(
       catalogResources,

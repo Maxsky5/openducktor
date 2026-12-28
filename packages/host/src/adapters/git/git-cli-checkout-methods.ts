@@ -1,8 +1,9 @@
-import { readFile, realpath } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { mkdir, readFile, realpath, rmdir } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { Effect } from "effect";
 import {
   HostOperationError,
+  HostValidationError,
   hasNestedNodeErrorCode,
   toHostOperationError,
 } from "../../effect/host-errors";
@@ -25,6 +26,7 @@ import type {
 
 type CheckoutMethods = Pick<
   MachineGitPort,
+  | "clone"
   | "canonicalizePath"
   | "isGitRepository"
   | "getRepositoryRoot"
@@ -117,14 +119,63 @@ const confirmWorktree = async (
   }
 };
 
+/** Removes the folder that a failed clone created. `rmdir` keeps a folder that has any content. */
+const removeEmptyFolder = (path: string) =>
+  Effect.tryPromise(() => rmdir(path)).pipe(
+    Effect.as(true),
+    Effect.catch(() => Effect.succeed(false)),
+  );
+
 /**
- * The reads that check the directory of a Git request. Checkout and worktree list reads take
+ * Creates checkouts and checks the directory of a Git request. Checkout and worktree list reads take
  * canonical paths, so one refresh shares them by path.
  */
 export const createGitCliCheckoutMethods = (runner: GitCommandRunner) => {
   const captureCheckout = createGitReadCapture<GitCheckout | null>();
   const captureWorktrees = createGitReadCapture<GitWorktreeEntry[]>();
   const methods: CheckoutMethods = {
+    clone: (url, destination) =>
+      Effect.gen(function* () {
+        if (!isAbsolute(destination))
+          return yield* new HostValidationError({
+            field: "destination",
+            message: "Choose an absolute destination on the runner.",
+          });
+        // The exclusive create refuses every existing entry and keeps the checkout private to its user.
+        const repoPath = yield* Effect.tryPromise({
+          try: async () => {
+            await mkdir(destination, { mode: 0o700 });
+            return realpath(destination);
+          },
+          catch: (cause) =>
+            new HostValidationError({
+              field: "destination",
+              message:
+                "Cannot create the clone destination. Choose a new folder in a writable directory on the runner.",
+              cause,
+            }),
+        });
+        const result = yield* runner(
+          repoPath,
+          ["-c", "http.followRedirects=false", "clone", "--", url, "."],
+          { allowFailure: true },
+        ).pipe(Effect.tapError(() => removeEmptyFolder(repoPath)));
+        if (!result.ok) {
+          const reason =
+            /authentication failed|permission denied|could not read username|publickey/i.test(
+              result.stderr,
+            )
+              ? "Check the runner's SSH key or Git credential helper."
+              : "Check the repository address, network and local Git access.";
+          // Git empties the folder after a failure, so the same destination stays usable.
+          const removed = yield* removeEmptyFolder(repoPath);
+          return yield* new HostOperationError({
+            operation: "checkouts.clone",
+            message: `Git clone failed. ${reason} ${removed ? "Then try again." : `Inspect ${repoPath} before trying again.`}`,
+          });
+        }
+        return repoPath;
+      }),
     canonicalizePath(inputPath) {
       return Effect.tryPromise({
         try: () => realpath(inputPath),

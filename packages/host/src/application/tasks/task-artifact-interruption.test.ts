@@ -94,9 +94,9 @@ const createInterruptedTaskMutation = async (
     },
     settingsConfig: {
       readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()),
+      readWorkspaceCatalogSnapshot: () => Effect.die("Unexpected task sync loop"),
     },
     workspaceSettingsService: {
-      listWorkspaces: () => Effect.succeed([]),
       getWorkspaceCatalog: () =>
         Effect.succeed({
           catalogRevision: 0,

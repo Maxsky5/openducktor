@@ -64,7 +64,12 @@ import type { createUsageCommandHandlers } from "../commands/usage-command-handl
 import type { createRunnerCommandHandlers } from "../commands/runner-command-handlers";
 import type { HostCommandName } from "../commands/host-command-registry";
 
-type AllHostCommandHandlers = ReturnType<typeof createWorkflowReadCommandHandlers> &
+type AllHostCommandHandlers = {
+  usage_sources_list: import("../../application/usage/usage-report-service").UsageReportService["listSources"];
+  workspace_stage_local_attachment: ReturnType<
+    typeof import("../runner-link/server/runner-resources").createRunnerResources
+  >["stage"];
+} & ReturnType<typeof createWorkflowReadCommandHandlers> &
   ReturnType<typeof createWorkflowLibraryCommandHandlers> &
   ReturnType<typeof createWorkspaceSessionLaunchCommandHandlers> &
   ReturnType<typeof createNotificationCommandHandlers> &

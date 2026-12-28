@@ -24,7 +24,7 @@ describe("shared files trust storage", () => {
       const config = createDefaultGlobalConfig();
       config.workspaces.one = repoConfigFixture({
         workspaceId: "one",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/one" },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/one" } }],
       });
       await Effect.runPromise(
         session.transaction("test.import", (transaction) =>

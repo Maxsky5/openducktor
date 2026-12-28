@@ -14,6 +14,7 @@ import {
   type RepositoryOnlyWorkflow,
   type RepositoryWorkflowFile,
   workflowFileName,
+  checkoutKey,
 } from "./workflow-repository-model";
 
 /** The name of a valid file is its workflow label. Another file shows its file name. */
@@ -23,7 +24,7 @@ const nameOf = (file: RepositoryWorkflowFile): string =>
 /** The workspace of a file, as a badge: "In qa-team-repo", with a shield when it is not trusted. */
 function WorkspaceBadge({ workflow }: { workflow: RepositoryOnlyWorkflow }): ReactElement {
   const { workspace, trusted } = workflow;
-  const folder = workspace.checkout?.repoPath;
+  const folder = workspace.checkouts[0]?.checkout?.repoPath;
   return (
     <span
       title={trusted ? folder : [folder, "Not trusted."].filter((part) => part).join(". ")}
@@ -118,7 +119,7 @@ export function RepositoryOnlyRows({
     <>
       {workflows.map((workflow) => (
         <RepositoryOnlyRow
-          key={`${workflow.workspace.workspaceId}:${workflow.file.path}`}
+          key={`${checkoutKey(workflow.workspace)}:${workflow.file.path}`}
           workflow={workflow}
         />
       ))}

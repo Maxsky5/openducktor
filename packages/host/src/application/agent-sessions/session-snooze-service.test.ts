@@ -244,7 +244,7 @@ const createHarness = () => {
           });
         }),
     },
-    runnerId: TEST_RUNNER_ID,
+    checkouts: () => Effect.succeed([{ runnerId: TEST_RUNNER_ID, status: "online" }]),
     listOpenWorkspaceIds: () => Effect.sync(() => [...open]),
     publish: (envelope) => events.push(envelope),
     notifySnoozeEnded: (id, ended) => notifications.push({ workspaceId: id, ended }),

@@ -12,14 +12,18 @@ export const workspaceCheckoutCatalog = (
     workspaceRecordFixture({
       workspaceId,
       workspaceName: workspaceId,
-      checkout: {
-        runnerId: TEST_RUNNER_ID,
-        repoPath,
-        hasConfig: true,
-        configuredWorktreeBasePath: null,
-        defaultWorktreeBasePath: null,
-        effectiveWorktreeBasePath: null,
-      },
+      checkouts: [
+        {
+          runnerId: TEST_RUNNER_ID,
+          checkout: {
+            repoPath,
+            hasConfig: true,
+            configuredWorktreeBasePath: null,
+            defaultWorktreeBasePath: null,
+            effectiveWorktreeBasePath: null,
+          },
+        },
+      ],
     }),
   ],
   closedWorkspaces: [],

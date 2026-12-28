@@ -1,6 +1,6 @@
 # OpenDucktor mobile
 
-The OpenDucktor app for iOS and Android. It is a remote client of one OpenDucktor host at a time: the desktop app or the web runner with Remote control turned on. The host keeps agent execution, Git, files, terminals, and task data. The app monitors agents, answers pending questions and permission requests, manages tasks and their workflow, reviews work, sends instructions, and opens terminals.
+The iOS and Android app connects to one OpenDucktor server at a time. Use a desktop or browser host with Remote control enabled or a [solo headless server](../../docs/web-runner.md#run-a-solo-server). The server keeps task data. Each runner owns its agents, Git operations, files and terminals.
 
 [ADR 0012](../../docs/adr/0012-build-the-mobile-client-as-an-expo-shell-over-frontend-core.md) records the main decisions. [The remote host protocol](../../docs/remote-host-protocol.md) defines the host side.
 
@@ -88,10 +88,19 @@ flowchart TD
 - Pending requests and the composer share one bounded input scroll view. The transcript keeps its own virtualized list, and the input scroll reveals focused fields within the keyboard viewport.
 - `src/ui/haptics.ts` gives one haptic for each user action. A haptic never carries meaning alone.
 
+### Runners
+
+- Open Host, Runners to check status, rename or revoke a runner, or create a registration token. Use the same screen to set up a workspace or attach a folder or provider clone on a runner.
+- Review shared commands, environment and workflows on first open. Each checkout has separate trust and runner overrides. You can continue without trust. If a refresh detects changed commands or environment values, review the new revision before you approve it.
+- In Host, Runners, select the workspace to add, edit or clear server variables. You can change them while the runner is offline. For an online checkout, Runner variables shows the source of each value. Clear a runner override to use the next applicable value. Keep secrets out of workspace variables.
+- Choose a runner for an unassigned task or a new Workspace Session. Branches, runtime profiles, models and favorites follow the selection. Assigned tasks and side chats keep their owner.
+- When a runner goes offline, you can still copy links and read unsent drafts for the session and its side chats. The app removes the live session controls until that runner reconnects. Other runners stay available.
+
 ### Host connections
 
 - The app saves a host only after discovery, negotiation, and the first synchronization succeed.
 - One `ClientConnection` exists for the active saved host. A host switch saves drafts, unmounts the connection tree, disposes the connection, and creates a new one.
+- Draft attachments use private device files keyed by saved host, draft and file ID. Saving or changing the runner keeps the files on the device. Send and Queue stage them on the selected runner after model validation. Removing a saved host clears the files for its drafts.
 - Each saved host has its own MMKV instance for drafts, the selected workspace, the scope of the Sessions list, and UI state. Credentials use Expo SecureStore. Host removal waits for both stores to be cleared and reports a failure before removing the saved entry.
 - A saved host keeps the scoped `hostId` after authorization. Pairing at a known address replaces a legacy host ID while retaining its device-local ID, label, and drafts. A legacy global ID never merges hosts.
 - After secure pairing at a new address, the app can move a saved host with the same scoped `hostId` to that address. It keeps its name and its MMKV instance, and the app adds no second entry.

@@ -1,3 +1,4 @@
+import { agentChatRefSchema } from "../agent-chat-handoff-schemas";
 import { z } from "zod";
 import { runtimeProfileIdSchema } from "../runtime-profile-schemas";
 import { runtimeKindSchema } from "../agent-runtime-schemas";
@@ -63,6 +64,7 @@ export const runtimeSessionScopeSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+const sideChat = z.strictObject({ id: z.uuid(), parent: agentChatRefSchema }).optional();
 /** A session that a task or a workspace session owns. */
 export const agentSessionAuthorizedRootSchema = agentSessionLiveRefSchema.extend({
   sessionScope: runtimeSessionScopeSchema,
@@ -210,18 +212,31 @@ const operationEnvelopeSchema = z.discriminatedUnion("type", [
 export const LIVE_OPERATIONS = {
   // Reads.
   /** The current snapshot of a workspace. The first call restores its sessions. */
-  "live.attach": { input: scopeInput, result: agentSessionLiveSnapshotEnvelopeSchema },
-  "live.list": { input: scopeInput, result: z.array(agentSessionLiveSnapshotSchema) },
+  "live.attach": {
+    input: scopeInput,
+    result: agentSessionLiveSnapshotEnvelopeSchema,
+    access: "read",
+  },
+  "live.list": {
+    input: scopeInput,
+    result: z.array(agentSessionLiveSnapshotSchema),
+    access: "read",
+  },
   "live.read": {
     input: z.strictObject({ ref: agentSessionLiveRefSchema, ...liveEventFields }),
     result: agentSessionLiveReadResultSchema,
     event: liveOperationEventSchema,
+    access: "read",
   },
   "live.loadContext": {
     input: z.strictObject({ input: loadContextInputSchema }),
     result: agentSessionContextUsageSchema.nullable(),
+    access: "read",
   },
-  /** Null selects bounded context transfer. A whole-session fork has no target fields. */
+  /**
+   * Selects the fork target of a side chat. `live.forkSession` creates the session. Null selects
+   * bounded context transfer. A whole-session fork has no target fields.
+   */
   "live.sideChatFork": {
     input: z.strictObject({
       input: agentSessionAuthorizedRootSchema.extend({
@@ -245,19 +260,23 @@ export const LIVE_OPERATIONS = {
         }),
       ])
       .nullable(),
+    access: "read",
   },
   "live.loadSessionDiff": {
     input: z.strictObject({ input: z.object(agentSessionLiveLoadDiffInputSchema.shape) }),
     result: z.array(fileDiffSchema),
+    access: "read",
   },
   /** The sessions that started on the runner and have no saved record yet. */
   "live.readStartedRoots": {
     input: scopeInput,
-    result: z.array(agentSessionAuthorizedRootSchema),
+    result: z.array(agentSessionAuthorizedRootSchema.extend({ sideChat })),
+    access: "read",
   },
   "live.readScheduledAutoResume": {
     input: refInput,
     result: z.strictObject({ scheduled: z.boolean() }),
+    access: "read",
   },
   "live.resolveSessionProfileId": {
     input: z.strictObject({
@@ -270,6 +289,7 @@ export const LIVE_OPERATIONS = {
       }),
     }),
     result: runtimeProfileIdSchema.nullable(),
+    access: "read",
   },
   "live.finalizeStartupPreparation": {
     input: z.strictObject({
@@ -312,7 +332,7 @@ export const LIVE_OPERATIONS = {
     input: z.strictObject({ ref: agentSessionLiveRefSchema, held: z.boolean() }),
     result: voidOperationResultSchema,
   },
-  "live.refresh": { input: scopeInput, result: voidOperationResultSchema },
+  "live.refresh": { input: scopeInput, result: voidOperationResultSchema, access: "read" },
   "live.updateSessionTitle": {
     input: z.strictObject({
       input: z.object({ ...agentSessionLiveRefSchema.shape, title: nonEmptyStringSchema }),
@@ -326,14 +346,24 @@ export const LIVE_OPERATIONS = {
   },
   // Controls.
   "live.startSession": {
-    input: z.strictObject({ input: startInputSchema, ...workStartFields, ...rolePolicyFields }),
+    input: z.strictObject({
+      input: startInputSchema,
+      sideChat,
+      ...workStartFields,
+      ...rolePolicyFields,
+    }),
     result: agentSessionControlSummarySchema.extend({
       delegation: subagentBindingSchema.optional(),
     }),
     event: liveOperationEventSchema,
   },
   "live.forkSession": {
-    input: z.strictObject({ input: forkInputSchema, ...workStartFields, ...rolePolicyFields }),
+    input: z.strictObject({
+      input: forkInputSchema,
+      sideChat,
+      ...workStartFields,
+      ...rolePolicyFields,
+    }),
     result: agentSessionControlSummarySchema,
     event: liveOperationEventSchema,
   },

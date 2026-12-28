@@ -10,14 +10,15 @@ import {
   VisibleSessionTargetProvider,
 } from "@openducktor/frontend-core/sessions/navigation/visible-session-target";
 import { CommandPaletteTestContext } from "@/test-utils/command-palette-test-context";
-import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { sessionCommentOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { createFeedbackFake } from "@openducktor/frontend-core/test-support/feedback-fake";
 import { browserAnnotationStoreOf } from "@/features/browser-annotations/browser-annotation-store";
 import { buildCapture } from "@/features/browser-annotations/browser-annotation-test-support";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
+  seedTestRunner,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type {
   TerminalSummary,
@@ -249,23 +250,29 @@ describe("Worktree archive actions", () => {
   );
 });
 
-test("a workspace without a checkout shows why its sessions cannot open and reads no sessions", async () => {
-  const listActive = mock(async () => [sessionRecord("First")]);
+test("a workspace with a missing checkout shows saved sessions and the recovery action", async () => {
   const workspaceId = crypto.randomUUID();
   const view = renderSessions(
-    { workspaceSessionListActive: listActive },
+    { workspaceSessionListActive: async () => [sessionRecord("First")] },
     undefined,
     "/chats",
     workspaceId,
     null,
     null,
-    { workspaces: [{ workspaceId, workspaceName: "Shop", checkout: null }] },
+    {
+      workspaces: [
+        {
+          workspaceId,
+          workspaceName: "Shop",
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: null }],
+        },
+      ],
+    },
   );
   try {
-    const alert = await view.findByRole("alert");
-    expect(alert.textContent).toContain('Workspace "Shop"');
-    expect(alert.textContent).toContain("no repository folder");
-    expect(listActive).not.toHaveBeenCalled();
+    await view.findByRole("heading", { name: "First" });
+    await view.findByRole("heading", { name: "Session history unavailable" });
+    await view.findByText(/Check the repository folder on This computer/);
   } finally {
     view.unmount();
   }
@@ -531,7 +538,7 @@ function renderSessions(
   const workspace = options.workspaces?.find((entry) => entry.workspaceId === workspaceId) ?? {
     workspaceId,
     workspaceName: "A",
-    checkout: testWorkspaceRecordCheckout("/repo"),
+    checkouts: testWorkspaceRecordCheckouts("/repo"),
   };
   const store = createAgentSessionsStore(workspace.workspaceId);
   if (runningId) {
@@ -558,6 +565,7 @@ function renderSessions(
     storage: hostStorage,
     ...(options.feedback && { feedback: options.feedback }),
   });
+  seedTestRunner(connection.queryClient);
   const view = render(
     <MemoryRouter
       initialEntries={Array.isArray(initialEntry) ? initialEntry : [initialEntry]}
@@ -764,7 +772,7 @@ test.each(["Archive session", "Rename session", "Session actions"] as const)(
     const workspaces = ["A", "B"].map((name) => ({
       workspaceId: crypto.randomUUID(),
       workspaceName: name,
-      checkout: testWorkspaceRecordCheckout(`/${name}`),
+      checkouts: testWorkspaceRecordCheckouts(`/${name}`),
     }));
     const first = workspaces[0]!;
     const other = workspaces[1]!;
@@ -856,12 +864,12 @@ test("returning after background archive and toast dismissal leaves the archived
   const first = {
     workspaceId: crypto.randomUUID(),
     workspaceName: "A",
-    checkout: testWorkspaceRecordCheckout("/A"),
+    checkouts: testWorkspaceRecordCheckouts("/A"),
   };
   const other = {
     workspaceId: crypto.randomUUID(),
     workspaceName: "B",
-    checkout: testWorkspaceRecordCheckout("/B"),
+    checkouts: testWorkspaceRecordCheckouts("/B"),
   };
   const workspaces = [first, other];
   const chatList = Promise.withResolvers<WorkspaceSession[]>();
@@ -982,7 +990,7 @@ test.each([
     const workspaces = ["A", "B"].map((name) => ({
       workspaceId: crypto.randomUUID(),
       workspaceName: name,
-      checkout: testWorkspaceRecordCheckout(`/${name}`),
+      checkouts: testWorkspaceRecordCheckouts(`/${name}`),
     }));
     const useNavigation = workspaceNavigation.useWorkspaceSessionNavigation;
     const navigation = spyOn(
@@ -2238,12 +2246,12 @@ test("switching workspace from a draft keeps the draft view mounted and visible 
   const alpha = {
     workspaceId: crypto.randomUUID(),
     workspaceName: "Alpha",
-    checkout: testWorkspaceRecordCheckout("/alpha"),
+    checkouts: testWorkspaceRecordCheckouts("/alpha"),
   };
   const beta = {
     workspaceId: crypto.randomUUID(),
     workspaceName: "Beta",
-    checkout: testWorkspaceRecordCheckout("/beta"),
+    checkouts: testWorkspaceRecordCheckouts("/beta"),
   };
   let mountCount = 0;
   let unmountCount = 0;

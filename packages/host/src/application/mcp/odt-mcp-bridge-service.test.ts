@@ -27,11 +27,13 @@ import { createEventPublishingTaskService } from "../tasks/event-publishing-task
 import { type TaskSyncService } from "../tasks/sync/task-sync-service";
 import { createOdtMcpBridgeService } from "./odt-mcp-bridge-service";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { workspaceRecordFixture } from "../../test-support/workspace-record-fixture";
 
 const repoConfig: RepoConfig = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -45,6 +47,7 @@ const repoConfig: RepoConfig = {
 };
 const taskCard = (overrides: Partial<TaskCard> = {}): TaskCard => ({
   id: "task-1",
+  pendingRunnerId: null,
   runnerId: null,
   title: "Add bridge",
   description: "Wire the bridge",
@@ -86,51 +89,10 @@ type OdtWorkspaceSettingsService = Parameters<
 >[0]["workspaceSettingsService"];
 type OdtTaskService = Parameters<typeof createOdtMcpBridgeService>[0]["taskService"];
 
-const createWorkspaceSettingsService = (): OdtWorkspaceSettingsService =>
-  ({
-    listWorkspaces() {
-      return Effect.tryPromise({
-        try: async () => {
-          return [
-            {
-              workspaceId: "repo",
-              workspaceName: "Repo",
-              abbreviation: null,
-              tileColor: null,
-              isActive: true,
-              checkout: {
-                runnerId: TEST_RUNNER_ID,
-                repoPath: "/repo",
-                hasConfig: true,
-                configuredWorktreeBasePath: null,
-                defaultWorktreeBasePath: null,
-                effectiveWorktreeBasePath: null,
-              },
-            },
-          ];
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    getLocalRepoConfig() {
-      return Effect.tryPromise({
-        try: async () => {
-          return repoConfig;
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-  }) satisfies OdtWorkspaceSettingsService;
+const createWorkspaceSettingsService = (): OdtWorkspaceSettingsService => ({
+  listWorkspaces: () => Effect.succeed([workspaceRecordFixture()]),
+  getLocalRepoConfig: () => Effect.succeed(repoConfig),
+});
 type TestOdtMcpBridgeServiceInput = Omit<
   Parameters<typeof createOdtMcpBridgeService>[0],
   | "taskService"

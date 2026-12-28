@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { UsageIndexProgress } from "@openducktor/contracts";
-import { carryProgress, isSummarizing, shownProgress } from "./usage-progress";
+import { addRunnerProgress, carryProgress, isSummarizing, shownProgress } from "./usage-progress";
 
 type Runtime = UsageIndexProgress["runtimes"][number];
 
@@ -20,6 +20,16 @@ const event = (startedAt: string, runtimes: Runtime[]): UsageIndexProgress => ({
 });
 
 describe("usage progress across reads", () => {
+  test("interleaved runner progress keeps each runtime's current count", () => {
+    const forRunner = (runnerId: string, done: number) => ({
+      runnerId,
+      ...event("2026-11-22T10:00:00Z", [runtime("codex", done / 10, done, 10)]),
+    });
+    const a = addRunnerProgress(undefined, forRunner("a", 2));
+    const b = addRunnerProgress(a.carried, forRunner("b", 4));
+    const later = addRunnerProgress(b.carried, forRunner("a", 6));
+    expect(later.progress.runtimes).toEqual([runtime("codex", 0.5, 10, 20)]);
+  });
   test("continues from what a canceled read finished when the user picks another range", () => {
     // The first read finished Claude Code and OpenCode, and half of Codex, when the user chose
     // All time. The next read parses only the Codex rollouts that the first read did not start.

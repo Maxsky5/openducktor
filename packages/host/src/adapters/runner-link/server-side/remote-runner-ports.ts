@@ -1,9 +1,7 @@
-import {
-  RUNNER_MODEL_SELECTION_CAPABILITY,
-  RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY,
-  RUNNER_SUBAGENTS_CAPABILITY,
-} from "@openducktor/contracts/runner-link";
-import type { RunnerLinkPort } from "../../../ports/runner-port";
+import { Effect } from "effect";
+import { selectedRunner, selectedRunnerId } from "../../../ports/runner-registry-port";
+import type { RunnerCallsPort } from "../../../ports/runner-port";
+import type { ServerRunnerSettingsReadPort } from "../../../ports/runner-settings-port";
 import { createRemoteAgentSessionLive } from "./remote-agent-session-live";
 import { createRemoteBrowserTabs, createRemoteHtmlPreviews } from "./remote-browser";
 import {
@@ -41,61 +39,64 @@ import { createWorkStartGuardRelay } from "./work-start-guard-relay";
  */
 export const createServerRunnerPorts = ({
   runner,
-  capabilities,
   relayCommand,
   awaitJournalApplied,
-}: RunnerLinkPort) => ({
-  runnerId: runner.runnerId,
-  features: {
-    subagents: capabilities.has(RUNNER_SUBAGENTS_CAPABILITY),
-    modelSelection: capabilities.has(RUNNER_MODEL_SELECTION_CAPABILITY),
-    sessionDraftTools: capabilities.has(RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY),
-  },
-  /** The start and the stop phases of the runner. */
-  lifecycle: createRemoteRunnerLifecycle(runner),
-  /** Sends a client command that runs on the runner, and returns its result unchanged. */
-  relayCommand,
-  filesystem: createRemoteFilesystemPort(runner),
-  git: createRemoteGitPort(runner, capabilities),
-  /** The shared fetch of the runner, which its Git panel also uses. */
-  remoteFetch: createRemoteFetch(runner),
-  worktreeFiles: createRemoteWorktreeFilePort(runner),
-  repositoryFiles: createRemoteRepositoryFilesPort(runner),
-  /** The runner store. The server reaches it only through runner operations. */
-  runnerSettings: createRemoteRunnerSettings(runner),
-  checkouts: createRemoteWorkspaceCheckouts(runner),
-  taskBranchClaims: createRemoteTaskBranchClaims(runner),
-  /** The live sessions of the runner, with the work start checks of the server. */
-  live: createRemoteAgentSessionLive(runner, createWorkStartGuardRelay(runner), capabilities),
-  /** The role policies that the live sessions of the runner keep. */
-  rolePolicies: createRemoteRolePolicies(runner),
-  /** The shared runtimes, the runtime reads, and the worktree gates of the runner. */
-  runtimes: createServerRuntimeLink(runner),
-  runtimeHost: {
-    settingsChanges: createRemoteRuntimeSettingsChanges(runner),
-    textGeneration: createRemoteTextGeneration(runner),
-  },
-  runtimeProfiles: createRemoteRuntimeProfileSettings(runner),
-  usage: createRemoteUsage(runner),
-  /** The terminals, the worktree actions, and the local attachments of the runner. */
-  workspaceTools: createServerWorkspaceToolLink(runner),
-  /** The runtime admission, the session import reads, and the Claude metadata of the runner. */
-  sessionTools: createServerSessionToolLink(runner),
-  /** The session fact journal of the runner. */
-  sessionFacts: createRemoteSessionFacts(runner, awaitJournalApplied),
-  /** The native MCP files of each session folder. */
-  sessionMcp: createRemoteSessionMcp(runner),
-  /** The runner reads a checkout and starts a worktree in one operation for each step. */
-  checkoutReads: createRemoteCheckoutReads(runner),
-  worktreeStart: createRemoteWorktreeStart(runner),
-  sessionWorktrees: createRemoteSessionWorktreeRemoval(runner, capabilities),
-  /** The runner runs the Git and path steps of task cleanup in one operation for each step. */
-  taskCleanup: createRemoteTaskCleanup(runner),
-  taskGit: createRemoteTaskGit(runner),
-  taskMergeGit: createRemoteTaskMergeGit(runner),
-  browserTabs: createRemoteBrowserTabs(runner),
-  htmlPreviews: createRemoteHtmlPreviews(runner),
-});
+}: RunnerCallsPort) => {
+  const capabilities = Effect.map(selectedRunner, ({ capabilities }) => new Set(capabilities));
+  return {
+    runnerId: selectedRunnerId,
+    /** The start and the stop phases of the runner. */
+    lifecycle: createRemoteRunnerLifecycle(runner),
+    /** Sends a client command that runs on the runner, and returns its result unchanged. */
+    relayCommand,
+    inspectPlacement: ({ workspaceId, taskId }: { workspaceId: string; taskId: string }) =>
+      runner.invoke("placement.inspect", { workspaceId, taskId }),
+    cloneCheckout: (url: string, destination: string) =>
+      runner.invoke("checkouts.clone", { url, destination }),
+    filesystem: createRemoteFilesystemPort(runner),
+    git: createRemoteGitPort(runner, capabilities),
+    /** The shared fetch of the runner, which its Git panel also uses. */
+    remoteFetch: createRemoteFetch(runner),
+    worktreeFiles: createRemoteWorktreeFilePort(runner),
+    repositoryFiles: createRemoteRepositoryFilesPort(runner),
+    /** The runner store. The server reaches it only through runner operations. */
+    runnerSettings: createRemoteRunnerSettings(runner),
+    checkouts: createRemoteWorkspaceCheckouts(runner),
+    taskBranchClaims: createRemoteTaskBranchClaims(runner),
+    /** The live sessions of the runner, with the work start checks of the server. */
+    live: createRemoteAgentSessionLive(runner, createWorkStartGuardRelay(runner), capabilities),
+    /** The role policies that the live sessions of the runner keep. */
+    rolePolicies: createRemoteRolePolicies(runner),
+    /** The shared runtimes, the runtime reads, and the worktree gates of the runner. */
+    runtimes: createServerRuntimeLink(runner),
+    runtimeHost: {
+      settingsChanges: createRemoteRuntimeSettingsChanges(runner),
+      textGeneration: createRemoteTextGeneration(runner),
+    },
+    runtimeProfiles: createRemoteRuntimeProfileSettings(runner),
+    usage: createRemoteUsage(runner),
+    /** The terminals, the worktree actions, and the local attachments of the runner. */
+    workspaceTools: createServerWorkspaceToolLink(runner),
+    /** The runtime admission, the session import reads, and the Claude metadata of the runner. */
+    sessionTools: createServerSessionToolLink(runner),
+    /** The session fact journal of the runner. */
+    sessionFacts: createRemoteSessionFacts(runner, awaitJournalApplied),
+    /** The native MCP files of each session folder. */
+    sessionMcp: createRemoteSessionMcp(runner),
+    /** The runner reads a checkout and starts a worktree in one operation for each step. */
+    checkoutReads: createRemoteCheckoutReads(runner),
+    worktreeStart: createRemoteWorktreeStart(runner),
+    sessionWorktrees: createRemoteSessionWorktreeRemoval(runner, capabilities),
+    /** The runner runs the Git and path steps of task cleanup in one operation for each step. */
+    taskCleanup: createRemoteTaskCleanup(runner),
+    taskGit: createRemoteTaskGit(runner),
+    taskMergeGit: createRemoteTaskMergeGit(runner),
+    browserTabs: createRemoteBrowserTabs(runner),
+    htmlPreviews: createRemoteHtmlPreviews(runner),
+  };
+};
 
 /** The remote ports of the server, which reach the runner only through the runner link. */
-export type ServerRunnerPorts = ReturnType<typeof createServerRunnerPorts>;
+export type ServerRunnerPorts = ReturnType<typeof createServerRunnerPorts> & {
+  runnerSettings: ServerRunnerSettingsReadPort;
+};

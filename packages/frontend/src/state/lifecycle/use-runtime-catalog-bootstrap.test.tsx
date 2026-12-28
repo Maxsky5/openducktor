@@ -1,3 +1,10 @@
+import {
+  seedTestRunner,
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckouts,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { expect, mock, test } from "bun:test";
 import { CLAUDE_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type {
@@ -5,7 +12,7 @@ import type {
   AgentRuntimeCatalog,
   RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { waitFor } from "@testing-library/react";
 import { createHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import {
@@ -14,10 +21,6 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { useRuntimeCatalogBootstrap } from "./use-runtime-catalog-bootstrap";
 import { runtimeCatalogQueryKeys } from "@openducktor/frontend-core/queries/runtime-catalog";
-import {
-  TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
-} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const MODEL_CATALOG: AgentModelCatalog = {
   models: [],
@@ -37,17 +40,19 @@ const repoCatalogKey = (repoPath: string) =>
 const createHarness = (
   client: QueryClient,
   args: Parameters<typeof useRuntimeCatalogBootstrap>[0],
-) =>
-  createHookHarness(
+) => {
+  const connection = createTestClientConnection({ queryClient: client });
+  seedTestRunner(client);
+  return createHookHarness(
     (input: Parameters<typeof useRuntimeCatalogBootstrap>[0]) => useRuntimeCatalogBootstrap(input),
     args,
     {
       wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
       ),
     },
   );
-
+};
 test("prefetches one catalog for each enabled and ready runtime", async () => {
   const client = new QueryClient();
   const loadRepoRuntimeCatalog = mock(
@@ -57,7 +62,7 @@ test("prefetches one catalog for each enabled and ready runtime", async () => {
     activeWorkspace: {
       workspaceId: "workspace",
       workspaceName: "Repo",
-      checkout: testWorkspaceRecordCheckout("/repo"),
+      checkouts: testWorkspaceRecordCheckouts("/repo"),
     },
     availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CLAUDE_RUNTIME_DESCRIPTOR],
     runtimeStatus: {
@@ -101,7 +106,7 @@ test("reuses a fresh catalog without another host read", async () => {
     activeWorkspace: {
       workspaceId: "workspace",
       workspaceName: "Repo",
-      checkout: testWorkspaceRecordCheckout("/repo"),
+      checkouts: testWorkspaceRecordCheckouts("/repo"),
     },
     availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
     runtimeStatus: {
@@ -137,7 +142,7 @@ test("reloads an invalidated catalog when the runtime is ready", async () => {
     activeWorkspace: {
       workspaceId: "workspace",
       workspaceName: "Repo",
-      checkout: testWorkspaceRecordCheckout("/repo"),
+      checkouts: testWorkspaceRecordCheckouts("/repo"),
     },
     availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
     runtimeStatus: {
@@ -171,7 +176,7 @@ test("loads a catalog when a runtime becomes ready after startup", async () => {
     activeWorkspace: {
       workspaceId: "workspace",
       workspaceName: "Repo",
-      checkout: testWorkspaceRecordCheckout("/repo"),
+      checkouts: testWorkspaceRecordCheckouts("/repo"),
     },
     availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
     runtimeStatus: {
@@ -218,7 +223,7 @@ test("loads the new repository catalogs after a workspace switch", async () => {
     activeWorkspace: {
       workspaceId: "workspace",
       workspaceName: "Repo",
-      checkout: testWorkspaceRecordCheckout("/repo"),
+      checkouts: testWorkspaceRecordCheckouts("/repo"),
     },
     availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
     runtimeStatus: {
@@ -249,7 +254,7 @@ test("loads the new repository catalogs after a workspace switch", async () => {
       activeWorkspace: {
         workspaceId: "other",
         workspaceName: "Other",
-        checkout: testWorkspaceRecordCheckout("/other"),
+        checkouts: testWorkspaceRecordCheckouts("/other"),
       },
     });
     await waitFor(() =>
@@ -308,7 +313,7 @@ test("does not read catalogs while host runtime status is not current", async ()
     activeWorkspace: {
       workspaceId: "workspace",
       workspaceName: "Repo",
-      checkout: testWorkspaceRecordCheckout("/repo"),
+      checkouts: testWorkspaceRecordCheckouts("/repo"),
     },
     availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
     runtimeStatus: {

@@ -137,7 +137,20 @@ export const createServerSettingsConfigReads = (
           store.runnerSettings.readValues(),
         ],
         { concurrency: "unbounded" },
-      ).pipe(Effect.map(([config, runner]) => joinServerConfig(config, runner))),
+      ).pipe(
+        Effect.map(([config, runner]) =>
+          joinServerConfig(
+            {
+              ...config,
+              agentModelFavorites: config.agentModelFavorites.map((favorite) => ({
+                ...favorite,
+                runnerId: favorite.runnerId ?? runner.runnerId,
+              })),
+            },
+            runner,
+          ),
+        ),
+      ),
   };
 };
 

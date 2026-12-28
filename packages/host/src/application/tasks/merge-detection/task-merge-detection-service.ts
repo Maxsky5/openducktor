@@ -1,3 +1,5 @@
+import { runnerSyncFailure } from "../sync/runner-sync-failure";
+import { groupSyncCandidates, type TaskSyncTargets } from "../sync/task-sync-targets";
 import { requireShared, type RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import type {
   TaskAutoCloseFailure,
@@ -68,11 +70,13 @@ export type TaskMergeDetectionService = {
   recordAutoCloseFailures(
     workspace: WorkspaceRef,
     failures: ReadonlyArray<{ taskId: string; message: string }>,
+    deferredTaskIds?: readonly string[],
   ): Effect.Effect<TaskAutoCloseFailure[]>;
   shutdown(): Effect.Effect<void>;
 };
 
 export type CreateTaskMergeDetectionServiceInput = {
+  syncTargets: TaskSyncTargets;
   taskStore: Pick<TaskStorePort, "listMergeCandidates" | "listDirectMergeTaskIds">;
   /** The Git steps of a pass, which run on the runner. */
   mergeGit: TaskMergeGitPort;
@@ -88,6 +92,7 @@ export type CreateTaskMergeDetectionServiceInput = {
 
 export const createTaskMergeDetectionService = ({
   taskStore,
+  syncTargets,
   mergeGit,
   remoteFetch,
   workspaceSettingsService,
@@ -148,10 +153,13 @@ export const createTaskMergeDetectionService = ({
         if (failed && hasStatusChange(last, failed)) publish(snapshotOf(workspace));
         return yield* Effect.fail(detected.failure);
       }
-      entries.set(key, detected.success);
+      const { checked, failures } = detected.success;
+      entries.set(key, checked);
       const snapshot = snapshotOf(workspace);
       // A pass that changes only check times publishes nothing, so readers keep their data.
-      if (hasStatusChange(last, detected.success)) publish(snapshot);
+      if (hasStatusChange(last, checked)) publish(snapshot);
+      const failure = runnerSyncFailure("task-merge-detection.runners", failures);
+      if (failure) return yield* Effect.fail(failure);
       return snapshot;
     });
 
@@ -183,11 +191,62 @@ export const createTaskMergeDetectionService = ({
     Effect.gen(function* () {
       const { workspaceId } = workspace;
       const next = new Map<string, Entry>();
+      const failures: TaskMergeDetectionError[] = [];
       // A closed task is never a candidate, so the read leaves out the closed history.
       const candidates = yield* taskStore.listMergeCandidates({ workspaceId });
       // Without candidates, the pass makes no Git call.
-      if (candidates.length === 0) return next;
-      // The pass reads the settings once. Each task needs the branch prefix. Only a task without
+      if (candidates.length === 0) return { checked: next, failures };
+      const { groups, waiting } = groupSyncCandidates(yield* syncTargets(workspaceId), candidates);
+      for (const task of waiting) {
+        const previous = last.get(task.id);
+        if (previous)
+          next.set(
+            task.id,
+            failedEntry(
+              previous.status,
+              "The task runner is unavailable. Reconnect it to check the merge status.",
+              checkedAt,
+              previous,
+            ),
+          );
+      }
+      const directMergeTaskIds = new Set(yield* taskStore.listDirectMergeTaskIds({ workspaceId }));
+      for (const { target: run, tasks } of groups.values()) {
+        // A broken checkout must not stop the checks of the other runners.
+        const detected = yield* Effect.result(
+          run(detectCheckout(workspaceId, tasks, directMergeTaskIds, last, checkedAt, force)),
+        );
+        if (detected._tag === "Success") {
+          for (const [taskId, entry] of detected.success) next.set(taskId, entry);
+          continue;
+        }
+        failures.push(detected.failure);
+        const message = errorMessage(detected.failure);
+        for (const { id } of tasks) {
+          const previous = last.get(id);
+          if (previous) next.set(id, failedEntry(previous.status, message, checkedAt, previous));
+        }
+      }
+      // The snapshot keeps the task order, whichever check ends first.
+      const ordered = new Map<string, Entry>();
+      for (const task of candidates) {
+        const entry = next.get(task.id);
+        if (entry) ordered.set(task.id, entry);
+      }
+      return { checked: ordered, failures };
+    });
+
+  const detectCheckout = (
+    workspaceId: string,
+    candidates: readonly TaskMergeCandidate[],
+    directMergeTaskIds: ReadonlySet<string>,
+    last: ReadonlyMap<string, Entry>,
+    checkedAt: string,
+    force: boolean,
+  ) =>
+    Effect.gen(function* () {
+      const next = new Map<string, Entry>();
+      // Read settings once per checkout. Each task needs the branch prefix. Only a task without
       // its own target needs the default target, so a broken default fails only those tasks.
       const repoSettings = yield* workspaceSettingsService.readRepoSettings({ workspaceId });
       const repoConfig = yield* requireShared(repoSettings, BRANCH_PREFIX_SETTINGS);
@@ -199,7 +258,7 @@ export const createTaskMergeDetectionService = ({
         checkoutPath: repoPath,
         taskIds: candidates.map((task) => task.id),
       });
-      const directMergeTaskIds = new Set(yield* taskStore.listDirectMergeTaskIds({ workspaceId }));
+
       const claimsByTask = new Map(claims.map((entry) => [entry.taskId, entry.branchClaims]));
       const candidatesById = new Map(candidates.map((task) => [task.id, task]));
       const pending: PendingCheck[] = [];
@@ -247,13 +306,7 @@ export const createTaskMergeDetectionService = ({
           `Merge detection check failed for workspace ${workspaceId}, tasks ${taskIds.join(", ")}: ${message}`,
         );
       for (const entry of checked.entries) next.set(entry.status.taskId, entry);
-      // The snapshot keeps the task order, whichever check ends first.
-      const ordered = new Map<string, Entry>();
-      for (const task of candidates) {
-        const entry = next.get(task.id);
-        if (entry) ordered.set(task.id, entry);
-      }
-      return ordered;
+      return next;
     });
 
   /**
@@ -321,7 +374,7 @@ export const createTaskMergeDetectionService = ({
         return yield* startPass(workspace, true);
       }),
     runPass: (workspace) => startPass(workspace, false),
-    recordAutoCloseFailures: (workspace, failures) =>
+    recordAutoCloseFailures: (workspace, failures, deferredTaskIds) =>
       Effect.gen(function* () {
         const key = workspaceKey(workspace);
         const last = autoCloseFailures.get(key) ?? new Map<string, TaskAutoCloseFailure>();
@@ -333,6 +386,10 @@ export const createTaskMergeDetectionService = ({
             { taskId, message, failedAt: last.get(taskId)?.failedAt ?? now },
           ]),
         );
+        for (const taskId of deferredTaskIds ?? []) {
+          const previous = last.get(taskId);
+          if (previous) next.set(taskId, previous);
+        }
         if (next.size === 0) autoCloseFailures.delete(key);
         else autoCloseFailures.set(key, next);
         const changed =

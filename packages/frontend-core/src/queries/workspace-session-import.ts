@@ -27,6 +27,7 @@ export const workspaceSessionExternalQueryOptions = (
           input.workspaceId,
           input.runtimeKind,
           resolveRuntimeProfileId(input.runtimeKind, input.runtimeProfileId),
+          input.runnerId,
           input.catalogRequestId,
           input.search,
           input.cursor ?? null,

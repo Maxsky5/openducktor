@@ -53,6 +53,7 @@ export function useSubagentModel(target: AgentSessionTranscriptTarget) {
   const liveSession = useAgentSession(target);
   const workspaceId = target.sessionScope?.workspaceId ?? null;
   const readiness = useRuntimeReadiness({
+    runnerId: target.runnerId,
     hasWorkspace: workspaceId !== null,
     runtimeTarget: runtimeReadinessTargetForRuntime(target.runtimeKind, target.runtimeProfileId),
   });

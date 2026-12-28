@@ -48,7 +48,8 @@ export const createLocalRuntimeQueryService = ({
   readModelPreferences = (_, id) => Effect.succeed({ name: id }),
   ...server
 }: LocalRuntimeQueryServiceDependencies) => {
-  const { checkout, ...saved } = repoConfig;
+  const { checkouts: bindings, ...saved } = repoConfig;
+  const checkout = bindings[0]?.checkout;
   const paths = createMachinePathsTestDouble(machinePaths);
   const machineFilesystem = createFilesystemPortTestDouble(filesystem);
   const worktreeBases = createWorktreeBases(paths);

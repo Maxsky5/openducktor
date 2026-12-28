@@ -1,6 +1,11 @@
+import {
+  TEST_RUNNER_ID,
+  seedTestRunner,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { jest, mock } from "bun:test";
 import {
   type AgentRuntimes,
+  type AggregateUsageReport,
   DEFAULT_AGENT_RUNTIMES,
   knownRuntimeKindValues,
   type RuntimeKind,
@@ -99,14 +104,27 @@ export const emptyFigure = (): UsageFigure =>
 /** Holds the progress listener of the page, so a test can send progress events. */
 export type ProgressChannel = { listener: UsageProgressListener | null };
 
+const withCoverage =
+  (
+    read: (input: UsageReportReadInput) => Promise<UsageReport>,
+    missing: AggregateUsageReport["missing"] = [],
+  ) =>
+  async (input: UsageReportReadInput) => ({
+    report: await read(input),
+    incomplete: missing.length > 0,
+    contributors: [TEST_RUNNER_ID],
+    missing,
+  });
+
 export const renderPage = (
   usageReportRead: (input: UsageReportReadInput) => Promise<UsageReport>,
   progress: ProgressChannel = { listener: null },
   agentRuntimes: AgentRuntimes = configuredRuntimes(),
+  missing: AggregateUsageReport["missing"] = [],
 ) => {
   const read = mock(usageReportRead);
   const host = createTestHostConnection({
-    client: { usageReportRead: read },
+    client: { usageReportRead: withCoverage(read, missing) },
     subscribeUsageProgress: async (listener) => {
       progress.listener = listener;
       return () => {
@@ -115,6 +133,7 @@ export const renderPage = (
     },
   });
   const connection = createTestClientConnection({ host });
+  seedTestRunner(connection.queryClient);
   const renderTree = (runtimes: AgentRuntimes) => (
     <QueryProvider connection={connection}>
       <RuntimeDefinitionsContext.Provider
@@ -129,6 +148,7 @@ export const renderPage = (
   const rendered = render(renderTree(agentRuntimes));
   return {
     read,
+    queryClient: connection.queryClient,
     rerenderWithRuntimes: (nextRuntimes: AgentRuntimes) =>
       rendered.rerender(renderTree(nextRuntimes)),
   };
@@ -147,7 +167,7 @@ export const renderPageWithAppRuntime = ({
     client: {
       runtimeDefinitionsList: mock(async () => []),
       workspaceGetSettingsSnapshot,
-      usageReportRead,
+      usageReportRead: withCoverage(usageReportRead),
     },
     subscribeUsageProgress: async (listener) => {
       if (progress) progress.listener = listener;
@@ -157,6 +177,7 @@ export const renderPageWithAppRuntime = ({
     },
   });
   const connection = createTestClientConnection({ host });
+  seedTestRunner(connection.queryClient);
   render(
     <QueryProvider connection={connection}>
       <AppRuntimeProvider

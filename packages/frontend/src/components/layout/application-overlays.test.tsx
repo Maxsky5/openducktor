@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { WorkspaceScopeContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { CommandPaletteRegistryProvider } from "@/features/command-palette/command-palette-registry";
 import { describe, expect, spyOn, test } from "bun:test";
@@ -91,7 +92,7 @@ const renderOnboardingOverlays = () => {
   queryClient.setQueryData(settingsSnapshotQueryOptions().queryKey, snapshot);
   for (const kind of knownRuntimeKindValues) {
     const path = snapshot.agentRuntimes[kind].executablePath;
-    queryClient.setQueryData(runtimeExecutableQueryOptions(kind, path).queryKey, {
+    queryClient.setQueryData(runtimeExecutableQueryOptions(TEST_RUNNER_ID, kind, path).queryKey, {
       kind,
       path,
       ok: true,

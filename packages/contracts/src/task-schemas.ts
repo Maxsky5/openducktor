@@ -1,4 +1,4 @@
-import { runnerIdSchema } from "./runner-id-schemas";
+import { runnerIdSchema, repositoryWorkflowSourceSchema } from "./runner-id-schemas";
 import { workspaceRefSchema } from "./workspace-id-schemas";
 import { z } from "zod";
 import { workflowReferenceSchema } from "./workflow-reference-schemas";
@@ -89,6 +89,7 @@ export const taskRecordDataSchema = z.object({
   artifactSummary: taskArtifactSummarySchema,
   /** The runner of the first session or worktree of the task. Null before either exists. */
   runnerId: runnerIdSchema.nullable(),
+  pendingRunnerId: runnerIdSchema.nullable(),
   updatedAt: z.string(),
   createdAt: z.string(),
 });
@@ -146,6 +147,7 @@ export const taskCreateInputSchema = z.object({
   removeWorktreeOnClose: taskRemoveWorktreeOnCloseSchema.optional(),
   /** An enabled workflow of the repository. Omitted means the default workflow of the repository. */
   workflowId: workflowIdSchema.optional(),
+  repositorySource: repositoryWorkflowSourceSchema.optional(),
 });
 export type TaskCreateInput = z.infer<typeof taskCreateInputSchema>;
 

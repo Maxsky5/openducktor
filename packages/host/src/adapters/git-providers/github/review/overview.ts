@@ -17,7 +17,7 @@ import { parseGithubJson } from "./payload";
 
 type GithubPullRequestReviewOverviewReadInput = {
   githubCli: GithubCli;
-  repoPath: string;
+  repoPath: string | null;
   repository: GithubGitProviderRepository;
   pullRequestNumber: number;
 };

@@ -61,7 +61,13 @@ type LaunchControlInput = AgentWorkStartOptions &
  * The role policy goes beside the input.
  */
 const launchInputOf = <Input extends LaunchControlInput>(input: Input) => {
-  const { mcpPlan, preLaunchMcpNotices, rolePolicy: _rolePolicy, ...rest } = withoutClosures(input);
+  const {
+    mcpPlan,
+    preLaunchMcpNotices,
+    rolePolicy: _rolePolicy,
+    sideChat: _sideChat,
+    ...rest
+  } = withoutClosures(input);
   const launch: LaunchMcpFields = {
     ...(mcpPlan !== undefined && { mcpPlan: toJsonMcpPlan(mcpPlan) }),
     ...(preLaunchMcpNotices !== undefined && { preLaunchMcpNotices }),
@@ -82,7 +88,7 @@ const guardOf = (input: AgentWorkStartOptions) => {
 export const createRemoteAgentSessionLive = (
   runner: RunnerPort,
   relay: WorkStartGuardRelay,
-  capabilities: ReadonlySet<string>,
+  capabilities: Effect.Effect<ReadonlySet<string>, HostError>,
 ): AgentSessionLiveControlPort & {
   /**
    * Revokes on the runner the work start checks that fail now. The Stop command calls it after it
@@ -93,13 +99,15 @@ export const createRemoteAgentSessionLive = (
   revokeStaleWorkStarts: WorkStartGuardRelay["revokeStale"];
 } => {
   const call = runnerCaller(runner, HOST_ERRORS);
-  const supportsSubagents = capabilities.has(RUNNER_SUBAGENTS_CAPABILITY);
   const launchRequestOf =
-    <Input extends LaunchControlInput>(input: Input) =>
+    <Input extends LaunchControlInput>(input: Input, features: ReadonlySet<string>) =>
     (link: LiveCall) => ({
       input: launchInputOf(input),
+      sideChat: input.sideChat,
       workStart: { guardId: link.guard(guardOf(input)) },
-      rolePolicy: input.rolePolicy ? runnerRolePolicy(input.rolePolicy, supportsSubagents) : null,
+      rolePolicy: input.rolePolicy
+        ? runnerRolePolicy(input.rolePolicy, features.has(RUNNER_SUBAGENTS_CAPABILITY))
+        : null,
       events: link.events,
     });
   /** Calls a live operation with the callbacks and the startup of the caller. */
@@ -153,9 +161,7 @@ export const createRemoteAgentSessionLive = (
         events,
       })),
     publishOperation: (envelope) => call("live.publishOperation", { envelope }).pipe(done),
-    // The port declares no failure, so a broken link is a defect here.
-    retainOperation: (observation) =>
-      call("live.retainOperation", { observation }).pipe(done, Effect.orDie),
+    retainOperation: (observation) => call("live.retainOperation", { observation }).pipe(done),
     publishTaskSessionRecords: (ref, records) =>
       liveCall("live.sessionRecordsUpdate", {}, ({ events }) => ({
         ref: refOf(ref),
@@ -174,11 +180,17 @@ export const createRemoteAgentSessionLive = (
     updateSessionTitle: (input) =>
       liveCall("live.updateSessionTitle", {}, ({ events }) => ({ input, events })),
     startSession: (input) =>
-      liveCall("live.startSession", workStartCallbacks(input), launchRequestOf(input)),
+      Effect.flatMap(capabilities, (features) =>
+        liveCall("live.startSession", workStartCallbacks(input), launchRequestOf(input, features)),
+      ),
     forkSession: (input) =>
-      liveCall("live.forkSession", workStartCallbacks(input), launchRequestOf(input)),
+      Effect.flatMap(capabilities, (features) =>
+        liveCall("live.forkSession", workStartCallbacks(input), launchRequestOf(input, features)),
+      ),
     resumeSession: (input) =>
-      liveCall("live.resumeSession", workStartCallbacks(input), launchRequestOf(input)),
+      Effect.flatMap(capabilities, (features) =>
+        liveCall("live.resumeSession", workStartCallbacks(input), launchRequestOf(input, features)),
+      ),
     continueInterruptedTurn: (input) =>
       liveCall("live.continueInterruptedTurn", workStartCallbacks(input), (link) => ({
         input: launchInputOf(input),
@@ -208,15 +220,17 @@ export const createRemoteAgentSessionLive = (
         }),
       ),
     updateSessionModel: (input, mode) =>
-      liveCall("live.updateSessionModel", workStartCallbacks(input), (link) => ({
-        input: withoutClosures(input),
-        ...(mode === "restore" &&
-          capabilities.has(RUNNER_MODEL_SELECTION_CAPABILITY) && {
-            restoreSavedModel: true as const,
-          }),
-        workStart: { guardId: link.guard(guardOf(input)) },
-        events: link.events,
-      })).pipe(done),
+      Effect.flatMap(capabilities, (features) =>
+        liveCall("live.updateSessionModel", workStartCallbacks(input), (link) => ({
+          input: withoutClosures(input),
+          ...(mode === "restore" &&
+            features.has(RUNNER_MODEL_SELECTION_CAPABILITY) && {
+              restoreSavedModel: true as const,
+            }),
+          workStart: { guardId: link.guard(guardOf(input)) },
+          events: link.events,
+        })),
+      ).pipe(done),
     stopSession: (ref) =>
       liveCall("live.stopSession", {}, ({ events }) => ({ ref: refOf(ref), events })).pipe(done),
     releaseSession: (ref) =>

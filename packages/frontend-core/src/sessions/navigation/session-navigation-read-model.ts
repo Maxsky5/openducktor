@@ -72,7 +72,7 @@ export type SessionNavigationRead<Data> =
 
 export type SessionNavigationWorkspace = Pick<
   WorkspaceRecord,
-  "workspaceId" | "workspaceName" | "checkout" | "abbreviation" | "tileColor" | "iconDataUrl"
+  "workspaceId" | "workspaceName" | "checkouts" | "abbreviation" | "tileColor" | "iconDataUrl"
 >;
 
 export type WorkspaceSessionStartupNavigationState = {
@@ -98,7 +98,7 @@ export type SessionNavigationWorkspaceSources = {
   /** The snoozes of the workspace. A host without session snoozes has none. */
   snoozes?: SessionNavigationRead<SessionSnooze[]>;
   subagents?: SessionNavigationRead<SubagentLink[]>;
-  runs?: readonly LiveSubagentRun[];
+  runs?: readonly (LiveSubagentRun & { runnerId: string })[];
   workspaceDrafts?: readonly WorkspaceSessionDraft[];
   /** Startup state keyed by draft ID, derived from `StartupAttemptStore`. */
   workspaceDraftStartups?: ReadonlyMap<string, WorkspaceDraftStartupNavigationState>;
@@ -165,11 +165,20 @@ export type SessionNavigationEntry = {
     | {
         kind: "workspace_draft";
         draftId: string;
+        runnerId?: string | null | undefined;
         lifecycle: WorkspaceSessionDraftLifecycle;
         isStarting: boolean;
         startupAttemptId: string | null;
       };
 };
+
+export function sessionEntryRunnerId({ target, context }: SessionNavigationEntry) {
+  if (target.kind === "task_session") return target.identity.runnerId;
+  if (context.kind === "workspace") return context.session.runnerId;
+  if (context.kind === "workspace_draft") return context.runnerId;
+  if (context.kind === "task") return context.task.runnerId ?? context.task.pendingRunnerId;
+  return null;
+}
 
 export type SessionNavigationSnooze = Pick<SessionSnooze, "snoozedAt" | "wakeAt">;
 
@@ -468,29 +477,27 @@ function childActivity(sources: SessionNavigationWorkspaceSources) {
     else if (!isSubagentChat(chat) && child.facts?.activityState === "error")
       signals.fault ??= "A side chat failed.";
   }
-  const runner = sources.workspace.checkout?.runnerId;
   const runs = sources.runs ?? [];
   const latest = new Map(runs.map(({ run }) => [run.subagentId, run]));
-  if (runner)
-    for (const { parent, run } of runs) {
-      // An earlier result can still be in flight or require a resend after a follow-up.
-      const active = hasActiveDelegation(run);
-      if (
-        latest.get(run.subagentId) !== run &&
-        !active &&
-        !run.deliveryProblem &&
-        !canResendSubagentResult(run)
-      )
-        continue;
-      const signals = signalsFor(parent, runner);
-      if (active) signals.working = true;
-      const issue = subagentProblemLabel(run);
-      if (issue) signals.fault ??= run.title + " · " + issue;
-      for (const input of run.pendingInput) {
-        signals.attention.add(input.kind === "question" ? "question" : "permission");
-        if (run.session) signals.childId ??= run.subagentId;
-      }
+  for (const { parent, run, runnerId } of runs) {
+    // An earlier result can still be in flight or require a resend after a follow-up.
+    const active = hasActiveDelegation(run);
+    if (
+      latest.get(run.subagentId) !== run &&
+      !active &&
+      !run.deliveryProblem &&
+      !canResendSubagentResult(run)
+    )
+      continue;
+    const signals = signalsFor(parent, runnerId);
+    if (active) signals.working = true;
+    const issue = subagentProblemLabel(run);
+    if (issue) signals.fault ??= run.title + " · " + issue;
+    for (const input of run.pendingInput) {
+      signals.attention.add(input.kind === "question" ? "question" : "permission");
+      if (run.session) signals.childId ??= run.subagentId;
     }
+  }
   return (key: string, live: SessionLiveFacts) => {
     const signals = parents.get(key);
     const own = liveAttention(live.facts);
@@ -789,6 +796,7 @@ const workspaceDraftEntries = (
         context: {
           kind: "workspace_draft",
           draftId: draft.id,
+          ...(draft.options.runnerId && { runnerId: draft.options.runnerId }),
           lifecycle: draft.lifecycle,
           isStarting,
           startupAttemptId: startup?.startupAttemptId ?? null,

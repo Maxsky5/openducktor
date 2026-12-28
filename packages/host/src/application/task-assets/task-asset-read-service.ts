@@ -138,7 +138,7 @@ const validateRegisteredAsset = (context: TaskAssetRenderContext, record: TaskAs
 export const createTaskAssetReadService = (input: {
   filePort: Pick<TaskAssetFilePort, "readDurable">;
   registry: Pick<TaskAssetRegistryPort, "getAsset">;
-  resolveRepoPath(workspaceId: string): Effect.Effect<string, unknown>;
+  resolveWorkspaceId(workspaceId: string): Effect.Effect<string, unknown>;
 }): TaskAssetReadService => {
   const mapWorkspaceError = (
     cause: unknown,
@@ -217,7 +217,7 @@ export const createTaskAssetReadService = (input: {
         }
         // The read fails for a workspace that is no longer registered.
         yield* input
-          .resolveRepoPath(parsed.data.workspaceId)
+          .resolveWorkspaceId(parsed.data.workspaceId)
           .pipe(
             Effect.mapError((cause) =>
               mapWorkspaceError(cause, parsed.data, [parsed.data.assetId]),
@@ -248,7 +248,7 @@ export const createTaskAssetReadService = (input: {
         const { assetIds, ...renderContext } = parsed.data;
         // The read fails for a workspace that is no longer registered.
         yield* input
-          .resolveRepoPath(renderContext.workspaceId)
+          .resolveWorkspaceId(renderContext.workspaceId)
           .pipe(Effect.mapError((cause) => mapWorkspaceError(cause, renderContext, assetIds)));
         const registeredAssets = yield* Effect.forEach(assetIds, (assetId) => {
           const context = { ...renderContext, assetId };

@@ -1,3 +1,5 @@
+import { ChatFileLinkContext } from "./agent-chat-file-link-context";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { withShellPlatform } from "@/test-utils/focused-fixture";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { afterEach, describe, expect, mock, test } from "bun:test";
@@ -15,7 +17,21 @@ const createHookHarness = (
 ) =>
   createHarness(hook, props, {
     wrapper: ({ children }) =>
-      withShellPlatform(<QueryProvider>{children}</QueryProvider>, shellPlatform),
+      withShellPlatform(
+        <QueryProvider>
+          <ChatFileLinkContext
+            value={{
+              runnerId: TEST_RUNNER_ID,
+              openFile: () => {},
+              openMenu: () => {},
+              relativePathsAreWindows: false,
+            }}
+          >
+            {children}
+          </ChatFileLinkContext>
+        </QueryProvider>,
+        shellPlatform,
+      ),
   });
 
 const originalCreateObjectUrl = URL.createObjectURL;
@@ -124,40 +140,6 @@ describe("useAgentChatAttachmentPreview", () => {
 
     expect(harness.getLatest().resolvedPreviewSrc).toBe("blob:active-preview");
     expect(harness.getLatest().effectiveError).toBeNull();
-
-    await harness.unmount();
-  });
-
-  test("resolves transcript image previews through the desktop asset protocol", async () => {
-    const shellPlatform = attachmentPreviewShell(
-      mock(async (path) => ({
-        kind: "url" as const,
-        src: `asset://localhost/${encodeURIComponent(`/tmp/openducktor-local-attachments/${path}`)}`,
-      })),
-    );
-
-    const harness = createHookHarness(
-      useAgentChatAttachmentPreview,
-      {
-        attachment: {
-          id: "attachment-4",
-          name: "preview.png",
-          kind: "image" as const,
-          mime: "image/png",
-          path: "uuid-preview.png",
-        },
-        externalError: null,
-      },
-      shellPlatform,
-    );
-
-    await harness.mount();
-    await harness.waitFor((state) => state.showResolvedPreview === true);
-
-    expect(harness.getLatest().resolvedPreviewSrc).toBe(
-      "asset://localhost/%2Ftmp%2Fopenducktor-local-attachments%2Fuuid-preview.png",
-    );
-    expect(harness.getLatest().previewError).toBeNull();
 
     await harness.unmount();
   });

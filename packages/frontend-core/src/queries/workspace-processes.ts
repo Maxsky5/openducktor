@@ -3,12 +3,11 @@ import type {
   WorkspaceProcessStopRequest,
   WorkspaceProcessStopResult,
 } from "@openducktor/contracts";
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { type QueryClient, queryOptions, skipToken } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
-import { loadEmbeddedRunnerId } from "./runners";
 
 export const workspaceProcessQueryKeys = {
-  all: ["workspace-processes"] as const,
+  list: (runnerId: string | null) => ["workspace-processes", runnerId] as const,
 };
 
 /**
@@ -26,24 +25,30 @@ export type ProcessActionState = {
 
 type ProcessActionStore = { state: ProcessActionState; listeners: Set<() => void> };
 
-const actionStores = new WeakMap<QueryClient, ProcessActionStore>();
+const actionStores = new WeakMap<QueryClient, Map<string, ProcessActionStore>>();
 let sequence = 0;
 const nextSequence = () => (sequence += 1);
 
-const actionStoreFor = (queryClient: QueryClient): ProcessActionStore => {
-  let store = actionStores.get(queryClient);
+const actionStoreFor = (queryClient: QueryClient, runnerId: string): ProcessActionStore => {
+  let stores = actionStores.get(queryClient);
+  if (!stores) {
+    stores = new Map();
+    actionStores.set(queryClient, stores);
+  }
+  let store = stores.get(runnerId);
   if (!store) {
     store = { state: { outdated: new Map(), pending: new Set() }, listeners: new Set() };
-    actionStores.set(queryClient, store);
+    stores.set(runnerId, store);
   }
   return store;
 };
 
 const updateActionState = (
   queryClient: QueryClient,
+  runnerId: string,
   update: (state: ProcessActionState) => ProcessActionState,
 ): void => {
-  const store = actionStoreFor(queryClient);
+  const store = actionStoreFor(queryClient, runnerId);
   const next = update(store.state);
   if (next === store.state) return;
   store.state = next;
@@ -55,32 +60,41 @@ const listsProcess = (list: WorkspaceProcessList | undefined, processRef: string
   false;
 
 /** Subscribes to the stop state of a connection, for `useSyncExternalStore`. */
-export const subscribeProcessActionState = (queryClient: QueryClient, listener: () => void) => {
-  const store = actionStoreFor(queryClient);
+export const subscribeProcessActionState = (
+  queryClient: QueryClient,
+  runnerId: string,
+  listener: () => void,
+) => {
+  const store = actionStoreFor(queryClient, runnerId);
   store.listeners.add(listener);
   return () => {
     store.listeners.delete(listener);
   };
 };
 
-export const readProcessActionState = (queryClient: QueryClient): ProcessActionState =>
-  actionStoreFor(queryClient).state;
+export const readProcessActionState = (
+  queryClient: QueryClient,
+  runnerId: string,
+): ProcessActionState => actionStoreFor(queryClient, runnerId).state;
 
 /** The processes of the open workspaces. They change without host events, so the view reads them again. */
-export const workspaceProcessesQueryOptions = () =>
+export const workspaceProcessesQueryOptions = (runnerId: string | null) =>
   queryOptions({
-    queryKey: workspaceProcessQueryKeys.all,
-    queryFn: async ({ client, signal }): Promise<WorkspaceProcessList> => {
-      const startedAt = nextSequence();
-      const runnerId = await loadEmbeddedRunnerId(client);
-      const list = await connectionHost(client).workspaceProcessesList(runnerId, { signal });
-      // This read replaces every row, so the host checked the rows that it keeps.
-      updateActionState(client, (state) => {
-        const kept = new Map([...state.outdated].filter(([, markedAt]) => markedAt > startedAt));
-        return kept.size === state.outdated.size ? state : { ...state, outdated: kept };
-      });
-      return list;
-    },
+    queryKey: workspaceProcessQueryKeys.list(runnerId),
+    queryFn: runnerId
+      ? async ({ client, signal }): Promise<WorkspaceProcessList> => {
+          const startedAt = nextSequence();
+          const list = await connectionHost(client).workspaceProcessesList(runnerId, { signal });
+          // This read replaces every row, so the host checked the rows that it keeps.
+          updateActionState(client, runnerId, (state) => {
+            const kept = new Map(
+              [...state.outdated].filter(([, markedAt]) => markedAt > startedAt),
+            );
+            return kept.size === state.outdated.size ? state : { ...state, outdated: kept };
+          });
+          return list;
+        }
+      : skipToken,
     staleTime: 0,
     retry: false,
   });
@@ -126,9 +140,6 @@ const outcomeOf = (result: WorkspaceProcessStopResult): WorkspaceProcessStopOutc
   }
 };
 
-/** A stop request for processes of the embedded runner. */
-export type EmbeddedRunnerProcessStopRequest = Omit<WorkspaceProcessStopRequest, "runnerId">;
-
 /**
  * Sends one stop request for processes that stop together, and updates every cached scope that
  * shows them. Reads that started before the outcome are cancelled, so they cannot restore an old
@@ -136,12 +147,13 @@ export type EmbeddedRunnerProcessStopRequest = Omit<WorkspaceProcessStopRequest,
  */
 export const stopWorkspaceProcesses = async (
   queryClient: QueryClient,
-  request: EmbeddedRunnerProcessStopRequest,
+  request: WorkspaceProcessStopRequest,
 ): Promise<WorkspaceProcessStopOutcomes> => {
+  const { runnerId } = request;
   try {
     return await sendStop(queryClient, request);
   } finally {
-    updateActionState(queryClient, (state) => {
+    updateActionState(queryClient, runnerId, (state) => {
       const pending = new Set(state.pending);
       for (const processRef of request.processRefs) pending.delete(processRef);
       return { ...state, pending };
@@ -151,37 +163,35 @@ export const stopWorkspaceProcesses = async (
 
 const sendStop = async (
   queryClient: QueryClient,
-  request: EmbeddedRunnerProcessStopRequest,
+  request: WorkspaceProcessStopRequest,
 ): Promise<WorkspaceProcessStopOutcomes> => {
-  const { processRefs } = request;
+  const { runnerId, processRefs } = request;
   // Marks the rows that the cached list shows now.
   const markOutdated = (refs: readonly string[]) => {
     const markedAt = nextSequence();
-    const list = queryClient.getQueryData<WorkspaceProcessList>(workspaceProcessQueryKeys.all);
+    const list = queryClient.getQueryData<WorkspaceProcessList>(
+      workspaceProcessQueryKeys.list(runnerId),
+    );
     const listed = refs.filter((processRef) => listsProcess(list, processRef));
     if (listed.length === 0) return;
-    updateActionState(queryClient, (state) => {
+    updateActionState(queryClient, runnerId, (state) => {
       const outdated = new Map(state.outdated);
       for (const processRef of listed) outdated.set(processRef, markedAt);
       return { ...state, outdated };
     });
   };
-  updateActionState(queryClient, (state) => ({
+  updateActionState(queryClient, runnerId, (state) => ({
     ...state,
     pending: new Set([...state.pending, ...processRefs]),
   }));
   let results: { processRef: string; result: WorkspaceProcessStopResult }[];
   try {
-    const runnerId = await loadEmbeddedRunnerId(queryClient);
-    ({ results } = await connectionHost(queryClient).workspaceProcessStop({
-      runnerId,
-      ...request,
-    }));
+    ({ results } = await connectionHost(queryClient).workspaceProcessStop(request));
   } catch (error) {
     // The host may have accepted the request before the reply was lost.
     markOutdated(processRefs);
-    await queryClient.cancelQueries({ queryKey: workspaceProcessQueryKeys.all });
-    void queryClient.invalidateQueries({ queryKey: workspaceProcessQueryKeys.all });
+    await queryClient.cancelQueries({ queryKey: workspaceProcessQueryKeys.list(runnerId) });
+    void queryClient.invalidateQueries({ queryKey: workspaceProcessQueryKeys.list(runnerId) });
     return processRefs.map((processRef) => ({ processRef, outcome: { kind: "lost", error } }));
   }
   const outcomes = results.map(({ processRef, result }) => ({
@@ -192,16 +202,17 @@ const sendStop = async (
     outcomes.filter(({ outcome }) => outcome.kind === kind).map(({ processRef }) => processRef);
   const removed = new Set(refsOf("removed"));
   markOutdated(refsOf("stale"));
-  await queryClient.cancelQueries({ queryKey: workspaceProcessQueryKeys.all });
+  await queryClient.cancelQueries({ queryKey: workspaceProcessQueryKeys.list(runnerId) });
   if (removed.size > 0) {
-    queryClient.setQueryData<WorkspaceProcessList>(workspaceProcessQueryKeys.all, (list) =>
-      withoutProcesses(list, removed),
+    queryClient.setQueryData<WorkspaceProcessList>(
+      workspaceProcessQueryKeys.list(runnerId),
+      (list) => withoutProcesses(list, removed),
     );
-    updateActionState(queryClient, (state) => ({
+    updateActionState(queryClient, runnerId, (state) => ({
       ...state,
       outdated: new Map([...state.outdated].filter(([ref]) => !removed.has(ref))),
     }));
   }
-  void queryClient.invalidateQueries({ queryKey: workspaceProcessQueryKeys.all });
+  void queryClient.invalidateQueries({ queryKey: workspaceProcessQueryKeys.list(runnerId) });
   return outcomes;
 };

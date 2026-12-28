@@ -7,6 +7,7 @@ export type TaskMutationOperation =
   | "rename-artifact"
   | "replace-artifact"
   | "delete-artifact"
+  | "task-placement"
   | "agent-session-create"
   | "agent-session-delete"
   | "agent-session-update-model"

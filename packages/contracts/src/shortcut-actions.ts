@@ -29,6 +29,7 @@ export const BUILTIN_SHORTCUT_ACTION_IDS = [
   "settings:keyboard-shortcuts",
   "settings:appearance",
   "settings:remote-access",
+  "settings:runners",
   "settings:git",
   "settings:runtimes",
   "settings:repositories",

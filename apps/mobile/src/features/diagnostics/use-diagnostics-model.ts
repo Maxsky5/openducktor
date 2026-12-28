@@ -1,3 +1,4 @@
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import {
   buildDiagnosticsPanelModel,
@@ -11,6 +12,7 @@ import { useCommandGate } from "@/host-session/active-session-context";
 
 export type DiagnosticsScreenModel = {
   model: DiagnosticsPanelModel;
+  runner: ReturnType<typeof useRunnerSelection>;
   isRefreshing: boolean;
   refresh: () => Promise<void>;
 };
@@ -22,10 +24,13 @@ export type DiagnosticsScreenModel = {
 export function useDiagnosticsModel(): DiagnosticsScreenModel {
   const { allRuntimeDefinitions, isLoadingRuntimeDefinitions, runtimeDefinitionsError } =
     useRuntimeAvailabilityContext();
-  const runtimeStatus = useHostRuntimeStatusContext();
   const { selectedWorkspace } = useMobileWorkspaces();
+  const runner = useRunnerSelection();
+  const { runnerId, ready } = runner;
+  const runtimeStatus = useHostRuntimeStatusContext(runnerId);
   const connectionLive = useCommandGate().open;
   const checks = useDiagnosticsChecks({
+    runnerId: ready ? runnerId : null,
     activeWorkspace: selectedWorkspace,
     refreshHostRuntimeStatus: runtimeStatus.refresh,
   });
@@ -33,6 +38,7 @@ export function useDiagnosticsModel(): DiagnosticsScreenModel {
   const model = useMemo(
     () =>
       buildDiagnosticsPanelModel({
+        runner,
         connectionLive,
         runtimeDefinitions: allRuntimeDefinitions,
         isLoadingRuntimeDefinitions,
@@ -52,10 +58,11 @@ export function useDiagnosticsModel(): DiagnosticsScreenModel {
       isLoadingRuntimeDefinitions,
       pathCheck,
       runtimeDefinitionsError,
+      runner,
       runtimeStatus,
       selectedWorkspace,
       taskStoreCheck,
     ],
   );
-  return { model, isRefreshing: checks.isRefreshingChecks, refresh: checks.refreshChecks };
+  return { model, runner, isRefreshing: checks.isRefreshingChecks, refresh: checks.refreshChecks };
 }

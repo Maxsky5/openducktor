@@ -136,7 +136,7 @@ const embeddedRunnerId = async (
   router: Awaited<ReturnType<typeof createElectronHostCommandRouter>>,
 ): Promise<string> => {
   const { runners } = await invokeHostCommand(router, "runners_list");
-  const runner = runners.find(({ embedded }) => embedded);
+  const runner = runners.find(({ kind }) => kind === "embedded");
   if (!runner) throw new Error("The host has no embedded runner.");
   return runner.runnerId;
 };
@@ -424,7 +424,7 @@ const createLocalAttachments = (): LocalAttachmentPort => ({
     ]),
   modifiedTimeMs: () => Effect.succeed(1),
   exists: () => Effect.succeed(true),
-  fileInfo: () => Effect.die(new Error("Unexpected local attachment fileInfo.")),
+  fileInfo: () => Effect.succeed({ isFile: true, byteSize: 5 }),
   readFile: () => Effect.die(new Error("Unexpected local attachment readFile.")),
 });
 
@@ -1068,6 +1068,14 @@ describe("createElectronHostCommandRouter", () => {
         workspaceId: "repo",
       }),
     ).toMatchObject({
+      health: { authenticated: true, repositoryMappingValid: null },
+    });
+    expect(
+      await invokeHostCommand(router, "workspace_get_git_provider_context", {
+        workspaceId: "repo",
+        targetRunnerId: await embeddedRunnerId(router),
+      }),
+    ).toMatchObject({
       descriptor: {
         id: "github",
         capabilities: {
@@ -1136,7 +1144,7 @@ describe("createElectronHostCommandRouter", () => {
         }),
       );
       const { runners } = await Effect.runPromise(invokeHostCommand(router, "runners_list"));
-      const runnerId = runners.find(({ embedded }) => embedded)?.runnerId;
+      const runnerId = runners.find(({ kind }) => kind === "embedded")?.runnerId;
       if (!runnerId) throw new Error("The host has no embedded runner.");
       try {
         if (failure === "settings failure") {

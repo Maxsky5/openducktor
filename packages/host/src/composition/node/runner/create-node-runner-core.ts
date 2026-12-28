@@ -1,8 +1,9 @@
 import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publisher";
-import type { LocalAttachmentService } from "../../../application/attachments/local-attachment-service";
 import type { RelayedRunnerCommandName } from "@openducktor/contracts";
 import { RUNNER_OPERATIONS } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
+import { openMediaFileStream } from "../../../adapters/filesystem/filesystem-adapter";
+import { createRunnerResourceStreams } from "../../../interface/runner-link/runner/runner-resource-streams";
 import type { RunnerLinkResponder } from "../../../ports/runner-link-channel-port";
 import type { ServerLinkPort } from "../../../ports/server-request-port";
 import {
@@ -85,7 +86,6 @@ import {
   createWorkspaceToolRunnerServices,
   type NodeRunnerWorkspaceToolPorts,
 } from "./workspace-tool-runner-services";
-import type { TerminalService } from "../../../application/terminals/terminal-service";
 import type { BrowserService } from "../../../application/browser/browser-service-types";
 import {
   createBrowserRunnerServices,
@@ -142,22 +142,21 @@ export type NodeRunnerLifecyclePorts = {
   closeStore: () => Effect.Effect<void, HostOperationErrorAggregate>;
 };
 
-/** The parts of the embedded runner that the composition keeps. */
+/** The runner services and lifetime that the process owns. */
 export type NodeRunnerCore = {
   /** Runs the runner operations and the relayed client commands of the server. */
   responder: RunnerLinkResponder;
-  /** The terminals of the runner. The transports attach their streams to them directly. */
-  terminalService: TerminalService;
   /** The browser of the runner. The transports connect its clients and DevTools directly. */
   browserService: BrowserService;
-  /** The staged attachments of the runner. The transports resolve preview paths with it. */
-  localAttachmentService: Pick<LocalAttachmentService, "resolve">;
+  disconnect(): Effect.Effect<void>;
+  /** Waits for the runtimes that `lifecycle.start` starts in the background. */
+  awaitRuntimeStartup(): Effect.Effect<void>;
+  stop(): Effect.Effect<{ failedSteps: string[]; loggingFailure: string | null }>;
   dispose(): Effect.Effect<void>;
 };
 
 /**
- * The composition root of the embedded runner. It owns the machine work of the host process and
- * reaches server data only through `link.server`.
+ * The runner owns machine operations and reaches server data only through `link.server`.
  */
 export const createNodeRunnerCore = (
   link: ServerLinkPort,
@@ -265,6 +264,7 @@ export const createNodeRunnerCore = (
     live: live.live,
     resolveAdapter: live.adapterRegistry.resolveForScope,
   });
+  const imports = createSessionImportOperationHandlers(live.adapterRegistry, activations);
   /**
    * A stop phase of the runner. The server calls each phase at its place in the host shutdown. It
    * stops its parts in order, logs each part, goes on after a failed part, and reports each failed
@@ -301,6 +301,36 @@ export const createNodeRunnerCore = (
       ...sessionTools.commands,
     }),
   });
+  // The work that gives results to the server. It stops after Autopilot. A stopped approval
+  // policy approves nothing, so a pending request stays for the user.
+  const quiesce: HostShutdownStep[] = [
+    { label: "workspace file reads", run: workspaceFiles.dispose },
+    // Auto-resume and composer predictions stop before the runtimes that they use.
+    { label: "usage limit auto-resume", run: () => live.autoResume.dispose() },
+    { label: "composer predictions", run: () => live.composerPredictions.dispose() },
+    { label: "workflow approval policy", run: () => live.approval.shutdown() },
+  ];
+  // The other work. It stops after the server stopped the session launches and the work that
+  // reads the runner. The runner interrupts each worktree preparation without an outcome, and
+  // the preparation rolls back before the terminals stop. The image workers stop before the
+  // runtimes, as before the host split. The Git read captures go last, after the server stopped
+  // its Git reads.
+  const stop: HostShutdownStep[] = [
+    { label: "worktree preparations", run: worktreeStart.stopPreparations },
+    { label: "image workers", run: machine.lifecycle.stopImageWorkers },
+    { label: "usage index", run: runtimeSettings.shutdownUsageIndex },
+    { label: "interactive terminals", run: () => workspaceTools.terminalService.dispose() },
+    { label: "browser tabs", run: browser.shutdown },
+    {
+      label: "active agent runtimes",
+      run: () =>
+        imports
+          .disconnect()
+          .pipe(Effect.andThen(sessionTools.shutdown()), Effect.andThen(live.stopRuntimes())),
+    },
+    { label: "MCP host bridge", run: mcpBridge.shutdown },
+    { label: "Git read captures", run: () => machine.git.releaseReadCaptures() },
+  ];
   const operations: OperationHandlers<typeof RUNNER_OPERATIONS> = {
     "runner.ping": () => Effect.succeed(null),
     ...git.operations,
@@ -327,9 +357,14 @@ export const createNodeRunnerCore = (
     ...createRepositoryFileOperationHandlers(machine.repositoryFiles),
     ...createFilesystemOperationHandlers(machine.filesystem),
     ...createLiveOperationHandlers(live, createRunnerWorkStartGuards(), rolePolicies, activations),
-    ...createSessionImportOperationHandlers(live.adapterRegistry, activations),
+    ...imports.operations,
     ...createRolePolicyOperationHandlers(rolePolicies),
-    ...createRunnerStoreOperationHandlers(machine.store, machine.git),
+    ...createRunnerStoreOperationHandlers(
+      machine.store,
+      machine.git,
+      machine.repositoryFiles,
+      worktreeStart.inspectPlacement,
+    ),
     ...createRunnerSettingsOperationHandlers({
       runnerSettings: machine.store.runnerSettings,
       commit: runtimeSettings.runnerSettingsCommit,
@@ -349,6 +384,7 @@ export const createNodeRunnerCore = (
     ...sessionFacts.operations,
     "lifecycle.start": () =>
       Effect.gen(function* () {
+        if (runtimesStarted) return;
         // The two settings reads are independent. The rebuild of pending resumes starts when each
         // runtime registers. Claude and Antigravity read the prediction setting when they start,
         // so it loads before them.
@@ -360,55 +396,34 @@ export const createNodeRunnerCore = (
         // bridge status and blocks only the work that needs the bridge.
         yield* mcpBridge.start();
         // The shared runtimes start once, also when the server starts the host again.
-        if (runtimesStarted) return;
-        runtimesStarted = true;
         yield* live.runtimeHost.runtime.initialize();
+        runtimesStarted = true;
       }),
-    // The work that gives results to the server. It stops after Autopilot. A stopped approval
-    // policy approves nothing, so a pending request stays for the user.
-    "lifecycle.quiesce": stopPhase([
-      { label: "workspace file reads", run: workspaceFiles.dispose },
-      // Auto-resume and the composer predictions stop before the runtimes that they use.
-      { label: "usage limit auto-resume", run: () => live.autoResume.dispose() },
-      { label: "composer predictions", run: () => live.composerPredictions.dispose() },
-      { label: "workflow approval policy", run: () => live.approval.shutdown() },
-    ]),
-    // The other work. It stops after the server stopped the session launches and the work that
-    // reads the runner. The runner interrupts each worktree preparation without an outcome, and
-    // the preparation rolls back before the terminals stop. The image workers stop before the
-    // runtimes, as before the host split. The Git read captures go last, after the server stopped
-    // its Git reads.
-    "lifecycle.stop": stopPhase([
-      { label: "worktree preparations", run: worktreeStart.stopPreparations },
-      { label: "image workers", run: machine.lifecycle.stopImageWorkers },
-      { label: "usage index", run: runtimeSettings.shutdownUsageIndex },
-      { label: "interactive terminals", run: () => workspaceTools.terminalService.dispose() },
-      { label: "browser tabs", run: browser.shutdown },
-      {
-        label: "active agent runtimes",
-        run: () => sessionTools.shutdown().pipe(Effect.andThen(live.stopRuntimes())),
-      },
-      { label: "MCP host bridge", run: mcpBridge.shutdown },
-      { label: "Git read captures", run: () => machine.git.releaseReadCaptures() },
-    ]),
+    "lifecycle.quiesce": stopPhase(quiesce),
+    "lifecycle.stop": stopPhase(stop),
     // The runner store closes after the server applied the session facts of the stopped runtimes
     // and closed the task store, because the server reads the runner store until then.
     "lifecycle.close": stopPhase([{ label: "runner store", run: machine.lifecycle.closeStore }]),
   };
   return {
-    responder: operationResponder(RUNNER_OPERATIONS, operations, commands.invokeCommand),
-    terminalService: workspaceTools.terminalService,
+    disconnect: imports.disconnect,
+    awaitRuntimeStartup: live.runtimeHost.runtime.awaitStartup,
+    stop: stopPhase([...quiesce, ...stop]),
+    responder: {
+      ...operationResponder(RUNNER_OPERATIONS, operations, commands.invokeCommand),
+      stream: createRunnerResourceStreams({
+        commands,
+        openMediaFileStream,
+        attachments: workspaceTools.attachments,
+        terminals: workspaceTools.terminalService,
+      }),
+    },
     browserService: browser.browserService,
-    localAttachmentService: workspaceTools.attachments,
     // A failed host start ends the runner without the shutdown steps.
     dispose: () => machine.git.releaseReadCaptures(),
   };
 };
 
-/**
- * The embedded runner of the host process. It gives each part of the runner core what it needs
- * from the environment and the machine adapters of the process.
- */
 export const createNodeRunner = (link: ServerLinkPort, input: NodeRunnerInput): NodeRunnerCore =>
   createNodeRunnerCore(
     link,

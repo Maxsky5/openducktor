@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID, UPSTREAM_TARGET_BRANCH } from "@openducktor/contracts";
 import { DEFAULT_WORKSPACE_SESSION_DRAFT_OPTIONS } from "../../drafts/new-workspace-session-draft-store";
@@ -8,6 +9,7 @@ import {
 
 const baseInput = () => ({
   workspaceId: "ws-1",
+  runnerId: TEST_RUNNER_ID,
   repoPath: "/repo",
   isConnected: true,
   options: { ...DEFAULT_WORKSPACE_SESSION_DRAFT_OPTIONS },
@@ -58,6 +60,7 @@ describe("validateWorkspaceSessionDraft", () => {
       }),
     ).toMatchObject({
       workspaceId: "ws-1",
+      runnerId: TEST_RUNNER_ID,
       draftId: "draft-1",
       location: "local_repo_root",
       targetBranch: { remote: "origin", branch: "main" },
@@ -108,6 +111,7 @@ describe("validateWorkspaceSessionDraft", () => {
     const base = baseInput();
     const input = {
       workspaceId: base.workspaceId,
+      runnerId: base.runnerId,
       repoPath: base.repoPath,
       isConnected: base.isConnected,
       composer: base.composer,

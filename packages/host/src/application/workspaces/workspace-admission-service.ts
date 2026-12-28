@@ -1,3 +1,4 @@
+import type { WorkspaceCatalog } from "@openducktor/contracts";
 import { Context, Effect } from "effect";
 import { type WorkspaceAccess, workspaceAccessBlock } from "../../domain/workspace-access";
 import {
@@ -5,6 +6,7 @@ import {
   HostValidationError,
   type HostValidationErrorAggregate,
 } from "../../effect/host-errors";
+import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 
 type WorkspaceBlockReason = "closed" | "removal";
@@ -22,7 +24,7 @@ type WorkspaceReservation = {
 };
 
 export type WorkspaceAdmissionService = {
-  initialize(): Effect.Effect<void, HostOperationError>;
+  initialize(): Effect.Effect<WorkspaceCatalog, HostOperationError>;
   isWorkspaceBlocked(workspaceId: string): boolean;
   reserveWorkspace(input: {
     operation: WorkspaceReservationOperation;
@@ -65,8 +67,11 @@ export type WorkspaceAdmissionService = {
 let nextAdministrativeAccessId = 0;
 
 export const createWorkspaceAdmissionService = ({
+  settingsConfig,
   workspaceSettingsService,
 }: {
+  /** The closed and removed workspaces are server data, so an admission never waits for a runner. */
+  settingsConfig: Pick<SettingsConfigPort, "readWorkspaceCatalogSnapshot">;
   workspaceSettingsService: Pick<WorkspaceSettingsService, "getWorkspaceCatalog">;
 }): WorkspaceAdmissionService => {
   const blockedByWorkspaceId = new Map<string, BlockedWorkspace>();
@@ -78,15 +83,20 @@ export const createWorkspaceAdmissionService = ({
     { defaultValue: () => new Set() },
   );
 
-  const replaceBlocked = (nextBlocked: BlockedWorkspace[]): void => {
-    blockedByWorkspaceId.clear();
-    for (const blocked of nextBlocked) {
-      blockedByWorkspaceId.set(blocked.workspaceId, blocked);
-    }
-  };
+  const readBlockedWorkspaces = () =>
+    settingsConfig.readWorkspaceCatalogSnapshot().pipe(
+      Effect.map(({ workspaces }) => {
+        blockedByWorkspaceId.clear();
+        for (const { workspaceId, closed, removal } of workspaces) {
+          if (removal) blockedByWorkspaceId.set(workspaceId, { reason: "removal", workspaceId });
+          else if (closed) blockedByWorkspaceId.set(workspaceId, { reason: "closed", workspaceId });
+        }
+      }),
+    );
 
-  const initialize = (): Effect.Effect<void, HostOperationError> =>
-    workspaceSettingsService.getWorkspaceCatalog().pipe(
+  const initialize: WorkspaceAdmissionService["initialize"] = () =>
+    readBlockedWorkspaces().pipe(
+      Effect.andThen(workspaceSettingsService.getWorkspaceCatalog()),
       Effect.mapError(
         (cause) =>
           new HostOperationError({
@@ -95,25 +105,10 @@ export const createWorkspaceAdmissionService = ({
             cause,
           }),
       ),
-      Effect.tap((catalog) =>
-        Effect.sync(() =>
-          replaceBlocked([
-            ...catalog.closedWorkspaces.map((workspace) => ({
-              reason: "closed" as const,
-              workspaceId: workspace.workspaceId,
-            })),
-            ...catalog.incompleteRemovals.map((removal) => ({
-              reason: "removal" as const,
-              workspaceId: removal.workspace.workspaceId,
-            })),
-          ]),
-        ),
-      ),
-      Effect.asVoid,
     );
 
   const refreshBlockedWorkspaces = (): Effect.Effect<void, HostValidationErrorAggregate> =>
-    initialize().pipe(
+    readBlockedWorkspaces().pipe(
       Effect.mapError(
         (cause) =>
           new HostValidationError({

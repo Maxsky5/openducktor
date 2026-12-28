@@ -122,11 +122,15 @@ const historyHarness = async (
     repoConfig: repoConfigFixture({
       workspaceId: "workspace",
       workspaceName: "Workspace",
-      checkout: {
-        runnerId: TEST_RUNNER_ID,
-        repoPath,
-        worktreeBasePath: rootKind === "configured" ? managedRoot : undefined,
-      },
+      checkouts: [
+        {
+          runnerId: TEST_RUNNER_ID,
+          checkout: {
+            repoPath,
+            worktreeBasePath: rootKind === "configured" ? managedRoot : undefined,
+          },
+        },
+      ],
     }),
     taskReader: {
       getTaskMetadata: ({ taskId }: { taskId: string }) =>
@@ -183,6 +187,7 @@ test("runtime and subagent history share saved turns only for the same request a
 
   expect(await Effect.runPromise(reopen)).toEqual({ saved: [], other: [] });
   const turn = {
+    runnerId: input.runnerId,
     runtimeKind: input.runtimeKind,
     externalSessionId: input.externalSessionId,
     userMessageId: "prompt",
@@ -190,7 +195,10 @@ test("runtime and subagent history share saved turns only for the same request a
     startedAt: "2026-12-01T10:00:00Z",
   };
   await Effect.runPromise(
-    dependencies.sessionTurns.recordTurnStart({ ...turn, workspaceId: input.workspaceId }),
+    dependencies.sessionTurns.recordTurnStart({
+      ...turn,
+      workspaceId: input.workspaceId,
+    }),
   );
   expect(await Effect.runPromise(reopen)).toEqual({ saved: [turn], other: [] });
   expect(reads).toEqual(["codex", "claude", "codex", "claude"]);

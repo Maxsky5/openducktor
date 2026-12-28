@@ -73,9 +73,17 @@ export const diffSettingsSnapshot = (
   for (const [id, workspace] of Object.entries(after.workspaces)) {
     const previous = before.workspaces[id];
     if (!previous) continue;
-    const { workspaceId: _workspaceId, ...fields } = workspace;
-    const edits = diff(workspaceRule, previous, fields);
-    if (edits) workspaces[id] = withCheckoutBaseline(asObject(edits), previous);
+    const { workspaceId: _workspaceId, checkouts, ...fields } = workspace;
+    const edits = asObject(diff(workspaceRule, previous, fields));
+    for (const { runnerId, checkout } of checkouts) {
+      const prior = previous.checkouts.find((binding) => binding.runnerId === runnerId)?.checkout;
+      if (!prior || !checkout) continue;
+      const change = diff(checkoutRule, prior, checkout);
+      if (!change) continue;
+      if (edits.checkout) throw new Error("Save checkout changes for one runner at a time.");
+      edits.checkout = { ...asObject(change), runnerId, expectedRepoPath: prior.repoPath };
+    }
+    if (Object.keys(edits).length) workspaces[id] = edits;
   }
   if (Object.keys(workspaces).length) result.workspaces = workspaces;
   const roles = asObject(
@@ -134,6 +142,19 @@ export const retainSettingsSnapshotUpdateTargets = (
   if (retainedRuntimeProfiles !== undefined) {
     retainedGlobal.runtimeProfiles = retainedRuntimeProfiles;
   }
+  for (const [id, previous] of Object.entries(baseline.workspaces)) {
+    const edits = draft.workspaces[id];
+    const current = retainedGlobal.workspaces[id];
+    if (!edits || !current || !differs(previous.checkouts, edits.checkouts)) continue;
+    const rows = new Map(current.checkouts.map((row) => [row.runnerId, row]));
+    for (const prior of previous.checkouts) {
+      const row = edits.checkouts.find((item) => item.runnerId === prior.runnerId);
+      if (!row || !differs(prior, row)) continue;
+      if (rows.get(prior.runnerId)?.checkout?.repoPath !== prior.checkout?.repoPath)
+        rows.set(prior.runnerId, prior);
+    }
+    retainedGlobal.workspaces[id] = { ...current, checkouts: [...rows.values()] };
+  }
   return retainedGlobal;
 };
 
@@ -152,15 +173,13 @@ export const applySettingsSnapshotPatch = (
       );
   const next = asObject(applyGlobal(current, global, "acknowledged"));
   const runtimeProfiles = applyRuntimeProfiles(current.runtimeProfiles, global?.runtimeProfiles);
-  const workspaces = { ...asObject(current.workspaces) };
-  for (const [id, patch] of Object.entries(input.workspaces ?? {})) {
-    const workspace = workspaces[id];
-    // A catalog event can remove this workspace before the Save receipt arrives.
-    if (workspace)
-      workspaces[id] = asObject(
-        apply(workspaceRule, workspace, withoutCheckoutBaseline(patch), "acknowledged"),
-      );
-  }
+  // A catalog event can remove a workspace before the Save receipt arrives.
+  const workspaces = Object.fromEntries(
+    Object.entries(current.workspaces).map(([id, workspace]) => {
+      const patch = input.workspaces?.[id];
+      return [id, patch ? applyWorkspace(workspace, patch, "acknowledged") : workspace];
+    }),
+  );
   if (runtimeProfiles !== undefined) {
     next.runtimeProfiles = runtimeProfiles;
   }
@@ -182,9 +201,7 @@ export const applyWorkspaceSettingsPatch = (
   current: RepoConfig,
   patch: WorkspaceSettingsPatch,
 ): RepoConfig => {
-  return repoConfigSchema.parse(
-    apply(workspaceRule, current, withoutCheckoutBaseline(patch), "request"),
-  );
+  return repoConfigSchema.parse(applyWorkspace(current, patch, "request"));
 };
 
 export const applyCustomAgentRoleEdits = (
@@ -270,7 +287,7 @@ const workspaceRule = object({
   tileColor: optional(),
   defaultModel: optional(modelRule),
   namingModel: optional(namingModelRule),
-  checkout: object({ worktreeBasePath: optional() }),
+  environment: object({}, optional()),
   sharedSettingOverrides: optional(),
   defaultTargetBranch: object({ remote: optional() }),
   git: object({
@@ -289,32 +306,22 @@ const workspaceRule = object({
 });
 const rolesRule = keyed(object());
 
-/**
- * Names the checkout that a checkout edit starts from: its runner and its folder. The host refuses
- * the edit when the checkout points to another folder now.
- */
-const withCheckoutBaseline = (edits: SettingsObject, previous: Pick<RepoConfig, "checkout">) => {
-  if (edits.checkout === undefined) return edits;
-  if (previous.checkout === null) {
-    const { checkout: _checkout, ...rest } = edits;
-    return rest;
-  }
-  return {
-    ...edits,
-    checkout: {
-      ...asObject(edits.checkout),
-      runnerId: previous.checkout.runnerId,
-      expectedRepoPath: previous.checkout.repoPath,
-    },
-  };
-};
-
-/** The checkout fields of a patch without the baseline that only the host checks. */
-const withoutCheckoutBaseline = (patch: WorkspaceSettingsPatch) => {
+const checkoutRule = object({ worktreeBasePath: optional() });
+const applyWorkspace = (
+  workspace: SettingsSnapshot["workspaces"][string],
+  patch: WorkspaceSettingsPatch,
+  mode: PatchMode,
+) => {
   const { checkout, ...fields } = patch;
-  if (checkout === undefined) return fields;
-  const { expectedRepoPath: _expectedRepoPath, ...checkoutFields } = checkout;
-  return { ...fields, checkout: checkoutFields };
+  const next = asObject(apply(workspaceRule, workspace, fields, mode));
+  if (!checkout) return next;
+  const { runnerId, expectedRepoPath, overrides: _overrides, ...changes } = checkout;
+  next.checkouts = workspace.checkouts.map((binding) => {
+    if (binding.runnerId !== runnerId || binding.checkout?.repoPath !== expectedRepoPath)
+      return binding;
+    return { runnerId, checkout: apply(checkoutRule, binding.checkout, changes, mode) };
+  });
+  return next;
 };
 
 // SAFETY: The public settings schemas validate all values and patch object shapes.

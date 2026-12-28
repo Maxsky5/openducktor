@@ -3,6 +3,9 @@ import {
   type AgentRuntimes,
   type GlobalConfig,
   type RepoConfig,
+  type RepoCheckoutConfig,
+  checkoutBinding,
+  checkoutForRunner,
 } from "@openducktor/contracts";
 import type {
   ReportedCheckoutValues,
@@ -33,14 +36,14 @@ export {
 const checkoutValuesOf = (
   runnerId: string,
   { repoPath, worktreeBasePath }: Pick<WorkspaceCheckoutRecord, "repoPath" | "worktreeBasePath">,
-): NonNullable<RepoConfig["checkout"]> =>
+): RepoCheckoutConfig =>
   worktreeBasePath === null ? { runnerId, repoPath } : { runnerId, repoPath, worktreeBasePath };
 
 /** The checkout of a workspace as its settings hold it. Null when the runner has no checkout. */
 export const checkoutConfigOf = (
   runnerId: string,
   checkout: Pick<WorkspaceCheckoutRecord, "repoPath" | "worktreeBasePath"> | null | undefined,
-): RepoConfig["checkout"] => (checkout ? checkoutValuesOf(runnerId, checkout) : null);
+): RepoCheckoutConfig | null => (checkout ? checkoutValuesOf(runnerId, checkout) : null);
 
 /**
  * The checkout of a workspace with the worktree bases that the runner resolved for it. Null when
@@ -61,8 +64,11 @@ export const catalogCheckoutOf = (
 /** The settings of a workspace with its checkout on the runner. */
 export const joinRepoConfig = <Repo extends Pick<ServerRepoConfig, "workspaceId">>(
   repo: Repo,
-  checkout: RepoConfig["checkout"],
-): Repo & Pick<RepoConfig, "checkout"> => ({ ...repo, checkout });
+  checkout: RepoCheckoutConfig | null,
+): Repo & Pick<RepoConfig, "checkouts"> => ({
+  ...repo,
+  checkouts: checkout ? [checkoutBinding(checkout)] : [],
+});
 
 /** The settings of the runtime kinds with the machine settings of the runner. */
 export const joinAgentRuntimes = (
@@ -111,10 +117,9 @@ export const joinCatalogRepos = (
   runnerId: string,
   checkouts: CheckoutsById,
 ): WorkspaceCatalogRepo[] =>
-  workspaces.map((workspace) => ({
-    ...workspace,
-    checkout: checkoutConfigOf(runnerId, checkouts.get(workspace.workspaceId)),
-  }));
+  workspaces.map((workspace) =>
+    joinRepoConfig(workspace, checkoutConfigOf(runnerId, checkouts.get(workspace.workspaceId))),
+  );
 
 /**
  * The workspace catalog of the server with the checkout of each workspace on the runner. Each
@@ -126,26 +131,27 @@ export const joinCatalogSnapshot = (
   checkouts: ReadonlyMap<string, ReportedCheckoutValues>,
 ): WorkspaceCatalogSnapshot => ({
   ...snapshot,
-  workspaces: snapshot.workspaces.map((workspace) => ({
-    ...workspace,
-    checkout: catalogCheckoutOf(runnerId, checkouts.get(workspace.workspaceId)),
-  })),
+  workspaces: snapshot.workspaces.map((workspace) => {
+    const checkout = catalogCheckoutOf(runnerId, checkouts.get(workspace.workspaceId));
+    return { ...workspace, checkouts: checkout ? [checkoutBinding(checkout)] : [] };
+  }),
 });
 
 /** The values of the runner that whole settings hold: their checkouts and runtime machine values. */
 export const runnerValuesOf = (config: GlobalConfig, runnerId: string): RunnerSettingsValues => ({
   runnerId,
   checkouts: new Map(
-    Object.entries(config.workspaces).flatMap(([workspaceId, { checkout }]) =>
-      checkout
+    Object.entries(config.workspaces).flatMap(([workspaceId, workspace]) => {
+      const checkout = checkoutForRunner(workspace, runnerId);
+      return checkout
         ? [
             [
               workspaceId,
               { repoPath: checkout.repoPath, worktreeBasePath: checkout.worktreeBasePath ?? null },
             ],
           ]
-        : [],
-    ),
+        : [];
+    }),
   ),
   runtimes: new Map(
     Object.entries(config.agentRuntimes).map(([kind, { enabled, executablePath }]) => [
@@ -184,7 +190,7 @@ export const serverConfigOf = (config: GlobalConfig): ServerConfigEdit => ({
   agentRuntimes: runtimePoliciesOf(config.agentRuntimes),
   workspaces: Object.fromEntries(
     Object.entries(config.workspaces).map(
-      ([workspaceId, { checkout: _checkout, ...workspace }]) => [workspaceId, workspace],
+      ([workspaceId, { checkouts: _checkouts, ...workspace }]) => [workspaceId, workspace],
     ),
   ),
 });

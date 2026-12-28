@@ -129,7 +129,7 @@ export function useAgentStudioRightPanelBridge({
   ]);
 
   const rootPaths = files.openRootPaths;
-  const runnerId = activeWorkspace?.checkout?.runnerId ?? null;
+  const { runnerId } = fileContext;
   const selectedFileRefresh = useMemo<AgentStudioSelectedFileRefreshModel | null>(() => {
     if (isPanelOpen || rootPaths.length === 0 || runnerId === null) {
       return null;

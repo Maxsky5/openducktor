@@ -22,13 +22,33 @@ export const markSessionHistoryStale = (session: AgentSessionState): AgentSessio
 
 export const markSessionHistoriesStale = (
   collection: AgentSessionCollection,
+  runnerId?: string,
 ): AgentSessionCollection => {
   let next = collection;
   for (const session of listAgentSessions(collection)) {
+    if (runnerId && runnerId !== session.runnerId) continue;
     next = replaceAgentSession(next, markSessionHistoryStale(session));
   }
   return next;
 };
+
+/** Preserve pending input and busy state until the same runner confirms the current turn. */
+export function loseRunnerCoverage(
+  collection: AgentSessionCollection,
+  runnerId: string,
+  reason: string,
+) {
+  let next = collection;
+  for (const session of listAgentSessions(collection)) {
+    if (session.runnerId !== runnerId) continue;
+    next = replaceAgentSession(next, {
+      ...markSessionHistoryStale(session),
+      livePresence: "unobserved",
+      statusUnavailableReason: reason,
+    });
+  }
+  return next;
+}
 
 /**
  * Keep the transcript baseline when live coverage ends, as after a replay gap. The next live
@@ -42,9 +62,11 @@ export const markSessionHistoryUnverified = (session: AgentSessionState): AgentS
 
 export const markSessionHistoriesUnverified = (
   collection: AgentSessionCollection,
+  runnerId?: string,
 ): AgentSessionCollection => {
   let next = collection;
   for (const session of listAgentSessions(collection)) {
+    if (runnerId && runnerId !== session.runnerId) continue;
     next = replaceAgentSession(next, markSessionHistoryUnverified(session));
   }
   return next;

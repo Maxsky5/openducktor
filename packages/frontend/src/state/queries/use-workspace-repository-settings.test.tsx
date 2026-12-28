@@ -18,7 +18,10 @@ const createRepoConfig = (overrides: Partial<EffectiveRepoConfig> = {}): Effecti
   workspaceId: "repo",
   blockedSharedSettings: null,
   workspaceName: "Repo",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath: "/worktrees" },
+  environment: {},
+  checkouts: [
+    { runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo", worktreeBasePath: "/worktrees" } },
+  ],
   branchPrefix: "codex/",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -36,7 +39,7 @@ const createRepoConfigHost = (
   loadRepoConfig: (workspaceId: string) => Promise<EffectiveRepoConfig> = async () =>
     createRepoConfig(),
   loadProviderContext: (
-    scope: import("@openducktor/contracts").WorkspaceRef,
+    scope: import("@openducktor/contracts").WorkspaceProviderScope,
   ) => Promise<RepositoryGitProviderContext> = async () => null,
 ) => ({
   workspaceGetRepoConfig: mock(loadRepoConfig),
@@ -59,6 +62,7 @@ describe("useWorkspaceRepositorySettings", () => {
     const hostClient = createRepoConfigHost(() => config.promise);
     const harness = createHookHarness(
       {
+        runnerId: TEST_RUNNER_ID,
         activeWorkspaceId: "workspace-repo",
       },
       hostClient,
@@ -83,6 +87,7 @@ describe("useWorkspaceRepositorySettings", () => {
     const hostClient = createRepoConfigHost();
     const harness = createHookHarness(
       {
+        runnerId: TEST_RUNNER_ID,
         activeWorkspaceId: "workspace-repo",
       },
       hostClient,
@@ -91,7 +96,10 @@ describe("useWorkspaceRepositorySettings", () => {
     await harness.mount();
     await harness.waitFor((state) => state.repoSettings !== null);
 
-    expect(hostClient.workspaceGetRepoConfig).toHaveBeenCalledWith("workspace-repo");
+    expect(hostClient.workspaceGetRepoConfig).toHaveBeenCalledWith(
+      "workspace-repo",
+      TEST_RUNNER_ID,
+    );
     expect(harness.getLatest().repoSettings).toEqual({
       worktreeBasePath: "/worktrees",
       branchPrefix: "codex/",
@@ -118,6 +126,7 @@ describe("useWorkspaceRepositorySettings", () => {
     const hostClient = createRepoConfigHost(undefined, async () => context);
     const harness = createHookHarness(
       {
+        runnerId: TEST_RUNNER_ID,
         activeWorkspaceId: "workspace-repo",
       },
       hostClient,
@@ -127,7 +136,7 @@ describe("useWorkspaceRepositorySettings", () => {
     await harness.waitFor((state) => state.gitProvider.context !== undefined);
 
     expect(hostClient.workspaceGetGitProviderContext).toHaveBeenCalledWith(
-      { workspaceId: "workspace-repo" },
+      { workspaceId: "workspace-repo", targetRunnerId: TEST_RUNNER_ID },
       { signal: expect.any(AbortSignal) },
     );
     expect(harness.getLatest().gitProvider.context).toEqual(context);
@@ -141,6 +150,7 @@ describe("useWorkspaceRepositorySettings", () => {
     const hostClient = createRepoConfigHost(undefined, loadProviderContext);
     const harness = createHookHarness(
       {
+        runnerId: TEST_RUNNER_ID,
         activeWorkspaceId: "workspace-repo",
       },
       hostClient,
@@ -181,6 +191,7 @@ describe("useWorkspaceRepositorySettings", () => {
     const hostClient = createRepoConfigHost(undefined, loadProviderContext);
     const harness = createHookHarness(
       {
+        runnerId: TEST_RUNNER_ID,
         activeWorkspaceId: "workspace-repo",
       },
       hostClient,
@@ -206,6 +217,7 @@ describe("useWorkspaceRepositorySettings", () => {
     const hostClient = createRepoConfigHost(undefined, loadProviderContext);
     const harness = createHookHarness(
       {
+        runnerId: TEST_RUNNER_ID,
         activeWorkspaceId: "workspace-repo",
       },
       hostClient,
@@ -225,6 +237,7 @@ describe("useWorkspaceRepositorySettings", () => {
     const hostClient = createRepoConfigHost();
     const harness = createHookHarness(
       {
+        runnerId: TEST_RUNNER_ID,
         activeWorkspaceId: "workspace-repo",
       },
       hostClient,
@@ -234,7 +247,7 @@ describe("useWorkspaceRepositorySettings", () => {
     await harness.waitFor((state) => state.repoSettings !== null);
     expect(hostClient.workspaceGetGitProviderContext).toHaveBeenCalledTimes(1);
 
-    await harness.update({ activeWorkspaceId: null });
+    await harness.update({ runnerId: TEST_RUNNER_ID, activeWorkspaceId: null });
 
     expect(harness.getLatest().repoSettings).toBeNull();
     expect(hostClient.workspaceGetGitProviderContext).toHaveBeenCalledTimes(1);
@@ -247,17 +260,22 @@ describe("useWorkspaceRepositorySettings", () => {
       createRepoConfig({
         workspaceId,
         workspaceName: workspaceId === "workspace-a" ? "Repo A" : "Repo B",
-        checkout: {
-          runnerId: TEST_RUNNER_ID,
-          repoPath: workspaceId === "workspace-a" ? "/repo-a" : "/repo-b",
-          worktreeBasePath: workspaceId === "workspace-a" ? "/worktrees/a" : "/worktrees/b",
-        },
+        checkouts: [
+          {
+            runnerId: TEST_RUNNER_ID,
+            checkout: {
+              repoPath: workspaceId === "workspace-a" ? "/repo-a" : "/repo-b",
+              worktreeBasePath: workspaceId === "workspace-a" ? "/worktrees/a" : "/worktrees/b",
+            },
+          },
+        ],
         branchPrefix: workspaceId === "workspace-a" ? "feature-a/" : "feature-b/",
       }),
     );
 
     const harness = createHookHarness(
       {
+        runnerId: TEST_RUNNER_ID,
         activeWorkspaceId: "workspace-a",
       },
       hostClient,
@@ -267,27 +285,30 @@ describe("useWorkspaceRepositorySettings", () => {
     await harness.waitFor((state) => state.repoSettings?.branchPrefix === "feature-a/");
 
     await harness.update({
+      runnerId: TEST_RUNNER_ID,
       activeWorkspaceId: "workspace-b",
     });
     await harness.waitFor((state) => state.repoSettings?.branchPrefix === "feature-b/");
 
-    expect(hostClient.workspaceGetRepoConfig).toHaveBeenCalledWith("workspace-a");
-    expect(hostClient.workspaceGetRepoConfig).toHaveBeenCalledWith("workspace-b");
+    expect(hostClient.workspaceGetRepoConfig).toHaveBeenCalledWith("workspace-a", TEST_RUNNER_ID);
+    expect(hostClient.workspaceGetRepoConfig).toHaveBeenCalledWith("workspace-b", TEST_RUNNER_ID);
     expect(harness.getLatest().repoSettings?.worktreeBasePath).toBe("/worktrees/b");
 
     await harness.unmount();
   });
 
-  test("keeps a failed provider read on screen while it runs again, only for its workspace", async () => {
+  test("keeps a failed provider read on screen while it runs again, only for its checkout", async () => {
+    const first = { activeWorkspaceId: "workspace-a", runnerId: TEST_RUNNER_ID };
     const retry = Promise.withResolvers<RepositoryGitProviderContext>();
     let reads = 0;
-    const hostClient = createRepoConfigHost(undefined, async ({ workspaceId }) => {
-      if (workspaceId === "workspace-b") return new Promise(() => {});
+    const hostClient = createRepoConfigHost(undefined, async (scope) => {
+      if (scope.workspaceId === "workspace-b" || scope.targetRunnerId === "other-runner")
+        return new Promise(() => {});
       reads += 1;
       if (reads === 1) throw new Error("Timed out after 15000ms");
       return retry.promise;
     });
-    const harness = createHookHarness({ activeWorkspaceId: "workspace-a" }, hostClient);
+    const harness = createHookHarness(first, hostClient);
     await harness.mount();
     await harness.waitFor((state) => state.gitProvider.error !== null);
 
@@ -295,10 +316,12 @@ describe("useWorkspaceRepositorySettings", () => {
     await harness.waitFor(() => reads === 2);
     expect(harness.getLatest().gitProvider.error?.message).toBe("Timed out after 15000ms");
 
-    await harness.update({ activeWorkspaceId: "workspace-b" });
+    await harness.update({ ...first, runnerId: "other-runner" });
+    expect(harness.getLatest().gitProvider.error).toBeNull();
+    await harness.update({ ...first, activeWorkspaceId: "workspace-b" });
     expect(harness.getLatest().gitProvider.error).toBeNull();
 
-    await harness.update({ activeWorkspaceId: "workspace-a" });
+    await harness.update(first);
     await harness.run(() => retry.resolve(createGitProviderContextFixture()));
     await harness.waitFor((state) => state.gitProvider.context != null);
     expect(harness.getLatest().gitProvider.error).toBeNull();
@@ -313,7 +336,10 @@ describe("useWorkspaceRepositorySettings", () => {
     const hostClient = createRepoConfigHost(undefined, async () =>
       createGitProviderContextFixture({ available }),
     );
-    const harness = createHookHarness({ activeWorkspaceId: workspaceId }, hostClient);
+    const harness = createHookHarness(
+      { activeWorkspaceId: workspaceId, runnerId: TEST_RUNNER_ID },
+      hostClient,
+    );
     await harness.mount();
     await harness.waitFor((state) => state.gitProvider.context != null);
     await harness.run(() =>

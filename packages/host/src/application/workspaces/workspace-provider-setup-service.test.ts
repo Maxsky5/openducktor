@@ -111,9 +111,13 @@ function createWorkspaceProviderSetupHarness() {
     commitSettings: () => Effect.die(new Error("Workspace setup commits no runner setting.")),
   });
   const service = createWorkspaceProviderSetupService({
+    checkout: {
+      clone: () => Effect.die("unexpected clone"),
+      attach: () => Effect.die("unexpected attach"),
+    },
     git: {
       canonicalizePath: (value) => Effect.succeed(value),
-      isGitRepository: () => Effect.succeed(true),
+      readCheckout: (root) => Effect.succeed({ root, commonDirectory: root + "/.git" }),
       readBranchRefs: () =>
         Effect.succeed({
           remotes: ["origin"],
@@ -182,7 +186,7 @@ function createWorkspaceProviderSetupHarness() {
 }
 
 /** The folder that a test setup starts with. */
-const setupFolder = { runnerId: TEST_RUNNER_ID, repoPath: "/repo" };
+const setupFolder = { kind: "folder" as const, runnerId: TEST_RUNNER_ID, repoPath: "/repo" };
 
 const azureSelection = {
   kind: "configured",

@@ -13,7 +13,7 @@ import type { GitProviderRepositoryPort, IssueReaderPort } from "../../../ports/
 import { detectIssueImageMediaType } from "../issue-image";
 import { runGithubApi, type GithubCli } from "./cli";
 import { githubGraphqlErrorsSchema, isGithubGraphqlNotFound } from "./graphql-errors";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 
 const githubIssueSchema = z.object({
   number: z.number().int().positive(),
@@ -123,7 +123,7 @@ const githubRepositoryIdentitySchema = z.object({ id: z.number().int().positive(
 
 const repositoryScope = (
   githubCli: GithubCli,
-  repoConfig: GitProviderWorkspace,
+  repoConfig: GitProviderReadScope,
   repository: GithubGitProviderRepository,
 ) =>
   Effect.gen(function* () {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { backgroundOperationStepSchema } from "../background-operation-schemas";
-import { repoActionsSchema } from "../config-schemas";
+import { repoActionsSchema, workspaceEnvironmentSchema } from "../config-schemas";
 import { gitReadContextSchema } from "../git-schemas";
 import { startupOperationSnapshotSchema } from "../session-startup-schemas";
 import { workspaceSessionExecutionTargetSchema } from "../workspace-session-schemas";
@@ -68,10 +68,12 @@ export const CHECKOUT_READ_OPERATIONS = {
       readContext,
     }),
     result: z.string(),
+    access: "read",
   },
   "checkoutReads.validateTaskSessionDirectory": {
     input: z.strictObject({ workspaceId: z.string(), workingDirectory: z.string() }),
     result: voidOperationResultSchema,
+    access: "read",
   },
   "checkoutReads.commonDirectories": {
     input: z.strictObject({ repoPath: z.string(), peers: z.array(z.string()) }),
@@ -79,6 +81,7 @@ export const CHECKOUT_READ_OPERATIONS = {
       current: z.string().nullable(),
       peers: z.array(z.string().nullable()),
     }),
+    access: "read",
   },
 } satisfies Record<string, RunnerLinkOperationSchema>;
 
@@ -117,10 +120,15 @@ const taskTargetFields = {
 };
 
 export const WORKTREE_START_OPERATIONS = {
-  "worktreeStart.resolveTaskWorktree": { input: taskWorktreeRefSchema, result: z.string() },
+  "worktreeStart.resolveTaskWorktree": {
+    input: taskWorktreeRefSchema,
+    result: z.string(),
+    access: "read",
+  },
   "worktreeStart.resolveTaskTarget": {
     input: taskWorktreeRefSchema.extend(taskTargetFields),
     result: z.strictObject({ worktreePath: z.string(), worktreeExists: z.boolean() }),
+    access: "read",
   },
   /**
    * Reads the facts of a task worktree start: the canonical repository, then, when it is a Git
@@ -151,6 +159,7 @@ export const WORKTREE_START_OPERATIONS = {
         ]),
       ).nullable(),
     }),
+    access: "read",
   },
   /**
    * Creates the worktree of a task on a new branch, claims the branch, sets its upstream, copies
@@ -165,6 +174,7 @@ export const WORKTREE_START_OPERATIONS = {
       upstreamRemote: z.string().nullable(),
       copyPaths: z.array(z.string()),
       actions: repoActionsSchema,
+      environment: workspaceEnvironmentSchema.optional(),
     }),
     result: voidOperationResultSchema,
     event: preparationEventSchema(preparedTaskWorktreeSchema),
@@ -210,6 +220,7 @@ export const WORKTREE_START_OPERATIONS = {
         .strictObject({ dirName: z.string(), workingDirectory: z.string(), gatePath: z.string() })
         .nullable(),
     }),
+    access: "read",
   },
   /**
    * Reads the facts of a new Workspace Session worktree under its gate: whether its folder exists,
@@ -226,6 +237,7 @@ export const WORKTREE_START_OPERATIONS = {
       exists: z.boolean(),
       branchRefs: readOutcomeSchema(branchRefNamesSchema).nullable(),
     }),
+    access: "read",
   },
   /**
    * Checks a named branch, then creates the worktree of a Workspace Session, sets its upstream,
@@ -246,6 +258,7 @@ export const WORKTREE_START_OPERATIONS = {
       copyPaths: z.array(z.string()),
       checkBranch: z.boolean(),
       actions: repoActionsSchema,
+      environment: workspaceEnvironmentSchema.optional(),
       cleanup: workspaceWorktreeCleanupSchema,
     }),
     result: voidOperationResultSchema,
@@ -287,6 +300,7 @@ export const WORKTREE_START_OPERATIONS = {
       targetBranchName: z.string(),
       copyPaths: z.array(z.string()),
       actions: repoActionsSchema,
+      environment: workspaceEnvironmentSchema.optional(),
     }),
     result: voidOperationResultSchema,
     event: preparationEventSchema(restoredWorkspaceWorktreeSchema),
@@ -345,6 +359,7 @@ export const SESSION_WORKTREE_OPERATIONS = {
   "sessionWorktree.readLeftover": {
     input: sessionWorktreeLeftoverRequestSchema,
     result: sessionWorktreeLeftoverSchema.nullable(),
+    access: "read",
   },
   /**
    * Checks the branch, removes the registered worktree and a link to it, then deletes the branch.

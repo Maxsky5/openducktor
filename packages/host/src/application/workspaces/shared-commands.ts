@@ -30,12 +30,19 @@ const canonicalAction = (action: RepoAction) =>
 /** The digest of `values`. An absent setting has its own value, so added commands change it. */
 export const commandsDigestOf = (
   revisionOf: RepositoryFilesPort["revisionOf"],
-  { actions, beforeWorktreeRemoval }: SharedCommandValues,
+  { actions, beforeWorktreeRemoval, environment }: SharedCommandValues,
 ): string =>
   revisionOf(
     JSON.stringify({
       actions: actions ? actions.map(canonicalAction) : null,
       beforeWorktreeRemoval: beforeWorktreeRemoval ?? null,
+      ...(environment && {
+        environment: Object.fromEntries(
+          Object.keys(environment)
+            .sort()
+            .map((key) => [key, environment[key]]),
+        ),
+      }),
     }),
   );
 
@@ -43,7 +50,9 @@ export const commandsDigestOf = (
 const commandItemsOf = ({
   actions,
   beforeWorktreeRemoval,
+  environment,
 }: SharedCommandValues): SharedCommand[] => [
+  ...(environment ? [{ setting: "environment" as const, values: environment }] : []),
   ...(actions ?? []).map(({ id, name, command, runOnWorktreeCreate }): SharedCommand => ({
     setting: "actions",
     id,

@@ -88,6 +88,7 @@ export const recordAgentSessionActivity = (
           .where(
             and(
               eq(taskSessions.workspaceId, workspaceId),
+              eq(taskSessions.runnerId, input.identity.runnerId),
               eq(taskSessions.runtimeKind, input.identity.runtimeKind),
               eq(taskSessions.externalSessionId, input.identity.externalSessionId),
             ),
@@ -246,6 +247,16 @@ const clearQueuesForTaskSessions = (
         onQueuesCleared,
       );
 
+const requireTaskSessionRunner = (assigned: string | null, runnerId: string) =>
+  assigned && assigned !== runnerId
+    ? Effect.fail(
+        new SqliteTaskStoreDataError({
+          field: "runnerId",
+          message: "This task belongs to another runner. Reopen it on its original runner.",
+        }),
+      )
+    : Effect.void;
+
 export const upsertAgentSession = (
   session: HostDatabaseSession,
   workspaceId: string,
@@ -256,6 +267,7 @@ export const upsertAgentSession = (
   Effect.gen(function* () {
     const compactSession = yield* compactAgentSessionForStorage(input.session);
     const row = yield* requireTaskRow(session, workspaceId, input.taskId);
+    yield* requireTaskSessionRunner(row.runnerId ?? row.pendingRunnerId, compactSession.runnerId);
     const sessions = yield* readTaskSessions(session, workspaceId, row.id);
     const linked = handoffMembers(sessions, workspaceId);
     const existingIndex = sessions.findIndex((entry) =>
@@ -272,6 +284,7 @@ export const upsertAgentSession = (
         workspaceId,
       });
       const owner = (yield* listRuntimeSessionOwners(session, workspaceIds, {
+        runnerId: compactSession.runnerId,
         runtimeKind: compactSession.runtimeKind,
         externalSessionIds: [compactSession.externalSessionId],
       })).find(
@@ -321,7 +334,7 @@ export const upsertAgentSession = (
       (db) =>
         db
           .update(tasks)
-          .set({ updatedAt })
+          .set({ updatedAt, runnerId: compactSession.runnerId, pendingRunnerId: null })
           .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, input.taskId))),
       "sqliteTaskRepository.upsertAgentSession.updateTask",
     );
@@ -337,6 +350,7 @@ export const updateAgentSessionModel = (
 ): Effect.Effect<boolean, SqliteTaskStoreWriteError> =>
   Effect.gen(function* () {
     const row = yield* requireTaskRow(session, workspaceId, input.taskId);
+    yield* requireTaskSessionRunner(row.runnerId ?? row.pendingRunnerId, input.identity.runnerId);
     const sessions = yield* readTaskSessionsWithPositions(session, workspaceId, row.id);
     const matches = sessions.filter(({ record }) =>
       hasSameAgentSessionIdentity(record, input.identity),
@@ -401,6 +415,7 @@ export const deleteAgentSession = (
 ): Effect.Effect<boolean, SqliteTaskStoreWriteError> =>
   Effect.gen(function* () {
     const row = yield* requireTaskRow(session, workspaceId, input.taskId);
+    yield* requireTaskSessionRunner(row.runnerId ?? row.pendingRunnerId, input.identity.runnerId);
     const sessions = yield* readTaskSessionsWithPositions(session, workspaceId, row.id);
     const matches = sessions.filter(({ record }) =>
       hasSameAgentSessionIdentity(record, input.identity),

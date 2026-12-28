@@ -27,7 +27,7 @@ export const createMessageQueueAdmission = ({
 }: {
   persistence: ReturnType<typeof createQueuePersistence>;
   registry: ReturnType<typeof createQueueRegistry>;
-  release: (queue: MessageQueue) => void;
+  release: (queue: MessageQueue, explicit?: boolean) => void;
 }) => {
   const { mutate } = persistence;
   const { publish, forgetIfUnused } = registry;
@@ -53,7 +53,7 @@ export const createMessageQueueAdmission = ({
             const entry = registry.enqueue(draft, content, position);
             if (unknown) {
               markAcceptanceUnknown(entry, unknown.messageId);
-              draft.pause = { cause: "acceptance_unknown" };
+              draft.pause ??= { cause: "acceptance_unknown" };
             }
             yield* keep(entry, unknown !== undefined);
           }),
@@ -66,13 +66,14 @@ export const createMessageQueueAdmission = ({
           Effect.sync(() => {
             if (queue.entries.some((entry) => entry.submissionId === content.submissionId)) {
               publish(queue);
-              if (queuedCommit) release(queue);
+              if (queuedCommit)
+                release(queue, queue.entries[0]?.submissionId === content.submissionId);
             } else forgetIfUnused(queue);
           }),
         ),
       );
       const snapshot = publish(queue);
-      if (queuedCommit) release(queue);
+      if (queuedCommit) release(queue, queue.entries[0]?.submissionId === content.submissionId);
       return { kind: "queued" as const, queue: snapshot };
     });
 

@@ -25,7 +25,7 @@ const menuItems = (setting: SharedSetting): readonly MenuItem[] => {
       return [{ label: "Use the repository value", run: setting.followRepository }, remove];
     case "shared":
     case "blocked":
-      return [{ label: "Use a local value", run: setting.overrideLocally }, remove];
+      return [{ label: "Use a server value", run: setting.overrideLocally }, remove];
   }
 };
 
@@ -107,6 +107,15 @@ export function SharingHint({
     setting.repositoryValue === undefined
       ? null
       : sharedValueText(target, setting.repositoryValue, setting.names);
+  if (setting.status === "local" && setting.followRepository)
+    return (
+      <p className={cn("text-xs text-muted-foreground", className)}>
+        Server override{" "}
+        <HintAction disabled={setting.disabled} onClick={setting.followRepository}>
+          Clear server override
+        </HintAction>
+      </p>
+    );
   if (setting.status === "untrusted" && showUntrusted && value !== null)
     return (
       <p className={cn("text-xs text-muted-foreground", className)}>

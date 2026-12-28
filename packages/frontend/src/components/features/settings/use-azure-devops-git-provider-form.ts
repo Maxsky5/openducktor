@@ -19,10 +19,8 @@ import {
   parseAzureRepositoryDraft,
   toAzureRemoteMappings,
 } from "./azure-devops-git-provider-form-model";
-import {
-  type AzureDevOpsConnectionInput,
-  useAzureDevOpsConnectionController,
-} from "./use-azure-devops-connection-controller";
+import type { AzureDevOpsConnectionInput } from "@openducktor/host-client";
+import { useAzureDevOpsConnectionController } from "./use-azure-devops-connection-controller";
 import type { GitProviderState } from "./use-repository-git-section-model";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { connectionHost } from "@openducktor/frontend-core/connection/client-connection";
@@ -31,6 +29,7 @@ type ConfiguredProvider = SettingsRepoConfig["git"]["provider"];
 
 export type UseAzureDevOpsGitProviderFormInput = {
   selectedRepoPath: string;
+  targetRunnerId?: string | null;
   selectedRepoConfig: SettingsRepoConfig;
   providerState: GitProviderState;
   onUpdateSelectedRepoConfig: (
@@ -57,6 +56,7 @@ const azureDevOpsValidationErrorCount = (
 export const useAzureDevOpsGitProviderForm = ({
   selectedRepoPath,
   selectedRepoConfig,
+  targetRunnerId,
   providerState,
   onUpdateSelectedRepoConfig,
   onValidationChange,
@@ -98,6 +98,7 @@ export const useAzureDevOpsGitProviderForm = ({
   const connectionInput: AzureDevOpsConnectionInput | null = parsedRepository
     ? {
         workspaceId: selectedRepoConfig.workspaceId,
+        ...(targetRunnerId && { targetRunnerId }),
         repository: parsedRepository,
       }
     : null;
@@ -115,7 +116,7 @@ export const useAzureDevOpsGitProviderForm = ({
     connectionController.connectionState.status === "connected";
   const areaController = useAzureDevOpsAreaPaths({
     selectedRepoConfig,
-    parsedRepository,
+    connectionInput,
     configurationFingerprint,
     providerEnabled,
     canManageConnection: connectionController.canManageConnection,
@@ -225,7 +226,10 @@ export const useAzureDevOpsGitProviderForm = ({
       setIsDetecting(true);
       setRepositoryActionError(null);
       try {
+        if (targetRunnerId === null)
+          throw new Error("Select an online checkout to detect a repository.");
         const repository = await host.workspaceDetectAzureDevOpsRepository({
+          ...(targetRunnerId && { targetRunnerId }),
           workspaceId: selectedRepoConfig.workspaceId,
         });
         if (!repository || !isAzureDevOpsRepository(repository)) return false;
@@ -303,14 +307,14 @@ export const useAzureDevOpsGitProviderForm = ({
 
 const useAzureDevOpsAreaPaths = ({
   selectedRepoConfig,
-  parsedRepository,
+  connectionInput,
   configurationFingerprint,
   providerEnabled,
   canManageConnection,
   hasConnectedAccount,
   onUpdateSelectedRepoConfig,
 }: Pick<UseAzureDevOpsGitProviderFormInput, "selectedRepoConfig" | "onUpdateSelectedRepoConfig"> & {
-  parsedRepository: AzureDevOpsRepository | undefined;
+  connectionInput: AzureDevOpsConnectionInput | null;
   configurationFingerprint: string | null;
   providerEnabled: boolean;
   canManageConnection: boolean;
@@ -327,18 +331,20 @@ const useAzureDevOpsAreaPaths = ({
       "area-paths",
       selectedRepoConfig.workspaceId,
       configurationFingerprint,
+      connectionInput?.targetRunnerId ?? null,
     ],
-    enabled: canLoadAreaPaths && parsedRepository !== undefined,
+    enabled: canLoadAreaPaths && connectionInput !== null,
     queryFn: async ({ client }) => {
-      if (!parsedRepository)
+      if (!connectionInput)
         throw new Error("Set an Azure DevOps project before loading its areas.");
       const host = connectionHost(client);
-      const saved = await host.workspaceGetRepoConfig(selectedRepoConfig.workspaceId);
+      const { workspaceId, targetRunnerId, repository } = connectionInput;
+      const saved = await host.workspaceGetRepoConfig(workspaceId);
       const savedRepository = configuredAzureRepository(saved.git.provider);
-      if (!savedRepository || !sameAzureProject(savedRepository, parsedRepository)) {
+      if (!savedRepository || !sameAzureProject(savedRepository, repository)) {
         throw new Error("Save the Azure DevOps project settings, then load its area paths.");
       }
-      return host.azureAreaPathsList({ workspaceId: selectedRepoConfig.workspaceId });
+      return host.azureAreaPathsList({ workspaceId, ...(targetRunnerId && { targetRunnerId }) });
     },
   });
 

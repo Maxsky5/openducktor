@@ -6,11 +6,11 @@ import {
 } from "@azure/msal-node";
 import type { IPersistence } from "@azure/msal-node-extensions";
 import type { AzureDevOpsRepository } from "@openducktor/contracts";
+import { connectionScope } from "./connection-scope";
 import { Effect, Fiber } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
 import type { AzureDevOpsCredentialIndex, AzureDevOpsCredentialScope } from "./credential-index";
 import type { AzureDevOpsProtectedStorage } from "./protected-storage";
-import { connectionScope } from "./connection";
 import { createWorkspaceProviderSetupCredentials } from "./setup-credentials";
 import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 

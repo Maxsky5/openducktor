@@ -330,7 +330,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     const config = repoConfigFixture({
       workspaceId: "fairnest",
       workspaceName: "Fairnest",
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: database.repoPath } }],
       branchPrefix: "odt",
       worktreeCopyPaths: [".env"],
       hooks: { beforeWorktreeRemoval: [] },
@@ -2507,10 +2507,14 @@ describe("host-owned Workspace Session lifecycle", () => {
                   ...savedRepoSettingsReads((id) => ({
                     ...h.config,
                     workspaceId: id,
-                    checkout: {
-                      runnerId: TEST_RUNNER_ID,
-                      repoPath: id === "fairnest" ? database.repoPath : "/repos/Other",
-                    },
+                    checkouts: [
+                      {
+                        runnerId: TEST_RUNNER_ID,
+                        checkout: {
+                          repoPath: id === "fairnest" ? database.repoPath : "/repos/Other",
+                        },
+                      },
+                    ],
                   })),
                 },
                 runtime: {
@@ -3503,7 +3507,7 @@ describe("host-owned Workspace Session lifecycle", () => {
             repoConfigFixture({
               workspaceId: "fairnest",
               workspaceName: "Fairnest",
-              checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
+              checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: database.repoPath } }],
             }),
           ),
       },
@@ -3586,7 +3590,7 @@ describe("host-owned Workspace Session lifecycle", () => {
           repoConfigFixture({
             workspaceId: "fairnest",
             workspaceName: "Fairnest",
-            checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
+            checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: database.repoPath } }],
           }),
         ),
         session: forkSource,

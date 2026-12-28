@@ -1,3 +1,4 @@
+import { QueryProvider } from "@/test-utils/query-provider";
 import {
   createKanbanColumnFixture,
   createTaskWorkflowActionsFixture,
@@ -23,7 +24,7 @@ const renderColumnMarkup = (element: Parameters<typeof renderToStaticMarkup>[0])
     createElement(
       TaskWorkflowActionsContext,
       { value: createTaskWorkflowActionsFixture() },
-      createElement(TooltipProvider, null, element),
+      createElement(QueryProvider, null, createElement(TooltipProvider, null, element)),
     ),
   );
 
@@ -52,11 +53,13 @@ describe("KanbanColumn", () => {
       };
       const view = render(
         <MemoryRouter>
-          <TooltipProvider>
-            <TaskWorkflowActionsContext value={createTaskWorkflowActionsFixture()}>
-              <KanbanColumn {...props} />
-            </TaskWorkflowActionsContext>
-          </TooltipProvider>
+          <QueryProvider>
+            <TooltipProvider>
+              <TaskWorkflowActionsContext value={createTaskWorkflowActionsFixture()}>
+                <KanbanColumn {...props} />
+              </TaskWorkflowActionsContext>
+            </TooltipProvider>
+          </QueryProvider>
         </MemoryRouter>,
       );
       try {
@@ -97,14 +100,16 @@ describe("KanbanColumn", () => {
         await act(async () =>
           view.rerender(
             <MemoryRouter>
-              <TooltipProvider>
-                <TaskWorkflowActionsContext value={createTaskWorkflowActionsFixture()}>
-                  <KanbanColumn
-                    {...props}
-                    historicalSessionsByTaskId={historicalSessionsByTaskId}
-                  />
-                </TaskWorkflowActionsContext>
-              </TooltipProvider>
+              <QueryProvider>
+                <TooltipProvider>
+                  <TaskWorkflowActionsContext value={createTaskWorkflowActionsFixture()}>
+                    <KanbanColumn
+                      {...props}
+                      historicalSessionsByTaskId={historicalSessionsByTaskId}
+                    />
+                  </TaskWorkflowActionsContext>
+                </TooltipProvider>
+              </QueryProvider>
             </MemoryRouter>,
           ),
         );
@@ -114,15 +119,17 @@ describe("KanbanColumn", () => {
         await act(async () =>
           view.rerender(
             <MemoryRouter>
-              <TooltipProvider>
-                <TaskWorkflowActionsContext value={createTaskWorkflowActionsFixture()}>
-                  <KanbanColumn
-                    {...props}
-                    taskCardView="compact"
-                    historicalSessionsByTaskId={historicalSessionsByTaskId}
-                  />
-                </TaskWorkflowActionsContext>
-              </TooltipProvider>
+              <QueryProvider>
+                <TooltipProvider>
+                  <TaskWorkflowActionsContext value={createTaskWorkflowActionsFixture()}>
+                    <KanbanColumn
+                      {...props}
+                      taskCardView="compact"
+                      historicalSessionsByTaskId={historicalSessionsByTaskId}
+                    />
+                  </TaskWorkflowActionsContext>
+                </TooltipProvider>
+              </QueryProvider>
             </MemoryRouter>,
           ),
         );

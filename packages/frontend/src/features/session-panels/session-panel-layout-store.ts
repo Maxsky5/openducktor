@@ -85,6 +85,8 @@ export type SessionPanelLayoutStore = {
     to: SessionPanelOwner,
     options: { isBottomOpen: boolean },
   ) => void;
+  /** Closes the other tabs of a session draft that changes its runner. The tool tabs stay. */
+  keepToolTabs: (owner: SessionPanelOwner, options: { isBottomOpen: boolean }) => void;
   /**
    * Tells a listener the owners whose layouts a prune removed, so that the browser feature can
    * remove their pending annotations.
@@ -289,6 +291,16 @@ export const createSessionPanelLayoutStore = (
       };
       save(target);
       removeOwner(from);
+    },
+    keepToolTabs: (owner, { isBottomOpen }) => {
+      const entry = entryFor(owner);
+      entry.layout = toolTabsOf(entry.layout);
+      if (isBottomOpen) entry.panels = { ...entry.panels, bottom: "open" };
+      // The last tab left with the runner, so it does not close the panel.
+      entry.bottomCheck = NO_BOTTOM_CHECK;
+      save(entry);
+      notify();
+      for (const listener of pruneListeners) listener([owner]);
     },
     subscribePrunes: (listener) => {
       pruneListeners.add(listener);

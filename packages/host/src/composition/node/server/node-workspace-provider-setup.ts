@@ -1,4 +1,8 @@
-import { linkedGitlabAccountId } from "@openducktor/core";
+import type { GlobalConfig } from "@openducktor/contracts";
+import { createFavoriteModelReader } from "../../../application/workspaces/favorite-models";
+import { createRunnerCommandRelay } from "../../../interface/runner-link/server/runner-command-relay";
+import { createWorkspaceCheckoutService } from "../../../application/workspaces/workspace-checkout-service";
+import { linkedGitlabAccountId, repositoryCloneUrl } from "@openducktor/core";
 import { Effect } from "effect";
 import { randomUUID } from "node:crypto";
 import {
@@ -7,7 +11,10 @@ import {
 } from "../../../application/workspaces/workspace-settings-service";
 import { createWorkspaceAdmissionService } from "../../../application/workspaces/workspace-admission-service";
 import { createWorkspaceProviderSetupCommandHandlers } from "../../../interface/commands/workspace-provider-setup-command-handlers";
-import { detectWorkspaceProviders } from "../../../adapters/git-providers/workspace-provider-detection";
+import {
+  detectWorkspaceProviders,
+  validCloneRepository,
+} from "../../../adapters/git-providers/workspace-provider-detection";
 import { GithubProviderAdapter } from "../../../adapters/git-providers/github/provider-adapter";
 import { createGithubCli } from "../../../adapters/git-providers/github/cli";
 import { AzureDevOpsProviderAdapter } from "../../../adapters/git-providers/azure-devops/provider-adapter";
@@ -19,7 +26,6 @@ import { createWorkspaceProviderSetupService } from "../../../application/worksp
 import type { NodeServerPorts } from "./node-server-ports";
 import type { HostEventBusPort } from "../../../events/host-event-bus";
 import type { GitProviderFetch } from "../../../adapters/git-providers/git-provider-fetch";
-import type { GlobalConfig } from "@openducktor/contracts";
 import type { NodeGitlabComposition } from "./git-provider-composition";
 import type { ReadWorkflowSettingsSource } from "../../../application/workspaces/task-workflow-settings";
 import type { ServerRunnerPorts } from "../../../adapters/runner-link/server-side/remote-runner-ports";
@@ -27,11 +33,20 @@ import type { ServerRunnerPorts } from "../../../adapters/runner-link/server-sid
 export const createNodeWorkspaceProviderSetup = (
   ports: Pick<
     NodeServerPorts,
-    "settingsConfig" | "configDir" | "startupEnv" | "systemCommands" | "toolDiscovery"
+    | "settingsConfig"
+    | "secrets"
+    | "runners"
+    | "peers"
+    | "configDir"
+    | "startupEnv"
+    | "systemCommands"
+    | "toolDiscovery"
   > & {
     /** The runner keeps the checkouts, the runtime settings, and the Usage index. */
     runner: Pick<
       ServerRunnerPorts,
+      | "relayCommand"
+      | "cloneCheckout"
       | "runnerId"
       | "checkouts"
       | "runnerSettings"
@@ -52,10 +67,19 @@ export const createNodeWorkspaceProviderSetup = (
 ) => {
   const { runner } = ports;
   const { runnerId } = runner;
+  const relay = createRunnerCommandRelay(runner, ["agent_runtime_preview_models"]);
   const savedSettings = createWorkspaceSettingsService(
     ports.settingsConfig,
     {
       runnerId,
+      favoriteModels: createFavoriteModelReader({
+        registry: ports.runners.registry,
+        settings: ports.settingsConfig,
+        runnerSettings: runner.runnerSettings,
+        runtimeProfiles: runner.runtimeProfiles,
+        previewModels: (input) =>
+          relay.agent_runtime_preview_models({ runnerId: input.runnerId, input }),
+      }),
       checkouts: runner.checkouts,
       runnerSettings: runner.runnerSettings,
       filesystem: runner.filesystem,
@@ -68,6 +92,20 @@ export const createNodeWorkspaceProviderSetup = (
   const { gitlab } = input;
   const settings: WorkspaceSettingsService = {
     ...savedSettings,
+    updateAgentModelFavorites: (change) =>
+      savedSettings.updateAgentModelFavorites(change).pipe(
+        Effect.tap((favorites) =>
+          Effect.sync(() => {
+            input.eventBus?.publish({
+              channel: "openducktor://model-favorites-changed",
+              payload: { runnerId: change.target.runnerId, favorites },
+            });
+          }),
+        ),
+        Effect.tap(() =>
+          ports.peers.notify({ type: "favorites", runnerId: change.target.runnerId }),
+        ),
+      ),
     // A save can unlink a GitLab account: Disconnect, a provider change, or an instance change.
     // The release runs after the commit, so it deletes only accounts that no workspace links now.
     saveSettingsSnapshotWith: (prepared, commit) =>
@@ -89,7 +127,10 @@ export const createNodeWorkspaceProviderSetup = (
   const { git } = runner;
   const credentials = createWorkspaceProviderSetupCredentials({
     clientId: resolveAzureDevOpsEntraClientId(startupEnv),
-    protectedStorage: createAzureDevOpsProtectedStorage({ configDir: configDir.root }),
+    protectedStorage: createAzureDevOpsProtectedStorage({
+      configDir: configDir.root,
+      headless: ports.secrets,
+    }),
     credentialIndex: createAzureDevOpsCredentialIndex({ configDir: configDir.root }),
     fetchImplementation,
     publishConnectionState: (event) => service.connectionUpdated(event),
@@ -100,7 +141,19 @@ export const createNodeWorkspaceProviderSetup = (
     fetchImplementation,
   });
   const githubCli = createGithubCli({ systemCommands, toolDiscovery });
+  const checkout = createWorkspaceCheckoutService({
+    settings,
+    config: ports.settingsConfig,
+    git,
+    checkouts: runner.checkouts,
+    runnerSettings: runner.runnerSettings,
+    configuredRepository: repositoryCloneUrl,
+    validRepository: validCloneRepository,
+    clone: runner.cloneCheckout,
+    changed: (workspaceId) => Effect.sync(() => onWorkspaceAdded(workspaceId)),
+  });
   const service = createWorkspaceProviderSetupService({
+    checkout,
     git,
     newSetupId: randomUUID,
     detectRepositories: (repoPath) =>
@@ -139,6 +192,7 @@ export const createNodeWorkspaceProviderSetup = (
   return {
     workspaceSettingsService: settings,
     workspaceAdmissionService: createWorkspaceAdmissionService({
+      settingsConfig: ports.settingsConfig,
       workspaceSettingsService: settings,
     }),
     workspaceProviderSetup: service,

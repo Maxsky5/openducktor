@@ -113,7 +113,7 @@ export function renderTaskTerminalPanels(
     active,
   }: Omit<HarnessProps, "mountedTaskIds"> & { active: boolean }) {
     const workspace = useMemo(
-      () => ({ workspaceId, checkout: { runnerId: TEST_RUNNER_ID } }),
+      () => ({ workspaceId, checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: {} }] }),
       [workspaceId],
     );
     const task = useMemo(() => ({ runnerId: null, updatedAt: taskVersion }), [taskVersion]);

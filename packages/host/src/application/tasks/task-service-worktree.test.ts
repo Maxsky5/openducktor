@@ -43,7 +43,8 @@ const task = (overrides: Partial<StoredTaskCard> = {}): StoredTaskCard => ({
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
-  runnerId: null,
+  pendingRunnerId: null,
+  runnerId: TEST_RUNNER_ID,
   workflow: specPlanBuildReference(),
   workflowSteps: [],
   availableActions: [],
@@ -104,11 +105,12 @@ const createService = ({
   const workspaceSettingsService = createWorkspaceSettingsServiceTestDouble(
     savedRepoSettingsReads(
       repoConfigFixture({
-        checkout: {
-          runnerId: TEST_RUNNER_ID,
-          repoPath: "/repo",
-          worktreeBasePath: "/worktrees/repo",
-        },
+        checkouts: [
+          {
+            runnerId: TEST_RUNNER_ID,
+            checkout: { repoPath: "/repo", worktreeBasePath: "/worktrees/repo" },
+          },
+        ],
         hooks: { beforeWorktreeRemoval },
       }),
     ),

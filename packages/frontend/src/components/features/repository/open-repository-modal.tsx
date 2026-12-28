@@ -91,16 +91,16 @@ function useClosedWorkspaceReopen({
   disabled,
 }: {
   runWorkspaceChange: (change: () => Promise<void>) => Promise<boolean>;
-  reopenWorkspace: (input: { workspaceId: string }) => Promise<void>;
+  reopenWorkspace: (input: { workspaceId: string; runnerId: string }) => Promise<void>;
   onOpenChange: (open: boolean) => void;
   disabled: boolean;
 }) {
   const [selectionError, setSelectionError] = useState<string | null>(null);
-  const reopenClosedWorkspace = async (workspaceId: string): Promise<void> => {
+  const reopenClosedWorkspace = async (workspaceId: string, runnerId: string): Promise<void> => {
     if (disabled) return;
     setSelectionError(null);
     try {
-      if (!(await runWorkspaceChange(() => reopenWorkspace({ workspaceId })))) return;
+      if (!(await runWorkspaceChange(() => reopenWorkspace({ workspaceId, runnerId })))) return;
       onOpenChange(false);
     } catch (cause) {
       setSelectionError(errorMessage(cause));
@@ -198,14 +198,17 @@ function OpenRepositoryModalSession({
     workspaces: configuredWorkspaces,
     commitWorkspaceProviderSetup,
     resolveRepoPath: resolveWorkspacePath,
-    onReopenClosedWorkspace: (workspace) => reopenWorkspace({ workspaceId: workspace.workspaceId }),
+    onReopenClosedWorkspace: (workspace, runnerId) =>
+      reopenWorkspace({ workspaceId: workspace.workspaceId, runnerId }),
     runWorkspaceChange,
     disabled: isSwitchingWorkspace || isChangingWorkspace,
     onSubmittingChange: setIsCreatingWorkspace,
     onSuccess: () => onOpenChange(false),
   });
   useLayoutEffect(() => {
-    if (initialPickerRequested.current || !startsWithCreationFlow) return;
+    if (initialPickerRequested.current || !startsWithCreationFlow || rawCreation.runner.isPending)
+      return;
+    if (rawCreation.runner.options.length !== 1 || !rawCreation.runner.ready) return;
     initialPickerRequested.current = true;
     rawCreation.openPicker();
   }, [rawCreation, startsWithCreationFlow]);
@@ -228,10 +231,10 @@ function OpenRepositoryModalSession({
     onOpenChange,
     disabled: interactionLocked,
   });
-  let description = "Choose a local Git repository to start a workspace.";
+  let description = "Choose a runner and repository to start a workspace.";
   if (showCreationFlow)
     description = {
-      repository: "Choose a local Git folder for this workspace.",
+      repository: "Choose a folder or clone a repository on a runner.",
       provider: "Connect pull requests and work items, or skip this step.",
       information: "Choose a name and a target branch for this workspace.",
       models: "Set default models for your agents. You can change these later.",
@@ -278,10 +281,10 @@ function OpenRepositoryModalSession({
               error={selectionError}
               onChooseNew={() => {
                 setShowCreationFlow(true);
-                creation.openPicker();
+                if (creation.runner.ready) creation.openPicker();
               }}
-              onReopen={(workspaceId) => {
-                void reopenClosedWorkspace(workspaceId);
+              onReopen={(workspaceId, runnerId) => {
+                void reopenClosedWorkspace(workspaceId, runnerId);
               }}
             />
           )}
@@ -303,10 +306,11 @@ function OpenRepositoryModalSession({
         />
       </DialogContent>
       <FolderPickerDialog
+        runnerId={creation.runner.runnerId}
         open={creation.pickerOpen}
         onOpenChange={(nextOpen) => (nextOpen ? creation.openPicker() : creation.closePicker())}
         title="Open repository"
-        description="Choose an existing Git repository on disk."
+        description={`Choose an existing Git repository on ${creation.runner.runner?.displayName ?? "the runner"}.`}
         confirmLabel="Use this folder"
         requireGitRepo
         onConfirm={creation.confirmRepo}

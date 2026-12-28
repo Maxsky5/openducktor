@@ -1,3 +1,4 @@
+import { readRunnerId, type RunnerIdSource } from "../../ports/runner-registry-port";
 import {
   jsonValuesEqual,
   knownRuntimeKindValues,
@@ -9,6 +10,7 @@ import {
   type SettingsSnapshotSaveInput,
   type GlobalConfig,
   type WorkspaceSettingsPatch,
+  checkoutForRunner,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { parseConfig } from "../../config/parse-config";
@@ -27,14 +29,18 @@ import {
 import { checkRuntimeProfileKindMatch } from "../../domain/runtimes/runtime-profile-launch-fields";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type { RunnerRuntimeValues, SettingsConfigPort } from "../../ports/settings-config-port";
-import type { WorkspaceCheckoutRecord } from "../../ports/workspace-checkouts-port";
+import type { ReviewedCheckout } from "../../ports/workspace-checkouts-port";
 import type { RuntimeProfileEdit } from "../runtimes/runtime-profile-service";
 import type { RunnerSettingsReadPort } from "../../ports/runner-settings-port";
 import type {
   ReviewedRunnerSettingsCommit,
   ServerRunnerSettingsPort,
 } from "./runner-settings-commit";
-import { readConfigWithRunnerValues } from "./runner-settings-reads";
+import {
+  readConfigWithRunnerValues,
+  readCatalogWithCheckouts,
+  settingsWithInventory,
+} from "./runner-settings-reads";
 import type {
   RuntimeProfilePlan,
   RuntimeProfileSettingsPort,
@@ -128,6 +134,29 @@ export const prepareSettingsSnapshot = (
 ): Effect.Effect<PreparedSettingsSnapshot, WorkspaceSettingsError> =>
   Effect.gen(function* () {
     const edits = yield* parseConfig(settingsSnapshotSaveInputSchema, rawSnapshot);
+    // Server preferences and shared overrides stay writable without a machine.
+    const needsRunner =
+      edits.global?.runtimeProfiles ||
+      edits.global?.agentRuntimes ||
+      Object.values(edits.workspaces ?? {}).some(
+        (patch) => patch.checkout || patch.defaultModel || patch.namingModel || patch.agentDefaults,
+      );
+    if (!needsRunner) {
+      const server = yield* settingsConfig.readConfig(Object.keys(edits.workspaces ?? {}));
+      const current = settingsWithInventory(server, null);
+      const source = yield* readWorkflowSettings();
+      const next = yield* Effect.try({
+        try: () =>
+          applyTaskWorkflowSettings(applySettingsEdits(current, edits, []), source, {
+            saved: savedWorkflowSettingKeys(current),
+          }),
+        catch: (cause) =>
+          cause instanceof HostValidationError
+            ? cause
+            : new HostValidationError({ message: String(cause), cause }),
+      });
+      return { current, next, edits, runnerCommit: null, profilePlan: null };
+    }
     const profileEdit = {
       patch: edits.global?.runtimeProfiles,
       agentRuntimesPatch: edits.global?.agentRuntimes,
@@ -171,7 +200,30 @@ export const prepareSettingsSnapshot = (
         profile,
       ]),
     );
-    const hasMissingReference = Object.values(next.workspaces).some((workspace) =>
+    const changedModels = Object.fromEntries(
+      Object.entries(effectiveEdits.workspaces ?? {}).flatMap(([id, patch]) => {
+        const workspace = next.workspaces[id];
+        if (!workspace) return [];
+        return [
+          [
+            id,
+            {
+              ...(patch.defaultModel &&
+                workspace.defaultModel && { defaultModel: workspace.defaultModel }),
+              ...(patch.namingModel &&
+                workspace.namingModel && { namingModel: workspace.namingModel }),
+              agentDefaults: Object.fromEntries(
+                [
+                  ...Object.keys(patch.agentDefaults?.create ?? {}),
+                  ...Object.keys(patch.agentDefaults?.update ?? {}),
+                ].map((role) => [role, workspace.agentDefaults[role]]),
+              ),
+            },
+          ],
+        ];
+      }),
+    );
+    const hasMissingReference = Object.values(changedModels).some((workspace) =>
       [
         workspace.defaultModel,
         workspace.namingModel,
@@ -187,7 +239,7 @@ export const prepareSettingsSnapshot = (
       }
     }
     const invalidProfileError = findInvalidWorkspaceModelDefaultProfile(
-      next.workspaces,
+      changedModels,
       allProfilesById,
     );
     if (invalidProfileError) {
@@ -244,14 +296,17 @@ const withoutCheckoutEdits = (edits: SettingsSnapshotSaveInput): SettingsSnapsho
 const editedCheckoutsOf = (
   edits: SettingsSnapshotSaveInput,
   next: GlobalConfig,
-): WorkspaceCheckoutRecord[] =>
+): ReviewedCheckout[] =>
   Object.entries(edits.workspaces ?? {}).flatMap(([workspaceId, patch]) => {
-    const checkout = patch.checkout && next.workspaces[workspaceId]?.checkout;
+    const checkout =
+      patch.checkout && checkoutForRunner(next.workspaces[workspaceId], patch.checkout.runnerId);
     return checkout
       ? [
           {
             workspaceId,
             repoPath: checkout.repoPath,
+            expectedRepoPath: patch.checkout?.expectedRepoPath,
+            overrides: patch.checkout?.overrides,
             worktreeBasePath: checkout.worktreeBasePath ?? null,
           },
         ]
@@ -291,7 +346,7 @@ const runnerCommitOf = (
 export const saveSettingsSnapshotWith = <A, E>(
   settingsConfig: SettingsConfigPort,
   runner: {
-    readonly runnerId: string;
+    readonly runnerId: RunnerIdSource;
     readonly runnerSettings: ServerRunnerSettingsPort;
   },
   readWorkflowSettings: ReadWorkflowSettingsSource,
@@ -313,7 +368,9 @@ export const saveSettingsSnapshotWith = <A, E>(
       }
       const source = yield* readWorkflowSettings();
       // The runner saved its values above, so they are the values of `prepared.next`.
-      const runnerValues = runnerValuesOf(prepared.next, runner.runnerId);
+      const runnerValues = prepared.profilePlan
+        ? runnerValuesOf(prepared.next, yield* readRunnerId(runner.runnerId))
+        : null;
       // Rebase the prepared edits on the current rows inside the write transaction. The edits
       // apply to the whole settings, and the server keeps its values of the result.
       const persistence = yield* settingsConfig
@@ -326,13 +383,17 @@ export const saveSettingsSnapshotWith = <A, E>(
                   message: `Runtime ${kind} settings changed during review. Preview and save settings again.`,
                 });
             }
-            const whole = joinServerConfig(current, runnerValues);
+            const whole = runnerValues
+              ? joinServerConfig(current, runnerValues)
+              : settingsWithInventory(current, null);
             return serverConfigOf(
               applyTaskWorkflowSettings(
                 applySettingsEdits(
                   whole,
                   withoutCheckoutEdits(edits),
-                  joinCatalogRepos(catalog, runnerValues.runnerId, runnerValues.checkouts),
+                  runnerValues
+                    ? joinCatalogRepos(catalog, runnerValues.runnerId, runnerValues.checkouts)
+                    : [],
                 ),
                 source,
                 { saved: savedWorkflowSettingKeys(current) },
@@ -352,22 +413,19 @@ export const saveSettingsSnapshotWith = <A, E>(
               : cause,
           ),
         );
-      const [catalog, saved] = yield* Effect.all(
-        [
-          persistence.catalog
-            ? Effect.succeed(persistence.catalog)
-            : settingsConfig.readWorkspaceCatalogSnapshot(persistence.config),
-          runner.runnerSettings.readValues(),
-        ],
-        { concurrency: 2 },
+      const catalog = yield* readCatalogWithCheckouts(
+        settingsConfig,
+        runner.runnerSettings,
+        persistence.config,
+        persistence.catalog,
       );
       return {
         shared: persistence.shared,
         preferences: persistence.preferences,
-        agentRuntimes: joinAgentRuntimes(persistence.config.agentRuntimes, saved.runtimes),
-        workspaces: buildWorkspaceCatalog(
-          joinCatalogSnapshot(catalog, saved.runnerId, saved.checkouts),
-        ).openWorkspaces,
+        ...(runnerValues && {
+          agentRuntimes: joinAgentRuntimes(persistence.config.agentRuntimes, runnerValues.runtimes),
+        }),
+        workspaces: buildWorkspaceCatalog(catalog).openWorkspaces,
       };
     }),
   );

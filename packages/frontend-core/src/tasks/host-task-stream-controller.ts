@@ -6,7 +6,7 @@ import { createAgentSessionViewSync } from "../queries/agent-session-view-sync";
 import { getProductionTaskViewSync } from "../queries/task-view-sync";
 import type { AgentSessionsStore } from "../sessions/agent-sessions-store";
 import { createTaskStreamController, type TaskStreamController } from "./task-stream-controller";
-import { requireWorkspaceCheckoutRef } from "../workspaces/workspace-runner";
+import { HostInvokeError } from "@openducktor/host-client";
 
 export type HostTaskStreamInput = {
   queryClient: QueryClient;
@@ -15,7 +15,7 @@ export type HostTaskStreamInput = {
   /** The record of an open workspace, or null when the workspace is not open. */
   getWorkspace: (
     workspaceId: string,
-  ) => Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkout"> | null;
+  ) => Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkouts"> | null;
   onDegraded: (cause: unknown) => void;
   onSnapshotFinished?: (workspace: WorkspaceRef, succeeded: boolean) => void;
   onSnapshotStarted?: (workspace: WorkspaceRef) => void;
@@ -45,11 +45,27 @@ export const createHostTaskStreamController = (
       readPort: host.client,
       listSessionTaskIds: (scope) => sessionStore.listSessionTaskIds(scope),
       removeTaskSessions: (scope, taskIds) => sessionStore.removeTaskSessions(scope, taskIds),
-      refreshLiveSessions: ({ workspaceId }) => {
+      refreshLiveSessions: async ({ workspaceId }) => {
         const workspace = getWorkspace(workspaceId);
         if (workspace === null) throw new Error(`Workspace "${workspaceId}" is no longer open.`);
-        const { runnerId } = requireWorkspaceCheckoutRef(workspace);
-        return host.client.agentSessionLiveRefresh({ runnerId, workspaceId });
+        await Promise.all(
+          workspace.checkouts.map(async ({ runnerId, checkout }) => {
+            if (!checkout) return;
+            try {
+              await host.client.agentSessionLiveRefresh({ runnerId, workspaceId });
+            } catch (cause) {
+              if (
+                cause instanceof HostInvokeError &&
+                cause.failure?.kind === "runner" &&
+                ["runner_offline", "runner_recovering", "runner_revoked"].includes(
+                  cause.failure.runnerFailure.kind,
+                )
+              )
+                return;
+              throw cause;
+            }
+          }),
+        );
       },
       isWorkspaceOpen: (workspace) =>
         getOpenWorkspaces().some(

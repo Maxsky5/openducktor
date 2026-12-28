@@ -23,7 +23,7 @@ import {
 import { useRuntimeCatalogBootstrap } from "./use-runtime-catalog-bootstrap";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 test.each(["catalog", "config"] as const)(
@@ -85,7 +85,7 @@ test("loads only visited workspaces and shows cached data during a stale return 
         activeWorkspace: {
           workspaceId,
           workspaceName: workspaceId,
-          checkout: testWorkspaceRecordCheckout(repoPath),
+          checkouts: testWorkspaceRecordCheckouts(repoPath),
         },
         runtimeStatus,
         availableRuntimeDefinitions,
@@ -170,7 +170,8 @@ function makeRepoConfig(workspaceId: string): EffectiveRepoConfig {
     workspaceId,
     blockedSharedSettings: null,
     workspaceName: workspaceId,
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: `/${workspaceId}` },
+    environment: {},
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: `/${workspaceId}` } }],
     branchPrefix: "odt",
     defaultTargetBranch: { remote: "origin", branch: "main" },
     git: {},

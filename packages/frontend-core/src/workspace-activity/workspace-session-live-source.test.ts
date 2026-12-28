@@ -4,7 +4,11 @@ import type {
   AgentSessionLiveSnapshotEnvelope,
 } from "@openducktor/contracts";
 import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../test-support/runner-fixture";
+import {
+  testRunnersList,
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckouts,
+} from "../test-support/runner-fixture";
 import { createWorkspaceActivityObserver } from "./workspace-activity-observer";
 import { createWorkspaceSessionLiveSource } from "./workspace-session-live-source";
 
@@ -52,17 +56,17 @@ test.each([false, true])(
       {
         workspaceId: input.workspaceId,
         workspaceName: "Workspace",
-        checkout: testWorkspaceRecordCheckout(),
+        checkouts: testWorkspaceRecordCheckouts(),
       },
     ];
     const received: AgentSessionLiveEnvelope[] = [];
-    observer.syncWorkspaces(workspaces);
+    observer.syncWorkspaces(workspaces, testRunnersList().runners);
     observer.dispose();
     // Controllers remount before the activity provider starts its replacement observation.
     const subscription = source.observeAgentSessionLive(input, (envelope) =>
       received.push(envelope),
     );
-    observer.syncWorkspaces(workspaces);
+    observer.syncWorkspaces(workspaces, testRunnersList().runners);
     try {
       const unsubscribe = await subscription;
       pending.resolve();

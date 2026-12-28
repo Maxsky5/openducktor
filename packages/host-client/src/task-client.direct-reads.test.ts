@@ -182,7 +182,7 @@ describe("host client artifact requests", () => {
       abbreviation: "WS",
       tileColor: "blue",
       iconDataUrl: null,
-      checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
+      checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
     };
 
     await client.taskArtifactsList({ ...record, taskId: "task-1" }).catch(() => undefined);

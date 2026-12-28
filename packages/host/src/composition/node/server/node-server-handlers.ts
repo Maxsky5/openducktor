@@ -1,3 +1,6 @@
+import { RUNNER_SUBAGENTS_CAPABILITY } from "@openducktor/contracts/runner-link";
+import { runnerFailure } from "../../../application/runners/runner-failure";
+import { type RunnerConnection, withRunner } from "../../../ports/runner-registry-port";
 import { RELAYED_RUNNER_COMMANDS, type ServerRunRunnerCommandName } from "@openducktor/contracts";
 import { SERVER_REQUESTS } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
@@ -16,7 +19,7 @@ import type { RuntimeDefinitionsService } from "../../../application/runtimes/ru
 import { createTaskSessionStopService } from "../../../application/tasks/task-session-stop-service";
 import type { TaskWorktreeService } from "../../../application/tasks/worktrees/task-worktree-service";
 import type { WorkspaceAdmissionService } from "../../../application/workspaces/workspace-admission-service";
-import { openWorkspaceIdsOf } from "../../../application/workspaces/workspace-catalog-model";
+import { openWorkspacesFromSnapshot } from "../../../application/workspaces/workspace-catalog-model";
 import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-model";
 import type { HostEventBusPort } from "../../../events/host-event-bus";
 import { createAgentRuntimeQueryCommandHandlers } from "../../../interface/commands/agent-runtime-query-command-handlers";
@@ -28,6 +31,8 @@ import {
 import { createAutopilotCommandHandlers } from "../../../interface/commands/autopilot-command-handlers";
 import { createGitlabConnectionCommandHandlers } from "../../../interface/commands/gitlab-connection-command-handlers";
 import { createNotificationCommandHandlers } from "../../../interface/commands/notification-command-handlers";
+import { createRunnerResources } from "../../../interface/runner-link/server/runner-resources";
+import { createUsageCommandHandlers } from "../../../interface/commands/usage-command-handlers";
 import { createRunnerCommandHandlers } from "../../../interface/commands/runner-command-handlers";
 import { createRuntimeCommandHandlers } from "../../../interface/commands/runtime-command-handlers";
 import { createRuntimeDefinitionsCommandHandlers } from "../../../interface/commands/runtime-definitions-command-handlers";
@@ -44,10 +49,9 @@ import {
   operationResponder,
   refuseUnknownCommand,
 } from "../../../interface/runner-link/runner-link-operations";
-import {
-  createLiveServerRequests,
-  createRunnerHostEventForwarder,
-} from "../../../interface/runner-link/server/live-server-requests";
+import { createLiveServerRequests } from "../../../interface/runner-link/server/live-server-requests";
+import { createRunnerHostEventForwarder } from "../../../interface/runner-link/server/runner-host-events";
+import { createRunnerInputScope } from "../../../interface/runner-link/server/runner-input-scope";
 import { createMcpServerRequestHandlers } from "../../../interface/runner-link/server/mcp-server-requests";
 import { createRunnerCommandRelay } from "../../../interface/runner-link/server/runner-command-relay";
 import { createRuntimeHostServerRequests } from "../../../interface/runner-link/server/runtime-host-server-requests";
@@ -58,6 +62,7 @@ import type { RuntimeProfileSessionsPort } from "../../../ports/runtime-profile-
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import type { NodeGitProviderComposition } from "./git-provider-composition";
 import { createNodeGitProviderCommandHandlers } from "./node-git-provider-command-handlers";
+import type { FailureLog } from "../shared/node-host-lifecycle-logger";
 import { createNodeSessionDirectory } from "./node-session-directory";
 import { stagedHandoffOwners } from "./node-runtime-handoff";
 import type { NodeServerPorts } from "./node-server-ports";
@@ -72,7 +77,7 @@ import { createNodeWorkspaceSettingsCommandHandlers } from "./node-workspace-set
 import { createWorkflowOperationObserver } from "./workflow-workspace-observation";
 
 /** The services of the server core that its client commands and its runner link end use. */
-type NodeServerServices = {
+export type NodeServerServices = {
   readonly ports: NodeServerPorts;
   readonly settingsConfig: SettingsConfigPort;
   readonly gitProviders: NodeGitProviderComposition;
@@ -95,7 +100,7 @@ type NodeServerServices = {
   readonly runtimeDefinitionsService: RuntimeDefinitionsService;
   readonly runtimeSettings: HostRuntimeSettingsService;
   readonly eventBus: HostEventBusPort | undefined;
-  readonly onBackgroundFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void>;
+  readonly logFailure: FailureLog;
 };
 
 /**
@@ -109,12 +114,10 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
   const { workspaceSettingsService, messageDelivery, notificationService, eventBus, subagents } =
     services;
   const { runner, taskWorkflows, workspaceWorkflows } = ports;
-  const { runnerId, features } = runner;
   const { taskService, agentSessionCommandService } = taskSessions;
   const sessionDirectory = createNodeSessionDirectory({
-    runnerId,
+    registry: ports.runners.registry,
     eventBus,
-    workspaceSettingsService,
     workspaceWorkflows,
     settingsConfig,
     readWorkflowRolePolicy: runner.rolePolicies.read,
@@ -130,6 +133,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
   const commands = {
     ...sessionDirectory.handlers,
     ...ownedRunnerCommandHandlers<ServerRunRunnerCommandName>()({
+      workspace_stage_local_attachment: createRunnerResources(ports.runners.registry).stage,
       ...services.setupHandlers,
       ...services.workspaceChats.handlers,
       ...createNotificationCommandHandlers(notificationService),
@@ -139,7 +143,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
       ...createAgentSessionLiveCommandHandlers(
         {
           ...services.launchCommands,
-          ...(features.subagents && { subagents }),
+          subagents,
         },
         messageDelivery,
         services.sessionSnoozes,
@@ -183,7 +187,8 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
         }),
       ),
       ...createTaskStoreCheckCommandHandlers(createTaskStoreDiagnosticsService(assets.taskStore)),
-      ...createRunnerCommandHandlers({ runnerId }),
+      ...createRunnerCommandHandlers(ports.runners.api),
+      ...createUsageCommandHandlers(ports.runners.registry),
       ...createNodeWorkspaceSettingsCommandHandlers(
         workspaceSettingsService,
         services.runtimeSettings,
@@ -202,119 +207,169 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
     ...createDraftReleaseAfterLaunchHandlers(
       services.workspaceChats.workspaceSessionLaunchService,
       relayed.workspace_session_draft_release,
-      services.onBackgroundFailure,
+      services.logFailure,
     ),
   };
   // The runner reads the caller chains from its live sessions; the server finds their saved
   // owners and checks browser tab owners.
-  const savedOwners = createSavedOwnerResolver({
-    runnerId,
-    workspaceSettings: workspaceSettingsService,
-    workspaceSessions: workspaceSessions.store,
-    stagedOwners: (workspaceId) => stagedHandoffOwners(taskSessions, workspaceId),
-  });
-  const observeWorkflowOperation = createWorkflowOperationObserver(
-    agentSessionCommandService,
-    messageDelivery.runBackground,
-  );
-  // The message queues belong to the server, so it fills them in each live snapshot, and the
-  // queues read each live change.
-  const hostEvents = createRunnerHostEventForwarder({
-    publish: (envelope) => eventBus?.publish(envelope),
-    messageQueues: {
-      listQueues: messageDelivery.listQueues,
-      listRuns: subagents.listRuns,
-      observeChanges: (changes) =>
-        Effect.sync(() => subagents.observe(changes)).pipe(
-          Effect.andThen(() => messageDelivery.observeChanges(changes)),
+  const createSide = (
+    connection: RunnerConnection,
+    reportFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void>,
+  ) => {
+    const runnerId = connection.authority.runnerId;
+    const runnerScope = createRunnerInputScope(connection, ports.runners.registry);
+    const { authorize, boundWorkspaces, journaled } = runnerScope;
+    const consumer = workspaceSessions.createFactConsumer(runner.sessionFacts.consumer);
+    const savedOwners = createSavedOwnerResolver({
+      runnerId,
+      workspaceSettings: workspaceSettingsService,
+      workspaceSessions: workspaceSessions.store,
+      stagedOwners: (workspaceId) => stagedHandoffOwners(taskSessions, workspaceId, runnerId),
+    });
+    const observeWorkflowOperation = createWorkflowOperationObserver(
+      agentSessionCommandService,
+      (work) =>
+        messageDelivery.runBackground(
+          ports.runners
+            .awaitOnline(connection)
+            .pipe(
+              Effect.flatMap((online) => (online ? withRunner(connection, work) : Effect.void)),
+            ),
         ),
-    },
-    confirmQueued: agentSessionCommandService.sideChats?.confirmQueued,
-    observeLive: (envelope) => {
-      observeWorkflowOperation(envelope);
-      if (envelope.type === "session_removed")
-        workspaceSessions.persistence.forgetTitleSync(envelope.ref);
-    },
-    reportFailure: services.onBackgroundFailure,
-  });
-  const side: RunnerLinkServerSide = {
-    // The server runs no relayed command of a runner.
-    responder: operationResponder(
-      SERVER_REQUESTS,
-      {
-        ...createMcpServerRequestHandlers({
-          bridgeService: createOdtMcpServerTools({
-            taskWorkflows,
-            workspaceWorkflows,
-            savedOwners,
-            sessionTools: sessionDirectory.sessionTools,
-            ...(features.subagents && {
-              subagents: subagents.tools,
-            }),
-            taskAssetReadService: assets.taskAssetReadService,
-            taskService,
-            workspaceSettingsService,
-          }),
-          workflowsService: createOdtWorkflowsServerTools({
-            workflowLibrary: taskSessions.workflowLibrary,
-            workspaceSettingsService,
-            savedOwners,
-          }),
-          savedOwners,
-          browserOwners: createBrowserOwnerAccess({
-            settings: workspaceSettingsService,
-            git: runner.git,
-            tasks: assets.taskStore,
-            workspaceSessions: workspaceSessions.store,
-          }),
+    );
+    const hostEvents = createRunnerHostEventForwarder({
+      scope: runnerScope,
+      publish: (envelope) => {
+        if (envelope.channel === "openducktor://agent-session-live-event") {
+          notificationService.acceptLive(envelope.payload);
+          if (!isServerRecordChange(envelope.payload))
+            services.sessionSnoozes.acceptLive(envelope.payload);
+        }
+        eventBus?.publish(envelope);
+      },
+      messageQueues: {
+        listQueues: messageDelivery.listQueues,
+        listRuns: subagents.listRuns,
+        observeChanges: (changes, journaled) =>
+          Effect.sync(() => subagents.observe(changes)).pipe(
+            Effect.andThen(() => messageDelivery.observeChanges(changes, journaled)),
+          ),
+      },
+      confirmQueued: (envelope) =>
+        Effect.gen(function* () {
+          const { sideChats, handoff } = agentSessionCommandService;
+          const confirmed = sideChats ? yield* sideChats.confirmQueued(envelope) : envelope;
+          return handoff ? yield* handoff.projectEvent(confirmed) : confirmed;
         }),
-        ...createServerReadRequests(settingsConfig, assets),
-        ...createRuntimeSettingsServerRequests(services.runtimeSettings),
-        ...createRuntimeHostServerRequests(() => agentSessionCommandService.handoff),
-        ...createLiveServerRequests({
-          supportsSubagents: features.subagents,
-          readSessionRootRefs: workspaceSessions.readSessionRootRefs,
-          workspaceWorkflows,
-          profiles: services.profileSessions,
-          admission: services.workspaceAdmissionService,
-          promptSettings: taskSessions.turnPreparation.promptSettings,
-          resumeSession: (intent) =>
-            subagents.stopped(intent)
-              ? Effect.fail(
-                  new HostValidationError({
+      observeLive: (envelope) => {
+        observeWorkflowOperation(envelope);
+        if (envelope.type === "session_removed")
+          workspaceSessions.persistence.forgetTitleSync(envelope.ref);
+      },
+      reportFailure,
+    });
+    const side: RunnerLinkServerSide = {
+      // The server runs no relayed command of a runner.
+      responder: operationResponder(
+        SERVER_REQUESTS,
+        {
+          ...createMcpServerRequestHandlers({
+            bridgeService: createOdtMcpServerTools({
+              taskWorkflows,
+              workspaceWorkflows,
+              savedOwners,
+              sessionTools: sessionDirectory.sessionTools,
+              ...(connection.capabilities.includes(RUNNER_SUBAGENTS_CAPABILITY) && {
+                subagents: subagents.tools,
+              }),
+              taskAssetReadService: assets.taskAssetReadService,
+              taskService,
+              workspaceSettingsService,
+            }),
+            workflowsService: createOdtWorkflowsServerTools({
+              workflowLibrary: taskSessions.workflowLibrary,
+              workspaceSettingsService,
+              savedOwners,
+            }),
+            savedOwners,
+            browserOwners: createBrowserOwnerAccess({
+              runnerId,
+              settings: workspaceSettingsService,
+              git: runner.git,
+              tasks: assets.taskStore,
+              workspaceSessions: workspaceSessions.store,
+            }),
+          }),
+          ...createServerReadRequests(settingsConfig, assets, runnerId, boundWorkspaces),
+          ...createRuntimeSettingsServerRequests(services.runtimeSettings, runnerId),
+          ...createRuntimeHostServerRequests(() => agentSessionCommandService.handoff),
+          ...createLiveServerRequests({
+            supportsSubagents: connection.capabilities.includes(RUNNER_SUBAGENTS_CAPABILITY),
+            readSessionRootRefs: workspaceSessions.readSessionRootRefs,
+            workspaceWorkflows: {
+              sessionTaskWorkflow: (scope) =>
+                Effect.gen(function* () {
+                  const owner = yield* ports.owner(scope);
+                  if (owner !== runnerId) return yield* runnerFailure(runnerId, "runner_mismatch");
+                  return yield* workspaceWorkflows.sessionTaskWorkflow(scope);
+                }),
+            },
+            profiles: services.profileSessions,
+            admission: services.workspaceAdmissionService,
+            promptSettings: taskSessions.turnPreparation.promptSettings,
+            // Native history verification needs runtime adapters during recovery. Automatic
+            // continuation must wait until both the journal and the live snapshot agree.
+            resumeSession: (intent) =>
+              Effect.gen(function* () {
+                if (!(yield* ports.runners.awaitOnline(connection)))
+                  return yield* runnerFailure(runnerId, "runner_recovering");
+                if (subagents.stopped(intent))
+                  return yield* new HostValidationError({
                     field: "session",
                     message: "This session was stopped. Resume it explicitly before starting work.",
-                  }),
-                )
-              : agentSessionCommandService.resumeSession(intent),
-          readAutoResumeEnabled: () =>
-            settingsConfig
-              .readGlobalConfig()
-              .pipe(Effect.map((config) => config.chat.autoResumeAfterUsageLimits)),
-          listOpenWorkspaceIds: () =>
-            settingsConfig.readWorkspaceCatalogSnapshot().pipe(Effect.map(openWorkspaceIdsOf)),
-        }),
+                  });
+                return yield* agentSessionCommandService.resumeSession(intent);
+              }),
+            readAutoResumeEnabled: () =>
+              settingsConfig
+                .readGlobalConfig()
+                .pipe(Effect.map((config) => config.chat.autoResumeAfterUsageLimits)),
+            listOpenWorkspaceIds: () =>
+              Effect.all([settingsConfig.readWorkspaceCatalogSnapshot(), boundWorkspaces()]).pipe(
+                Effect.map(([snapshot, allowed]) =>
+                  openWorkspacesFromSnapshot(snapshot)
+                    .map(({ workspaceId }) => workspaceId)
+                    .filter((id) => allowed.has(id)),
+                ),
+              ),
+          }),
+        },
+        refuseUnknownCommand,
+        (_name, args, work) => withRunner(connection, authorize(args).pipe(Effect.andThen(work))),
+      ),
+      onHostEvent: hostEvents.onHostEvent,
+      onHostEventBatch: hostEvents.onHostEventBatch,
+      applySessionFact: consumer.forRunner({
+        connection,
+        authorize,
+        journal: journaled ? ports.journal : undefined,
+        delivery: messageDelivery,
+        sideChats: agentSessionCommandService.sideChats,
+        peers: ports.peers,
+      }),
+    };
+    let closed = false;
+    return {
+      side,
+      flushEvents: hostEvents.flush,
+      closeHostEvents: () => {
+        if (closed) return;
+        closed = true;
+        if (runnerScope.isCurrent()) messageDelivery.holdRunner(runnerId);
+        Effect.runFork(services.workspaceChats.workspaceSessionImports.releaseRunner(connection));
+        hostEvents.close();
       },
-      refuseUnknownCommand,
-    ),
-    onHostEvent: (envelope) => {
-      // The notifications read each live change when it arrives, so they read it before the
-      // result of a later live attach.
-      if (envelope.channel === "openducktor://agent-session-live-event") {
-        notificationService.acceptLive(envelope.payload);
-        // The snoozes read the record changes from the event bus, which also has the server ones.
-        if (!isServerRecordChange(envelope.payload))
-          services.sessionSnoozes.acceptLive(envelope.payload);
-      }
-      hostEvents.onHostEvent(envelope);
-    },
-    onHostEventBatch: hostEvents.onHostEventBatch,
-    applySessionFact: workspaceSessions.createFactConsumer(runner.sessionFacts.consumer).apply,
+    };
   };
-  return {
-    commands,
-    side,
-    closeHostEvents: hostEvents.close,
-    flushHostEvents: hostEvents.flush,
-  };
+  return { commands, createSide };
 };

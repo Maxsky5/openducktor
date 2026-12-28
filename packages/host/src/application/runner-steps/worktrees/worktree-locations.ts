@@ -4,7 +4,10 @@ import { HostValidationError } from "../../../effect/host-errors";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { MachinePathsPort } from "../../../ports/machine-paths-port";
-import type { ReportedCheckoutValues } from "../../../ports/settings-config-port";
+import type {
+  ReportedCheckoutValues,
+  RunnerCheckoutValues,
+} from "../../../ports/settings-config-port";
 import type { RunnerWorkspaceCheckoutsPort } from "../../../ports/workspace-checkouts-port";
 import type { WorktreeBasesPort } from "../../../ports/worktree-bases-port";
 
@@ -33,10 +36,9 @@ export const createWorktreeBases = (paths: MachinePathsPort): WorktreeBasesPort 
 export const reportedCheckout = (
   bases: Pick<WorktreeBasesPort, "managedBase">,
   workspaceId: string,
-  checkout: { readonly repoPath: string; readonly worktreeBasePath: string | null },
+  checkout: RunnerCheckoutValues,
 ): ReportedCheckoutValues => ({
-  repoPath: checkout.repoPath,
-  worktreeBasePath: checkout.worktreeBasePath,
+  ...checkout,
   defaultWorktreeBasePath: bases.managedBase({ workspaceId, worktreeBasePath: null }),
   effectiveWorktreeBasePath: bases.managedBase({ workspaceId, ...checkout }),
 });
@@ -44,9 +46,7 @@ export const reportedCheckout = (
 /** The checkouts of the runner store, by workspace ID, with the worktree bases of the runner. */
 export const reportedCheckouts = (
   bases: Pick<WorktreeBasesPort, "managedBase">,
-  checkouts: Iterable<
-    readonly [string, { readonly repoPath: string; readonly worktreeBasePath: string | null }]
-  >,
+  checkouts: Iterable<readonly [string, RunnerCheckoutValues]>,
 ): Map<string, ReportedCheckoutValues> =>
   new Map(
     Array.from(checkouts, ([workspaceId, checkout]) => [

@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import {
   access,
+  lstat,
   chmod,
   copyFile,
   mkdir,
@@ -170,7 +171,7 @@ export const createQueueAttachments = (
               if (!inside(await realpath(queueDirectory), source))
                 throw new Error("Attachment is outside the queue directory");
               const stageDirectory = port.stageDirectory();
-              await mkdir(stageDirectory, { recursive: true });
+              await mkdir(stageDirectory, { recursive: true, mode: 0o700 });
               const stage = path.join(stageDirectory, path.basename(attachment.path));
               try {
                 const existing = await requireFile(stage);
@@ -190,6 +191,16 @@ export const createQueueAttachments = (
         "Could not remove unused queue attachments. Check the host storage permissions.",
         async () => {
           const folder = entryFolder(entry);
+          try {
+            if (
+              !(await lstat(workspaceFolder(entry.workspaceId))).isDirectory() ||
+              !(await lstat(folder)).isDirectory()
+            )
+              throw new Error("Cannot prune linked queue folders.");
+          } catch (cause) {
+            if (isPathNotFoundError(cause)) return;
+            throw cause;
+          }
           await pruneFolder(folder, keptNames(folder, parts));
           await removeIfEmpty(workspaceFolder(entry.workspaceId));
         },
@@ -198,6 +209,18 @@ export const createQueueAttachments = (
       io("Could not remove attachments of the removed workspace.", () =>
         rm(workspaceFolder(workspaceId), { recursive: true, force: true }),
       ),
+    list: () =>
+      io("Cannot list the saved queue attachments. Check the runner directory.", async () => {
+        const entries: QueueEntryRef[] = [];
+        for (const workspace of await readDir(queueDirectory)) {
+          if (!workspace.isDirectory()) continue;
+          for (const entry of await readDir(workspaceFolder(workspace.name))) {
+            if (entry.isDirectory())
+              entries.push({ workspaceId: workspace.name, submissionId: entry.name });
+          }
+        }
+        return entries;
+      }),
     sweep: (saved) =>
       io("Could not clean the queue attachments. Check the host storage permissions.", async () => {
         const folders = new Map(

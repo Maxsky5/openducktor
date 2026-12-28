@@ -1,3 +1,5 @@
+import { RunnerPicker } from "@/components/features/runners/runner-picker";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import {
   type AgentAssetKind,
   type AgentAssetScope,
@@ -45,7 +47,6 @@ import { AgentAssetRuntimeStatus } from "./agent-asset-runtime-status";
 import { type AgentAssetFormState, createFormState, editFormState } from "./agent-asset-form-model";
 import { KIND_LABELS, LEVEL_LABELS, runtimeLabel } from "./agent-asset-labels";
 import {
-  AgentAssetCheckoutMissing,
   AgentAssetLoadFailed,
   AgentAssetNoAssets,
   AgentAssetNoMatches,
@@ -77,13 +78,19 @@ export function AgentAssetsPage(): ReactElement {
 function AgentAssetsContent(): ReactElement | null {
   const activeWorkspace = useActiveWorkspace();
   const scope = useAgentAssetScope(activeWorkspace);
-  if (activeWorkspace && activeWorkspace.checkout === null) {
-    return <AgentAssetCheckoutMissing workspaceName={activeWorkspace.workspaceName} />;
-  }
-  // The scope is null only while the runner list loads.
-  return scope ? (
-    <AgentAssetsScopedContent scope={scope} activeWorkspace={activeWorkspace} />
-  ) : null;
+  const target = useRunnerSelection();
+  return (
+    <section className="flex min-h-0 flex-1 flex-col">
+      <RunnerPicker choice={target} className="mx-4 mt-4 max-w-sm" />
+      {scope ? (
+        <AgentAssetsScopedContent
+          key={scope.runnerId}
+          scope={scope}
+          activeWorkspace={scope.workspace ? activeWorkspace : null}
+        />
+      ) : null}
+    </section>
+  );
 }
 
 function AgentAssetsScopedContent({
@@ -93,7 +100,7 @@ function AgentAssetsScopedContent({
   scope: AgentAssetScope;
   activeWorkspace: ActiveWorkspace | null;
 }): ReactElement {
-  const checkout = useWorkspaceCheckout(activeWorkspace);
+  const checkout = useWorkspaceCheckout(activeWorkspace, scope.runnerId);
   const queryClient = useQueryClient();
   const snapshots = useAgentAssetSnapshots(scope);
   const creatable = useSharedValue(useMemo(() => creatableOfSnapshots(snapshots), [snapshots]));

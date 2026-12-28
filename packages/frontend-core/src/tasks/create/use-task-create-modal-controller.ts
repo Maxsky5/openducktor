@@ -1,3 +1,5 @@
+import { useRunners } from "../../queries/runners";
+import { runnerBlockReason, runnerCaption } from "../../connection/runner-selection";
 import { TASK_OPEN_STATE, type TaskAssetDescriptionMutation } from "@openducktor/contracts";
 import { workflowQueryKeys, type WorkspaceWorkflows } from "../../queries/workflows";
 import { issueTypeChoices, issueTypeChoicesOf } from "./task-composer-options";
@@ -356,6 +358,47 @@ function selectTaskCreateModalView({
   };
 }
 
+const serverWorkflowSource = "server";
+
+function useWorkflowSources(
+  destinationWorkspace: ReturnType<typeof useTaskEditorWorkspace>["workspaces"][number] | undefined,
+  workflowRunnerId: string | null,
+  dispatch: Dispatch<TaskCreateModalAction>,
+) {
+  const runners = useRunners();
+  const workflowRunnerError = workflowRunnerId
+    ? (runners.error?.message ??
+      runnerBlockReason(runners.data, workflowRunnerId, destinationWorkspace))
+    : null;
+  if (!destinationWorkspace) return { workflowRunnerError, workflowSources: null };
+  const eligible =
+    runners.data?.runners.filter((runner) =>
+      destinationWorkspace.checkouts.some((row) => row.runnerId === runner.runnerId),
+    ) ?? [];
+  return {
+    workflowRunnerError,
+    workflowSources: {
+      runnerId: workflowRunnerId,
+      runnerName: eligible.find((row) => row.runnerId === workflowRunnerId)?.displayName,
+      runnerCount: eligible.length,
+      reason: workflowRunnerError ?? runners.error?.message,
+      value: workflowRunnerId ?? serverWorkflowSource,
+      options: [
+        { value: serverWorkflowSource, label: "Built-in and server workflows" },
+        ...eligible.map((runner) => ({
+          value: runner.runnerId,
+          label: `Include ${runnerCaption(runner)}`,
+        })),
+      ],
+      select: (value: string) =>
+        dispatch({
+          type: "workflowRunnerSelected",
+          runnerId: value === serverWorkflowSource ? null : value,
+        }),
+    },
+  };
+}
+
 /**
  * The New task and Edit task form: the task fields, the Spec and Plan documents, the staged
  * description images, and the saves. Each platform supplies its file and Markdown adapters.
@@ -435,6 +478,14 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     pendingDiscardIntent,
     workspacePick,
   } = modalState;
+  const { workflowRunnerId } = modalState;
+  const { workflowSources, workflowRunnerError } = useWorkflowSources(
+    offerWorkflowChoice && mode === "create"
+      ? workspaces.find((row) => row.workspaceId === workspaceId)
+      : undefined,
+    workflowRunnerId,
+    dispatch,
+  );
   const {
     workflowRead,
     taskWorkflow,
@@ -445,6 +496,8 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     createWith,
   } = useTaskEditorWorkflow({
     task,
+    workflowRunnerId,
+    workflowRunnerError,
     workspaceId,
     open,
     offerWorkflowChoice,
@@ -503,7 +556,12 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
       failure: modalState.saveFailure,
       createChoice:
         mode === "create" && selectedCreateIssueType !== null
-          ? { step, issueType: selectedCreateIssueType, workflowId: modalState.selectedWorkflowId }
+          ? {
+              step,
+              issueType: selectedCreateIssueType,
+              workflowId: modalState.selectedWorkflowId,
+              workflowRunnerId,
+            }
           : null,
     }),
     [
@@ -512,6 +570,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
       modalState.selectedWorkflowId,
       selectedCreateIssueType,
       step,
+      workflowRunnerId,
       workspacePick,
     ],
   );
@@ -729,15 +788,18 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     // The failure message offers Reopen when the failed draft can come back.
     const failureAction =
       onReopen && draftKey !== null ? { label: "Reopen", onClick: onReopen } : undefined;
-    const send = (assets: TaskAssetDescriptionMutation | undefined): Promise<void> =>
-      task
-        ? updateTask(
-            task.id,
-            diffTaskUpdatePatch(composer, toComposerState(task), canEditIssueType),
-            assets,
-            failureAction,
-          )
-        : createTask(saveWorkspace, toTaskCreateInput(composer, createWith), assets, failureAction);
+    const send = (assets: TaskAssetDescriptionMutation | undefined): Promise<void> => {
+      if (task)
+        return updateTask(
+          task.id,
+          diffTaskUpdatePatch(composer, toComposerState(task), canEditIssueType),
+          assets,
+          failureAction,
+        );
+      const input = toTaskCreateInput(composer, createWith);
+      if (workflowRead.repositorySource) input.repositorySource = workflowRead.repositorySource;
+      return createTask(saveWorkspace, input, assets, failureAction);
+    };
     const save: BackgroundTaskSave = {
       draftKey,
       drafts: retainedDrafts,
@@ -865,6 +927,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     /** The step that Back opens, or null on the first step. */
     stepBefore,
     selectWorkflow,
+    workflowSources,
     workflowRead,
     mode,
     taskId,

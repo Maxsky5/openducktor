@@ -70,14 +70,18 @@ export const createWorkflowsBridgeHarness = async () => {
   const workspace = workspaceRecordFixture({
     workspaceId,
     workspaceName: "Fair Nest",
-    checkout: {
-      runnerId: TEST_RUNNER_ID,
-      repoPath: database.repoPath,
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: null,
-      effectiveWorktreeBasePath: null,
-    },
+    checkouts: [
+      {
+        runnerId: TEST_RUNNER_ID,
+        checkout: {
+          repoPath: database.repoPath,
+          hasConfig: true,
+          configuredWorktreeBasePath: null,
+          defaultWorktreeBasePath: null,
+          effectiveWorktreeBasePath: null,
+        },
+      },
+    ],
   });
   const designerApprovals = createWorkflowDesignerApprovalLedger();
   const service = createOdtWorkflowsBridgeService({
@@ -98,7 +102,9 @@ export const createWorkflowsBridgeHarness = async () => {
             ? Effect.succeed(
                 repoConfigFixture({
                   workspaceId,
-                  checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
+                  checkouts: [
+                    { runnerId: TEST_RUNNER_ID, checkout: { repoPath: database.repoPath } },
+                  ],
                 }),
               )
             : Effect.fail(

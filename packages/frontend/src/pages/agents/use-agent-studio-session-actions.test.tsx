@@ -46,7 +46,7 @@ import { useAgentStudioSessionActions } from "./use-agent-studio-session-actions
 import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceCheckout,
+  testLaunchWorkspace,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HookArgs = Parameters<typeof useAgentStudioSessionActions>[0];
@@ -219,6 +219,7 @@ const createTestRuntimeDefinitionsContextValue = () =>
   });
 
 const createSessionActionsHostClient = (): Partial<HostClient> => ({
+  gitGetBranches: async () => [],
   workspaceGetRepoConfig: async () =>
     effectiveRepoConfigFixture({
       promptOverrides: {},
@@ -264,18 +265,7 @@ const createHookHarness = (initialProps: HookArgs) =>
 const createBaseArgs = (): HookArgs => {
   return {
     activeWorkspaceId: "workspace-1",
-    workspaceCheckout: testWorkspaceCheckout(),
-    favoriteState: {
-      favorites: [],
-      isLoading: false,
-      readError: null,
-      isMutationPending: false,
-      mutationError: null,
-      canMutate: false,
-      toggleFavorite: () => {},
-      retryRead: () => {},
-      retryMutation: () => {},
-    },
+    workspace: testLaunchWorkspace(),
     taskId: "task-1",
     role: "spec",
     launchActionId: "spec_initial",
@@ -298,22 +288,6 @@ const createBaseArgs = (): HookArgs => {
       profileId: "spec",
     },
     reusablePrompts: [],
-    repoSettings: {
-      worktreeBasePath: "",
-      branchPrefix: "task/",
-      defaultModel: {
-        runtimeKind: "opencode",
-        providerId: "openai",
-        modelId: "gpt-5",
-        variant: "",
-        profileId: "",
-      },
-      defaultTargetBranch: { remote: "origin", branch: "main" },
-      beforeWorktreeRemovalHooks: [],
-      actions: { items: [], defaultActionId: null },
-      worktreeCopyPaths: [],
-      agentDefaults: { spec: null, planner: null, build: null, qa: null },
-    },
     runSessionStartWorkflow: createRunSessionStartWorkflow(),
     sendAgentMessage: async () => null,
     continueInterruptedTurn: async () => undefined,
@@ -1401,7 +1375,12 @@ describe("useAgentStudioSessionActions", () => {
               description: "Inspect task",
             });
         });
-        await harness.waitFor((state) => state.sessionStartModal?.selectedModelSelection != null);
+        await harness.waitFor(
+          (state) =>
+            state.sessionStartModal?.selectedModelSelection != null &&
+            !state.sessionStartModal.checkoutError &&
+            !state.sessionStartModal.isKickoffPromptLoading,
+        );
         await harness.run(async (state) => {
           await state.sessionStartModal?.onConfirm({
             runInBackground: false,

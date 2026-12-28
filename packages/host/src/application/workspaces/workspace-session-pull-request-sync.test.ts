@@ -5,13 +5,14 @@ import type {
   WorkspaceSession,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { HostValidationError } from "../../effect/host-errors";
+import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type { ProviderPullRequest } from "../../ports/git-provider-port";
 import {
   mergeActionSettingsConfig,
   pullRequestProviderTestDouble,
   workspacePullRequestPassFixture,
 } from "../../test-support/pull-request-sync-test-doubles";
+import type { RunOnCheckout } from "../tasks/sync/task-sync-targets";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import type { WorkspaceSessionService } from "./workspace-session-service";
 import { createWorkspaceSessionPullRequestSync } from "./workspace-session-pull-request-sync";
@@ -128,9 +129,17 @@ const createHarness = ({
     notifyArchiveBlocked: (_workspace, failure) =>
       blocked.push({ sessionId: failure.session.id, message: failure.message }),
   });
-  const run = () => Effect.runPromise(sync.sync(workspacePullRequestPassFixture(pullRequests)));
+  const pass = workspacePullRequestPassFixture(pullRequests);
+  const run = () => Effect.runPromise(sync.sync(pass));
+  /** Runs a pass with a second runner that uses the checkout of the first one. */
+  const runWith = (runnerId: string, runOn: RunOnCheckout) => {
+    const checkouts = new Map(pass.checkouts);
+    checkouts.set(runnerId, { ...pass.checkouts.get(TEST_RUNNER_ID)!, run: runOn });
+    return Effect.runPromise(Effect.result(sync.sync({ ...pass, checkouts })));
+  };
   return {
     run,
+    runWith,
     records,
     published,
     archives,
@@ -146,6 +155,7 @@ describe("workspace session pull request sync", () => {
       sessions: [
         session("a"),
         session("b", { branchName: "odt/a" }),
+        session("unavailable", { runnerId: "other-runner", branchName: "odt/a" }),
         session("other"),
         session("ambiguous"),
       ],
@@ -161,6 +171,7 @@ describe("workspace session pull request sync", () => {
     expect(harness.records.get("a")?.pullRequest?.number).toBe(1);
     expect(harness.records.get("b")?.pullRequest?.number).toBe(1);
     expect(harness.records.get("other")?.pullRequest).toBeUndefined();
+    expect(harness.records.get("unavailable")?.pullRequest).toBeUndefined();
     expect(harness.records.get("ambiguous")?.pullRequest).toBeUndefined();
     expect(harness.published.map((record) => record.id)).toEqual(["a", "b"]);
     expect(harness.counts).toEqual({ listOpen: 1, refresh: 0 });
@@ -301,6 +312,44 @@ describe("workspace session pull request sync", () => {
     await harness.run();
 
     expect(harness.archives).toEqual([]);
+  });
+
+  test("a failed runner stops only its own sessions, is reported, and keeps their archive failures", async () => {
+    const failure = new HostOperationError({ operation: "checkout", message: "Folder missing." });
+    const harness = createHarness({
+      globalAction: "archive",
+      sessions: [
+        session("other", { runnerId: "b", pullRequest: pullRequest(1, "merged") }),
+        session("other-too", { runnerId: "b", pullRequest: pullRequest(2, "merged") }),
+        session("linked"),
+        session("merged", { pullRequest: pullRequest(3, "merged") }),
+      ],
+      listed: [open("odt/linked", pullRequest(4))],
+      archive: (record) =>
+        record.runnerId === "b"
+          ? Effect.fail(new HostValidationError({ message: "Branch is protected." }))
+          : Effect.succeed({ outcome: "archived", session: record }),
+    });
+    const blocked = ["other", "other-too"].map((sessionId) => ({
+      sessionId,
+      message: "Branch is protected.",
+    }));
+    let calls = 0;
+
+    expect((await harness.runWith("b", (work) => work))._tag).toBe("Success");
+    expect(harness.blocked).toEqual(blocked);
+    harness.records.set("linked", session("linked"));
+    const failed = await harness.runWith("b", () => {
+      calls += 1;
+      return Effect.fail(failure);
+    });
+    expect(failed).toMatchObject({ _tag: "Failure", failure });
+    expect(calls).toBe(1);
+    expect(harness.records.get("linked")?.pullRequest?.number).toBe(4);
+    expect(harness.archived).toEqual(["merged"]);
+
+    await harness.runWith("b", (work) => work);
+    expect(harness.blocked).toEqual(blocked);
   });
 
   test("sends nothing for a wait and notifies a repeated failure once", async () => {

@@ -1,4 +1,3 @@
-import { runtimeCatalogQueryKeys } from "../../../queries/runtime-catalog";
 import "../../../test-support/dom-environment";
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { specPlanBuildPromptKey } from "@openducktor/workflows/test-support";
@@ -25,14 +24,25 @@ import { createAgentMessageQueuesStore } from "../../agent-message-queues-store"
 import { createAgentSessionCollection } from "../../agent-session-collection";
 import { createAgentSessionsStore } from "../../agent-sessions-store";
 import { type AgentSessionReadPort, agentSessionQueryKeys } from "../../../queries/agent-sessions";
+import { runtimeCatalogQueryKeys } from "../../../queries/runtime-catalog";
 import { workspaceQueryKeys } from "../../../queries/workspace";
 import { workspaceSessionQueryKeys } from "../../../queries/workspace-sessions";
 import { createAgentMessageQueueSnapshot } from "../../../test-support/agent-message-send-fixture";
-import { createLiveSnapshotEnvelope } from "../../../test-support/agent-session-live-fixture";
+import {
+  createLiveSessionStreams,
+  createLiveSnapshotEnvelope,
+} from "../../../test-support/agent-session-live-fixture";
 import { createHookHarness } from "../../../test-support/react-hook-harness";
 import { createActiveWorkspaceWrapper } from "../../../test-support/active-workspace-wrapper";
 import { useSessionBackgroundTasks } from "../../background-tasks/use-session-background-tasks";
-import { AgentSessionReadModelStateContext, AgentSessionsContext } from "../../session-contexts";
+import {
+  AgentSessionHistoryLoadContext,
+  AgentSessionReadModelStateContext,
+  AgentSessionsContext,
+  useAgentSessionReadModelStateContext,
+} from "../../session-contexts";
+import { useSelectedSessionHistoryLoad } from "../history/use-selected-session-history-load";
+import { runnerQueryKeys } from "../../../queries/runner-keys";
 import {
   createAgentSessionFixture,
   createSettingsSnapshotFixture,
@@ -51,6 +61,7 @@ import {
 } from "../../../lib/agent-session-activity-state";
 import { agentAssetQueryKeys } from "../../../agent-assets/agent-asset-query-keys";
 import { canResumeInterruptedTurn } from "../../../lib/agent-session-interrupted-turn";
+import { agentSessionIdentityKey } from "../../../lib/agent-session-identity";
 import { sessionMessagesToArray } from "../../../test-support/session-message-test-helpers";
 import {
   createAgentSessionTranscriptEventConsumer,
@@ -61,13 +72,18 @@ import { applyLoadedSessionHistory } from "../support/session-history-chat-messa
 import { appendSendFailureNotice, createSendAgentMessage } from "../handlers/send-agent-message";
 import type { AgentSessionLiveFrontendPort } from "./use-repo-session-read-model";
 import { useRepoSessionReadModel } from "./use-repo-session-read-model";
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../../test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  seedTestRunner,
+  testRunnersList,
+  testWorkspaceRecordCheckouts,
+} from "../../../test-support/runner-fixture";
 
 const workspaceScope = { workspaceId: "workspace-1" };
 const TEST_WORKSPACE = {
   workspaceId: "workspace-1",
   workspaceName: "Workspace 1",
-  checkout: testWorkspaceRecordCheckout(),
+  checkouts: testWorkspaceRecordCheckouts(),
 };
 
 const record: AgentSessionRecord = {
@@ -83,7 +99,8 @@ const record: AgentSessionRecord = {
 const createReadOnlyRepoConfig = (): RepoConfig => ({
   workspaceId: "workspace-1",
   workspaceName: "Repo",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   branchPrefix: "odt/",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -162,6 +179,7 @@ const createState = (
   const queryClient = new QueryClient();
   // Workspace session reads and their update stream find the host through the query client.
   const connection = createTestClientConnection({ host, queryClient, feedback });
+  seedTestRunner(queryClient);
   const wrapper = ({ children }: { children?: ReactNode }) =>
     createElement(ClientConnectionProvider, { connection }, children);
   const records = Array.isArray(taskRecords) ? taskRecords : [taskRecords];
@@ -276,6 +294,19 @@ const createState = (
   };
 };
 
+const attachTranscript = (state: ReturnType<typeof createState>) => {
+  const turn = createSessionTurnState();
+  state.props.transcriptEvents = createAgentSessionTranscriptEventConsumer({
+    readSession: state.getStoredSession,
+    ensureSession: (_identity, createSession) => createSession(),
+    updateSession: state.updateSession,
+    updateSessionTodos: () => undefined,
+    sessionTurnState: turn,
+    feedback: state.feedback,
+  });
+  return turn;
+};
+
 const createRepositoryConflictRetryState = (
   agentSessionsListForTasks: AgentSessionReadPort["agentSessionsListForTasks"],
   duringObservation: Parameters<typeof createState>[0] = (emit) => {
@@ -319,6 +350,126 @@ const createPendingResponseSend = (state: ReturnType<typeof createState>) => {
 };
 
 describe("useRepoSessionReadModel", () => {
+  test("keeps history and the current turn on one runner through a retry and disconnect on another", async () => {
+    const state = createState(() => {});
+    const turn = attachTranscript(state);
+    const streams = createLiveSessionStreams();
+    state.props.liveSessionPort.observeAgentSessionLive = streams.observe;
+    const list = testRunnersList();
+    const remote = {
+      ...list.runners[0]!,
+      runnerId: crypto.randomUUID(),
+      kind: "remote" as const,
+      instanceId: "remote",
+    };
+    list.runners.push(remote);
+    state.queryClient.setQueryData(runnerQueryKeys.list, list);
+    state.props.workspace = {
+      ...TEST_WORKSPACE,
+      checkouts: [
+        ...TEST_WORKSPACE.checkouts,
+        { ...TEST_WORKSPACE.checkouts[0]!, runnerId: remote.runnerId },
+      ],
+    };
+    const historyReads: string[] = [];
+    const loadAgentSessionHistory = async ({ runnerId }: { runnerId: string }) => {
+      historyReads.push(runnerId);
+      return null;
+    };
+    const view = createHookHarness(
+      (runnerId: string) => {
+        const session = createAgentSessionFixture({ runnerId, historyLoadState: "not_requested" });
+        useSelectedSessionHistoryLoad({ session, runtimeReadinessState: "ready" });
+        return useAgentSessionReadModelStateContext(runnerId);
+      },
+      remote.runnerId,
+      {
+        wrapper: ({ children }) => (
+          <AgentSessionReadModelStateContext.Provider value={state.harness.getLatest()}>
+            <AgentSessionHistoryLoadContext.Provider value={{ loadAgentSessionHistory }}>
+              {children}
+            </AgentSessionHistoryLoadContext.Provider>
+          </AgentSessionReadModelStateContext.Provider>
+        ),
+      },
+    );
+    try {
+      await state.harness.mount();
+      const local = snapshot({ activity: "running" });
+      const remoteScope = { ...workspaceScope, runnerId: remote.runnerId };
+      const localStream = streams.current(local.ref)!;
+      const remoteStream = streams.current(remoteScope)!;
+      await state.harness.run(() =>
+        localStream.emit(createLiveSnapshotEnvelope({ sessions: [local] })),
+      );
+      await view.mount();
+      expect(view.getLatest().sessionReadModelLoadState.kind).toBe("loading");
+      expect(historyReads).toEqual([]);
+
+      const model = { providerId: "openai", modelId: "current-model" };
+      turn.metadata.recordModel(agentSessionIdentityKey(local.ref), model);
+      await state.harness.run(() =>
+        remoteStream.emit({ type: "fault", ...remoteScope, message: "Restore failed" }),
+      );
+      await view.update(TEST_RUNNER_ID);
+      expect(view.getLatest().sessionReadModelLoadState.kind).toBe("ready");
+      await view.update(remote.runnerId);
+      expect(view.getLatest().sessionReadModelLoadState).toMatchObject({
+        kind: "failed",
+        message: expect.stringContaining("Restore failed"),
+      });
+      expect(historyReads).toEqual([TEST_RUNNER_ID]);
+
+      await state.harness.run(() => view.getLatest().reloadSessionReadModel());
+      await state.harness.waitFor(
+        () => !streams.active.has(remoteStream) && !!streams.current(remoteScope),
+      );
+      await state.harness.run(() =>
+        streams
+          .current(remoteScope)!
+          .emit(createLiveSnapshotEnvelope({ ...remoteScope, sessions: [] })),
+      );
+      await view.update(remote.runnerId);
+      expect(view.getLatest().sessionReadModelLoadState.kind).toBe("ready");
+      expect(historyReads).toEqual([TEST_RUNNER_ID, remote.runnerId]);
+      await view.update(TEST_RUNNER_ID);
+      expect(view.getLatest().sessionReadModelLoadState.kind).toBe("ready");
+
+      await state.harness.run(() => {
+        state.queryClient.setQueryData(runnerQueryKeys.list, {
+          ...list,
+          revision: 1,
+          runners: [list.runners[0], { ...remote, status: "offline", instanceId: null }],
+        });
+      });
+      await state.harness.waitFor(() => !streams.current(remoteScope));
+      expect([...streams.active]).toEqual([localStream]);
+      await view.update(TEST_RUNNER_ID);
+      expect(view.getLatest().sessionReadModelLoadState.kind).toBe("ready");
+      await state.harness.run(() =>
+        localStream.emit({
+          type: "transcript_event",
+          event: {
+            type: "assistant_message",
+            sessionRef: local.ref,
+            externalSessionId: local.ref.externalSessionId,
+            timestamp: "2026-07-16T08:00:10.000Z",
+            messageId: "local-answer",
+            message: "Still running",
+          },
+        }),
+      );
+      expect(sessionMessagesToArray(state.getSession()!).at(-1)).toMatchObject({
+        content: "Still running",
+        meta: model,
+      });
+    } finally {
+      await view.unmount();
+      await state.harness.unmount();
+      state.queryClient.clear();
+    }
+  });
+
   test.each(["codex", "claude", "opencode"] as const)(
     "%s binds a new task session with its running state in one update",
     async (runtimeKind) => {
@@ -361,15 +512,7 @@ describe("useRepoSessionReadModel", () => {
       const state = createState((emit) => emit(createLiveSnapshotEnvelope({ sessions: [] })), []);
       const saved = { ...record, runtimeKind, externalSessionId: "new-thread" };
       const ref = { ...snapshot().ref, runtimeKind, externalSessionId: saved.externalSessionId };
-      const consumer = createAgentSessionTranscriptEventConsumer({
-        readSession: state.getStoredSession,
-        ensureSession: (_identity, createSession) => createSession(),
-        updateSession: state.updateSession,
-        updateSessionTodos: () => undefined,
-        sessionTurnState: createSessionTurnState(),
-        feedback: state.feedback,
-      });
-      state.props.transcriptEvents = consumer;
+      attachTranscript(state);
       try {
         await state.harness.mount();
         await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
@@ -411,7 +554,6 @@ describe("useRepoSessionReadModel", () => {
           expect.objectContaining({ id: "first-user", role: "user", content: "Start this task" }),
         );
       } finally {
-        consumer.close();
         await state.harness.unmount();
         state.queryClient.clear();
       }
@@ -1273,15 +1415,7 @@ describe("useRepoSessionReadModel", () => {
         "Claude permission mode 'auto' was requested, but Claude reports 'default'. Check your Claude permission settings.",
     };
     const liveSession = { ...snapshot({ ref, activity: "running" }), policyNotice };
-    const consumer = createAgentSessionTranscriptEventConsumer({
-      readSession: state.getStoredSession,
-      ensureSession: (_identity, createSession) => createSession(),
-      updateSession: state.updateSession,
-      updateSessionTodos: () => undefined,
-      sessionTurnState: createSessionTurnState(),
-      feedback: state.feedback,
-    });
-    state.props.transcriptEvents = consumer;
+    attachTranscript(state);
     try {
       await state.harness.mount();
       await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
@@ -1363,7 +1497,6 @@ describe("useRepoSessionReadModel", () => {
       act(() => state.replaceSession(session));
       expect(sessionMessagesToArray(state.getStoredSession(ref)!)).toEqual([]);
     } finally {
-      consumer.close();
       await state.harness.unmount();
       state.queryClient.clear();
     }
@@ -3651,105 +3784,68 @@ describe("useRepoSessionReadModel", () => {
     }
   });
 
-  test("invalidates the combined catalog from the ordered stream", async () => {
-    const state = createState((emit) => {
-      emit(createLiveSnapshotEnvelope({ sessions: [snapshot()] }));
-    });
-    const codexKey = ["runtime-catalog", "catalog", "workspace-1", TEST_RUNNER_ID, "codex"];
-    const claudeKey = ["runtime-catalog", "catalog", "workspace-1", TEST_RUNNER_ID, "claude"];
-    state.queryClient.setQueryData(codexKey, { models: [] });
-    state.queryClient.setQueryData(claudeKey, { models: [] });
-
+  test("a catalog event marks the runner's matching catalogs and the runtime's assets stale", async () => {
+    const state = createState((emit) =>
+      emit(createLiveSnapshotEnvelope({ sessions: [snapshot()] })),
+    );
+    const scope = { ...workspaceScope, runnerId: TEST_RUNNER_ID, runtimeKind: "codex" } as const;
+    const catalog = { ...scope, workingDirectory: "/repo" };
+    const assets = { runnerId: TEST_RUNNER_ID, workspace: null };
+    const affected = [
+      runtimeCatalogQueryKeys.catalog(catalog),
+      runtimeCatalogQueryKeys.catalog({ ...catalog, workingDirectory: "/repo/worktree" }),
+      agentAssetQueryKeys.list("codex", assets),
+    ];
+    const unaffected = [
+      runtimeCatalogQueryKeys.catalog({ ...catalog, runnerId: crypto.randomUUID() }),
+      runtimeCatalogQueryKeys.catalog({ ...catalog, runtimeKind: "claude" }),
+      agentAssetQueryKeys.list("claude", assets),
+    ];
+    for (const key of [...affected, ...unaffected]) state.queryClient.setQueryData(key, []);
     try {
       await state.harness.mount();
       await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
-      await state.harness.run(async () => {
-        state.emit({
-          type: "catalog_invalidated",
-          scope: {
-            runnerId: TEST_RUNNER_ID,
-            workspaceId: "workspace-1",
-            runtimeKind: "codex",
-          },
-        });
-      });
-
-      expect(state.queryClient.getQueryState(codexKey)?.isInvalidated).toBe(true);
-      expect(state.queryClient.getQueryState(claudeKey)?.isInvalidated).toBe(false);
+      await state.harness.run(() => state.emit({ type: "catalog_invalidated", scope }));
+      for (const key of affected)
+        expect(state.queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+      for (const key of unaffected)
+        expect(state.queryClient.getQueryState(key)?.isInvalidated).toBe(false);
     } finally {
       await state.harness.unmount();
+      state.queryClient.clear();
     }
   });
 
-  test("reads the agent assets of the invalidated runtime again", async () => {
-    const state = createState((emit) => {
-      emit(createLiveSnapshotEnvelope({ sessions: [snapshot()] }));
-    });
-    const codexKey = agentAssetQueryKeys.list("codex", {
+  test("a slash command update marks only the catalog for the matching runner and directory stale", async () => {
+    const state = createState((emit) =>
+      emit(createLiveSnapshotEnvelope({ sessions: [snapshot()] })),
+    );
+    const scope = {
+      ...workspaceScope,
       runnerId: TEST_RUNNER_ID,
-      workspace: null,
+      runtimeKind: "claude",
+      workingDirectory: "/repo/worktree",
+    } as const;
+    const current = runtimeCatalogQueryKeys.catalog(scope);
+    const otherDirectory = runtimeCatalogQueryKeys.catalog({ ...scope, workingDirectory: "/repo" });
+    const otherRunner = runtimeCatalogQueryKeys.catalog({
+      ...scope,
+      runnerId: crypto.randomUUID(),
     });
-    const claudeKey = agentAssetQueryKeys.list("claude", {
-      runnerId: TEST_RUNNER_ID,
-      workspace: null,
-    });
-    state.queryClient.setQueryData(codexKey, { runtimeKind: "codex", definitions: [] });
-    state.queryClient.setQueryData(claudeKey, { runtimeKind: "claude", definitions: [] });
-
+    for (const key of [current, otherDirectory, otherRunner])
+      state.queryClient.setQueryData(key, []);
     try {
       await state.harness.mount();
       await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
-      await state.harness.run(async () => {
-        state.emit({
-          type: "catalog_invalidated",
-          scope: { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1", runtimeKind: "codex" },
-        });
-      });
-
-      expect(state.queryClient.getQueryState(codexKey)?.isInvalidated).toBe(true);
-      expect(state.queryClient.getQueryState(claudeKey)?.isInvalidated).toBe(false);
+      await state.harness.run(() =>
+        state.emit({ type: "slash_command_catalog_updated", scope, catalog: { commands: [] } }),
+      );
+      expect(state.queryClient.getQueryState(current)?.isInvalidated).toBe(true);
+      expect(state.queryClient.getQueryState(otherDirectory)?.isInvalidated).toBe(false);
+      expect(state.queryClient.getQueryState(otherRunner)?.isInvalidated).toBe(false);
     } finally {
       await state.harness.unmount();
-    }
-  });
-
-  test("invalidates the combined catalog for the pushed slash command scope", async () => {
-    const state = createState((emit) => {
-      emit(createLiveSnapshotEnvelope({ sessions: [snapshot()] }));
-    });
-    const invalidateQueries = mock(async () => undefined);
-    state.queryClient.invalidateQueries = invalidateQueries;
-
-    try {
-      await state.harness.mount();
-      await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
-      await state.harness.run(async () => {
-        state.emit({
-          type: "slash_command_catalog_updated",
-          scope: {
-            runnerId: TEST_RUNNER_ID,
-            workspaceId: "workspace-1",
-            runtimeKind: "claude",
-            workingDirectory: "/repo/worktree",
-          },
-          catalog: { commands: [] },
-        } satisfies AgentSessionLiveEnvelope);
-      });
-
-      expect(invalidateQueries).toHaveBeenCalledTimes(1);
-      expect(invalidateQueries).toHaveBeenNthCalledWith(1, {
-        queryKey: [
-          "runtime-catalog",
-          "catalog",
-          "workspace-1",
-          TEST_RUNNER_ID,
-          "claude",
-          "claude",
-          "/repo/worktree",
-        ],
-      });
-    } finally {
-      await state.harness.unmount();
+      state.queryClient.clear();
     }
   });
 

@@ -117,6 +117,7 @@ const publishSessionStartError = async (
 };
 
 type CreateSessionStartWorkflowRunnerArgs = {
+  runnerId: string;
   workspaceId: string | null;
   client: WorkflowLaunchClient;
   sendAgentMessage: SendAgentMessage;
@@ -130,6 +131,7 @@ type CreateSessionStartWorkflowRunnerArgs = {
 };
 
 export const createSessionStartWorkflowRunner = ({
+  runnerId,
   workspaceId,
   client,
   sendAgentMessage,
@@ -170,6 +172,7 @@ export const createSessionStartWorkflowRunner = ({
       if (!workspaceId) throw new Error("Session start requires an explicit workspace.");
       const request = prepareRequest ? await prepareRequest(input) : input.request;
       result = await startSessionWorkflow({
+        runnerId,
         request,
         decision: input.decision,
         workspaceId,
@@ -243,6 +246,9 @@ export const buildSessionStartModalRequest = ({
   const modalRequest: SessionStartModalOpenRequest = {
     source,
     taskWorkflow: selectedTask.taskWorkflow,
+    ...((selectedTask.runnerId || selectedTask.pendingRunnerId) && {
+      placement: { runnerId: selectedTask.runnerId, pendingRunnerId: selectedTask.pendingRunnerId },
+    }),
     taskId: request.taskId,
     role: request.role,
     launchActionId: request.launchActionId,

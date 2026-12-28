@@ -1,4 +1,6 @@
-import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { workspaceCheckoutDetail } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { runnerCaption } from "@openducktor/frontend-core/connection/runner-selection";
+import type { useWorkspaceDraftRunner } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-draft-runner";
 import {
   type GitTargetBranch,
   type RuntimeKind,
@@ -50,7 +52,7 @@ import type { NewChatModel } from "./use-new-chat-model";
 const CHIP_HEIGHT = 32;
 const CHIP_SLOP = verticalTouchSlop(CHIP_HEIGHT);
 
-type OpenOptionSheet = "workspace" | "location" | "target" | "role" | "mcp" | null;
+type OpenOptionSheet = "runner" | "workspace" | "location" | "target" | "role" | "mcp" | null;
 
 const targetLabel = (target: GitTargetBranch): string =>
   target.branch === UPSTREAM_TARGET_BRANCH ? "Tracked upstream" : canonicalTargetBranch(target);
@@ -118,11 +120,34 @@ function OptionChip({
   );
 }
 
+function RunnerChip({
+  choice,
+  disabled,
+  onPress,
+}: {
+  choice: ReturnType<typeof useWorkspaceDraftRunner>["choice"];
+  disabled: boolean;
+  onPress(): void;
+}) {
+  const caption = choice.runner ? runnerCaption(choice.runner) : null;
+  return (
+    <OptionChip
+      icon="server"
+      label={caption ?? "Select runner"}
+      hasError={Boolean(choice.runnerId && choice.reason)}
+      accessibilityLabel={caption ? `Runner: ${caption}` : "Select a runner"}
+      disabled={disabled || !choice.options.length}
+      onPress={onPress}
+    />
+  );
+}
+
 /**
  * Compact option chips above the draft composer, with native in-place sheets for work location,
  * worktree choices, target branch, role, and workspace switching.
  */
 export function NewChatOptionChips({
+  runner,
   workspace,
   workspaces,
   runtimeKind,
@@ -132,6 +157,7 @@ export function NewChatOptionChips({
   onSwitchWorkspace,
 }: {
   workspace: WorkspaceRecord;
+  runner: ReturnType<typeof useWorkspaceDraftRunner>;
   workspaces: readonly WorkspaceRecord[];
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | undefined;
@@ -172,7 +198,7 @@ export function NewChatOptionChips({
       workspaces.map((entry) => ({
         value: entry.workspaceId,
         label: entry.workspaceName,
-        detail: entry.checkout?.repoPath,
+        detail: workspaceCheckoutDetail(entry),
       })),
     [workspaces],
   );
@@ -198,38 +224,47 @@ export function NewChatOptionChips({
             onPress={() => setOpenSheet("workspace")}
           />
         ) : null}
-        <OptionChip
-          icon={locationChipIcon(options.location)}
-          label={locationChipLabel(options)}
-          hasError={locationHasError}
+        <RunnerChip
+          choice={runner.choice}
           disabled={disabled}
-          accessibilityLabel={`Work location: ${locationChipLabel(options)}`}
-          onPress={() => setOpenSheet("location")}
+          onPress={() => setOpenSheet("runner")}
         />
-        <OptionChip
-          icon="git-compare"
-          label={effectiveTargetBranch ? targetLabel(effectiveTargetBranch) : "Target branch"}
-          hasError={Boolean(fieldErrors.targetBranch)}
-          disabled={disabled}
-          accessibilityLabel={`Target branch: ${effectiveTargetBranch ? targetLabel(effectiveTargetBranch) : "Unset"}`}
-          onPress={() => setOpenSheet("target")}
-        />
-        <OptionChip
-          icon="bot"
-          label={roleChip.label}
-          hasError={Boolean(fieldErrors.role)}
-          disabled={disabled}
-          accessibilityLabel={roleChip.accessibilityLabel}
-          onPress={() => setOpenSheet("role")}
-        />
-        {supportsSessionMcp && runtimeKind ? (
-          <OptionChip
-            icon="cable"
-            label={mcpChipLabel}
-            disabled={disabled}
-            accessibilityLabel={`MCP servers: ${mcpChipLabel}`}
-            onPress={() => setOpenSheet("mcp")}
-          />
+        {runner.choice.ready ? (
+          <>
+            <OptionChip
+              icon={locationChipIcon(options.location)}
+              label={locationChipLabel(options)}
+              hasError={locationHasError}
+              disabled={disabled}
+              accessibilityLabel={`Work location: ${locationChipLabel(options)}`}
+              onPress={() => setOpenSheet("location")}
+            />
+            <OptionChip
+              icon="git-compare"
+              label={effectiveTargetBranch ? targetLabel(effectiveTargetBranch) : "Target branch"}
+              hasError={Boolean(fieldErrors.targetBranch)}
+              disabled={disabled}
+              accessibilityLabel={`Target branch: ${effectiveTargetBranch ? targetLabel(effectiveTargetBranch) : "Unset"}`}
+              onPress={() => setOpenSheet("target")}
+            />
+            <OptionChip
+              icon="bot"
+              label={roleChip.label}
+              hasError={Boolean(fieldErrors.role)}
+              disabled={disabled}
+              accessibilityLabel={roleChip.accessibilityLabel}
+              onPress={() => setOpenSheet("role")}
+            />
+            {supportsSessionMcp && runtimeKind ? (
+              <OptionChip
+                icon="cable"
+                label={mcpChipLabel}
+                disabled={disabled}
+                accessibilityLabel={`MCP servers: ${mcpChipLabel}`}
+                onPress={() => setOpenSheet("mcp")}
+              />
+            ) : null}
+          </>
         ) : null}
       </ScrollView>
 
@@ -244,6 +279,20 @@ export function NewChatOptionChips({
         onClose={closeSheet}
       />
 
+      <OptionPickerSheet
+        visible={openSheet === "runner"}
+        title="Runner"
+        searchPlaceholder="Search runners"
+        choices={runner.choice.options.map((item) => ({
+          value: item.runnerId,
+          label: runnerCaption(item),
+          detail: item.platform,
+        }))}
+        selected={runner.choice.runnerId}
+        emptyMessage="Attach a checkout in Settings."
+        onSelect={runner.selectRunner}
+        onClose={closeSheet}
+      />
       <LocationOptionsSheet
         visible={openSheet === "location"}
         onClose={closeSheet}
@@ -283,7 +332,7 @@ export function NewChatOptionChips({
         <EditableSessionMcpSheet
           visible={openSheet === "mcp"}
           onClose={closeSheet}
-          workspace={workspaceCheckoutRef(workspace)}
+          workspace={runner.checkout}
           runtimeKind={runtimeKind}
           runtimeProfileId={runtimeProfileId}
           target={mcpTarget}
@@ -298,12 +347,14 @@ export function NewChatOptionChips({
 
 /** In-place sheet for picking the draft's runtime, model, effort, speed, and profile. */
 export function DraftModelOptionsSheet({
+  runnerId,
   visible,
   onClose,
   model,
   repoConfig,
   disabled,
 }: {
+  runnerId: string | null;
   visible: boolean;
   onClose: () => void;
   model: NewChatModel;
@@ -315,6 +366,7 @@ export function DraftModelOptionsSheet({
     <InPlaceSheet visible={visible} title="Message Options" onClose={onClose}>
       <FormBody>
         <ModelField
+          runnerId={runnerId}
           runtimes={model.runtimes}
           favorites={model.favorites}
           selection={model.selection}

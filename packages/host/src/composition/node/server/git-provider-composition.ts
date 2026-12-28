@@ -1,3 +1,4 @@
+import type { NodeServerStorage } from "./node-shared-storage";
 import { Effect } from "effect";
 import { AzureDevOpsProviderAdapter } from "../../../adapters/git-providers/azure-devops/provider-adapter";
 import { createAzureDevOpsConnectionAdapter } from "../../../adapters/git-providers/azure-devops/connection";
@@ -46,6 +47,7 @@ type CreateNodeGitProviderCompositionInput = {
   systemCommands: SystemCommandPort;
   toolDiscovery: ToolDiscoveryPort;
   configDir: string;
+  headless?: NodeServerStorage["secrets"];
   processEnv: NodeJS.ProcessEnv;
   eventBus?: HostEventBusPort | undefined;
 };
@@ -57,6 +59,7 @@ export const createNodeGitProviderComposition = ({
   systemCommands,
   toolDiscovery,
   configDir,
+  headless,
   processEnv,
   eventBus,
 }: CreateNodeGitProviderCompositionInput): Effect.Effect<
@@ -66,7 +69,7 @@ export const createNodeGitProviderComposition = ({
   const azureDevOpsConnection = createAzureDevOpsConnectionAdapter({
     fetchImplementation: gitProviderFetch,
     clientId: resolveAzureDevOpsEntraClientId(processEnv),
-    protectedStorage: createAzureDevOpsProtectedStorage({ configDir }),
+    protectedStorage: createAzureDevOpsProtectedStorage({ configDir, headless }),
     credentialIndex: createAzureDevOpsCredentialIndex({ configDir }),
     publishConnectionState: (payload) =>
       eventBus?.publish({
@@ -84,7 +87,7 @@ export const createNodeGitProviderComposition = ({
   const gitlabConnection = createGitlabConnectionAdapter({
     http: gitlabHttp,
     accounts: createSqliteGitlabAccountStore(hostDatabase),
-    secrets: createGitlabSecretStore({ configDir }),
+    secrets: createGitlabSecretStore({ configDir, headless }),
     clientId: resolveGitlabClientId(processEnv),
   });
   const gitlab = new GitlabProviderAdapter({

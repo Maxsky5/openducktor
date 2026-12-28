@@ -51,7 +51,10 @@ test.each(["returned", "interrupted"] as const)(
         taskService: { ...base, listTasks: readCards },
         mergeDetection: noMergeDetection,
         taskEventStream: stream,
-        settingsConfig: { readGlobalConfig: () => Effect.succeed(config) },
+        settingsConfig: {
+          readGlobalConfig: () => Effect.succeed(config),
+          readWorkspaceCatalogSnapshot: () => Effect.die("Unexpected task sync loop"),
+        },
         workspaceSettingsService: {
           getWorkspaceCatalog: () =>
             Effect.succeed({
@@ -60,7 +63,6 @@ test.each(["returned", "interrupted"] as const)(
               closedWorkspaces: [],
               incompleteRemovals: [],
             }),
-          listWorkspaces: () => Effect.succeed([]),
         },
         publicationReporter: {
           report: (failure) =>

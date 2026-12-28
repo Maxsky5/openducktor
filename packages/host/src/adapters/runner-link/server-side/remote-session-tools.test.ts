@@ -1,3 +1,4 @@
+import { runnerFailure } from "../../../application/runners/runner-failure";
 import {
   createRunnerStoreTestPorts,
   createWorkspaceCheckoutsTestDouble,
@@ -97,7 +98,9 @@ const openRunner = async (
       "settings.agentRuntimesRead": () => Effect.succeed({}),
       "settings.repoConfigRead": () =>
         Effect.succeed(
-          repoConfigFixture({ checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" } }),
+          repoConfigFixture({
+            checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
+          }),
         ),
     },
   );
@@ -293,6 +296,43 @@ describe("session import reads", () => {
     expect(attached).toEqual(["runtime-1"]);
     const again = await run(Effect.flip(source.attach));
     expect(again).toBeInstanceOf(HostValidationError);
+  });
+
+  test("losing the runner during cleanup preserves an attached import and ends the scan", async () => {
+    const { link, registry } = await openRunner();
+    const attached: string[] = [];
+    const disposed: string[] = [];
+    await run(registry.register(importAdapter("runtime-1", attached, [], disposed)));
+    let disconnected = false;
+    const adapter = await run(
+      createRemoteSessionImportAdapters({
+        ...link.runner,
+        invoke: (name, input, options) =>
+          disconnected
+            ? Effect.fail(runnerFailure(scope.runnerId, "runner_offline"))
+            : link.runner.invoke(name, input, options),
+      }).resolveForScope({ ...scope, runtimeProfileId: "codex" }),
+    );
+    const scan = adapter.sessionImport.scanSessions({
+      ...scope,
+      signal: new AbortController().signal,
+    });
+    await run(scan.next());
+    await run(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const source = yield* Effect.acquireRelease(
+            adapter.sessionImport.inspectSession(request),
+            (value) => value.dispose ?? Effect.void,
+          );
+          yield* source.attach;
+          disconnected = true;
+          yield* scan.close?.() ?? Effect.void;
+        }),
+      ),
+    );
+    expect(attached).toEqual(["runtime-1"]);
+    expect(disposed).toEqual(["runtime-1"]);
   });
 
   test("releases an abandoned inspection before the server retries the import", async () => {

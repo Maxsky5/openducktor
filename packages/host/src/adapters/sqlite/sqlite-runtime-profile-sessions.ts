@@ -1,3 +1,4 @@
+import { readRunnerId, type RunnerIdSource } from "../../ports/runner-registry-port";
 import type { RuntimeProfileId } from "@openducktor/contracts";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -24,6 +25,7 @@ const storeError =
 
 const countSavedSessionsInSession = (
   session: HostDatabaseSession,
+  runnerId: string,
   profileIds: readonly RuntimeProfileId[],
 ): Effect.Effect<Record<RuntimeProfileId, number>, RuntimeProfileStoreError> =>
   Effect.gen(function* () {
@@ -36,11 +38,11 @@ const countSavedSessionsInSession = (
       (db) =>
         db.values<[string, number]>(sql`
           select profile_id, count(*) from (
-            select ${workspaceSessions.runtimeProfileId} as profile_id from ${workspaceSessions} where ${inArray(workspaceSessions.runtimeProfileId, ids)}
+            select ${workspaceSessions.runtimeProfileId} as profile_id from ${workspaceSessions} where ${eq(workspaceSessions.runnerId, runnerId)} and ${inArray(workspaceSessions.runtimeProfileId, ids)}
             union all
-            select ${taskSessions.runtimeProfileId} as profile_id from ${taskSessions} where ${inArray(taskSessions.runtimeProfileId, ids)}
+            select ${taskSessions.runtimeProfileId} as profile_id from ${taskSessions} where ${eq(taskSessions.runnerId, runnerId)} and ${inArray(taskSessions.runtimeProfileId, ids)}
             union all
-            select ${runtimeHandoffs.sourceRuntimeProfileId} as profile_id from ${runtimeHandoffs} where ${and(isNotNull(runtimeHandoffs.workspaceSessionId), inArray(runtimeHandoffs.sourceRuntimeProfileId, ids))}
+            select ${runtimeHandoffs.sourceRuntimeProfileId} as profile_id from ${runtimeHandoffs} where ${eq(runtimeHandoffs.runnerId, runnerId)} and ${and(isNotNull(runtimeHandoffs.workspaceSessionId), inArray(runtimeHandoffs.sourceRuntimeProfileId, ids))}
           ) group by profile_id
         `),
       readOperation,
@@ -54,44 +56,52 @@ const countSavedSessionsInSession = (
 /** The counts and lookups of saved sessions by profile, in the session records of the server. */
 export const createSqliteRuntimeProfileSessions = ({
   hostDatabase: manager,
+  runnerId: owner,
 }: {
+  runnerId: RunnerIdSource;
   hostDatabase: Pick<SqliteHostDatabaseManager, "withHostDatabase">;
 }): RuntimeProfileSessionsPort => ({
   countSavedSessions: (profileIds) =>
-    manager
-      .withHostDatabase(readOperation, (session) =>
-        session.readTransaction(readOperation, (tx) => countSavedSessionsInSession(tx, profileIds)),
-      )
-      .pipe(Effect.mapError(storeError(readOperation))),
+    Effect.flatMap(readRunnerId(owner), (runnerId) =>
+      manager
+        .withHostDatabase(readOperation, (session) =>
+          session.readTransaction(readOperation, (tx) =>
+            countSavedSessionsInSession(tx, runnerId, profileIds),
+          ),
+        )
+        .pipe(Effect.mapError(storeError(readOperation))),
+    ),
   findSessionProfileId: ({ runtimeKind, externalSessionId, workingDirectory }) =>
-    manager
-      .withHostDatabase(readOperation, (session) =>
-        session.execute((db) => {
-          const wsDir = workingDirectory
-            ? sql` and ${eq(workspaceSessions.workingDirectory, workingDirectory)}`
-            : sql``;
-          const taskDir = workingDirectory
-            ? sql` and ${eq(taskSessions.workingDirectory, workingDirectory)}`
-            : sql``;
-          return db.values<[string]>(sql`
+    Effect.flatMap(readRunnerId(owner), (runnerId) =>
+      manager
+        .withHostDatabase(readOperation, (session) =>
+          session.execute((db) => {
+            const wsDir = workingDirectory
+              ? sql` and ${eq(workspaceSessions.workingDirectory, workingDirectory)}`
+              : sql``;
+            const taskDir = workingDirectory
+              ? sql` and ${eq(taskSessions.workingDirectory, workingDirectory)}`
+              : sql``;
+            return db.values<[string]>(sql`
             select profile_id from (
               select 1 as ord, ${workspaceSessions.runtimeProfileId} as profile_id from ${workspaceSessions}
-                where ${eq(workspaceSessions.runtimeKind, runtimeKind)} and ${eq(workspaceSessions.externalSessionId, externalSessionId)}${wsDir}
+                where ${eq(workspaceSessions.runnerId, runnerId)} and ${eq(workspaceSessions.runtimeKind, runtimeKind)} and ${eq(workspaceSessions.externalSessionId, externalSessionId)}${wsDir}
               union all
               select 2 as ord, ${taskSessions.runtimeProfileId} as profile_id from ${taskSessions}
-                where ${eq(taskSessions.runtimeKind, runtimeKind)} and ${eq(taskSessions.externalSessionId, externalSessionId)}${taskDir}
+                where ${eq(taskSessions.runnerId, runnerId)} and ${eq(taskSessions.runtimeKind, runtimeKind)} and ${eq(taskSessions.externalSessionId, externalSessionId)}${taskDir}
               union all
               select 3 as ord, ${runtimeHandoffs.targetRuntimeProfileId} as profile_id from ${runtimeHandoffs}
-                where ${eq(runtimeHandoffs.targetRuntime, runtimeKind)} and ${eq(runtimeHandoffs.targetSessionId, externalSessionId)}
+                where ${eq(runtimeHandoffs.runnerId, runnerId)} and ${eq(runtimeHandoffs.targetRuntime, runtimeKind)} and ${eq(runtimeHandoffs.targetSessionId, externalSessionId)}
               union all
               select 4 as ord, ${runtimeHandoffs.sourceRuntimeProfileId} as profile_id from ${runtimeHandoffs}
-                where ${eq(runtimeHandoffs.sourceRuntime, runtimeKind)} and ${eq(runtimeHandoffs.sourceSessionId, externalSessionId)}
+                where ${eq(runtimeHandoffs.runnerId, runnerId)} and ${eq(runtimeHandoffs.sourceRuntime, runtimeKind)} and ${eq(runtimeHandoffs.sourceSessionId, externalSessionId)}
             ) order by ord limit 1
           `);
-        }, readOperation),
-      )
-      .pipe(
-        Effect.map((rows) => rows[0]?.[0] ?? null),
-        Effect.mapError(storeError(readOperation)),
-      ),
+          }, readOperation),
+        )
+        .pipe(
+          Effect.map((rows) => rows[0]?.[0] ?? null),
+          Effect.mapError(storeError(readOperation)),
+        ),
+    ),
 });

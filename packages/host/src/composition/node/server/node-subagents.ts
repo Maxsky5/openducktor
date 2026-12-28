@@ -48,7 +48,7 @@ export function createNodeSubagentPersistence(
 export function createNodeSubagents(
   input: Pick<
     Parameters<typeof createSubagentCoordinator>[0],
-    "settings" | "worktreeReads" | "turns" | "observeWork" | "log"
+    "settings" | "worktreeReads" | "turns" | "observeWork" | "onRunner" | "log"
   > & {
     runner: NodeServerPorts["runner"];
     assets: NodeTaskAssetServices;
@@ -68,6 +68,7 @@ export function createNodeSubagents(
   const { revokeStaleWorkStarts } = runner.live;
   const subagents = createSubagentCoordinator({
     runnerId: runner.runnerId,
+    onRunner: input.onRunner,
     settings: input.settings,
     store: assets.sideChats,
     owners: assets.workspaceSessionStore,

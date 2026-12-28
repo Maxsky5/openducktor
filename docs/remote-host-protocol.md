@@ -22,12 +22,12 @@ See [the web runner guide](web-runner.md#deploy-your-own-copy) for the static cl
 
 ## Access and host ownership
 
-Remote access is an extra entry point to the running Electron or web host.
+Desktop and browser hosts can enable a remote listener. A [solo headless server](web-runner.md#run-a-solo-server) starts the same listener without a frontend or an embedded runner. It identifies its shell as `web`. Use `server pair` and `server stop-pairing` locally to control its pairing window.
 Both shells use `@openducktor/remote-host` and the same command router, event journal, host channel, task and notification streams, terminal service, and resource readers as their local frontend.
 Each Electron window opens the host channel of its own host on a loopback listener. Preload IPC keeps only shell functions, such as terminals, browser tabs, updates, and notifications.
 Closing the Electron window still stops its host and all remote connections.
 
-Remote access is disabled by default. No pairing code exists until the local operator selects Add device. Add device opens a pairing window with one six-digit code that approves one new client. The window closes when a client pairs, after five minutes, after five wrong codes, when the operator selects Stop pairing, or when Remote control stops. The operator state reports why the last window closed in `pairingEnd`: `paired`, `expired`, `refused` after five wrong codes, or `stopped`. While the operator keeps the pairing view open, an expired code gets a new one at once, and the old code stays dimmed until the new one arrives. A pairing shows Device paired, and five wrong codes show why pairing stopped. A closed window refuses every code, so code guessing never outlasts one operator request. The view asks for the next code with `startPairing({ renew: true })`. A renewal of an open or expired window keeps the count of wrong codes, so a view that stays open gives no fresh guesses. Add device sends no `renew` and starts a new count. Approval needs no separate host click. The pairing view shows two numbered steps: the host address with Copy, then the code. The QR code tab shows the same address and code for the mobile app, and the QR code is created only when the operator opens that tab. Copy address copies no secret. Pairing QR codes contain the address and current code, never a saved credential.
+Desktop and browser hosts disable remote access by default. The operator selects Add device to request a code. Add device opens a pairing window with one six-digit code that approves one new client. The window closes when a client pairs, after five minutes, after five wrong codes, when the operator selects Stop pairing, or when Remote control stops. The operator state reports why the last window closed in `pairingEnd`: `paired`, `expired`, `refused` after five wrong codes, or `stopped`. While the operator keeps the pairing view open, an expired code gets a new one at once, and the old code stays dimmed until the new one arrives. A pairing shows Device paired, and five wrong codes show why pairing stopped. A closed window refuses every code, so code guessing never outlasts one operator request. The view asks for the next code with `startPairing({ renew: true })`. A renewal of an open or expired window keeps the count of wrong codes, so a view that stays open gives no fresh guesses. Add device sends no `renew` and starts a new count. Approval needs no separate host click. The pairing view shows two numbered steps: the host address with Copy, then the code. The QR code tab shows the same address and code for the mobile app, and the QR code is created only when the operator opens that tab. Copy address copies no secret. Pairing QR codes contain the address and current code, never a saved credential.
 
 Sharing a code grants control of the host's workspaces, agents, and terminals. A paired client can also read and download files and edit text files outside these workspaces with the permissions of the runner. Unprotected HTTP can expose pairing codes, access credentials, and host data. Anyone who intercepts the codes or credentials can use this host. Use HTTPS or a protected network.
 
@@ -98,7 +98,8 @@ The returned `configuration` names the bound port, and `configuration.publicEndp
 While remote control is off or failed, `configuration` is the saved listener, which the next enable uses.
 The private network-list route is `GET /remote-access/networks`; remote clients cannot use it.
 
-The endpoint must use `http` or `https`, include the work mount path, and contain no credentials, query, fragment, wildcard, loopback hostname, or zero port.
+The client endpoint must use `http` or `https`, include the work mount path, and contain no credentials, query, fragment, wildcard, loopback hostname, or zero port.
+A headless server can listen on loopback and accept a local runner there. Use a public endpoint for other machines and for client pairing.
 Direct HTTP access needs the mobile platform's cleartext-network permission.
 The native app owns that platform setup.
 HTTPS clients must validate certificates; they must not downgrade to HTTP or ignore certificate failures.
@@ -143,21 +144,23 @@ Forward `/api` and its child routes to the remote listener at `127.0.0.1:14327`.
 The proxy can retain the complete configured endpoint prefix or strip it to `/`.
 Forward the frontend origin to its frontend port.
 Do not forward the private local backend or its `/remote-access` and launcher routes.
-Forward the WebSocket upgrades of `/channel` and `/terminal` with their offered subprotocols, and allow streaming responses for files.
+Forward WebSocket upgrades for `/channel`, `/terminal` and `/runner/link`. Preserve client subprotocols and runner `Authorization` headers. Allow streaming file responses. Exclude credentials from proxy logs. The server checks the request host and path. Forwarded addresses grant no authority.
 Do not redirect work requests; configure clients with the final endpoint.
 Keep the configured browser origin and Host header in the allowlists.
 Native HTTP requests can omit Origin; browser headers do not identify a device.
 
 ## Compatibility
 
-The current remote protocol is `24`, as `REMOTE_PROTOCOL_VERSION` in `packages/contracts` sets.
+The current remote protocol is `25`, as `REMOTE_PROTOCOL_VERSION` in `packages/contracts` sets.
 A host and a client connect only when they use the same protocol version.
 The protocol version is independent of app release versions.
 A host and a client can use different app versions in the same protocol version.
 Version 21 adds tolerant reads of host data. A client of an earlier version cannot connect to a version 21 host.
 Version 22 removes `displayRules` from workflow steps. Clients work out the step display from review verdicts and the `blocked` state.
-Version 23 names a workspace by `workspaceId` only and names each resource of a machine by its `runnerId`: sessions, terminals, worktrees, files, browser tabs, and HTML previews. Commands and events no longer carry `repoPath` as an identity. Each runner command sends a top-level `runnerId`, and `RUNNER_COMMAND_NAMES` in `packages/contracts` lists these commands. A machine command without a workspace, such as the platform, process, runtime, browser, usage, PATH, and Git reads, sends the `runnerId` of the embedded runner. Workspace records and repository settings carry the folder of a workspace in their `checkout` object. The `runners_list` read lists the runners of the host and marks the embedded runner. See [ADR 0015](adr/0015-split-the-host-into-a-server-and-runners.md).
+Version 23 introduced `workspaceId` for workspace identity and `runnerId` for machine resources. The only runner was embedded.
 Version 24 removes `description` from MCP task summary tool outputs. Older clients parse those outputs with strict schemas and cannot render new task cards.
+
+Version 25 replaces the singular `checkout` with `checkouts` in workspace records and settings. Each entry has a `runnerId` and a nullable `checkout`. The server retains a binding when its runner cannot supply current machine data. Earlier clients must update before they can connect.
 
 Read [remote protocol versioning](remote-protocol-versioning.md) for the change rules and the tolerant reads of host data.
 
@@ -171,6 +174,17 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 
 | Optional capability | Meaning |
 |---|---|
+| `runners.manage.v1` | Manage registrations, select a machine for launch, settings, imports and worktrees. |
+| `checkouts.manage.v1` | Set up or attach folders and clones. Review and edit checkout settings and trust. |
+| `workspace.cloneRepositories.v1` | Use `workspace_clone_repositories_list` to search repositories before workspace setup. Call `gitlab_accounts_list` without `instanceUrl` to list the saved accounts of every instance. Use the `azure_organization_connection_*` commands to search one Azure DevOps Services organization and connect the new workspace. Use `git_cancel_clone` to stop a running clone. |
+| `theme.read.v1` | Read the server theme with `get_theme` without contacting a runner. |
+| `workflow.source.v1` | Select a repository workflow by checkout and revision. |
+| `resources.streams.v1` | Stage attachments and request runner images and HTML previews. |
+| `processes.v1` | List and stop workspace processes on the authorized runner. |
+| `usage.aggregate.v1` | Read one usage window across runners with named gaps. |
+| `usage.sources.v1` | List enabled usage sources on one runner. |
+| `model.runner_favorites.v1` | Set or clear one runner and profile favorite. |
+| `session.side_chat_start_id.v1` | Supply a side chat ID before a start. |
 | `agent.queue_dismiss.v1` | The host accepts the `dismiss` action in `agent_session_message_queue_manage` for messages with unknown delivery. The client offers Dismiss when the host supports it and asks for confirmation before sending the action. |
 | `filesystem.media_stream.v1` | Read audio and video metadata and play a file through [media streams](#media-streams). |
 | `filesystem.file_download.v1` | The host serves `filesystem_prepare_file_download` and sends the bytes of the file through [media streams](#media-streams). A client without it disables file downloads and tells the user to update the host. |
@@ -198,9 +212,9 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `session.draft_tools.v1` | The host runs terminals and browser tabs for a new session draft. It accepts the optional `draft` field on `terminal_create`, `browser_tab_open`, and `browser_tab_start`, accepts the optional `sessionId` and `firstMessageComments` on `workspace_session_launch` and saves the session under `sessionId`, and serves `workspace_session_draft_busy_terminals`, `workspace_session_draft_release`, and `workspace_session_first_message_comments`. A client without it shows no panels on the draft page and sends none of these fields. |
 | `session.composer_predictions.v1` | The host accepts the `chat.composerPredictions` setting and publishes the optional `composerPrediction` field on live session snapshots. A client without it hides the setting. A client that reads no prediction shows its normal placeholder. |
 
-Discovery returns `shell`, `appVersion`, `hostInstanceId`, `hostId`, `accessPolicy: "pairing"`, and supported protocol versions with capability names.
+Discovery returns `shell`, `appVersion`, `hostInstanceId`, `hostId`, optional `serverId`, `accessPolicy: "pairing"`, and supported protocol versions with capability names.
 `hostInstanceId` identifies the live host run; it is not a durable trust identity.
-`hostId` identifies the host approval scope across restarts. It grants no access. Legacy descriptors can be read only to report which peer needs an update. A remote connection requires protocol 20, pairing support, and a stable scoped host ID before the client sends proof.
+`serverId` identifies the server store for runner registration. `hostId` identifies the host approval scope across restarts. It grants no access. Legacy descriptors can be read only to report which peer needs an update. A remote connection requires protocol 20, pairing support, and a stable scoped host ID before the client sends proof.
 `POST /connections` accepts at most 65,536 body bytes, including JSON whitespace. This allows the application hello fields and capability lists with room for future capability names.
 
 The host checks `Content-Length` before reading and counts streamed bytes even when that header is absent or false. An oversized body returns HTTP 400 with the typed `invalid_protocol` refusal, the byte limit, and an action to send a smaller hello without extra fields or padding.
@@ -230,8 +244,8 @@ Clients use host commands for runtime work; a host runtime's loopback route is n
 ## Work routes
 
 Let `R` be the complete work endpoint.
-Every resource read, host channel, and terminal upgrade must resolve a current negotiated connection.
-Except for the native player requests under [media streams](#media-streams), HTTP clients send `x-openducktor-connection-id` and `Authorization: Bearer <connectionToken>`.
+Each client resource read, host channel and terminal upgrade needs a current negotiated connection. [Runners use separate routes and proofs](#runner-registration).
+Except for the native player requests under [media streams](#media-streams), admitted HTTP clients send `x-openducktor-connection-id` and `Authorization: Bearer <connectionToken>`.
 Negotiation does not set a cookie, and cookies cannot select a remote connection.
 Connection IDs remain in memory and expire after 60 seconds without requests or open sockets.
 The host bounds admissions to 128 and task leases to 32 per connection.
@@ -246,7 +260,7 @@ The ID alone grants no access. Each live token belongs to its admission and reme
 | `GET R/terminal` | Upgrade to terminal protocol 3. |
 | `GET R/task-assets/{workspaceId}/{taskId}/{scope}/{assetId}` | Read a registered task asset. |
 | `GET R/media-preview/{streamId}` and `HEAD R/media-preview/{streamId}` | Read one authorized audio or video file or a byte range of it. |
-| `GET R/local-attachment-preview?path={stagedPath}` | Resolve and read a staged attachment. |
+| `GET R/local-attachment-preview?runnerId={runnerId}&path={stagedPath}` | Read a staged or queued file from its runner. |
 
 Startup progress uses `openducktor://session-startup-progress` on the host event name `startup`. Each event carries a cumulative operation snapshot. Its replay gap is separate from task, browser, and runtime events. Clients establish the event subscription before they send a tracked startup command.
 
@@ -263,7 +277,7 @@ Socket upgrades offer the route protocol, `openducktor-connection.<connectionId>
 Native upgrades can omit Origin or use the configured public endpoint origin.
 Use the same runner ID, terminal ID, and last consumed sequence to attach to a surviving PTY.
 Keep terminal protocol backpressure, replay, screen restore, overflow, and lost-handle meanings unchanged.
-Terminal IDs are local to a runner. Each terminal frame that names a terminal also names its `runnerId`, and the host refuses a frame of a runner that it does not run with a `protocol_error`.
+Terminal IDs and attachment state belong to a runner. The server routes `openducktor-terminal.v3` frames by `runnerId` to that runner's terminal service. It scopes metadata revisions to a runner instance. After a disconnect, it restores observations, output from the last acknowledged position and the latest size. It never repeats input. A new process needs a new baseline.
 
 Terminal list observers use `observe_list` with a transient `subscriptionId`, the `runnerId` of the terminals, and an existing `TerminalListFilter`. The host sends `list_snapshot_start`, one `list_updated` per summary, and `list_snapshot_end`, then sends summary updates and `list_removed` until `unobserve_list` or connection close. A `list_updated` frame carries validated summary JSON in its binary body, because retained Action output can exceed the header limit. A connection can hold at most 32 list subscriptions. List observation attaches to no output and inspects no process. Reconnect sends a replacement snapshot before list recovery completes.
 
@@ -323,9 +337,92 @@ The host compresses frames of 256 bytes or more when the client negotiated `perm
 
 A client can stop waiting for a request with an `AbortSignal`, for example at a diagnostics deadline. The client drops the request at once, holds no connection for it, and sends `{ "type": "cancel", "id": ... }`. The host interrupts a running command of `HOST_READ_COMMAND_NAMES`, which runs its cleanup, and sends no answer. A closed socket also interrupts its running reads. A command that can change host state keeps running after a cancel or a socket loss, because an interrupted change can leave partial state. The diagnostics checks `path_check`, `git_check`, and `task_store_check` refresh or prepare host state, so they also keep running.
 
+## Runner registration
+
+The [server CLI and Settings](web-runner.md#connect-a-runner) use the same registration service. The operator can issue and cancel tokens. A local or paired owner can also list, rename, revoke and [forget](#forget-a-revoked-runner) runners. Names can change and can repeat. The server uses the stable runner ID for ownership.
+
+| Method and route | Bearer proof | Result |
+|---|---|---|
+| `POST R/runner/register` | Registration token | `201` with the server ID, runner ID and new credential. |
+| `GET R/runner/link` | Saved runner credential | Upgrade to a binary WebSocket. |
+
+The runner discovers `serverId` before it sends a proof. It posts `serverId`, `runnerId`, `displayName`, `platform`, `appVersion` and `journalCursor`, the last fact of its journal. The server consumes a token once within 15 minutes under a database write lock. A general token admits a new ID. The server saves `journalCursor` as the applied cursor of this new registration, because the earlier facts of a forgotten machine name removed sessions. A recovery keeps the saved cursor. A recovery token admits only its revoked ID and cancels other recovery tokens for that ID. The runner must save the binding and credential before it connects.
+
+These routes reject an Origin, a query, a client connection header or a WebSocket subprotocol. Use the exact endpoint over HTTPS and WSS. Off loopback, the runner requires explicit `--allow-http` consent for HTTP and WS. A redirect, new endpoint, changed server ID or TLS error cannot send the proof to a different address. A refused proof returns `401`. A store failure returns `503`.
+
+Both ends send heartbeats and close a silent link. After a temporary disconnect, a registered runner reconnects with a backoff from 0.5 to 15 seconds. The backoff starts again at 0.5 seconds only after a link replayed the journal. Each attempt repeats discovery before the runner sends its credential. The runner also retries when the server does not accept runners at the address, for example while Remote control is off, or when the connection ends during the discovery response. It stops on a refused credential, a redirect, a changed server ID, a failed handshake, a journal that cannot start, malformed JSON, a wrong content type or an oversized response. The runner never repeats a registration attempt. A refusal requires [operator recovery](web-runner.md#restore-the-same-runner).
+
+### Forget a revoked runner
+
+A lost machine must not keep tasks and workspaces locked. `runner_forget_preview` counts the affected workspaces, tasks and sessions for the confirmation. A chat that moved between runtimes counts as one session. `runner_forget` deletes the registration. Both commands take `{ targetRunnerId }`, require `runners.manage.v1` and refuse a runner that is not remote or not revoked.
+
+One transaction deletes the checkout bindings, recovery tokens, journal cursor, session records, side chats, turns, queues, handoffs and snoozes of the runner. Its tasks become unassigned and keep their workflow state and artifacts. A failure leaves every record as it was. After the commit, the server removes the model favorites of the runner. A failure of that step reaches the server log, because a favorite of an unknown runner has no effect.
+
+The server also removes the saved Azure DevOps connections that nobody can disconnect. It does this in each workspace that had a checkout on the runner, when every remaining checkout is online. It keeps only the connections of the folders of these checkouts. An offline runner does not report its folder, so its workspace keeps every connection. A failure of this step does not fail the command and reaches the server log. If only the lost checkout had a connection, connect an account for a remaining checkout.
+
+The server then drops the live state of the runner and sends `snapshot_required` on each task stream, so clients read the tasks and their sessions again. It publishes `openducktor://runners-changed` with `bindingsChanged`. A runner that leaves this list takes its sessions with it, so a client removes its cached sessions and sends no request for them. Servers that share the root get the runner ID over local IPC and do the same for their clients.
+
+A returned machine registers with a general token and its original store. It is a new registration without its earlier tasks and sessions. Its runner store can still have old checkouts. They grant nothing without a binding, and the user can link the same folder or another one.
+
+### Registry and ownership
+
+Subscribe to `openducktor://runners-changed` before reading `runners_list`. Each list has a host instance ID, a revision and the full runner list. Refresh after a replay gap or a new connection. Persisted registration does not imply a live connection. Two processes that share a server store can show different online runners.
+
+When this server issues, revokes or redeems a registration token, it publishes a new runner list revision. Clients with pending connections read `runner_token_list` to update the setup screen. The event contains no token data.
+
+A runner can be `offline`, `recovering`, `online` or `revoked`. Only the current link can serve a runner. Revocation invalidates its credential and closes existing streams across local server instances. A connected runner then stops with its agents and terminals. A disconnected machine keeps its processes until it next contacts the server. A command failure carries the runner ID, a kind such as `runner_offline`, a message and a next action. `outcome_unknown` means that the command might have reached the runner. Check the result before you repeat it.
+
+The server checks runner IDs, workspace bindings and saved task or session ownership before it dispatches machine work. The first worktree or session assigns a task. `pendingRunnerId` reserves it while the outcome is uncertain. If this first launch fails and the runner removes the worktree that the launch created, the server clears the assignment. It keeps the assignment if the task has a saved session. Autopilot waits for that runner. A side chat stays on its parent's runner. A repository workflow source selects the reviewed revision for a task without assigning the task.
+
+`workspace_workflow_get` without `targetRunnerId` adds the trusted workflow files of a workspace only when its one checkout that is not revoked is on the embedded runner. The server reads that checkout from its own disk, so a workspace board never waits on the link of a remote runner. A client gives `targetRunnerId` to read the workflow files of another checkout.
+
+For an automatic choice, count offline runners and exclude revoked runners. The client and the server use the only eligible runner if there is one. Workspace operations, Autopilot and pull request sync count only runners with a binding to the workspace. An explicit selection or an existing owner takes precedence, even after revocation.
+
+The server can reopen a workspace, read its saved settings, publish action notifications, unlink a pull request and delete a saved task session while the runner is offline. It can apply a workflow event without machine effects. An event with `worktree.reset` requires the assigned or pending runner if the task has one.
+
+For `side_chat_update_title`, the server saves a manual rename of a used, writable side chat even when its runner is offline. Regeneration needs the owning runner to read the first question from runtime history. A failed regeneration keeps the saved title.
+
+The server can reset, close or delete a task with no assigned or pending runner. This includes the tasks of a forgotten runner. When it deletes such a task, it closes the task's browser tabs on each online checkout. Cleanup for an assigned task requires its owner.
+
+`workspace_clone_repositories_list` reads repositories on the server. For GitHub, it uses the active `gh` account. For GitLab, it takes the UUID of a saved account in `accountId` and calls the API of that account's instance. It refuses an HTTP instance, because only a repository can record HTTP consent. The account token stays on the server. For Azure DevOps, it takes the `connectionId` of an [open organization connection](#azure-devops-organization-connections). The command returns names and credential-free clone addresses. It needs no workspace. The runner uses its own Git credentials only after the user confirms a clone. A client can paste a Git URL without the search capability.
+
+`workspace_checkout_attach` clones the configured repository of a workspace. The client sends `protocol`, `https` or `ssh`, and the server builds the address. A missing `protocol` means `https`. GitHub, GitLab.com and Azure DevOps Services have an SSH address. A self-managed GitLab instance or an Azure DevOps Server sets its own SSH port, and the configuration does not contain it. The server then refuses `ssh` and asks the user to clone on the runner.
+
+A clone never waits for input. Git and SSH ask no question on the runner, so an unknown host key, a locked SSH key or missing credentials fail the clone. The error names the cause and leaves out the Git output, which can contain credentials. For an unknown host key, it gives the `ssh` command that saves the key, with the port of an `ssh://` address.
+
+The clone uses the SSH command that Git selects for the destination folder and the repository address. So an `includeIf` section with `core.sshCommand` can select the SSH key of an account. The runner creates an empty repository in the new folder to read this setting and removes it before the clone.
+
+`git_cancel_clone` stops the clone that runs into `destination` on the runner. The runner waits until Git ended and removes the folder that the clone created. The command that started the clone then fails, and the destination is free again. The result is `false` when no clone runs there, for example because it ended before.
+
+`gitlab_accounts_list` returns account metadata without tokens to an authorized client. With `workspace.cloneRepositories.v1`, `{}` returns the saved accounts of every instance. `{ instanceUrl }` returns the accounts of one instance and needs no capability, so it also works with an older host.
+
+`workspace_get_git_provider_context` without `targetRunnerId` checks provider access on the server. It reports `repositoryMappingValid` as `null` because it has no checkout to check. Supply `targetRunnerId` to check that runner's Git remotes.
+
+The server reads pull request reviews, Azure DevOps connection status and area paths without a checkout. For Azure DevOps, it uses the saved connection that matches the workspace and repository. It ignores a cancelled or failed sign-in that saved no connection. A saved connection belongs to one checkout folder. When several match, the server uses the connection of an online checkout. It rejects the read when no online checkout has one. A repository search for a new workspace never chooses between the connections of two online checkouts. After a folder change, the server removes the connections of folders that no checkout uses now, when every checkout of the workspace is online. It does the same after the user [forgets a runner](#forget-a-revoked-runner). Settings can send `targetRunnerId` with `workspace_get_azure_devops_connection` and `azure_area_paths_list` to use the selected checkout's connection. A credential change requires a checkout. The credentials stay on the server.
+
+Each checkout has its own [trust decision and overrides](host-database.md#shared-repository-files). Settings and model requests for a selected runner never substitute another machine. A favorite edit changes one target. `openducktor://model-favorites-changed` identifies the runner and can include the updated favorites for the [settings cache](tanstack-query-cache-strategy.md).
+
+`usage_report_read` asks online runners for one time window. It reports contributors and gaps. Process commands use the selected runner's ownership checks. Local shell actions such as Open In require the embedded runner.
+
+### Azure DevOps organization connections
+
+An organization connection lets a client search one Azure DevOps Services organization before a workspace exists. The server keeps it in memory. Azure DevOps Server has no search, so the client sends a pasted URL. These commands require `workspace.cloneRepositories.v1`.
+
+| Command | Input | Result |
+|---|---|---|
+| `azure_organization_connection_open` | `organization`, `approved: true` and a `source` | `connectionId`, `organization` and `state` |
+| `azure_organization_connection_get` | `connectionId` | The same fields with the current `state` |
+| `azure_organization_connection_discard` | `connectionId` | None |
+
+`source.kind` is `workspace` with a `workspaceId`, `sign_in`, or `pat` with the token in `pat`. Send `approved: true` only after the user allows the search of that organization and the reuse for the new workspace. Do not select a source for the user. A `workspace` source must be an open workspace that uses Azure DevOps Services in the same organization. The server compares organization names without case. It copies the saved connection into memory and does not change the source. No result contains a credential.
+
+For `sign_in`, subscribe to `openducktor://azure-devops-connection-updated` before you open the connection. Match an update by the `attemptId` of the device code. The event does not name the connection. Read the connection once after the open and once after a reconnect. Do not poll.
+
+`workspace_provider_setup_begin` accepts the ID in `azureConnectionId` for a clone. Send it only for a repository that the user selected from the list of that connection, never for a pasted URL. The server refuses a repository that is not in that list. After a failed clone, the same ID stays usable. After a successful begin, the setup owns the connection. The first `workspace_provider_setup_set` that selects the cloned repository uses it, and `workspace_provider_setup_discard` cleans it up. Before that, discard the connection when the user closes the form or changes the organization or the account.
+
 ## Runner protocol
 
-The server and each runner talk through the runner protocol. The server is the part of the host that keeps tasks and shared data. A runner does the machine work, such as Git, terminals, and runtimes. The host process has one embedded runner, and it uses the runner protocol over an in-memory link. See [ADR 0015](adr/0015-split-the-host-into-a-server-and-runners.md).
+The server and each runner talk through the runner protocol. The server is the part of the host that keeps tasks and shared data. A runner does the machine work, such as Git, terminals, and runtimes. Each desktop or browser host has one embedded runner on an in-memory link. A server can also accept outbound WebSocket connections from remote runners. Both transports use runner protocol `1`. See [ADR 0015](adr/0015-split-the-host-into-a-server-and-runners.md).
 
 `packages/contracts/src/runner-protocol-schemas.ts` defines the messages. The `@openducktor/contracts/runner-link` subpath exports the messages, the runner operations, and the server requests. The root export of `@openducktor/contracts` does not include them, because the clients do not use them. `RUNNER_PROTOCOL_VERSION` sets the version of this build, and `SUPPORTED_RUNNER_PROTOCOL_VERSIONS` sets the range that this build can use.
 
@@ -333,7 +430,7 @@ The runner protocol uses the frames of the [host channel](#host-channel): one JS
 
 The first request of a runner is `runner.hello`. It has `runnerId`, `appVersion`, `supportedProtocolVersions` as a `{ min, max }` range, and `optionalCapabilities`. The server refuses each other request before `runner.hello` with `invalid_protocol`.
 
-The server answers with a welcome: `protocolVersion`, the highest version in both ranges, and the `optionalCapabilities` of the server. The server registers the runner by the `runnerId` of its `runner.hello`. A runner that the server knows keeps its record.
+The server answers with a welcome: `protocolVersion`, the highest version in both ranges, and the `optionalCapabilities` of the server. For remote links, the server checks `runnerId` against the admitted credential. The optional `instanceId` identifies one runner process. The optional `userId` in a hello or invocation can identify only the implicit `solo` owner. It grants no authority. A durable welcome carries `appliedCursor`. The remote runner verifies `serverId`. The runner refuses work until it verifies the welcome.
 
 When the two ranges do not overlap, the server answers with `protocol_mismatch` and closes the link. The message gives both ranges. The next action names the side to update: the side with the older range updates to the OpenDucktor version of the other side.
 
@@ -341,8 +438,9 @@ An `invoke` request has a `command` and `args`:
 
 - The server calls a runner operation of `RUNNER_OPERATIONS` in `packages/contracts/src/runner-operation-schemas.ts`.
 - The runner calls a server request of `SERVER_REQUESTS` in the same file.
-- `SERVER_RUN_RUNNER_COMMANDS` in `packages/contracts/src/runner-command-names.ts` lists the runner commands that the server runs, such as `git_create_worktree`, whose copy paths are server settings. The server relays each other runner command, the commands of `RELAYED_RUNNER_COMMANDS`, to the runner unchanged. The server first checks the command input with the strict contract input in `RUNNER_COMMAND_INPUT_SCHEMAS`.
-- The router runs each host command with `dispatch`. The router checks the command name, and the command handler checks the args at runtime.
+- `RUNNER_COMMAND_INPUT_SCHEMAS` identifies each command that requires a top-level `runnerId`. The server validates the input and checks nested references against the saved task or session owner before dispatch.
+- `SERVER_RUN_RUNNER_COMMANDS` in `packages/contracts/src/runner-command-names.ts` lists the runner commands that the server runs, such as `agent_session_workflow_launch`. The server sends each command in `RELAYED_RUNNER_COMMANDS` to the runner unchanged.
+- For each host command without a top-level `runnerId`, `serverCommandRoutes` in `packages/host/src/interface/router/runner-command-routes.ts` specifies when the server must select a runner. TypeScript rejects a missing entry. The command handler validates the arguments at runtime.
 - The client `HostCommandInvoke` and the test helper `invokeHostCommand` check the args of a runner command at compile time with `HostCommandInput` in `packages/contracts`. A runner command without its `runnerId` does not compile.
 
 Each operation and each server request has an input schema and a result schema. Each end reads the request frames, the input, and the result of the other end with `readWire`, so it skips a field that it does not know. The runner reads the input of a relayed command in the same way, with its schema in `RUNNER_COMMAND_INPUT_SCHEMAS`. An input with a value that the receiving end does not know, such as a new enum value, fails with a `HostValidationError` that names the operation or the command and tells the user to update. The host channel between a client and the server keeps its strict input schemas. A failed operation sends its typed host error as `hostErrorTag`, `hostErrorClass`, and `hostErrorFields`. The calling end makes the same error class again from these fields. An error of a class that it does not know, a refusal, and a lost link become `RunnerOperationError`, which keeps the error response of the other end. A remote port wraps a failure of another error type in a `HostOperationError` that keeps the failure as its cause, so a client gets the error response of the runner unchanged.
@@ -357,9 +455,53 @@ A runner holds a resource of the server in the same way. `admission.processStart
 
 The server decides the role policy of each workflow session. `live.startSession`, `live.forkSession`, and `live.resumeSession` send it in `rolePolicy`. The runner binds it to the session that the control starts or resumes. A failed resume gets its previous policy back. A resume with a null `rolePolicy` keeps the policy that the session has.
 
-The runner sends the host events of its sessions, terminals, and browser in `host_event` frames, with the envelope as the body. The server sends them to its clients. It skips an event that it cannot read. The runner sends the live changes of one adapter batch between a `host_event_batch` frame with `boundary: "start"` and one with `boundary: "end"`. These frames have no body. A batch that starts while another batch is open joins it. The batch frames are not session facts, so the journal cursors do not count them.
+The runner sends the host events of its sessions, terminals, and browser in `host_event` frames, with the envelope as the body. The server checks the link and resource owner before it publishes an event to clients. It skips events that it cannot read. The runner sends the live changes of one adapter batch between a `host_event_batch` frame with `boundary: "start"` and one with `boundary: "end"`. These frames have no body. A batch that starts while another batch is open joins it. The batch frames are not session facts, so the journal cursors do not count them.
 
-The runner sends its session facts as a journal. Each fact goes in a `journal_frame` frame: the header has the `cursor` of the fact, and the body has the fact. The cursors start at 1 at each start of the runner and have no gaps. The server applies the facts in cursor order. It skips a fact that it cannot read, but it counts the fact as applied. When a cursor is not higher than the last cursor, the server closes the link.
+### Session facts and recovery
+
+With `journal.durable.v1`, the runner commits each fact to its [journal](host-database.md#runner-registration-and-replay) before sending a `journal_frame` with its cursor. Cursors start at 1 and continue across restarts. On reconnect the runner sends only facts after the server's committed cursor. A `journal_ack` releases the committed prefix. A duplicate cursor has no second effect. A gap, unreadable fact or failed commit stops progress at that cursor. Restore the matching stores or update the peers before you reconnect.
+
+Running agents and terminals can continue while the server is unreachable. The server holds queued work until replay, checkout checks, live snapshots and attachment verification finish. It checks active turns, pending input and saved receipts before it releases the next message. It does not infer a successful send from a closed connection. A queue with uncertain delivery waits for evidence or a user decision.
+
+A journal fault puts the runner back in `recovering` and shows the cause. The server stops forwarding live events and holds new work for that connection. It then closes the link of a remote runner. If the runner finds the fault, such as a missing fact, it sends a `journal_fault` frame with the `message` and closes the link itself. The runner reconnects and replays from the committed cursor. The runner list keeps the cause in `reason`, also while the runner is `offline`, until the runner is `online` again. An embedded runner has no reconnect. Its host starts and keeps saved data readable, but refuses runner work. Correct the cause, then restart OpenDucktor to replay the facts. Internal recovery can use the runner's history to verify a receipt. User history, automatic resumes and dependent workflow operations wait for the runner to come online.
+
+A runner does not send the live events of an outage again. The first live snapshot of each workspace on a new link recovers them on the server. `outage-recovery.ts` joins three sources: the replayed facts tell which messages the runtimes accepted and which turns ended, the native history has their texts, and the snapshot has the state of each session. The server reads the history only for the sessions that a subagent run or an agent send waits for.
+
+- A subagent run gets its result or its question, and a wait for a sent message gets its reply.
+- Each new request, and each session whose turn ended, sends one notification. For a completed turn, the server reads the final message with `runtimeQuery.loadSessionHistory` and its `messageId`, so the rest of the history does not cross the link. The first snapshot that the server gets of a runner is old state, so it sends none.
+- An awaited turn that ended without a saved turn end, such as after a runner restart, fails with a message that says so.
+- Clients get the snapshot and read the history. They do not get the recovered changes.
+
+With `live.side_chat_start_id.v1`, a side chat keeps the ID selected before the start. Recovery compares provisional starts with saved roots. For a first child message it checks the accepted native message, inherited context boundary and digest against the saved child before it accepts a receipt. A failure preserves the queue and replay evidence.
+
+Older version 1 links without durable replay have only a link-local counter. Their acceptance facts omit `submissionId`. Compatible reads remain available. The server and runner each refuse session starts, sends and other operations that require durable replay if the peer lacks this capability. Update the older peer to enable these operations.
+
+#### Continue subagent runs after a server restart
+
+A new server has no runs in memory. Before it recovers a workspace for the first time, `subagent-recovery.ts` reads the saved subagents whose result no saved parent turn has. It waits until each fact of the snapshot is saved. It ignores archived subagents and subagents of closed tasks.
+
+- A run with no saved end becomes live again. It follows the snapshot and the missed changes as other runs do. The saved end of its last turn replaces the fact when an earlier server already applied that fact.
+- A run that ended before the stop gives its result to the parent if the parent has no later turn. After a later turn or a user stop of the parent, the user can resend the result.
+- The earlier server can stop before it saves a receipt. The server reads the history of the parent, which shows each notice and each wait result that the parent read. It does not send them again. A running turn can still have to read an earlier notice, so the server sends these results and questions only between two turns.
+- If the history of the parent is not readable, the server sends nothing for its subagents and reports the cause.
+
+### Binary streams
+
+With `streams.v1`, `runner.stream` binds a stream ID and purpose to one invocation. An `open` must match the request. Each direction has its own `credit` in bytes. Only `data` has a binary payload. `end` closes a direction. `reset` cancels the stream. A lost link releases all streams.
+
+A link admits up to 32 file transfers and 32 terminal streams. A further file transfer waits for a free slot. It leaves the queue when its caller cancels it, and it fails when the link closes.
+
+A `data` frame carries at most 64 KiB. A terminal stream has a 64 KiB receive window. The file transfers of a link share a 512 KiB window: each one gets an equal share, and at least 64 KiB. The receiver grants more credit when its reader takes a chunk, so a stalled reader holds at most one window of unread data. A larger window makes a transfer faster on a link with a long round trip, but a slow link queues that data in front of terminal and session data.
+
+The sender gives each ready writer one chunk per turn and reserves send capacity for terminal traffic. File reads and attachment transfers use this link. The runner validates the resource and keeps the existing path and size limits.
+
+### Capability checks
+
+The server uses `checkout.manage.v1` for new checkout operations, `placement.inspect.v1` to inspect pending placement, `usage.window.v1` for common report windows and `usage.all_time.v1` for a `usage.read` without a start date. Check both ends before using a new operation or field.
+
+The client and the runner negotiate `usage.sources.v1` with the server separately. The server relays `usage_sources_list` to the specified runner. The reply contains source IDs, runtime kinds and profile names. History paths stay on the runner.
+
+With `usage.histories.v1`, the server can request `usage.histories` and send `excludeSourceIds` with `usage.read` to [count shared histories once](usage.md#data-flow).
 
 The runner advertises `filesystem.media_stream.v1` for [media streams](#media-streams). The server checks this capability before it forwards a read with `mediaPreview: true`.
 
@@ -369,11 +511,11 @@ The runner advertises `git.branch_included.v1` for `git.isBranchIncluded`. Witho
 
 The runner advertises `live.side_chats.v1` for `live.sideChatFork` and active fork targets. The server sends these requests only after it accepts the capability.
 
-The server advertises `session.subagents.v1` to clients only when the runner supports `live.subagents.v1`. With this capability, the runner can verify a parent or handoff source, enforce a delegated activation, and return its permission binding. Only the server can identify an automatic notice. Without this capability, the server omits the subagent tools from workflow prompts, launch policies, and `session.policyRead` replies.
+The server advertises its subagent API with `session.subagents.v1`. The client and server also check `live.subagents.v1` on the selected runner. With this capability, the runner can verify a parent or handoff source, enforce a delegated activation, and return its permission binding. Only the server can identify an automatic notice. Without this capability, the server omits the subagent tools from workflow prompts, launch policies, and `session.policyRead` replies.
 
-The server advertises `session.draft_tools.v1` to clients only when the runner supports it. The runner sends `draft: true` in `owner.read` when it checks the owner of a browser tab of a draft.
+The server and each runner advertise `session.draft_tools.v1` independently. The client shows the session panels of a draft only when both support it. The runner sends `draft: true` in `owner.read` when it checks the owner of a browser tab of a draft.
 
-The server advertises `runtime.model_selection.v1` only when the runner supports it. The server rejects unsupported edits to a profile's model list before it commits them.
+The server and each runner advertise `runtime.model_selection.v1` independently. The client checks both before it offers model selection for a profile. The server rejects unsupported edits to a profile's model list before it commits them.
 
 `RUNNER_PROTOCOL_VERSION` changes only for a breaking change. The runner protocol uses the [change rules](remote-protocol-versioning.md#change-rules) and the tolerant reads of the remote protocol, as [ADR 0015](adr/0015-split-the-host-into-a-server-and-runners.md) defines. A new runner operation or server request needs an optional capability, because an older end answers it with `function_unavailable`.
 
@@ -420,7 +562,7 @@ The authenticated host channel adds a random `streamId` for this file, scope, an
 Native audio and video players cannot set the admission headers. The stream URL grants read access to that revision while the channel and admission are open. Keep this URL private.
 The host checks the requesting origin and the channel lifetime. The private web runner also checks its app cookie.
 A stream URL contains no file path, host token, or connection ID.
-On each request the runner checks file access again. The embedded runner file adapter checks the revision of the open file before it streams any bytes.
+On each request the server asks the same runner to check file access again. For a `GET`, that runner checks the revision of the open file before it sends the requested bytes through a `media` stream on its runner link.
 A closed channel or revoked admission stops the stream and invalidates its URLs.
 
 ### File downloads
@@ -448,8 +590,8 @@ A client app uses `createRemoteHostConnection` from `@openducktor/frontend-core/
 Supply the endpoint, the client app version, a `RemoteTransport`, and the query client of the same `ClientConnection`.
 It wraps `createRemoteHostClient` from `@openducktor/host-client/remote` and owns the recovery barrier below: task stream owners, live attachments, registered platform owners, the notification replay relay, and the refetch of active reads.
 Pass the result as the host of `createClientConnection`, with `releaseHost` set to disconnect the remote client. Disposing the connection releases the admission and sends no host command.
-Desktop and web clients store remote-host drafts in connection memory, so two hosts never read each other's drafts, even with identical repository paths. They set `saveDraftsOnDispose: false` for this storage, so disposal does not wait for draft attachment uploads. Before the transport closes, disposal sends `workspace_session_draft_release` for each draft that has terminals or web pages. For a draft that starts, the host first waits for the result of the start. A client that crashes or loses its network cannot send it, and those terminals then run until the host stops.
-The mobile app stores the drafts of each saved host on the device, in a separate store for that host. Drafts keep the size limits and the 7-day expiry of desktop local drafts and survive app restart, host switch, and connection loss. The app saves the drafts when it goes to the background and before a host switch. Its connection sets `saveDraftsOnDispose: false`, so a removed host or discarded drafts upload no attachment. Removing a saved host deletes its store. See [the mobile app](../apps/mobile/README.md#host-connections).
+Remote desktop and web connections keep drafts in memory for that connection. They set `saveDraftsOnDispose: false` for this storage, so disposal does not wait for draft attachment uploads. Before the transport closes, disposal sends `workspace_session_draft_release` for each draft that has terminals or web pages. For a draft that starts, the host first waits for the result of the start. A client that crashes or loses its network cannot send it, and those terminals then run until the host stops. Local desktop and browser drafts keep raw bytes in IndexedDB. Mobile keeps private device files. Each saved attachment belongs to one server, draft and file ID. The client checks the selected runner and model before it stages the bytes for Send, Steer or Queue. The queue keeps its own copy on that runner. Changing runners does not copy an old machine path to the new runner.
+The mobile app stores the drafts of each saved host on the device, in a separate store for that host. Drafts keep the size limits and the 7-day expiry of desktop local drafts and survive app restart, host switch, and connection loss. The app saves the drafts when it goes to the background and before a host switch. Its connection sets `saveDraftsOnDispose: false`, so a removed host or discarded drafts upload no attachment. Removing a saved host deletes its draft files and store. See [the mobile app](../apps/mobile/README.md#host-connections).
 Electron and the browser use the same module through `createRemoteShellBridge`.
 The portable entry point uses no React, DOM, Node API, browser cookie bootstrap, or runtime SDK.
 A native adapter can supply streaming HTTP, such as `expo/fetch`, and its platform WebSocket factory for the host channel and terminals.
@@ -468,10 +610,10 @@ Recovery does not refetch reads that set `meta: { skipHostRecovery: true }`, suc
 After a failed first attempt, the first successful admission also recovers mounted state owners, even when no previous host instance ID exists. Fresh bootstrap reads keep their initial path so they do not wait on their own connection barrier.
 Reconnect listeners return the recovery promises that must finish before remote work unlocks.
 The runtime status owner returns its baseline recovery because its Query observer does not fetch on its own.
-Recovery waits for the latest owned baseline if a host event replaces the read, and a failed baseline fails the connection.
+Recovery waits for the latest baseline if a host event replaces the read. An offline runner loses its live state and waits for recovery. Other baseline errors fail the connection.
 Autopilot returns its held-outcome read and application.
 Selected terminal owners join synchronization through `subscribeRecovery` before current-state reads.
-They wait for the attachment snapshot and consumption through its output boundary, or an explicit lost-terminal result.
+They wait for the attachment snapshot and consumption through its output boundary or an explicit lost-terminal result. They defer only the unavailable runner's attachments until it comes online.
 Later output does not extend that boundary, and terminal restoration fails after a 10-second deadline or a protocol failure.
 
 Discovery, negotiation, resource responses, and channel or terminal setup have bounded deadlines.

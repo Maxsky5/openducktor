@@ -416,9 +416,6 @@ describe("terminal excerpt storage persistence and atomic external updates", () 
   test("AgentChatDraftStore.update applies atomic writes, rejects no-ops, and notifies external subscribers", () => {
     const store = createAgentChatDraftStore({
       storage: createMemoryClientStorage(),
-      stageAttachment: async (file) => {
-        throw new Error(`Unexpected stage ${file.name}`);
-      },
     });
     const studioIdentity = {
       workspaceId: "ws-1",

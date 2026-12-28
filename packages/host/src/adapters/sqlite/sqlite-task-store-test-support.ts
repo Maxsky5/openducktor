@@ -75,17 +75,20 @@ export const toLegacyGlobalConfig = ({
 }: GlobalConfig): LegacyGlobalConfig => ({
   ...config,
   workspaces: Object.fromEntries(
-    Object.entries(workspaces).map(([workspaceId, { checkout, removal, ...workspace }]) => {
-      if (!checkout) throw new Error(`Test workspace ${workspaceId} needs a checkout.`);
-      const legacy: LegacyGlobalConfig["workspaces"][string] = {
-        ...workspace,
-        repoPath: checkout.repoPath,
-      };
-      if (checkout.worktreeBasePath !== undefined)
-        legacy.worktreeBasePath = checkout.worktreeBasePath;
-      if (removal) legacy.removal = { ...removal, pendingWorktreePath: null };
-      return [workspaceId, legacy];
-    }),
+    Object.entries(workspaces).map(
+      ([workspaceId, { checkouts, environment: _environment, removal, ...workspace }]) => {
+        const checkout = checkouts[0]?.checkout;
+        if (!checkout) throw new Error(`Test workspace ${workspaceId} needs a checkout.`);
+        const legacy: LegacyGlobalConfig["workspaces"][string] = {
+          ...workspace,
+          repoPath: checkout.repoPath,
+        };
+        if (checkout.worktreeBasePath !== undefined)
+          legacy.worktreeBasePath = checkout.worktreeBasePath;
+        if (removal) legacy.removal = { ...removal, pendingWorktreePath: null };
+        return [workspaceId, legacy];
+      },
+    ),
   ),
 });
 
@@ -235,7 +238,7 @@ export const createSqliteTaskStoreHarness = async ({
               config.hostId = "8d2dd770-fb8c-4da7-a4d9-23df3169982f";
               config.workspaces[workspaceId] = repoConfigFixture({
                 workspaceId,
-                checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+                checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
                 workspaceName: workspaceId,
               });
               yield* session.transaction("test.seedHostConfig", (transaction) =>

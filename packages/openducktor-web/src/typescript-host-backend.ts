@@ -25,7 +25,6 @@ import {
   createFilesystemRemoteApprovalStore,
   remoteHostOwnerFromEnvironment,
   resolveOpenDucktorBaseDir,
-  createLocalAttachmentAdapter,
   createNodeEffectHostCommandRouter,
   hostCommandFailure,
   type EffectHostCommandRouter,
@@ -190,7 +189,7 @@ const tryUpgradeHostWebSocket = ({
         ? createChannel(origin)
         : createSocketData({
             connectionId: globalThis.crypto.randomUUID(),
-            terminalService: hostCommandRouter.terminalService,
+            openTerminalSession: hostCommandRouter.openTerminalSession,
             logger,
             onBackgroundFailure,
           }),
@@ -375,7 +374,7 @@ const routeCorsRequest = ({
   controlToken,
   corsHeaders,
   taskAssetReadService,
-  localAttachments,
+  previewAttachment,
   logger,
   request,
   remoteAccess,
@@ -390,7 +389,7 @@ const routeCorsRequest = ({
   controlToken: string;
   corsHeaders: HeadersInit;
   taskAssetReadService: TaskAssetReadService;
-  localAttachments: ReturnType<typeof createLocalAttachmentAdapter>;
+  previewAttachment: EffectNodeHostCommandRouter["previewAttachment"];
   logger: WebLogger;
   request: Request;
   remoteAccess?: RemoteAccessOperator;
@@ -466,7 +465,7 @@ const routeCorsRequest = ({
 
     if (requestUrl.pathname === "/local-attachment-preview" && request.method === "GET") {
       yield* validateAppSessionCookie(request, appToken, appSessionCookieName);
-      return yield* localAttachmentPreviewResponse(request, localAttachments, corsHeaders);
+      return yield* localAttachmentPreviewResponse(request, previewAttachment, corsHeaders);
     }
 
     const taskAssetResponse = yield* routeTaskAssetHttpRequest({
@@ -503,7 +502,7 @@ export const handleTypescriptHostBackendRequest = ({
   browserPreviews,
   controlToken,
   taskAssetReadService,
-  localAttachments,
+  previewAttachment,
   logger,
   request,
   remoteAccess,
@@ -518,7 +517,7 @@ export const handleTypescriptHostBackendRequest = ({
   browserPreviews: BrowserPreviewProxies;
   controlToken: string;
   taskAssetReadService: TaskAssetReadService;
-  localAttachments: ReturnType<typeof createLocalAttachmentAdapter>;
+  previewAttachment: EffectNodeHostCommandRouter["previewAttachment"];
   logger: WebLogger;
   request: Request;
   remoteAccess?: RemoteAccessOperator;
@@ -544,7 +543,7 @@ export const handleTypescriptHostBackendRequest = ({
       controlToken,
       corsHeaders,
       taskAssetReadService,
-      localAttachments,
+      previewAttachment,
       logger,
       request,
       sessionCookieSecure,
@@ -663,7 +662,6 @@ export const startTypescriptHostBackendEffect = ({
           cause,
         ),
     });
-    const localAttachments = createLocalAttachmentAdapter(configRoot);
     const browserPreviews = createBrowserPreviewProxies({
       reportFailure: (message, cause) => scheduleNonFatalWebEventFailure(logger, message, cause),
     });
@@ -687,7 +685,6 @@ export const startTypescriptHostBackendEffect = ({
         error: logger.error,
         info: logger.info,
       },
-      localAttachments,
       mcpBridgeDiscoveryMode,
       onBackgroundFailure: (failure) =>
         Effect.sync(() => {
@@ -779,7 +776,7 @@ export const startTypescriptHostBackendEffect = ({
         ),
       taskEventStream: hostCommandRouter.taskEventStream,
     });
-    const mediaPreviews = createMediaPreviews();
+    const mediaPreviews = createMediaPreviews(hostCommandRouter.streamMedia);
     const createChannel = (origin: string): HostChannelSocketData =>
       createHostChannelSocketData({
         media: { previews: mediaPreviews, origin },
@@ -888,7 +885,7 @@ export const startTypescriptHostBackendEffect = ({
                   hostCommandRouter,
                   taskAssetReadService: hostCommandRouter.taskAssetReadService,
                   remoteAccess: remoteAccessOperator,
-                  localAttachments,
+                  previewAttachment: hostCommandRouter.previewAttachment,
                   logger,
                   basePath,
                   onBackgroundFailure,

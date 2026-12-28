@@ -17,14 +17,14 @@ import type {
   SessionNavigationEntry,
   SessionNavigationWorkspace,
 } from "./session-navigation-read-model";
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckouts } from "../../test-support/runner-fixture";
 
 const NOW = Date.parse("2026-09-30T12:00:00.000Z");
 
 const workspace: SessionNavigationWorkspace = {
   workspaceId: "alpha",
   workspaceName: "Alpha",
-  checkout: testWorkspaceRecordCheckout("/repos/alpha"),
+  checkouts: testWorkspaceRecordCheckouts("/repos/alpha"),
   abbreviation: null,
   tileColor: null,
   iconDataUrl: null,

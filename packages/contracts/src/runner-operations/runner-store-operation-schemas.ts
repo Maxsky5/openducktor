@@ -1,5 +1,11 @@
+import { cloneUrlSchema } from "../workspace-provider-setup-schemas";
 import { z } from "zod";
-import { globalSettingsPatchSchema } from "../config-schemas";
+import {
+  globalSettingsPatchSchema,
+  machineEditsSchema,
+  machineValuesSchema,
+  localCheckoutValuesSchema,
+} from "../config-schemas";
 import {
   runtimeProfileIdSchema,
   runtimeProfileSettingsSchema,
@@ -23,6 +29,12 @@ export const workspaceCheckoutSchema = z.object({
   worktreeBasePath: z.string().nullable(),
 });
 
+const checkoutInventorySchema = workspaceCheckoutSchema.extend({
+  trustDeclined: z.boolean().optional(),
+  overrides: machineValuesSchema.optional(),
+  local: localCheckoutValuesSchema.optional(),
+});
+
 /** The machine settings of a runtime kind, which the default profile of that kind mirrors. */
 export const runtimeMachineValuesSchema = z.object({
   enabled: z.boolean(),
@@ -44,7 +56,12 @@ const sharedFilesTrustRecordSchema = z.object({
 /** A change of the trust of the shared files of a workspace. The runner applies it to its record. */
 export const sharedFilesTrustChangeSchema = z.discriminatedUnion("kind", [
   /** Trusts the current checkout and the reviewed commands. */
-  z.strictObject({ kind: z.literal("trust"), commandsDigest: z.string().nullable() }),
+  z.strictObject({
+    kind: z.literal("trust"),
+    commandsDigest: z.string().nullable(),
+    reviewRevision: z.string().min(1).optional(),
+  }),
+  z.strictObject({ kind: z.literal("decline") }),
   z.strictObject({ kind: z.literal("revoke") }),
   /** The user saved these commands, so a trusted checkout trusts them. Other trust stays. */
   z.strictObject({ kind: z.literal("saved_commands"), commandsDigest: z.string() }),
@@ -52,10 +69,24 @@ export const sharedFilesTrustChangeSchema = z.discriminatedUnion("kind", [
 export type SharedFilesTrustChange = z.infer<typeof sharedFilesTrustChangeSchema>;
 
 export const CHECKOUT_OPERATIONS = {
-  "checkouts.read": { input: workspaceInput, result: workspaceCheckoutSchema.nullable() },
+  "placement.inspect": {
+    input: workspaceInput.extend({ taskId: z.string().min(1) }),
+    result: z.object({ state: z.enum(["prepared", "absent", "unsettled"]) }),
+    access: "read",
+  },
+  "checkouts.clone": {
+    input: z.strictObject({ url: cloneUrlSchema, destination: z.string().min(1) }),
+    result: z.object({ repoPath: z.string().min(1) }),
+  },
+  "checkouts.read": {
+    input: workspaceInput,
+    result: checkoutInventorySchema.nullable(),
+    access: "read",
+  },
   "checkouts.findByRepoPath": {
     input: z.strictObject({ repoPath: z.string() }),
     result: z.array(workspaceCheckoutSchema),
+    access: "read",
   },
   "checkouts.create": {
     input: z.strictObject({ checkout: workspaceCheckoutSchema.strict() }),
@@ -63,13 +94,25 @@ export const CHECKOUT_OPERATIONS = {
     result: z.object({ inserted: z.boolean() }),
   },
   "checkouts.forget": { input: workspaceInput, result: voidOperationResultSchema },
-  "checkouts.readTrust": { input: workspaceInput, result: sharedFilesTrustRecordSchema.nullable() },
+  "checkouts.readTrust": {
+    input: workspaceInput,
+    result: sharedFilesTrustRecordSchema.nullable(),
+    access: "read",
+  },
   /** The runner applies the change to the current record in its own transaction. */
   "checkouts.updateTrust": {
-    input: z.strictObject({ workspaceId: z.string(), change: sharedFilesTrustChangeSchema }),
+    input: z.strictObject({
+      workspaceId: z.string(),
+      expectedRepoPath: z.string().min(1).optional(),
+      change: sharedFilesTrustChangeSchema,
+    }),
     result: voidOperationResultSchema,
   },
-  "checkouts.readPendingRemovalWorktree": { input: workspaceInput, result: z.string().nullable() },
+  "checkouts.readPendingRemovalWorktree": {
+    input: workspaceInput,
+    result: z.string().nullable(),
+    access: "read",
+  },
   "checkouts.setPendingRemovalWorktree": {
     input: z.strictObject({ workspaceId: z.string(), worktreePath: z.string().nullable() }),
     result: voidOperationResultSchema,
@@ -86,13 +129,14 @@ export const RUNNER_SETTINGS_OPERATIONS = {
     result: z.object({
       runnerId: z.string(),
       checkouts: z.array(
-        workspaceCheckoutSchema.extend({
+        checkoutInventorySchema.extend({
           defaultWorktreeBasePath: z.string(),
           effectiveWorktreeBasePath: z.string(),
         }),
       ),
       runtimes: z.array(runtimeMachineValuesSchema.extend({ runtimeKind: z.string() })),
     }),
+    access: "read",
   },
   /**
    * Applies the saved settings that the runner uses, after each settings commit of the server. The
@@ -122,7 +166,12 @@ export const RUNNER_SETTINGS_OPERATIONS = {
         })
         .optional(),
       defaults: z.record(z.string(), runtimeMachineValuesSchema.strict()),
-      checkouts: z.array(workspaceCheckoutSchema.strict()),
+      checkouts: z.array(
+        workspaceCheckoutSchema.strict().extend({
+          expectedRepoPath: z.string().min(1).optional(),
+          overrides: machineEditsSchema.optional(),
+        }),
+      ),
     }),
     result: z.object({ moved: z.boolean() }),
   },
@@ -152,5 +201,6 @@ export const BRANCH_CLAIM_OPERATIONS = {
   "branchClaims.list": {
     input: workspaceInput,
     result: z.array(z.object({ taskId: z.string(), branchClaims: branchNames })),
+    access: "read",
   },
 } satisfies Record<string, RunnerLinkOperationSchema>;

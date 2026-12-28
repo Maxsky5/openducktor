@@ -19,6 +19,7 @@ import { sansWeight } from "@/theme/tokens";
 import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { CopyControl } from "./row-parts";
+import { useTranscriptRows } from "../transcript-rows-context";
 import { SessionToolStatusIcon, SessionToolTargetChip } from "./session-tool-target";
 import { DetailsError, type DetailsTiming, RawCallData, StatusLine } from "./tool-details-parts";
 
@@ -55,6 +56,7 @@ function MessageSection({
   notes?: readonly string[];
 }): ReactElement {
   const { desktop } = useAppTheme();
+  const { sessionRef } = useTranscriptRows();
   return (
     <DetailsSection
       label={label}
@@ -68,7 +70,7 @@ function MessageSection({
       }
     >
       <View style={[styles.frame, { borderColor: desktop.border }]}>
-        <MarkdownView markdown={text} selectable />
+        <MarkdownView markdown={text} runnerId={sessionRef.runnerId} selectable />
       </View>
       {notes.map((note) => (
         <Text key={note} style={[styles.note, { color: desktop.mutedForeground }]}>
@@ -113,6 +115,7 @@ function PageEdge({ text }: { text: string }): ReactElement {
  */
 function ReadMessages({ meta }: { meta: ToolMeta }): ReactElement | null {
   const { desktop } = useAppTheme();
+  const { sessionRef } = useTranscriptRows();
   const page = readSessionReadPage(meta);
   if (!page) return null;
   const divider = { borderTopWidth: StyleSheet.hairlineWidth, borderColor: desktop.border };
@@ -138,7 +141,7 @@ function ReadMessages({ meta }: { meta: ToolMeta }): ReactElement | null {
               <ReadSender sender={message.sender} />
               <Text style={[styles.time, { color: desktop.mutedForeground }]}>{message.time}</Text>
             </View>
-            <MarkdownView markdown={message.text} selectable />
+            <MarkdownView markdown={message.text} runnerId={sessionRef.runnerId} selectable />
             {message.isCut ? (
               <Text style={[styles.note, { color: desktop.mutedForeground }]}>
                 {SESSION_READ_CUT_NOTE}

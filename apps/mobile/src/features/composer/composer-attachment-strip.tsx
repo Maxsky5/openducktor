@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { loadDraftFile } from "@openducktor/frontend-core/drafts/draft-files";
+import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { AgentAttachmentKind } from "@openducktor/core";
 import type { AgentChatComposerAttachment } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { Image } from "expo-image";
@@ -6,7 +9,7 @@ import { View } from "react-native";
 // The gesture handler scroll view keeps the keyboard open for a tap on Remove.
 import { ScrollView } from "react-native-gesture-handler";
 import { StyleSheet } from "react-native-unistyles";
-import { pickedFileUri } from "@/platform/device-files";
+import { imageAttachmentUri } from "@/platform/draft-files";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { withAlpha } from "@/theme/color-alpha";
 import { Icon } from "@/ui/icon";
@@ -75,16 +78,24 @@ const AttachmentChip = memo(function AttachmentChip({
   onRemove: (attachmentId: string) => void;
 }): ReactElement {
   const theme = useAppTheme();
-  const invalid = error !== null;
+  const restored = useQuery({
+    queryKey: ["draft-attachment", attachment.source?.draftKey, attachment.deviceFileId],
+    queryFn: () => loadDraftFile(attachment),
+    enabled: Boolean(attachment.source && attachment.kind === "image"),
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  const problem = error ?? (restored.error ? errorMessage(restored.error) : null);
+  const invalid = problem !== null;
   styles.useVariants({ invalid });
-  // A staged attachment has a host path instead of a device file, so it shows only its name.
-  const thumbnail =
-    attachment.kind === "image" && attachment.file ? pickedFileUri(attachment.file) : null;
+  const file = attachment.file ?? restored.data;
+  const thumbnail = attachment.kind === "image" && file ? imageAttachmentUri(file) : null;
   return (
     <View
       style={[styles.chip, thumbnail ? styles.previewChip : null]}
       accessible
-      accessibilityLabel={[`${KIND_LABELS[attachment.kind]} attachment ${attachment.name}`, error]
+      accessibilityLabel={[`${KIND_LABELS[attachment.kind]} attachment ${attachment.name}`, problem]
         .filter(Boolean)
         .join(". ")}
       accessibilityActions={editable ? [{ name: "delete", label: "Remove" }] : []}
@@ -113,9 +124,9 @@ const AttachmentChip = memo(function AttachmentChip({
           {attachment.name}
         </Text>
       </View>
-      {error ? (
+      {problem ? (
         <Text variant="caption2" numberOfLines={3} selectable style={styles.error}>
-          {error}
+          {problem}
         </Text>
       ) : null}
       {editable ? (

@@ -1,3 +1,5 @@
+import { useRunners } from "@openducktor/frontend-core/queries/runners";
+import { runnerBlockReason } from "@openducktor/frontend-core/connection/runner-selection";
 import type {
   WorkflowLibraryEntry,
   WorkflowRepositoryVersions,
@@ -54,8 +56,8 @@ export const useWorkflowRepositories = (): WorkflowRepositories | null =>
   useContext(WorkflowRepositoriesContext);
 
 const readOf = ({ data, error }: SharedRepoSettingsReviewRead): WorkspaceFilesRead => {
-  if (data) return { status: "ready", review: data };
   if (error) return { status: "error", message: errorMessage(error) };
+  if (data) return { status: "ready", review: data };
   return { status: "pending" };
 };
 
@@ -85,15 +87,42 @@ function WorkflowRepositoriesReader({
   const [imported, setImported] = useState<RepositoryImport | null>(null);
   const [importing, setImporting] = useState(false);
   const importMounted = useDialogPresence(importing);
-  const workspaceScopes = useMemo(
-    () => workspaces.map((workspace) => scopeOf(workspace)),
-    [workspaces],
+  const runners = useRunners();
+  const rows = useMemo(
+    () =>
+      workspaces.flatMap((workspace) =>
+        workspace.checkouts.map((binding) => {
+          const { runnerId } = binding;
+          const owner = runners.data?.runners.find((row) => row.runnerId === runnerId);
+          const workspaceName =
+            workspace.checkouts.length > 1 || owner?.kind === "remote"
+              ? `${workspace.workspaceName} · ${owner?.displayName ?? runnerId}`
+              : workspace.workspaceName;
+          return {
+            workspace: { ...workspace, workspaceName, checkouts: [binding] },
+            unavailable:
+              runners.error?.message ?? runnerBlockReason(runners.data, runnerId, workspace),
+          };
+        }),
+      ),
+    [workspaces, runners.data, runners.error],
   );
-  const reviews = useSharedRepoSettingsReviews(workspaceScopes);
-  const repositories = useMemo(
-    () => workspaces.map((workspace, index) => ({ workspace, read: readOf(reviews[index]!) })),
-    [workspaces, reviews],
+  const scopes = useMemo(
+    () => rows.flatMap((row) => (row.unavailable ? [] : [scopeOf(row.workspace)])),
+    [rows],
   );
+  const reviews = useSharedRepoSettingsReviews(scopes);
+  const repositories = useMemo(() => {
+    let index = 0;
+    return rows.map(({ workspace, unavailable }): WorkspaceRepository => ({
+      workspace,
+      read: unavailable
+        ? runners.isPending
+          ? { status: "pending" }
+          : { status: "error", message: unavailable }
+        : readOf(reviews[index++]!),
+    }));
+  }, [rows, reviews, runners.isPending]);
   const compared = useMemo(
     () => workflowsToCompare(entries, repositories),
     [entries, repositories],

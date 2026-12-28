@@ -61,7 +61,7 @@ const createHost = () => {
 
 type HarnessProps = {
   enabled: boolean;
-  tasks: Array<{ id: string; runnerId: string | null }>;
+  tasks: Array<{ id: string; runnerId: string | null; pendingRunnerId?: string }>;
 };
 
 const createHarness = (initialProps: HarnessProps, connection: ClientConnection) =>
@@ -79,7 +79,7 @@ describe("useTaskCleanupImpact", () => {
   test("issues no cleanup commands while disabled", async () => {
     const { calls, connection } = createHost();
     const harness = createHarness(
-      { enabled: false, tasks: [{ id: "task-1", runnerId: null }] },
+      { enabled: false, tasks: [{ id: "task-1", runnerId: TEST_RUNNER_ID }] },
       connection,
     );
 
@@ -114,8 +114,9 @@ describe("useTaskCleanupImpact", () => {
         {
           enabled: true,
           tasks: [
-            { id: "task-2", runnerId: null },
-            { id: "task-1", runnerId: null },
+            { id: "task-2", runnerId: null, pendingRunnerId: TEST_RUNNER_ID },
+            { id: "unassigned", runnerId: null },
+            { id: "task-1", runnerId: TEST_RUNNER_ID },
           ],
         },
         connection,
@@ -147,7 +148,7 @@ describe("useTaskCleanupImpact", () => {
 
   test("reuses warm session and worktree cache entries", async () => {
     const { calls, connection, sessionFixture } = createHost();
-    const initialProps = { enabled: false, tasks: [{ id: "task-1", runnerId: null }] };
+    const initialProps = { enabled: false, tasks: [{ id: "task-1", runnerId: TEST_RUNNER_ID }] };
     const harness = createHarness(initialProps, connection);
 
     try {
@@ -181,7 +182,7 @@ describe("useTaskCleanupImpact", () => {
     calls.agentSessionsListForTasks.mockImplementation(async (_repo, ids) =>
       Promise.all(ids.map(async (taskId) => ({ taskId, agentSessions: await refresh.promise }))),
     );
-    const initialProps = { enabled: false, tasks: [{ id: "task-1", runnerId: null }] };
+    const initialProps = { enabled: false, tasks: [{ id: "task-1", runnerId: TEST_RUNNER_ID }] };
     const harness = createHarness(initialProps, connection);
 
     try {
@@ -228,7 +229,7 @@ describe("useTaskCleanupImpact", () => {
         throw new Error("batch session read failed");
       });
       const harness = createHarness(
-        { enabled: true, tasks: [{ id: "task-1", runnerId: null }] },
+        { enabled: true, tasks: [{ id: "task-1", runnerId: TEST_RUNNER_ID }] },
         connection,
       );
 

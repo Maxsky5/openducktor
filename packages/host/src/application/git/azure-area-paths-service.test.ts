@@ -13,7 +13,7 @@ import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 const repoConfig = repoConfigFixture();
 
 const fixture = (providerId: "github" | "azure_devops") => {
-  const paths: string[] = [];
+  const paths: (string | null)[] = [];
   // SAFETY: The service reads only getDescriptor after the resolver returns this test provider.
   const provider = {
     getDescriptor: () =>
@@ -26,9 +26,9 @@ const fixture = (providerId: "github" | "azure_devops") => {
   const service = createAzureAreaPathsService({
     resolver,
     areaPaths: {
-      list: () =>
+      list: ({ repoPath }) =>
         Effect.sync(() => {
-          paths.push("read");
+          paths.push(repoPath);
           return ["Project\\Team"];
         }),
     },
@@ -43,7 +43,7 @@ describe("Azure area paths service", () => {
     expect(await Effect.runPromise(service.list({ workspaceId: "repo" }))).toEqual([
       "Project\\Team",
     ]);
-    expect(paths).toEqual(["read"]);
+    expect(paths).toEqual([null]);
   });
 
   test("rejects another provider before reading areas", async () => {

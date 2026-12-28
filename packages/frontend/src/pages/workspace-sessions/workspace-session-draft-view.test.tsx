@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
+  seedTestRunner,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
@@ -51,13 +52,13 @@ const REPO_PATH = "/repo";
 const WORKSPACE = createWorkspaceRecordFixture({
   workspaceId: "ws-1",
   workspaceName: "Demo Repo",
-  checkout: testWorkspaceRecordCheckout(REPO_PATH),
+  checkouts: testWorkspaceRecordCheckouts(REPO_PATH),
 });
 
 const SECOND_WORKSPACE = createWorkspaceRecordFixture({
   workspaceId: "ws-2",
   workspaceName: "Other Repo",
-  checkout: testWorkspaceRecordCheckout("/other-repo"),
+  checkouts: testWorkspaceRecordCheckouts("/other-repo"),
 });
 
 const BRANCHES: GitBranch[] = [
@@ -121,6 +122,7 @@ function setup(
     ...overrides,
   };
   const connection = createTestClientConnection({ client: hostClient });
+  seedTestRunner(connection.queryClient);
   const sessions = createAgentSessionsStore();
   const draft = connection.drafts.newWorkspaceSessions.createDraft(WORKSPACE.workspaceId);
   const saved: Array<{ record: WorkspaceSession; attemptId: string }> = [];
@@ -145,6 +147,7 @@ function setup(
           onSwitchWorkspace={(workspaceId) => {
             switchedTo.push(workspaceId);
           }}
+          onSwitchRunner={(apply) => apply()}
           onSavedRecord={(record, attemptId) => {
             saved.push({ record, attemptId });
           }}
@@ -217,7 +220,7 @@ test("omits manual Name input, keeps composer clean across location changes, and
     fireEvent.click(view.getByRole("button", { name: /Discard/i }));
     expect(h.getDiscarded()).toBe(1);
 
-    fireEvent.click(view.getByRole("button", { name: "Work location" }));
+    fireEvent.click(await view.findByRole("button", { name: "Work location" }));
     fireEvent.click(await view.findByText("New worktree"));
     expect(h.connection.drafts.newWorkspaceSessions.getDraft(h.draft.id)?.options.location).toBe(
       "local_worktree",
@@ -237,7 +240,7 @@ test("omits manual Name input, keeps composer clean across location changes, and
     expect(view.getByRole("button", { name: "Worktree options: Auto branch" })).toBeDefined();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 
-    fireEvent.click(view.getByRole("button", { name: "Work location" }));
+    fireEvent.click(await view.findByRole("button", { name: "Work location" }));
     fireEvent.click(await view.findByText("Existing worktree"));
     expect(view.queryByText("Select an existing worktree.")).toBeNull();
 

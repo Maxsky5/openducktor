@@ -1,3 +1,4 @@
+import { repositoryWorkflowSourceSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { workflowIdSchema } from "./workflow-condition-schemas";
 import { agentRoleDefinitionSchema, workflowDefinitionSchema } from "./workflow-definition-schemas";
@@ -71,6 +72,8 @@ export const workflowCatalogSchema = z.strictObject({
 });
 export type WorkflowCatalog = z.infer<typeof workflowCatalogSchema>;
 export const workspaceWorkflowContextSchema = z.strictObject({
+  repositoryIssues: z.array(z.string().min(1)).optional(),
+  repositorySources: z.record(workflowIdSchema, repositoryWorkflowSourceSchema).optional(),
   hostInstanceId: z.string().min(1),
   board: workflowBoardDefinitionSchema,
   /** Every version that the board or a task of the workspace uses. */

@@ -1,3 +1,4 @@
+import { type RunnerIdSource } from "../../ports/runner-registry-port";
 import type {
   AgentChatHandoffSendInput,
   AgentChatRef,
@@ -36,7 +37,7 @@ export type RuntimeHandoffOwner = {
 
 export type RuntimeHandoffCommandDependencies = {
   /** The runner of the chat sessions. */
-  runnerId: string;
+  runnerId: RunnerIdSource;
   sideChats?: import("./side-chat-commands").SideChatCommands;
   runtime: Pick<
     AgentSessionLiveStateService,

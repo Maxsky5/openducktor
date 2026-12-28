@@ -12,7 +12,11 @@ import { TooltipButton } from "../../tooltip-button";
 import { WORKSPACE_TILE_ON_CARD } from "../workflow-list-grid";
 import { SaveInRepositories } from "./save-in-repositories";
 import { useWorkflowRepositories } from "./workflow-repository-context";
-import { type RepositoriesSummary, summarizeRepositories } from "./workflow-repository-model";
+import {
+  type RepositoriesSummary,
+  summarizeRepositories,
+  checkoutKey,
+} from "./workflow-repository-model";
 
 /** Why a workflow without a published version cannot go to a repository. */
 export const UNPUBLISHED_REASON = "Publish a version first.";
@@ -88,7 +92,7 @@ function RepositoryTilesTrigger({
             >
               {workspaces.slice(0, SHOWN_TILES).map((workspace) => (
                 <WorkspaceTile
-                  key={workspace.workspaceId}
+                  key={checkoutKey(workspace)}
                   workspace={workspace}
                   size="xs"
                   className={WORKSPACE_TILE_ON_CARD}
@@ -184,7 +188,7 @@ function UnpublishedRepositories({
       </div>
       <ul aria-label="Repositories with the file" className="flex flex-col gap-1">
         {summary.workspaces.map((workspace) => (
-          <li key={workspace.workspaceId} className="flex min-w-0 items-center gap-2 text-sm">
+          <li key={checkoutKey(workspace)} className="flex min-w-0 items-center gap-2 text-sm">
             <WorkspaceTile workspace={workspace} size="xs" className={WORKSPACE_TILE_ON_CARD} />
             <span className="truncate">{workspace.workspaceName}</span>
           </li>
@@ -297,13 +301,16 @@ export function RepositoryWorkflowsNotices({
   const failed = shown.flatMap(({ workspace, read }) =>
     read.status === "error" ? [{ workspace, message: read.message }] : [],
   );
-  const filtered = workspaceId === null ? null : (shown[0] ?? null);
   const untrusted =
-    filtered?.read.status === "ready" &&
-    filtered.read.review.trust === "untrusted" &&
-    filtered.read.review.workflows.length > 0
-      ? filtered.workspace
-      : null;
+    workspaceId === null
+      ? []
+      : shown.flatMap(({ workspace, read }) =>
+          read.status === "ready" &&
+          (read.review.trust === "untrusted" || read.review.trust === "declined") &&
+          read.review.workflows.length
+            ? [workspace]
+            : [],
+        );
   return (
     <>
       {failed.length > 0 ? (
@@ -311,7 +318,7 @@ export function RepositoryWorkflowsNotices({
           <AlertDescription className="flex flex-1 flex-wrap items-center justify-between gap-2">
             <span className="flex flex-col gap-0.5">
               {failed.map(({ workspace, message }) => (
-                <span key={workspace.workspaceId}>
+                <span key={checkoutKey(workspace)}>
                   OpenDucktor could not read the workflow files of {workspace.workspaceName}.{" "}
                   {message}
                 </span>
@@ -323,12 +330,12 @@ export function RepositoryWorkflowsNotices({
           </AlertDescription>
         </Alert>
       ) : null}
-      {untrusted ? (
-        <Alert role="note">
+      {untrusted.map((workspace) => (
+        <Alert key={checkoutKey(workspace)} role="note">
           <FolderGit2 aria-hidden="true" />
           <AlertDescription className="flex flex-1 flex-wrap items-center justify-between gap-2">
             <span>
-              The repository of {untrusted.workspaceName} has shared workflows. Trust it in
+              The repository of {workspace.workspaceName} has shared workflows. Trust it in
               Repository settings to use them for new tasks.
             </span>
             <Button
@@ -339,7 +346,7 @@ export function RepositoryWorkflowsNotices({
                 openSettings({
                   deepLink: {
                     kind: "repository-configuration",
-                    workspaceId: untrusted.workspaceId,
+                    workspaceId: workspace.workspaceId,
                   },
                 })
               }
@@ -348,7 +355,7 @@ export function RepositoryWorkflowsNotices({
             </Button>
           </AlertDescription>
         </Alert>
-      ) : null}
+      ))}
     </>
   );
 }

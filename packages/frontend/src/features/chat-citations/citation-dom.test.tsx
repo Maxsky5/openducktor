@@ -7,6 +7,8 @@ import {
 } from "@openducktor/frontend-core/citations/chat-citations";
 import { citeMarkdownPassage } from "@openducktor/frontend-core/citations/markdown-citations";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import { CITATION_TEXT_CASES } from "@openducktor/frontend-core/test-support/citation-text-cases";
 import { AgentChatMarkdownRenderer } from "@/components/features/agents/agent-chat/agent-chat-markdown-renderer";
 import { MarkdownRenderer } from "@/components/ui/markdown-renderer";
@@ -226,7 +228,9 @@ describe("a selection across an image that loads or cannot load", () => {
       const view = render(
         withShellPlatform(
           <QueryProvider connection={connection}>
-            <MarkdownRenderer markdown={markdown} taskAssetContext={TASK_ASSET_CONTEXT} />
+            <LocalImageRunnerContext value={TEST_RUNNER_ID}>
+              <MarkdownRenderer markdown={markdown} taskAssetContext={TASK_ASSET_CONTEXT} />
+            </LocalImageRunnerContext>
           </QueryProvider>,
           bridge,
         ),

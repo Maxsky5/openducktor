@@ -180,7 +180,7 @@ export const resolveChatOwner = (
       canRetry: true,
     };
   }
-  const checkout = workspaceCheckoutRef(workspace.owner);
+  const checkout = workspaceCheckoutRef(workspace.owner, record.runnerId);
   if (!checkout) return checkoutMissingResolution(workspace.owner);
   return {
     status: "ready",

@@ -1,4 +1,4 @@
-import type { WorkspaceCatalog } from "@openducktor/contracts";
+import { checkoutForRunner, type WorkspaceCatalog } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { CheckoutReadPort } from "../../ports/checkout-read-port";
@@ -15,7 +15,10 @@ export type RuntimeOwnershipScopeDependencies = {
 };
 
 /** A workspace and its canonical checkout folder. */
-export type WorkspaceCheckoutScope = WorkspaceSessionStoreScope & { repoPath: string };
+export type WorkspaceCheckoutScope = WorkspaceSessionStoreScope & {
+  runnerId: string;
+  repoPath: string;
+};
 
 /** An ownership scope with the name of each workspace, for messages about a foreign owner. */
 type NamedRuntimeOwnershipScope = Omit<RuntimeOwnershipScope, "workspaces"> & {
@@ -55,7 +58,11 @@ export const resolveRuntimeOwnershipScopeInCatalog = (
     ];
     // A workspace without a checkout, or whose repository no longer exists, has no directory to
     // share.
-    const peers = workspaces.flatMap(({ workspaceId, checkout }) =>
+    const local = workspaces.map((workspace) => ({
+      ...workspace,
+      checkout: checkoutForRunner(workspace, scope.runnerId),
+    }));
+    const peers = local.flatMap(({ workspaceId, checkout }) =>
       workspaceId !== scope.workspaceId && checkout ? [checkout.repoPath] : [],
     );
     const directories = yield* checkoutReads.readCommonDirectories(scope.repoPath, peers);
@@ -66,7 +73,7 @@ export const resolveRuntimeOwnershipScopeInCatalog = (
       });
     let peerIndex = 0;
     const members: (WorkspaceSessionStoreScope & { workspaceName: string })[] = [];
-    for (const { workspaceId, checkout, workspaceName } of workspaces) {
+    for (const { workspaceId, checkout, workspaceName } of local) {
       const repoPath = checkout?.repoPath ?? null;
       if (workspaceId === scope.workspaceId) {
         if (repoPath !== scope.repoPath)

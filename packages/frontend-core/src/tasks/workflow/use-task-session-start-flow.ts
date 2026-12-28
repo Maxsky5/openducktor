@@ -1,4 +1,4 @@
-import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
+import type { LaunchWorkspace } from "../../sessions/start/use-session-start-target";
 import {
   useTaskWorkflowContinuation,
   type ContinueTaskWorkflow,
@@ -6,7 +6,6 @@ import {
 } from "./task-workflow-continuation";
 import type { SessionStartWorkflowResult } from "../../sessions/start/session-start-workflow";
 import { useSessionStartContext } from "../../sessions/start/use-session-start-context";
-import type { GitBranch } from "@openducktor/contracts";
 import { PULL_REQUEST_LAUNCH_ID } from "@openducktor/contracts";
 import {
   defaultSessionLaunchActionForRole,
@@ -35,7 +34,6 @@ import {
 } from "../../lib/agent-session-identity";
 import type { AgentSessionSummary } from "../../sessions/agent-sessions-store";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
-import type { RepoSettingsInput } from "../../types/session-slices";
 import type { SessionStartFlowRequest } from "../../sessions/start/session-start-types";
 import { startKanbanSessionFlow } from "./kanban-session-start-actions";
 
@@ -53,14 +51,10 @@ export type OpenTaskView = (
 
 type UseTaskSessionStartFlowArgs = {
   activeWorkspaceId: string | null;
-  branches?: GitBranch[];
-  favoriteState: SessionStartModalModel["favoriteState"];
-  repoSettings: RepoSettingsInput | null;
   tasks: TaskCard[];
   sessions: AgentSessionSummary[];
   openTaskView: OpenTaskView;
-  /** The checkout of the active workspace on the runner that runs the session. */
-  workspaceCheckout: WorkspaceCheckoutRef | null;
+  workspace: LaunchWorkspace | null;
   runSessionStartWorkflow: RunSessionStartWorkflow;
   onBackgroundTransfer?: (attemptId: string) => void;
 };
@@ -136,13 +130,10 @@ const findSessionsByRoleForTask = (
  */
 export function useTaskSessionStartFlow({
   activeWorkspaceId,
-  branches = [],
-  favoriteState,
-  repoSettings,
   tasks,
   sessions,
   openTaskView,
-  workspaceCheckout,
+  workspace,
   runSessionStartWorkflow,
   onBackgroundTransfer,
 }: UseTaskSessionStartFlowArgs): UseTaskSessionStartFlowResult {
@@ -156,10 +147,7 @@ export function useTaskSessionStartFlow({
   const { sessionStartModal, isSessionStarting, runSessionStartRequest } =
     useSessionStartModalRunner({
       scopeKey: activeWorkspaceId,
-      branches,
-      favoriteState,
-      repoSettings,
-      workspaceCheckout,
+      workspace,
       onBackgroundTransfer,
     });
 

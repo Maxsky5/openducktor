@@ -1,3 +1,4 @@
+import { readRunnerFailure } from "../../application/runners/runner-failure";
 import {
   hostInvokeFailureSchema,
   workflowDraftStaleDetailsSchema,
@@ -60,7 +61,10 @@ export const hostErrorDetailsFromError = (cause: unknown): HostErrorDetails | un
 export const hostInvokeFailureFromError = (cause: unknown): HostInvokeFailure | undefined => {
   const runnerResponse = runnerResponseOf(cause);
   if (runnerResponse) return runnerResponse.failure;
-  const failure = mapHostInvokeFailure(cause);
+  const runnerFailure = readRunnerFailure(cause);
+  const failure: HostInvokeFailure | undefined = runnerFailure
+    ? { kind: "runner", runnerFailure }
+    : mapHostInvokeFailure(cause);
   const startupProgress = startupFailureProgress(cause);
   if (!startupProgress) return failure;
   return failure ? { ...failure, startupProgress } : { kind: "session_startup", startupProgress };

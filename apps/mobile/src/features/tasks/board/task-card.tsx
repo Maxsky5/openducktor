@@ -1,3 +1,4 @@
+import { TaskRunnerLabel } from "@/features/runners/runner-field";
 import { taskIssueType } from "@openducktor/workflows";
 import type { AgentSessionRecord, WorkspaceRef } from "@openducktor/contracts";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
@@ -215,6 +216,7 @@ export const TaskCard = memo(function TaskCard({
             {model.title}
           </Text>
         </View>
+        <TaskRunnerLabel task={task} />
         <TaskStatusChips
           task={task}
           reviewRejected={model.reviewRejected}

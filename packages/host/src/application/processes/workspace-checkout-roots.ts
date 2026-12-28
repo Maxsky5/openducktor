@@ -1,7 +1,8 @@
-import type {
-  GitReadContext,
-  WorkspaceProcessIssue,
-  WorkspaceRecord,
+import {
+  checkoutForRunner,
+  type GitReadContext,
+  type WorkspaceProcessIssue,
+  type WorkspaceRecord,
 } from "@openducktor/contracts";
 import type { CanonicalPathPlatform } from "@openducktor/path-support";
 import { Effect } from "effect";
@@ -127,9 +128,10 @@ export const readWorkspaceRoots = (
   Effect.gen(function* () {
     const keyOf = (path: string) => pathKey(path, dependencies.pathPlatform);
     // A workspace without a checkout has no folder on this runner, so no process runs in it.
-    if (!workspace.checkout) return null;
-    if (!(yield* dependencies.filesystem.exists(workspace.checkout.repoPath))) return null;
-    const repoPath = yield* dependencies.git.canonicalizePath(workspace.checkout.repoPath);
+    const checkout = checkoutForRunner(workspace);
+    if (!checkout) return null;
+    if (!(yield* dependencies.filesystem.exists(checkout.repoPath))) return null;
+    const repoPath = yield* dependencies.git.canonicalizePath(checkout.repoPath);
     const repository = yield* dependencies.git.readCheckout(repoPath, readContext);
     if (!repository || keyOf(repository.root) !== keyOf(repoPath))
       return yield* new HostOperationError({

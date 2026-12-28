@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { RepoConfig } from "@openducktor/contracts";
-import type { OdtRequestCaller } from "@openducktor/contracts/runner-link";
+import type { McpToolInvokeInput, OdtRequestCaller } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import type { JSONType } from "zod";
 import { createSavedOwnerResolver } from "../../../application/agent-sessions/saved-owner-resolver";
@@ -32,7 +32,8 @@ const taskOwner: WorkspaceRuntimeSessionOwner = {
 const repoConfig = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -75,6 +76,47 @@ const openLink = async (services: Partial<CreateMcpServerRequestHandlersInput> =
 };
 
 describe("mcp.toolInvoke", () => {
+  test("only a saved caller can list a different workspace, and the target cannot scope other tools", async () => {
+    const body = { workspaceId: "backend" };
+    const { link } = await openLink({
+      bridgeService: {
+        ready: unexpected,
+        listWorkspaces: unexpected,
+        invokeForwarded: unexpected,
+        invokeForwardedSessionTool: (name, request) => {
+          expect(name).toBe("odt_list_sessions");
+          expect(request).toEqual(body);
+          return Effect.succeed({ sessions: [], total: 0, nextCursor: null });
+        },
+      },
+    });
+    try {
+      const session = {
+        toolName: "odt_list_sessions" as const,
+        workspaceId: "repo",
+        body,
+        caller: testCallerChain(caller),
+      };
+      const request = (input: McpToolInvokeInput) =>
+        Effect.runPromise(link.server.request("mcp.toolInvoke", input));
+      expect((await request(session)).status).toBe("ok");
+      expect((await request({ ...session, caller: null })).status).toBe("error");
+      expect(
+        (
+          await request({
+            ...session,
+            caller: testCallerChain({ ...caller, runtimeSessionId: "not-saved" }),
+          })
+        ).status,
+      ).toBe("error");
+      expect((await request({ ...session, toolName: "odt_apply_workflow_event" })).status).toBe(
+        "error",
+      );
+    } finally {
+      link.close();
+    }
+  });
+
   test("runs a forwarded tool with the caller of the request", async () => {
     const { link, forwarded } = await openLink();
     try {

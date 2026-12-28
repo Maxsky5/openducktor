@@ -89,7 +89,8 @@ export const createAzureDevOpsCredentialIndex = ({
         },
         catch: (cause) =>
           toHostOperationError(cause, "azureDevOps.credentials.listScopes", {
-            message: "Failed to read Azure DevOps credential scopes. Retry workspace removal.",
+            message:
+              "Failed to read Azure DevOps credential scopes. Check the workspace credential index and retry.",
           }),
       });
     },

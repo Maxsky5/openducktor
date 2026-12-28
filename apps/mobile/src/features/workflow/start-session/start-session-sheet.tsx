@@ -81,7 +81,10 @@ function StartSessionContent({
   taskId: string;
   request: StartRequest;
 }): ReactElement {
-  const { flow, navigation, tasks, settings, branchesFailure } = useTaskStartFlow(workspace);
+  const { flow, navigation, tasks, settings, branchesFailure } = useTaskStartFlow(
+    workspace,
+    taskId,
+  );
   const { feedback } = useFeedbackStore();
   const task = tasks.find((entry) => entry.id === taskId) ?? null;
   const modal = flow.sessionStartModal;

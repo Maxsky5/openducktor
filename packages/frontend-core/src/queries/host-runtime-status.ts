@@ -13,7 +13,7 @@ import { withRuntimeStatusTimeout } from "../runtime/host-runtime-status-timeout
 import type { HostStatusSnapshot } from "../types/diagnostics";
 
 export const hostRuntimeStatusQueryKeys = {
-  snapshot: ["host-runtime-status"] as const,
+  snapshot: (runnerId: string) => ["host-runtime-status", runnerId] as const,
 };
 
 export const applyHostStatusEvent = (
@@ -39,11 +39,12 @@ export const applyHostStatusEvent = (
  * Observers use `enabled: false` and never start this read.
  */
 export const hostRuntimeStatusQueryOptions = (
+  runnerId: string,
   runtimeStatus: () => Promise<HostRuntimeSnapshot>,
   scheduler: ScheduleTask = scheduleTask,
 ) =>
   queryOptions({
-    queryKey: hostRuntimeStatusQueryKeys.snapshot,
+    queryKey: hostRuntimeStatusQueryKeys.snapshot(runnerId),
     queryFn: ({ signal }): Promise<HostStatusSnapshot> =>
       withRuntimeStatusTimeout(runtimeStatus, "reading runtime status", signal, scheduler),
     staleTime: Infinity,

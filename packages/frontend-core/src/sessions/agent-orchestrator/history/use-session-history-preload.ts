@@ -1,6 +1,7 @@
 import { useCallback, useContext, useLayoutEffect, useRef } from "react";
 import { useIsRuntimeReady } from "../../../lib/use-runtime-readiness";
 import type { AgentSessionIdentity } from "../../../types/agent-orchestrator";
+import { sessionReadModelForRunner } from "../../../types/agent-session-read-model";
 import {
   AgentSessionsContext,
   useAgentSessionHistoryLoadContext,
@@ -23,12 +24,12 @@ import { needsSessionHistoryRead } from "./session-history-load-policy";
 export const useSessionHistoryPreload = (): ((identity: AgentSessionIdentity) => void) => {
   const store = useContext(AgentSessionsContext);
   const { loadAgentSessionHistory } = useAgentSessionHistoryLoadContext();
-  const { sessionReadModelLoadState } = useAgentSessionReadModelStateContext();
+  const readModel = useAgentSessionReadModelStateContext();
   const isRuntimeReady = useIsRuntimeReady();
   const latest = {
     store,
     loadAgentSessionHistory,
-    readModelReady: sessionReadModelLoadState.kind === "ready",
+    readModel,
     isRuntimeReady,
   };
   const latestRef = useRef(latest);
@@ -38,12 +39,17 @@ export const useSessionHistoryPreload = (): ((identity: AgentSessionIdentity) =>
   const readsRef = useRef(false);
   return useCallback((identity: AgentSessionIdentity) => {
     const current = latestRef.current;
-    if (readsRef.current || !current.store || !current.readModelReady) return;
+    if (
+      readsRef.current ||
+      !current.store ||
+      sessionReadModelForRunner(current.readModel, identity.runnerId).kind !== "ready"
+    )
+      return;
     const session = current.store.getSessionSnapshot(identity);
     if (
       !session ||
       !needsSessionHistoryRead(session) ||
-      !current.isRuntimeReady(session.runtimeKind)
+      !current.isRuntimeReady(session.runtimeKind, session.runnerId)
     )
       return;
     readsRef.current = true;

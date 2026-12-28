@@ -9,6 +9,7 @@ type Listener = () => void;
 
 /** A renderer copy of the message queues that the host owns. */
 export type AgentMessageQueuesStore = {
+  clearWorkspace: (workspaceId: string) => void;
   subscribe: (listener: Listener) => () => void;
   /** Returns the queue of one session, or null when it has no message and no pause. */
   getQueue: (ref: AgentSessionLiveRef | null) => AgentMessageQueueSnapshot | null;
@@ -76,6 +77,10 @@ export const createAgentMessageQueuesStore = (): AgentMessageQueuesStore => {
       if (!ref) return null;
       const queue = queues.get(agentSessionRefKey(ref));
       return queue && isVisibleQueue(queue) ? queue : null;
+    },
+    clearWorkspace: (workspaceId) => {
+      queues = new Map([...queues].filter(([, queue]) => queue.target.workspaceId !== workspaceId));
+      notify();
     },
     replaceWorkspace,
     apply,

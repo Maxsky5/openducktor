@@ -151,3 +151,56 @@ describe("runner settings", () => {
     });
   });
 });
+
+test("reviewed edits merge by key, clear inheritance and reject a stale checkout", async () => {
+  const checkouts = createSqliteWorkspaceCheckouts(fixture.store);
+  const settings = createSqliteRunnerSettings(fixture.store);
+  const checkout = { workspaceId: "demo", repoPath: "/demo", worktreeBasePath: null };
+  await run(checkouts.create(checkout));
+  const reviewed = { ...checkout, expectedRepoPath: checkout.repoPath };
+  await run(
+    settings.commitSettings({
+      defaults: {},
+      checkouts: [
+        {
+          ...reviewed,
+          overrides: {
+            environment: { A: { type: "set", value: "" }, B: { type: "set", value: "old" } },
+            beforeWorktreeRemoval: { type: "set", value: [] },
+          },
+        },
+      ],
+    }),
+  );
+  await run(
+    settings.commitSettings({
+      defaults: {},
+      checkouts: [
+        {
+          ...reviewed,
+          overrides: {
+            environment: { B: { type: "clear" }, C: { type: "set", value: "new" } },
+          },
+        },
+      ],
+    }),
+  );
+  expect((await run(checkouts.read("demo")))?.overrides).toEqual({
+    environment: { A: "", C: "new" },
+    beforeWorktreeRemoval: [],
+  });
+  await run(checkouts.updateTrust("demo", { kind: "decline" }, "/demo"));
+  expect((await run(checkouts.read("demo")))?.trustDeclined).toBe(true);
+  await run(
+    settings.commitSettings({ defaults: {}, checkouts: [{ ...reviewed, repoPath: "/new" }] }),
+  );
+  await expect(
+    run(checkouts.updateTrust("demo", { kind: "trust", commandsDigest: null }, "/demo")),
+  ).rejects.toThrow("changed");
+  await expect(
+    run(settings.commitSettings({ defaults: {}, checkouts: [reviewed] })),
+  ).rejects.toThrow("Review");
+  const moved = await run(checkouts.read("demo"));
+  expect(moved?.repoPath).toBe("/new");
+  expect(moved?.trustDeclined).toBeFalsy();
+});

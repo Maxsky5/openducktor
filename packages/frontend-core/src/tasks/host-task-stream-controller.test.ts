@@ -1,4 +1,4 @@
-import { testWorkspaceRecordCheckout } from "../test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "../test-support/runner-fixture";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { workspaceRefFixture } from "../test-support/workspace-ref-fixture";
 
@@ -47,7 +47,7 @@ describe("createHostTaskStreamController", () => {
         getWorkspace: (workspaceId) => ({
           workspaceId,
           workspaceName: "Workspace",
-          checkout: testWorkspaceRecordCheckout("/repo"),
+          checkouts: testWorkspaceRecordCheckouts("/repo"),
         }),
         onDegraded,
         onWorkspaceFailures: () => {},

@@ -1,6 +1,6 @@
 import {
   TEST_RUNNER_ID,
-  testWorkspaceCheckout,
+  testLaunchWorkspace,
   testRunnerWorkspace,
 } from "../../test-support/runner-fixture";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
@@ -41,22 +41,10 @@ const builderSession = (externalSessionId: string, startedAt: string): AgentSess
 
 const createArgs = (overrides: Partial<Args> = {}): Args => ({
   activeWorkspaceId: "workspace-1",
-  favoriteState: {
-    favorites: [],
-    isLoading: false,
-    readError: null,
-    isMutationPending: false,
-    mutationError: null,
-    canMutate: true,
-    toggleFavorite: () => {},
-    retryRead: () => {},
-    retryMutation: () => {},
-  },
-  repoSettings: null,
   tasks: [createTaskCardFixture({}, { id: "TASK-1", status: "in_progress" }) satisfies TaskCard],
   sessions: [],
   openTaskView: mock<OpenTaskView>(() => {}),
-  workspaceCheckout: testWorkspaceCheckout("/repo"),
+  workspace: testLaunchWorkspace("/repo"),
   runSessionStartWorkflow: mock<RunSessionStartWorkflow>(async () => {
     throw new Error("The test starts no session.");
   }),
@@ -102,7 +90,7 @@ describe("useTaskSessionStartFlow", () => {
     const openTaskView = mock<OpenTaskView>(() => {});
     const session = builderSession("builder-1", "2026-02-22T10:00:00.000Z");
     const { feedback, harness } = createHarness(
-      createArgs({ openTaskView, activeWorkspaceId: null, workspaceCheckout: null }),
+      createArgs({ openTaskView, activeWorkspaceId: null, workspace: null }),
     );
     await harness.mount();
     try {
@@ -227,7 +215,7 @@ describe("useTaskSessionStartFlow", () => {
             effectiveRepoConfigFixture({
               workspaceId: "workspace-1",
               workspaceName: "Workspace",
-              checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+              checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
               agentStudioState: { openTaskIds: [] },
             }),
         },

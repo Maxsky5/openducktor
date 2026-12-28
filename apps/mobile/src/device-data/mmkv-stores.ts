@@ -1,7 +1,9 @@
+import { removeHostDraftFiles } from "@openducktor/frontend-core/drafts/draft-files";
+import { mobileDraftFiles } from "@/platform/draft-files";
+import { createDeviceClientStorage, type DeviceKeyValueStore } from "./device-store";
 import * as SecureStore from "expo-secure-store";
 import { deleteDeviceAuthorization } from "./remote-authorization-store";
-import { createMMKV, deleteMMKV, type MMKV } from "react-native-mmkv";
-import type { DeviceKeyValueStore } from "./device-store";
+import { createMMKV, type MMKV } from "react-native-mmkv";
 
 /** App records: the saved host list and device preferences. */
 export const openAppStore = (): DeviceKeyValueStore => createMMKV({ id: "openducktor.app" });
@@ -15,7 +17,7 @@ const hostStoreId = (hostId: string): string => `openducktor.host.${hostId}`;
 const openHostStores = new Map<string, MMKV>();
 
 /** One instance for each saved host, so removing a host removes all its data at once. */
-export const openHostStore = (hostId: string): DeviceKeyValueStore => {
+export const openHostStore = (hostId: string): MMKV => {
   const id = hostStoreId(hostId);
   const open = openHostStores.get(id);
   if (open) return open;
@@ -25,13 +27,9 @@ export const openHostStore = (hostId: string): DeviceKeyValueStore => {
 };
 
 export const deleteHostStore = async (hostId: string): Promise<void> => {
+  const store = openHostStore(hostId);
+  await removeHostDraftFiles(createDeviceClientStorage(store), hostId, mobileDraftFiles);
   await deleteDeviceAuthorization(hostId, SecureStore);
-  const id = hostStoreId(hostId);
-  const open = openHostStores.get(id);
-  if (!open) {
-    deleteMMKV(id);
-    return;
-  }
-  open.clearAll();
-  open.trim();
+  store.clearAll();
+  store.trim();
 };

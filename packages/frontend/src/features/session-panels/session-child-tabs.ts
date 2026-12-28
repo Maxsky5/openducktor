@@ -48,6 +48,7 @@ type ChildRowsSession = Pick<
   | "pendingApprovals"
   | "pendingQuestions"
   | "runtimeProfileId"
+  | "selectedModel"
   | "sessionAssociation"
 >;
 
@@ -73,6 +74,7 @@ const selectChildTabsSession = (session: AgentSessionState | null): ChildTabsSes
     pendingApprovals: session.pendingApprovals,
     pendingQuestions: session.pendingQuestions,
     runtimeProfileId: session.runtimeProfileId,
+    selectedModel: session.selectedModel,
     sessionAssociation: session.sessionAssociation,
     hasSideChatContext: hasSideChatContext(session),
   };
@@ -91,6 +93,7 @@ const sameChildTabsSession = (
     previous.pendingApprovals === next.pendingApprovals &&
     previous.pendingQuestions === next.pendingQuestions &&
     previous.runtimeProfileId === next.runtimeProfileId &&
+    previous.selectedModel === next.selectedModel &&
     previous.sessionAssociation === next.sessionAssociation &&
     previous.hasSideChatContext === next.hasSideChatContext &&
     sameItems(previous.messages.items, next.messages.items)
@@ -170,6 +173,7 @@ export function useSessionChildTabs(
   );
   const openSideChat = useCallback((sideChat: SideChat) => open({ sideChat }), [open]);
   const sideChats = useSideChats({
+    model: session?.selectedModel,
     parent,
     identity: sideChatIdentity,
     readOnly,

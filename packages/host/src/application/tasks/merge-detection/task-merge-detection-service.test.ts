@@ -1,3 +1,4 @@
+import { testSyncTargets } from "../../../test-support/task-sync-targets";
 import { blockSharedSettings } from "../../../test-support/repo-settings-test-doubles";
 import { localRepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import { specPlanBuildReference } from "@openducktor/workflows/test-support";
@@ -6,7 +7,6 @@ import {
   type TaskCard,
   type TaskMergeStatusSnapshot,
   type WorkspaceCatalog,
-  type WorkspaceRecord,
 } from "@openducktor/contracts";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -14,9 +14,11 @@ import { HostOperationError } from "../../../effect/host-errors";
 import type { MachineGitPort, GitReflogEntry, GitRefTip } from "../../../ports/git-port";
 import { createGitPortTestDouble } from "../../../test-support/service-test-doubles";
 import type { RemoteFetchService } from "../../git/remote-fetch-service";
+import type { RunOnCheckout } from "../sync/task-sync-targets";
 import { createTaskMergeDetectionService } from "./task-merge-detection-service";
 import { createLocalTaskMergeGit } from "../../runner-steps/merge-detection/task-merge-git";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { workspaceRecordFixture } from "../../../test-support/workspace-record-fixture";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { createTaskBranchClaimsTestDouble } from "../../../test-support/task-store-test-double";
 import { createTestWorktreeLocations } from "../../../test-support/worktree-bases";
@@ -29,6 +31,7 @@ const task = (overrides: Partial<TaskCard> = {}): TaskCard => ({
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
+  pendingRunnerId: null,
   runnerId: null,
   workflow: specPlanBuildReference(),
   workflowSteps: [],
@@ -71,25 +74,12 @@ const emptyCatalog: WorkspaceCatalog = {
   incompleteRemovals: [],
 };
 
-const workspace: WorkspaceRecord = {
-  workspaceId: "repo",
-  workspaceName: "Repo",
-  abbreviation: null,
-  tileColor: null,
-  isActive: true,
-  checkout: {
-    runnerId: TEST_RUNNER_ID,
-    repoPath: "/repo",
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: null,
-    effectiveWorktreeBasePath: null,
-  },
-};
+const workspace = workspaceRecordFixture();
 
 const openCatalog: WorkspaceCatalog = { ...emptyCatalog, openWorkspaces: [workspace] };
 
 type Harness = {
+  syncTargets?: typeof testSyncTargets;
   tasks?: TaskCard[];
   directMergeTaskIds?: string[];
   branchTips?: GitRefTip[];
@@ -102,6 +92,7 @@ type Harness = {
 };
 
 const createHarness = ({
+  syncTargets = testSyncTargets,
   tasks = [task()],
   directMergeTaskIds = [],
   branchTips = [branchTip("odt/task-1", "branch-1")],
@@ -148,6 +139,7 @@ const createHarness = ({
     ...gitPort,
   });
   const service = createTaskMergeDetectionService({
+    syncTargets,
     taskStore: {
       listMergeCandidates: () => {
         listTaskCalls += 1;
@@ -177,11 +169,12 @@ const createHarness = ({
         Effect.sync(() => {
           const read = localRepoSettingsRead(
             repoConfigFixture({
-              checkout: {
-                runnerId: TEST_RUNNER_ID,
-                repoPath: "/repo",
-                worktreeBasePath: "/worktrees",
-              },
+              checkouts: [
+                {
+                  runnerId: TEST_RUNNER_ID,
+                  checkout: { repoPath: "/repo", worktreeBasePath: "/worktrees" },
+                },
+              ],
             }),
           );
           if (!brokenDefaultTarget) return read;
@@ -199,6 +192,92 @@ const runPass = (harness: ReturnType<typeof createHarness>) =>
   Effect.runPromise(harness.service.runPass({ workspaceId: "repo" }));
 
 describe("task merge detection service", () => {
+  test("checks each runner separately and retains a stale result only for the offline owner", async () => {
+    let secondOnline = true;
+    const visited: string[] = [];
+    const harness = createHarness({
+      tasks: [
+        task({ runnerId: "a" }),
+        task({ id: "task-2", runnerId: "b" }),
+        task({ id: "task-3" }),
+        task({ id: "task-4", pendingRunnerId: "a" }),
+      ],
+      branchTips: [1, 2, 3, 4].map((n) => branchTip(`odt/task-${n}`, `branch-${n}`)),
+      syncTargets: () =>
+        Effect.succeed(
+          new Map([
+            [
+              "a",
+              (work) => {
+                visited.push("a");
+                return work;
+              },
+            ],
+            [
+              "b",
+              secondOnline
+                ? (work) => {
+                    visited.push("b");
+                    return work;
+                  }
+                : null,
+            ],
+          ]),
+        ),
+    });
+    const first = await runPass(harness);
+    expect(first.tasks.map((item) => item.taskId)).toEqual(["task-1", "task-2"]);
+    secondOnline = false;
+    const next = await runPass(harness);
+    expect(visited).toEqual(["a", "b", "a"]);
+    expect(next.tasks[0]?.failure).toBeUndefined();
+    expect(next.tasks[1]).toMatchObject({
+      result: first.tasks[1]!.result,
+      failure: { message: expect.stringContaining("runner is unavailable") },
+    });
+  });
+
+  test.each(["a", "b"])(
+    "a failure of runner %s keeps the checks of the other runner and is reported",
+    async (broken) => {
+      let failing = false;
+      const failure = new HostOperationError({ operation: "checkout", message: "Folder missing." });
+      const runOn =
+        (runnerId: string): RunOnCheckout =>
+        (work) =>
+          failing && runnerId === broken ? Effect.fail(failure) : work;
+      const harness = createHarness({
+        tasks: [task({ runnerId: "a" }), task({ id: "task-2", runnerId: "b" })],
+        branchTips: [branchTip("odt/task-1", "branch-1"), branchTip("odt/task-2", "branch-2")],
+        syncTargets: () =>
+          Effect.succeed(
+            new Map([
+              ["a", runOn("a")],
+              ["b", runOn("b")],
+            ]),
+          ),
+      });
+      const first = await runPass(harness);
+      failing = true;
+
+      expect(
+        await Effect.runPromise(Effect.flip(harness.service.runPass({ workspaceId: "repo" }))),
+      ).toBe(failure);
+
+      const { tasks } = await Effect.runPromise(
+        harness.service.getSnapshot({ workspaceId: "repo" }),
+      );
+      const [failed, valid] = broken === "a" ? tasks : tasks.toReversed();
+      expect(tasks.map((item) => item.taskId)).toEqual(["task-1", "task-2"]);
+      expect(failed).toMatchObject({
+        result: first.tasks.find((item) => item.taskId === failed!.taskId)!.result,
+        failure: { message: "Folder missing." },
+      });
+      expect(valid?.failure).toBeUndefined();
+      expect(harness.snapshots.at(-1)?.tasks).toEqual(tasks);
+    },
+  );
+
   test("a workspace without candidates makes no Git call and publishes nothing", async () => {
     const harness = createHarness({
       tasks: [],

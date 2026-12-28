@@ -1,3 +1,4 @@
+import { testSyncTargets } from "../../../test-support/task-sync-targets";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { DirectMergeRecord, TaskDirectMergeCompleteIntent } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -177,10 +178,17 @@ describe("remote task Git steps", () => {
       mergeTreeOids: (_repoPath, pairs) => Effect.succeed(pairs.map(() => "merged-tree")),
     });
     const service = createTaskMergeDetectionService({
+      syncTargets: testSyncTargets,
       taskStore: {
         listMergeCandidates: () =>
           Effect.succeed([
-            { id: "task-1", status: "human_review", targetBranch: { branch: "main" } },
+            {
+              id: "task-1",
+              status: "human_review",
+              runnerId: TEST_RUNNER_ID,
+              pendingRunnerId: null,
+              targetBranch: { branch: "main" },
+            },
           ]),
         listDirectMergeTaskIds: () => Effect.succeed([]),
       },
@@ -191,7 +199,12 @@ describe("remote task Git steps", () => {
           Effect.succeed(
             localRepoSettingsRead(
               repoConfigFixture({
-                checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath: "/w" },
+                checkouts: [
+                  {
+                    runnerId: TEST_RUNNER_ID,
+                    checkout: { repoPath: "/repo", worktreeBasePath: "/w" },
+                  },
+                ],
               }),
             ),
           ),

@@ -13,7 +13,7 @@ import {
 } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { taskQueryKeys } from "@openducktor/frontend-core/queries/tasks";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 /**
  * A host workflow for component tests that do not exercise metadata loading. A test can give
@@ -48,7 +48,7 @@ export function WorkflowTestProvider({
           activeWorkspace: {
             workspaceId: "workspace-1",
             workspaceName: "Workspace",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           },
           setActiveWorkspace: () => {},
         }}

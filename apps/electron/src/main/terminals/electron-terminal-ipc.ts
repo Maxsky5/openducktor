@@ -5,7 +5,7 @@ import {
   withMaxUtf16Length,
 } from "@openducktor/contracts";
 import {
-  createTerminalClientSession,
+  type EffectNodeHostCommandRouter,
   type TerminalClientSession,
   type TerminalServiceError,
 } from "@openducktor/host";
@@ -49,10 +49,7 @@ type ElectronTerminalSenderState = {
   clients: Map<string, TerminalClientSession>;
 };
 
-/** The terminal service operations that a renderer client session uses. */
-export type ElectronTerminalService = Parameters<
-  typeof createTerminalClientSession
->[0]["terminalService"];
+export type ElectronTerminalService = EffectNodeHostCommandRouter["openTerminalSession"];
 
 /** The IPC event fields that the terminal handlers read. */
 type ElectronTerminalIpcEvent = { sender: ElectronTerminalSender & ElectronRendererLifecycle };
@@ -73,7 +70,7 @@ type ElectronTerminalIpcMain = {
 type RegisterElectronTerminalIpcInput = {
   ipcMain: ElectronTerminalIpcMain;
   reportLifecycleFailure(senderId: number, cause: unknown): void;
-  terminalService: ElectronTerminalService;
+  openTerminalSession: ElectronTerminalService;
 };
 
 const readElectronTerminalSendRequest = (
@@ -102,7 +99,9 @@ const readClientId = (
       );
 };
 
-export const createElectronTerminalIpcController = (terminalService: ElectronTerminalService) => {
+export const createElectronTerminalIpcController = (
+  openTerminalSession: ElectronTerminalService,
+) => {
   const sendersById = new Map<number, ElectronTerminalSenderState>();
   const getClient = (sender: ElectronTerminalSender, clientId: string): TerminalClientSession => {
     const state = sendersById.get(sender.id) ?? {
@@ -111,17 +110,13 @@ export const createElectronTerminalIpcController = (terminalService: ElectronTer
     };
     const existing = state.clients.get(clientId);
     if (existing) return existing;
-    const client = createTerminalClientSession({
-      clientId: `electron:${sender.id}:${clientId}`,
-      terminalService,
-      send: (message, payload) => {
-        const activeSender = state.sender;
-        if (!activeSender || activeSender.isDestroyed()) return;
-        activeSender.send(ELECTRON_TERMINAL_EVENT_CHANNEL, {
-          clientId,
-          frame: encodeTerminalProtocolFrame({ message, payload }),
-        });
-      },
+    const client = openTerminalSession((message, payload) => {
+      const activeSender = state.sender;
+      if (!activeSender || activeSender.isDestroyed()) return;
+      activeSender.send(ELECTRON_TERMINAL_EVENT_CHANNEL, {
+        clientId,
+        frame: encodeTerminalProtocolFrame({ message, payload }),
+      });
     });
     state.clients.set(clientId, client);
     sendersById.set(sender.id, state);
@@ -208,9 +203,9 @@ export const createElectronTerminalIpcController = (terminalService: ElectronTer
 export const registerElectronTerminalIpc = ({
   ipcMain,
   reportLifecycleFailure,
-  terminalService,
+  openTerminalSession,
 }: RegisterElectronTerminalIpcInput): void => {
-  const terminalIpc = createElectronTerminalIpcController(terminalService);
+  const terminalIpc = createElectronTerminalIpcController(openTerminalSession);
   const bindTerminalSenderCleanup = createRendererClientCleanup({
     detachSender: terminalIpc.detachSender,
     // The sender map must not keep a destroyed renderer when its cleanup fails.

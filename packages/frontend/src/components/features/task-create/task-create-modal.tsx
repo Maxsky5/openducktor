@@ -1,3 +1,4 @@
+import { Combobox } from "@/components/ui/combobox";
 import { ArrowLeft, ArrowRight, Flag, Loader2, RotateCcw, SquarePlus, Save } from "lucide-react";
 import { type ReactElement, useEffect, useId, useRef } from "react";
 import { preloadVisualEditor } from "@/components/features/task-description-editor/task-description-visual-editor-loader";
@@ -5,6 +6,7 @@ import { IssueTypeGrid } from "@/components/features/task-composer/issue-type-gr
 import { TaskComposerStepper } from "@/components/features/task-composer/task-composer-stepper";
 import { TaskDetailsForm } from "@/components/features/task-composer/task-details-form";
 import { TaskDocumentEditor } from "@/components/features/task-composer/task-document-editor";
+import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import { TaskEditSectionSwitcher } from "@/components/features/task-composer/task-edit-section-switcher";
 import { TaskCreateDiscardDialog } from "@/components/features/task-create/task-create-discard-dialog";
 import {
@@ -378,6 +380,7 @@ export function TaskCreateModal({
                 {`Edit the details and documents of ${task?.id ?? "this task"}.`}
               </DialogDescription>
             )}
+            {controller.workflowSources ? <WorkflowSource controller={controller} /> : null}
           </DialogHeader>
 
           <fieldset
@@ -393,7 +396,9 @@ export function TaskCreateModal({
                 )}
               >
                 <TaskCreateModalSectionNavigation controller={controller} />
-                <TaskCreateModalSectionContent controller={controller} task={task} />
+                <LocalImageRunnerContext value={task?.runnerId ?? null}>
+                  <TaskCreateModalSectionContent controller={controller} task={task} />
+                </LocalImageRunnerContext>
               </div>
             </DialogBody>
           </fieldset>
@@ -432,5 +437,51 @@ export function TaskCreateModal({
         onDiscardChanges={controller.confirmDiscard}
       />
     </>
+  );
+}
+
+function WorkflowSource({ controller }: { controller: TaskCreateModalController }) {
+  const id = useId();
+  const { workflowSources: source, workflowRead } = controller;
+  if (!source) return null;
+  const issues = source.reason ?? workflowRead.repositoryIssues?.join(" ");
+  return (
+    <div className="grid gap-1.5 sm:grid-cols-[minmax(12rem,20rem)_1fr] sm:items-center">
+      <span id={id} className="sr-only">
+        Workflow source
+      </span>
+      <Combobox
+        triggerAriaLabelledBy={id}
+        value={source.value}
+        disabled={controller.isBusy}
+        wrapLabels
+        searchable={source.runnerCount > 5}
+        options={source.options}
+        onValueChange={source.select}
+      />
+      <div className="text-xs text-muted-foreground">
+        {issues ? (
+          <p role="status">{issues}</p>
+        ) : source.runnerName ? (
+          <p>
+            Repository workflows come from {source.runnerName}. Choose where to run the task at
+            launch.
+          </p>
+        ) : (
+          <p>To include repository workflows, choose a trusted checkout.</p>
+        )}
+        {source.runnerId && !source.reason ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={controller.isBusy}
+            onClick={() => void workflowRead.retry()}
+          >
+            Refresh workflows
+          </Button>
+        ) : null}
+      </div>
+    </div>
   );
 }

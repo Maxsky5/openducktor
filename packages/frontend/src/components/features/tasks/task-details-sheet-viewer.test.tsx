@@ -1,3 +1,4 @@
+import { checkoutBinding } from "@openducktor/contracts";
 import { expect, test } from "bun:test";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -35,11 +36,13 @@ const activeWorkspace = {
   workspaceName: "Workspace A",
   abbreviation: null,
   tileColor: null,
-  checkout: {
-    ...testWorkspaceRecordCheckout("/repo-a"),
-    defaultWorktreeBasePath: "/tmp/worktrees",
-    effectiveWorktreeBasePath: "/tmp/worktrees",
-  },
+  checkouts: [
+    checkoutBinding({
+      ...testWorkspaceRecordCheckout("/repo-a"),
+      defaultWorktreeBasePath: "/tmp/worktrees",
+      effectiveWorktreeBasePath: "/tmp/worktrees",
+    }),
+  ],
 };
 const createWorkspaceState = (): WorkspaceStateContextValue => ({
   activeWorkspace: {

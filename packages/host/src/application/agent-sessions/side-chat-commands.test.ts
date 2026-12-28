@@ -1,3 +1,4 @@
+import { UncommittedReceiptError } from "./agent-message-send-outcome";
 import { agentSessionMessageFingerprint } from "../../domain/agent-session-message-fingerprint";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
@@ -11,6 +12,7 @@ import {
   type WorkspaceSession,
   GOAL_SLASH_COMMAND,
   sideChatStartResultSchema,
+  hostInvokeFailureSchema,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { GOAL_COMMAND_ACCEPTED } from "@openducktor/core";
@@ -77,7 +79,7 @@ afterEach(async () => {
 });
 
 const setup = async (
-  mode: "normal" | "refused" | "queued" | "fork" | "fork-failure" = "normal",
+  mode: "normal" | "refused" | "queued" | "fork" | "fork-failure" | "receipt-failure" = "normal",
   namingDeps?: Pick<SideChatCommandDependencies, "naming" | "runBackground" | "report">,
   runtimeKind: "antigravity" | "codex" = "antigravity",
 ) => {
@@ -197,6 +199,7 @@ const setup = async (
   const deps: SideChatCommandDependencies = {
     runnerId,
     store,
+    readVerificationHistory: (ref) => Effect.succeed(histories.get(ref.externalSessionId) ?? []),
     turns: { listTurns: () => Effect.succeed([]) },
     naming: {
       settings: savedRepoSettingsReads(repoConfigFixture(db.scope)),
@@ -213,14 +216,18 @@ const setup = async (
               abbreviation: null,
               tileColor: null,
               isActive: true,
-              checkout: {
-                runnerId,
-                repoPath,
-                hasConfig: true,
-                configuredWorktreeBasePath: null,
-                defaultWorktreeBasePath: null,
-                effectiveWorktreeBasePath: null,
-              },
+              checkouts: [
+                {
+                  runnerId,
+                  checkout: {
+                    repoPath,
+                    hasConfig: true,
+                    configuredWorktreeBasePath: null,
+                    defaultWorktreeBasePath: null,
+                    effectiveWorktreeBasePath: null,
+                  },
+                },
+              ],
             },
           ],
           closedWorkspaces: [],
@@ -258,12 +265,17 @@ const setup = async (
           return { kind: "accepted" as const, acceptedMessage: yield* send(input) };
         }),
       listQueues: () => queues,
+      recordReceipt: (_target, _accepted, effect) =>
+        mode === "receipt-failure"
+          ? Effect.fail(new HostValidationError({ message: "Cannot write receipt." }))
+          : effect,
       matchingSubmission: () => undefined,
     },
     sideChatFork: (input) => {
       forkRequests.push(input);
       return Effect.succeed(input.active ? null : {});
     },
+    tryGuard: () => Effect.succeed(true),
     newId: () => "child",
     withRootLock: (_target, work) => work,
     policyFor: () => ({ run: (_ref, _operation, work) => work }),
@@ -365,8 +377,9 @@ const setup = async (
     child,
     childRuntime: current,
     forkRequests,
-    start: (draft?: typeof question) =>
-      Effect.runPromise(commands.start({ parent, expectedActive, question: draft })),
+    parent,
+    start: (draft?: typeof question, sideChatId?: string) =>
+      Effect.runPromise(commands.start({ parent, expectedActive, question: draft, sideChatId })),
   };
 };
 
@@ -500,6 +513,7 @@ test.each(["normal", "fork"] as const)(
         listTurns: () =>
           Effect.succeed([
             {
+              runnerId: TEST_RUNNER_ID,
               userMessageId: "direct",
               userMessageHash: agentSessionMessageFingerprint("What did you see?"),
               startedAt: timestamp,
@@ -715,7 +729,9 @@ test("a queued question blocks a duplicate start and discard until the queue set
   const h = await setup("queued");
   const result = await h.start(question);
   expect(result.sideChat.used).toBe(false);
-  await expect(h.start(question)).rejects.toThrow("pending side chat delivery");
+  await expect(h.start(question, crypto.randomUUID())).rejects.toThrow(
+    "pending side chat delivery",
+  );
   await expect(Effect.runPromise(h.commands.discard({ ...db.scope, id: "child" }))).rejects.toThrow(
     "outstanding",
   );
@@ -769,27 +785,47 @@ test("the first send checks the current model after an empty start", async () =>
   expect(h.sent[0]?.handoff?.historyPrefix).toContain("Read the project.");
 });
 
+test("a failed side chat receipt returns the visible acceptance with a valid session reference", async () => {
+  const h = await setup("receipt-failure");
+  await h.start();
+  const error = await Effect.runPromise(
+    Effect.flip(h.send({ ...h.target, ...question, mode: "default" })),
+  );
+  expect(error).toBeInstanceOf(UncommittedReceiptError);
+  if (!(error instanceof UncommittedReceiptError)) throw error;
+  expect(hostInvokeFailureSchema.parse(error.failure)).toMatchObject({
+    kind: "agent_session_message_accepted",
+    sessionRef: { runnerId: TEST_RUNNER_ID, externalSessionId: "child-native" },
+    acceptedMessage: { message: "What did you see?", parts: question.parts },
+    stage: "record_message",
+  });
+});
+
+const startWithUnknownAcceptance = async () => {
+  const h = await setup();
+  await h.start();
+  await Effect.runPromise(
+    Effect.flip(
+      h.commands.send({ ...h.target, ...question, delivery: "new_turn" }, (prepared) => {
+        h.sent.push(prepared);
+        return Effect.fail(
+          new AgentSessionAcceptanceUnknownError({
+            message: "Lost connection",
+            messageId: prepared.handoff!.admissionId,
+            cause: null,
+          }),
+        );
+      }),
+    ),
+  );
+  const handoff = h.sent[0]!.handoff!;
+  return { h, handoff, raw: handoff.historyPrefix + "What did you see?" };
+};
+
 test.each(["before queue insertion", "after recovery"])(
   "a late receipt by message ID %s",
   async (phase) => {
-    const h = await setup();
-    await h.start();
-    await Effect.runPromise(
-      Effect.result(
-        h.commands.send({ ...h.target, ...question, delivery: "new_turn" }, (prepared) => {
-          h.sent.push(prepared);
-          return Effect.fail(
-            new AgentSessionAcceptanceUnknownError({
-              message: "Lost connection",
-              messageId: prepared.handoff!.admissionId,
-              cause: null,
-            }),
-          );
-        }),
-      ),
-    );
-    const handoff = h.sent[0]!.handoff!;
-    const raw = handoff.historyPrefix + "What did you see?";
+    const { h, handoff, raw } = await startWithUnknownAcceptance();
     const recovered = phase === "after recovery";
 
     const commands = recovered
@@ -987,3 +1023,65 @@ test.each(["copy", "fork"])(
     });
   },
 );
+
+test("replays the first side chat acceptance only with the original copy and native proof", async () => {
+  const { h, handoff, raw } = await startWithUnknownAcceptance();
+  const commands = createSideChatCommands(h.deps);
+  const fact = {
+    kind: "user_message_accepted" as const,
+    ref: h.target,
+    userMessageId: handoff.admissionId,
+    startedAtMs: Date.parse(timestamp),
+    titleText: "",
+    userMessageHash: agentSessionMessageFingerprint(raw),
+    model: null,
+    submissionId: question.submissionId,
+  };
+  await expect(Effect.runPromise(commands.prepareAcceptance(fact))).rejects.toThrow(
+    "Cannot verify",
+  );
+  const changed = raw.replace("A café", "A later answer");
+  h.native.push(user(fact.userMessageId, changed));
+  await expect(
+    Effect.runPromise(
+      commands.prepareAcceptance({
+        ...fact,
+        userMessageHash: agentSessionMessageFingerprint(changed),
+      }),
+    ),
+  ).rejects.toThrow("Cannot verify");
+  expect((await Effect.runPromise(commands.list(db.scope)))[0]?.used).toBeFalse();
+  h.native[0] = user(fact.userMessageId, raw);
+  h.source.push(user("later", "Do not copy this"));
+  await expect(
+    Effect.runPromise(commands.prepareAcceptance({ ...fact, submissionId: "other" })),
+  ).rejects.toThrow("Cannot verify");
+  const write = await Effect.runPromise(commands.prepareAcceptance(fact));
+  await Effect.runPromise(write);
+  await Effect.runPromise(write);
+  expect((await Effect.runPromise(commands.list(db.scope)))[0]).toMatchObject({
+    used: true,
+    record: { generatedTitle: "What did you see?" },
+  });
+  const result = await Effect.runPromise(commands.inheritance(h.child, [h.target]));
+  expect(result?.inherited?.items.at(-1)?.text).toBe("A café");
+});
+
+test("reconciles an empty child by client ID without repeating its start", async () => {
+  const h = await setup();
+  const id = crypto.randomUUID();
+  const saved = await h.start(undefined, id);
+  expect(saved.sideChat.id).toBe(id);
+  await expect(h.start(undefined, id)).rejects.toThrow("already in use");
+  const root = { ...h.target, sideChat: { id, parent: h.parent } };
+  await Effect.runPromise(h.commands.reconcileStarts(h.target, [root]));
+  expect(h.releases).toEqual([]);
+  expect(h.starts).toHaveLength(1);
+  const provisional = {
+    ...root,
+    externalSessionId: "unsaved",
+    sideChat: { id: crypto.randomUUID(), parent: h.parent },
+  };
+  await Effect.runPromise(h.commands.reconcileStarts(h.target, [provisional]));
+  expect(h.releases).toEqual(["unsaved"]);
+});

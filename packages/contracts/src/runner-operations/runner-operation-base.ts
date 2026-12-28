@@ -19,6 +19,8 @@ export type RunnerLinkOperationSchema = {
   event?: z.ZodType;
   /** True when the caller can cancel the operation, which then gets an abort signal. */
   cancellable?: true;
+  /** A lost reply of a read leaves no change pending. An operation without the mark is a write. */
+  access?: "read";
 };
 
 /**

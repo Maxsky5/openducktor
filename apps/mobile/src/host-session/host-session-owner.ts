@@ -1,13 +1,14 @@
 import type { RemoteFailure } from "@openducktor/contracts";
-import {
-  type ClientConnection,
-  createClientConnection,
-} from "@openducktor/frontend-core/connection/client-connection";
+import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
+import { createClientConnection } from "@openducktor/frontend-core/connection/create-client-connection";
 import { createClientQueryClient } from "@openducktor/frontend-core/connection/client-query-client";
 import type { HostConnection } from "@openducktor/frontend-core/connection/host-connection";
 import { createMemoryClientStorage } from "@openducktor/frontend-core/platform/client-storage";
 import type { ClientFeedback } from "@openducktor/frontend-core/platform/client-feedback";
-import type { AttachmentStager } from "@openducktor/frontend-core/platform/device-file";
+import type {
+  AttachmentStager,
+  DeviceFileStore,
+} from "@openducktor/frontend-core/platform/device-file";
 import {
   createRemoteHostConnection,
   type RemoteHostConnection,
@@ -17,7 +18,6 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { createRemoteTerminalBridge } from "@openducktor/frontend-core/terminals/remote-terminal-bridge";
 import type { TerminalBridge } from "@openducktor/frontend-core/terminals/terminal-bridge";
 import type { HostClient } from "@openducktor/host-client";
-import type { QueryClient } from "@tanstack/react-query";
 import type {
   RemoteConnectionState,
   RemoteTransport,
@@ -117,9 +117,9 @@ export type HostSessionDependencies = {
   /** The app version that the host shows in compatibility failures. */
   appVersion: string;
   feedback: ClientFeedback;
+  deviceFiles: DeviceFileStore;
   createAttachmentStager: (
     client: Pick<HostClient, "workspaceStageLocalAttachment">,
-    queryClient: QueryClient,
   ) => AttachmentStager;
   /** Connects app state and network state to the session that the app shows. */
   startLifecycle: (session: OpenedHostSession) => LifecycleController;
@@ -281,7 +281,9 @@ export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessi
       // a removed host or discarded drafts upload no attachment.
       saveDraftsOnDispose: false,
       feedback: deps.feedback,
-      stageAttachment: deps.createAttachmentStager(remote.client, queryClient),
+      // Keep the device's stable ID for this server when pairing moves it to another address.
+      deviceFiles: { store: deps.deviceFiles, serverId: async () => host.id },
+      stageAttachment: deps.createAttachmentStager(remote.client),
       releaseHost: () => remote.remote.disconnect(),
     });
     return {
@@ -292,7 +294,7 @@ export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessi
       terminalBridge: createRemoteTerminalBridge(remote),
       resources: {
         readTaskAsset: (context, signal) => remote.remote.readTaskAsset(context, signal),
-        readStagedPreview: (path, signal) => remote.remote.readStagedPreview(path, signal),
+        readStagedPreview: (input, signal) => remote.remote.readStagedPreview(input, signal),
       },
       sessionKey: nextSessionKey++,
     };
@@ -312,7 +314,7 @@ export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessi
       // Demo drafts live in memory and end with the demo.
       saveDraftsOnDispose: false,
       feedback: deps.feedback,
-      stageAttachment: deps.createAttachmentStager(adapter.host.client, queryClient),
+      stageAttachment: deps.createAttachmentStager(adapter.host.client),
       releaseHost: () => adapter.dispose(),
     });
     demoLifetime = lifetime;

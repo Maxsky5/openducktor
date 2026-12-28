@@ -66,6 +66,8 @@ export const adjacentSteps = (
 export const useTaskEditorWorkflow = ({
   task,
   workspaceId,
+  workflowRunnerId,
+  workflowRunnerError,
   open,
   offerWorkflowChoice = false,
   selectedWorkflowId,
@@ -73,6 +75,8 @@ export const useTaskEditorWorkflow = ({
 }: {
   task: TaskCard | null;
   workspaceId: string | null;
+  workflowRunnerId: string | null;
+  workflowRunnerError: string | null;
   open: boolean;
   offerWorkflowChoice: boolean | undefined;
   selectedWorkflowId: string | null;
@@ -83,6 +87,8 @@ export const useTaskEditorWorkflow = ({
     workspaceId ? { workspaceId } : null,
     open,
     offerWorkflowChoice ? selectedWorkflowId : null,
+    workflowRunnerId ?? undefined,
+    workflowRunnerError,
   );
   const taskWorkflow = workflowRead.taskWorkflow;
   const documentCodes = useMemo(

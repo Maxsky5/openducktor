@@ -108,7 +108,10 @@ export type ShellBridge = HostConnection & {
   resolveMediaSource(
     streamId: string,
   ): Promise<{ src: string; crossOrigin: "anonymous" | "use-credentials" }>;
-  resolveLocalAttachmentPreview: (path: string, signal: AbortSignal) => Promise<ResourceData>;
+  resolveLocalAttachmentPreview: (
+    input: { runnerId: string; path: string },
+    signal: AbortSignal,
+  ) => Promise<ResourceData>;
   resolveTaskAssetSource: (
     context: TaskAssetRenderContext,
     signal: AbortSignal,
@@ -182,6 +185,7 @@ export const createUnavailableShellBridge = (): ShellBridge => ({
   subscribeWorkspaceProviderSetupUpdates: failUnavailable,
   client: createHostClient(unavailable),
   subscribeWorkspaceSessionUpdates: failUnavailable,
+  subscribeRunnerChanges: failUnavailable,
   subscribeRuntimeChanges: failUnavailable,
   subscribeTaskMergeStatusUpdates: failUnavailable,
   subscribeUsageProgress: failUnavailable,

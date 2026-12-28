@@ -17,7 +17,6 @@ import {
   useRestoreWorkspaceSession,
   workspaceSessionRoleName,
 } from "./archived-workspace-sessions";
-import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const reviewer = workspaceSessionRecord("review", {
   manualTitle: "Review notes",
@@ -78,14 +77,12 @@ describe("useRestoreWorkspaceSession", () => {
     const wrapper = ({ children }: PropsWithChildren): ReactElement => (
       <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
     );
-    const harness = createHookHarness(
-      () => useRestoreWorkspaceSession({ runnerId: TEST_RUNNER_ID, workspaceId: "alpha" }),
-      undefined,
-      { wrapper },
-    );
+    const harness = createHookHarness(() => useRestoreWorkspaceSession("alpha"), undefined, {
+      wrapper,
+    });
     await harness.mount();
     await act(async () => {
-      await harness.getLatest().mutateAsync({ sessionId: "review" });
+      await harness.getLatest().mutateAsync({ sessionId: "review", runnerId: reviewer.runnerId });
     });
 
     expect(requests).toEqual([{ workspaceId: "alpha", sessionId: "review" }]);

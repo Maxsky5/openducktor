@@ -206,7 +206,7 @@ test("Git requests and chat file reads of one refresh share their Git reads", as
               repoConfigFixture({
                 workspaceId: "fairnest",
                 workspaceName: "Fair",
-                checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+                checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
               }),
             ),
         },

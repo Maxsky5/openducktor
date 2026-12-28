@@ -9,5 +9,34 @@ export type DeviceFileReference = {
   readonly size: number;
 };
 
-/** Copies a device file to the host and returns the host path of the copy. */
-export type AttachmentStager = (file: DeviceFileReference) => Promise<string>;
+/** Copies a device file to the selected runner at submission. */
+export type AttachmentStager = (file: DeviceFileReference, runnerId: string) => Promise<string>;
+
+type DeviceFileMetadata = { name: string; mime?: string | undefined };
+
+/** The platform stores the bytes of a device file under a key scoped to one draft. */
+export type DeviceFileStore = {
+  write(key: string, file: DeviceFileReference): Promise<void>;
+  read(key: string, metadata: DeviceFileMetadata): Promise<DeviceFileReference>;
+  remove(key: string): Promise<void>;
+};
+
+export const deviceFileKey = (serverId: string, draftKey: string, id: string) =>
+  JSON.stringify([serverId, draftKey, id]);
+
+export function memoryDeviceFiles(): DeviceFileStore {
+  const files = new Map<string, DeviceFileReference>();
+  return {
+    write: async (key, file) => {
+      files.set(key, file);
+    },
+    read: async (key) => {
+      const file = files.get(key);
+      if (!file) throw new Error("The device file is missing.");
+      return file;
+    },
+    remove: async (key) => {
+      files.delete(key);
+    },
+  };
+}

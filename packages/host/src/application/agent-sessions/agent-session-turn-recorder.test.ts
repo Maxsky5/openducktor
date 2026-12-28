@@ -1,3 +1,6 @@
+import { createStartedSessionRoots } from "./started-session-roots";
+import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
+import { Effect } from "effect";
 import { expect, test } from "bun:test";
 import { isAcceptedUserMessage, type AgentSessionTranscriptEvent } from "@openducktor/contracts";
 import { type SessionFact } from "@openducktor/contracts/runner-link";
@@ -21,9 +24,15 @@ type TranscriptEventInput = AgentSessionTranscriptEvent extends infer Event
     : never
   : never;
 
-const setup = () => {
+const setup = (mayName = () => true) => {
   const facts: SessionFact[] = [];
-  const recorder = createAgentSessionTurnRecorder((fact) => facts.push(fact));
+  const recorder = createAgentSessionTurnRecorder(
+    (fact) =>
+      Effect.sync(() => {
+        facts.push(fact);
+      }),
+    mayName,
+  );
   const send = (input: TranscriptEventInput, seconds: number) => {
     const event: AgentSessionTranscriptEvent = {
       ...input,
@@ -31,8 +40,7 @@ const setup = () => {
       sessionRef: ref,
       timestamp: new Date(seconds * 1000).toISOString(),
     };
-    if (isAcceptedUserMessage(event)) recorder.start(event);
-    else recorder.observe(event);
+    Effect.runSync(isAcceptedUserMessage(event) ? recorder.start(event) : recorder.observe(event));
   };
   const ends = () => facts.filter((fact) => fact.kind === "turn_ended");
   return { send, facts, ends };
@@ -115,3 +123,77 @@ test("reports a turn end without a turn when no accepted message started the run
     { kind: "turn_ended", ref, completedAtMs: 3000, outcome: "failed", turn: null },
   ]);
 });
+
+test("only the first visible input can name a new root after synthetic context", () => {
+  const { send, facts } = setup();
+  for (const [index, text] of ["Hidden", "First visible", "Later"].entries())
+    send(
+      {
+        type: "user_message",
+        messageId: String(index),
+        message: text,
+        parts: [{ kind: "text", text, synthetic: index === 0 }],
+        state: "read",
+      },
+      index,
+    );
+  expect(facts).toMatchObject([
+    { titleText: "" },
+    { titleText: "First visible" },
+    { titleText: "" },
+  ]);
+  expect(JSON.stringify(facts)).not.toContain("Hidden");
+});
+
+test.each(["root", "side", "handoff", "resumed", "workflow"] as const)(
+  "the journal keeps title text only for a new workspace root (%s)",
+  (kind) => {
+    const roots = createStartedSessionRoots();
+    const lease = new AgentSessionLiveRegistration(
+      {
+        runtimeId: "runtime",
+        runtimeKind: "codex",
+        runtimeProfileId: "codex",
+      },
+      (mutation) => Effect.map(mutation, (result) => result.value),
+    );
+    const { workspaceId } = ref;
+    roots.accept(lease, {
+      ...ref,
+      sessionScope:
+        kind === "workflow"
+          ? { kind: "workflow", workspaceId, taskId: "a", role: "build" }
+          : { kind: "repository", workspaceId },
+    });
+    if (kind !== "resumed")
+      Effect.runSync(
+        roots.identifyStart(
+          ref,
+          kind === "side"
+            ? {
+                id: "child",
+                parent: { kind: "workspace_session", workspaceId, sessionId: "parent" },
+              }
+            : undefined,
+        ),
+      );
+    if (kind === "handoff") roots.excludeHandoff(ref);
+    const { send, facts } = setup(() => roots.mayNameWorkspaceSession(ref));
+    const message = (text: string, n: number) =>
+      send(
+        {
+          type: "user_message",
+          messageId: `message-${n}`,
+          message: text,
+          parts: [{ kind: "text", text }],
+          state: "read",
+        },
+        n,
+      );
+    message(kind === "root" ? "/goal Ship" : "Private history", 1);
+    message("Later body", 2);
+    expect(facts).toMatchObject([{ titleText: kind === "root" ? "Ship" : "" }, { titleText: "" }]);
+    expect(JSON.stringify(facts)).not.toContain("Private history");
+    expect(JSON.stringify(facts)).not.toContain("Later body");
+  },
+);

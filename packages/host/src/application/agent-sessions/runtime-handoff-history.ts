@@ -1,3 +1,4 @@
+import { readRunnerId } from "../../ports/runner-registry-port";
 import {
   type AgentChatRef,
   agentSessionTodoPayloadListSchema,
@@ -113,9 +114,10 @@ export const prepareRuntimeHandoffSource = (
   owner: RuntimeHandoffOwner,
 ) =>
   Effect.gen(function* () {
+    const runnerId = yield* readRunnerId(deps.runnerId);
     const members = [...owner.links.map(({ from }) => from), owner.active].map((member) => ({
       ...member,
-      runnerId: deps.runnerId,
+      runnerId,
       workspaceId: chat.workspaceId,
       sessionScope: owner.scope,
     }));
@@ -244,7 +246,7 @@ export const readFramedHandoffReceipt = (
 };
 
 /** Returns the original message when the saved receipt matches its first bytes. */
-const readOriginalHandoffText = (
+export const readOriginalHandoffText = (
   text: string,
   receipt: HandoffContextPrefix,
   digest: HandoffPrefixDigest,

@@ -1,7 +1,8 @@
+import { observeOnlineRunner } from "../../../application/runners/observe-online-runner";
+import { onlineCheckoutIds, type RunnerRegistryPort } from "../../../ports/runner-registry-port";
 import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { WorkspaceAdmissionService } from "../../../application/workspaces/workspace-admission-service";
-import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-service";
 import type { AgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
 import {
   toHostOperationError,
@@ -16,17 +17,25 @@ export const createWorkflowWorkspaceObservation =
     live: Pick<AgentSessionLiveStateService, "refresh">,
     report: (failure: HostOperationErrorAggregate) => Effect.Effect<void>,
     runBackground: RunBackground,
-    runnerId: string,
+    registry: RunnerRegistryPort,
   ) =>
   (workspaceId: string) =>
     runBackground(
-      live
-        .refresh({ runnerId, workspaceId })
-        .pipe(
-          Effect.catch((cause) =>
-            report(toHostOperationError(cause, "workflow.observe-workspace")),
+      onlineCheckoutIds(registry, workspaceId).pipe(
+        Effect.flatMap((ids) =>
+          Effect.forEach(
+            ids,
+            (runnerId) =>
+              observeOnlineRunner(
+                registry,
+                { runnerId, workspaceId },
+                live.refresh({ runnerId, workspaceId }),
+              ),
+            { discard: true },
           ),
         ),
+        Effect.catch((cause) => report(toHostOperationError(cause, "workflow.observe-workspace"))),
+      ),
     );
 
 type TaskSessions = ReturnType<
@@ -68,21 +77,20 @@ export const workflowShutdown = (
 export const createWorkflowObservationInitializer =
   (
     admission: Pick<WorkspaceAdmissionService, "initialize">,
-    settings: WorkspaceSettingsService,
     live: Pick<AgentSessionLiveStateService, "refresh">,
   ) =>
   () =>
     admission.initialize().pipe(
-      Effect.andThen(
-        settings.getSettingsSnapshot().pipe(
-          Effect.flatMap((snapshot) =>
-            Effect.forEach(
-              Object.values(snapshot.workspaces),
-              ({ workspaceId, checkout }) =>
-                checkout ? live.refresh({ runnerId: checkout.runnerId, workspaceId }) : Effect.void,
-              { discard: true },
+      Effect.flatMap(({ openWorkspaces }) =>
+        Effect.forEach(
+          openWorkspaces.flatMap(({ workspaceId, checkouts }) =>
+            checkouts.flatMap(({ runnerId, checkout }) =>
+              checkout ? [{ workspaceId, runnerId }] : [],
             ),
           ),
+          (scope) => live.refresh(scope),
+          { discard: true },
+        ).pipe(
           Effect.mapError((cause) => toHostOperationError(cause, "host.initialize-observation")),
         ),
       ),

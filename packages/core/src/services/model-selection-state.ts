@@ -1,7 +1,7 @@
 import { isCatalogModelDisabled } from "./model-availability";
 import {
   resolveRuntimeProfileId,
-  type AgentModelFavorite,
+  type ModelProfileRef,
   type RuntimeKind,
   type RuntimeProfileId,
 } from "@openducktor/contracts";
@@ -265,7 +265,7 @@ export const resolveModelSelectionForPair = ({
   currentSelection: AgentModelSelection | null;
   defaultSelection: AgentModelSelection | null;
   selectedModel: AgentModelSelection | null;
-  value: AgentModelFavorite & { variant?: string | undefined };
+  value: ModelProfileRef & { variant?: string | undefined };
 }): ResolvedModelPair | null => {
   if (!catalog || (catalog.runtime?.kind && catalog.runtime.kind !== value.runtimeKind)) {
     return null;

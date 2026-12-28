@@ -216,7 +216,9 @@ export function WorkspaceCloseDialog({
       onConfirm={submit.confirm}
       requestTransition={requestTransition}
     >
-      <RepositoryPath path={workspace.checkout?.repoPath ?? null} />
+      {workspace.checkouts.map(({ runnerId, checkout }) => (
+        <RepositoryPath key={runnerId} path={checkout?.repoPath ?? null} />
+      ))}
       <div className="flex gap-3 rounded-lg border border-border bg-card p-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
           <EyeOff aria-hidden="true" className="size-4" />
@@ -261,7 +263,9 @@ export function WorkspaceRemoveDialog({
       onConfirm={submit.confirm}
       requestTransition={requestTransition}
     >
-      <RepositoryPath path={workspace.checkout?.repoPath ?? null} />
+      {workspace.checkouts.map(({ runnerId, checkout }) => (
+        <RepositoryPath key={runnerId} path={checkout?.repoPath ?? null} />
+      ))}
       <div className="flex flex-col gap-2 rounded-lg border border-destructive-border bg-destructive-surface px-3 py-2 text-destructive-surface-foreground">
         <p className="font-medium">
           OpenDucktor will delete the workspace settings, all tasks, workflow documents, saved

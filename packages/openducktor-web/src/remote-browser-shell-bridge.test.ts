@@ -1,5 +1,8 @@
 import { createMemoryClientStorage } from "@openducktor/frontend-core/platform/client-storage";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   TEST_HOST_ID,
   TEST_CONNECTION_TOKEN,
@@ -64,7 +67,14 @@ test.each(["restored", "lost", "failure"])(
     const frames: Uint8Array[] = [];
     let sockets = 0;
     let receive!: (frame: Uint8Array) => void;
-    const channel = createFakeHostChannel();
+    const channel = createFakeHostChannel({
+      invoke: (command) => ({
+        result:
+          command === "runners_list"
+            ? { ...testRunnersList(), hostInstanceId: host.hostInstanceId }
+            : null,
+      }),
+    });
     const transport: RemoteTransport = {
       async request(method, url, headers) {
         if (method === "DELETE") return json(null, 204);

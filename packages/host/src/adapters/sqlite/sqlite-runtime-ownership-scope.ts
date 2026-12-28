@@ -19,10 +19,16 @@ const scopeChanged = () =>
 /** Runs inside the ownership claim transaction, after Git inspected the catalog snapshot. */
 export const assertRuntimeOwnershipScope = (
   session: HostDatabaseSession,
-  scope: RuntimeOwnershipScope,
+  scope: RuntimeOwnershipScope | undefined,
   target: WorkspaceSessionStoreScope,
 ) =>
   Effect.gen(function* () {
+    if (!scope)
+      return yield* new HostValidationError({
+        field: "ownershipScope",
+        message:
+          "Check the current workspace session ownership scope before saving a native conversation.",
+      });
     const metadata = yield* session.execute(
       (db) =>
         db

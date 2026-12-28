@@ -1,3 +1,4 @@
+import { taskCleanupRunner } from "../worktrees/task-placement";
 import { TASK_CLOSED_STATE } from "@openducktor/contracts";
 import { requireShared } from "../../workspaces/shared-repo-settings-reads";
 import { branchOwnershipSettings, cleanupSettings } from "../../workspaces/shared-setting-needs";
@@ -25,37 +26,25 @@ import {
 import type { TaskService, TaskServiceUseCaseInput } from "../task-service";
 import { canonicalCheckoutPath } from "../support/canonical-checkout-path";
 
-export const createTaskWorktreeUseCases = ({
-  gitPort,
-  taskStore,
-  taskBranchClaims,
-  taskWorkflows,
-  taskActivityGuard,
-  settingsConfig,
-  terminalService,
-  taskWorktreeService,
-  taskCleanup,
-  workspaceSettingsService,
-  worktreeOwners,
-  taskSessionLifecycleCoordinator,
-}: TaskServiceUseCaseInput): Pick<
-  TaskService,
-  "getTaskWorktreeCleanupImpact" | "removeTaskWorktree"
-> => ({
+export const createTaskWorktreeUseCases = (
+  services: TaskServiceUseCaseInput,
+): Pick<TaskService, "getTaskWorktreeCleanupImpact" | "removeTaskWorktree"> => ({
   getTaskWorktreeCleanupImpact(input) {
+    const { taskStore, taskWorkflows, taskCleanup } = services;
     return Effect.gen(function* () {
+      const task = yield* taskStore.getTask(input);
+      if (!taskCleanupRunner(task))
+        return {
+          worktreePaths: [],
+          branchNames: [],
+          uncommittedFileCount: 0,
+          mergeCandidate: false,
+          branchOid: null,
+        };
       const dependencies = yield* requireDependencies(() =>
-        requireTaskWorktreeDependencies(
-          "task_worktree_cleanup_impact_get",
-          gitPort,
-          settingsConfig,
-          workspaceSettingsService,
-          taskWorktreeService,
-          taskBranchClaims,
-        ),
+        requireTaskWorktreeDependencies("task_worktree_cleanup_impact_get", services),
       );
       const { workspaceSettingsService: settings } = dependencies;
-      const task = yield* taskStore.getTask(input);
       const [metadata, repoSettings] = yield* Effect.all(
         [taskStore.getTaskMetadata(input), settings.readRepoSettings(input)],
         { concurrency: "unbounded" },
@@ -111,6 +100,14 @@ export const createTaskWorktreeUseCases = ({
   },
 
   removeTaskWorktree(input) {
+    const {
+      taskStore,
+      taskSessionLifecycleCoordinator,
+      taskActivityGuard,
+      taskCleanup,
+      worktreeOwners,
+      terminalService,
+    } = services;
     const { workspaceId, taskId } = input;
     return Effect.gen(function* () {
       const task = yield* taskStore.getTask(input);
@@ -121,15 +118,9 @@ export const createTaskWorktreeUseCases = ({
           details: { workspaceId, taskId },
         });
       }
+      if (!taskCleanupRunner(task)) return;
       const dependencies = yield* requireDependencies(() =>
-        requireTaskWorktreeDependencies(
-          "task_worktree_remove",
-          gitPort,
-          settingsConfig,
-          workspaceSettingsService,
-          taskWorktreeService,
-          taskBranchClaims,
-        ),
+        requireTaskWorktreeDependencies("task_worktree_remove", services),
       );
       const repoConfig = yield* requireShared(
         yield* dependencies.workspaceSettingsService.readRepoSettings(input),

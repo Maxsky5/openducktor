@@ -33,7 +33,7 @@ function useTaskPortsTarget(taskId: string | null): PortsTarget | null {
   const actions = useProcessesActions();
   const workspaceId = actions?.activeWorkspaceId ?? null;
   // Outside the app shell, such as in a test of a header, no list exists to read.
-  if (!actions || !workspaceId || !taskId) return null;
+  if (!actions?.openUrl || !workspaceId || !taskId) return null;
   return { workspaceId, taskId, openUrl: actions.openUrl };
 }
 

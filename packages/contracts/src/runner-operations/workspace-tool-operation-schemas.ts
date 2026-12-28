@@ -12,7 +12,11 @@ const attachmentPathSchema = z.strictObject({ path: z.string() });
 
 export const ATTACHMENT_OPERATIONS = {
   /** The staged file of an attachment path, as message delivery sends it to an agent. */
-  "attachments.resolve": { input: attachmentPathSchema, result: attachmentPathSchema },
+  "attachments.resolve": {
+    input: attachmentPathSchema,
+    result: attachmentPathSchema,
+    access: "read",
+  },
 } satisfies Record<string, RunnerLinkOperationSchema>;
 
 /** The attachment folder of one saved queue entry. */
@@ -36,11 +40,13 @@ export const QUEUE_ATTACHMENT_OPERATIONS = {
   "queueAttachments.verify": {
     input: z.strictObject({ parts: messagePartsSchema }),
     result: z.array(z.strictObject({ id: z.string(), name: z.string() })),
+    access: "read",
   },
   /** Copies the attachments back to the stage folder, which a delivered message keeps using. */
   "queueAttachments.materialize": {
     input: z.strictObject({ parts: messagePartsSchema }),
     result: messagePartsSchema,
+    access: "read",
   },
   /** Deletes the files of the entry that `parts` does not name, and the empty folder. */
   "queueAttachments.prune": {
@@ -51,7 +57,13 @@ export const QUEUE_ATTACHMENT_OPERATIONS = {
     input: z.strictObject({ workspaceId: nonEmptyStringSchema }),
     result: voidOperationResultSchema,
   },
-  /** Deletes the folders and files that no saved entry names. */
+  /** A durable journal peer reconciles one submission at a time after a disconnect. */
+  "queueAttachments.list": {
+    input: z.strictObject({}),
+    result: z.array(queueEntryRefSchema),
+    access: "read",
+  },
+  /** Version 1 peers can still request the original sweep. */
   "queueAttachments.sweep": {
     input: z.strictObject({
       saved: z.array(z.strictObject({ entry: queueEntryRefSchema, parts: messagePartsSchema })),
@@ -77,6 +89,7 @@ export const TERMINAL_OPERATIONS = {
       activeTerminalIds: z.array(z.string()),
       unknownTerminalIds: z.array(z.string()),
     }),
+    access: "read",
   },
   /** Closes the terminals of the tasks and keeps new terminals of the tasks out. */
   "terminals.acquireTaskCleanup": {

@@ -57,7 +57,7 @@ export const createWorkflowLaunchService = (
       );
       const { repoPath } = workspace;
       const { workspaceId } = request;
-      const runnerId = deps.runnerId;
+      const runnerId = request.runnerId;
       const prepared = yield* startupStep(
         { id: "checks", label: "Check task and runtime choices" },
         prepareWorkflowLaunch(deps, request, workspace, attempt.targetSession),
@@ -339,7 +339,7 @@ export const createWorkflowLaunchService = (
     target: (request) =>
       request.policy.kind === "manual" && request.policy.decision.startMode === "reuse"
         ? {
-            runnerId: deps.runnerId,
+            runnerId: request.runnerId,
             workspaceId: request.workspaceId,
             ...request.policy.decision.sourceSession,
           }

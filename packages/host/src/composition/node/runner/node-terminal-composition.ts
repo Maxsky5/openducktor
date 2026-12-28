@@ -9,14 +9,16 @@ import { createTerminalLaunchEnvironment } from "../../../infrastructure/termina
 import type { ProcessStartAdmissionPort } from "../../../ports/process-start-admission-port";
 import type { NodeHostDefaultPorts } from "./node-machine-ports";
 
-/** The terminals of the embedded runner. Only the runner core builds them. */
+/** The terminals of a runner. Only the runner core builds them. */
 export const createNodeTerminalService = ({
+  readRepoSettings,
   ports,
   processStartAdmission,
   taskWorktrees,
   workspaceSessions,
   runnerId,
 }: {
+  readRepoSettings: import("../../../application/workspaces/workspace-settings-model").WorkspaceSettingsService["readRepoSettings"];
   runnerId: string;
   ports: Pick<NodeHostDefaultPorts, "filesystem" | "git" | "terminalPty" | "readEnv">;
   processStartAdmission: ProcessStartAdmissionPort;
@@ -25,6 +27,7 @@ export const createNodeTerminalService = ({
 }): TerminalService & TerminalCommandService =>
   Effect.runSync(
     createTerminalService({
+      readRepoSettings,
       runnerId,
       processStartAdmission,
       filesystem: ports.filesystem,

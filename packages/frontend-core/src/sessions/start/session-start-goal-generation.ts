@@ -39,7 +39,7 @@ export const generateSessionStartGoal = async ({
   model: RuntimeBoundModelSelection;
 }): Promise<string> => {
   const [settings, documents] = await Promise.all([
-    loadPromptSettings(workspace.workspaceId, queryClient),
+    loadPromptSettings(workspace.workspaceId, queryClient, workspace.runnerId),
     // Only the artifacts that the task has are material.
     Promise.all(
       taskWorkflow.definition.artifacts

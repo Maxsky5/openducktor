@@ -13,7 +13,10 @@ import { createSessionPanelFixture } from "@/test-utils/session-panel-fixtures";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { SystemOpenFileRequest } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
-import { systemQueryKeys } from "@openducktor/frontend-core/queries/system";
+import {
+  platformQueryOptions,
+  openInToolsQueryOptions,
+} from "@openducktor/frontend-core/queries/system";
 import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
 import { createSettingsSnapshotFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 
@@ -147,12 +150,12 @@ describe("TaskExecutionFileExplorerPanel", () => {
       const { client } = renderPanel((file) => opened.push(file.relativePath), {
         systemOpenFile: async (request) => void launched.push(request),
       });
-      client.setQueryData(systemQueryKeys.openInTools(), [
+      client.setQueryData(openInToolsQueryOptions(TEST_RUNNER_ID).queryKey, [
         { toolId: "zed", iconDataUrl: null },
         { toolId: "vscode", iconDataUrl: null },
       ]);
       client.setQueryData(workspaceQueryKeys.settingsSnapshot(), createSettingsSnapshotFixture());
-      client.setQueryData(systemQueryKeys.platform(), "darwin");
+      client.setQueryData(platformQueryOptions(TEST_RUNNER_ID).queryKey, "darwin");
       await flushTree();
 
       fireEvent.contextMenu(treeRow("src/"));
