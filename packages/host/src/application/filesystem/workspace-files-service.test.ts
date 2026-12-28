@@ -495,7 +495,7 @@ describe("createWorkspaceFilesService", () => {
     ).rejects.toThrow("outside the selected workspace root");
   });
 
-  test("rejects files that are not exposed by the workspace file tree", async () => {
+  test("previews an ignored file without adding it to the tree or granting a download", async () => {
     const service = createWorkspaceFilesService(
       createFakeFilesystem({
         stats: {
@@ -509,12 +509,19 @@ describe("createWorkspaceFilesService", () => {
       createFakeGitPort({ files: ["README.md"] }),
     );
 
-    await expect(Effect.runPromise(service.readTextFile(readInput(".env")))).rejects.toThrow(
+    const input = readInput(".env");
+    const tree = await Effect.runPromise(service.listTree({ rootPath: input.rootPath }));
+    expect(tree.entries.map((entry) => entry.path)).toEqual(["README.md"]);
+    await expect(Effect.runPromise(service.readTextFile(input))).resolves.toMatchObject({
+      kind: "text",
+      contents: "SECRET=value",
+    });
+    await expect(Effect.runPromise(service.prepareDownload(input))).rejects.toThrow(
       "not available in the workspace file tree",
     );
   });
 
-  test("rejects tracked symlinks whose canonical targets are not exposed", async () => {
+  test("previews a contained symlink target even when Git ignores it", async () => {
     const service = createWorkspaceFilesService(
       createFakeFilesystem({
         canonical: {
@@ -531,31 +538,32 @@ describe("createWorkspaceFilesService", () => {
       createFakeGitPort({ files: ["secrets"] }),
     );
 
-    await expect(Effect.runPromise(service.readTextFile(readInput("secrets")))).rejects.toThrow(
+    const input = readInput("secrets");
+    await expect(Effect.runPromise(service.readTextFile(input))).resolves.toMatchObject({
+      kind: "text",
+      contents: "SECRET=value",
+    });
+    await expect(Effect.runPromise(service.prepareDownload(input))).rejects.toThrow(
       "target is not available in the workspace file tree",
     );
   });
 
-  test("allows tracked symlinks whose canonical targets are also exposed", async () => {
+  test("rejects a preview when a symlink points outside the workspace", async () => {
     const service = createWorkspaceFilesService(
       createFakeFilesystem({
         canonical: {
-          "/repo/config-link": "/repo/config.txt",
+          "/repo/config-link": "/outside/config.txt",
         },
         stats: {
           "/repo": { isDirectory: true },
-          "/repo/config.txt": { isDirectory: false, isFile: true, size: 2, mtimeMs: 20 },
-        },
-        files: {
-          "/repo/config.txt": encoder.encode("ok"),
         },
       }),
-      createFakeGitPort({ files: ["config-link", "config.txt"] }),
+      createFakeGitPort({ files: ["config-link"] }),
     );
 
-    await expect(
-      Effect.runPromise(service.readTextFile(readInput("config-link"))),
-    ).resolves.toMatchObject({ kind: "text", relativePath: "config-link", contents: "ok" });
+    await expect(Effect.runPromise(service.readTextFile(readInput("config-link")))).rejects.toThrow(
+      "outside the selected workspace root",
+    );
   });
 
   test("requires a Git repository when reading a workspace file", async () => {
@@ -570,7 +578,7 @@ describe("createWorkspaceFilesService", () => {
     );
 
     await expect(Effect.runPromise(service.readTextFile(readInput("README.md")))).rejects.toThrow(
-      "File explorer requires a Git repository root",
+      "Git checkout",
     );
   });
 

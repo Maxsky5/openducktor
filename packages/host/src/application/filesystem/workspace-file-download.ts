@@ -15,7 +15,7 @@ import {
 import { isContainedPath, requireRelativePath } from "./workspace-files-paths";
 
 /**
- * Checks access to a file for a download with the rules of a text read for its scope. It reads no
+ * Checks access to a file for a download with the same path rules as a save. It reads no
  * contents and has no size limit. The stream checks the revision before it sends a byte.
  */
 export const prepareWorkspaceFileDownload = (
