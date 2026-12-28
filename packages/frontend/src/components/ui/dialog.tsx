@@ -50,6 +50,7 @@ function DialogContent({
   visualOverlay = false,
   children,
   closeButton,
+  closeDisabled = false,
   loading,
   loadingLabel = "Loading…",
   onCloseAutoFocus,
@@ -66,6 +67,8 @@ function DialogContent({
   /** Renders a plain backdrop overlay for `modal={false}` dialogs without mutating `body.style.pointerEvents`. */
   visualOverlay?: boolean;
   closeButton?: React.ReactNode;
+  /** Disables the default close button while a command runs. */
+  closeDisabled?: boolean;
   /** Loads the body and its actions for at least 500 ms while the header stays visible. */
   loading?: boolean | undefined;
   loadingLabel?: string | undefined;
@@ -102,7 +105,10 @@ function DialogContent({
   );
   const renderedCloseButton =
     closeButton === undefined ? (
-      <DialogPrimitive.Close className="absolute right-3 top-3 z-20 flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+      <DialogPrimitive.Close
+        disabled={closeDisabled}
+        className="absolute right-3 top-3 z-20 flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+      >
         <X className="size-4" />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>

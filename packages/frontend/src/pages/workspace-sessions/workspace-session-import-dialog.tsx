@@ -7,7 +7,7 @@ import {
   WorkspaceSessionExternal,
 } from "@openducktor/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessageSquare, RefreshCw, X } from "lucide-react";
+import { MessageSquare, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { Button } from "@/components/ui/button";
@@ -102,18 +102,7 @@ export function WorkspaceSessionImportDialog(props: Props) {
       <DialogContent
         onCloseAutoFocus={props.onCloseAutoFocus}
         className={`my-0 gap-0 p-0 sm:max-w-3xl ${selectedOption ? "h-[min(48rem,calc(100dvh-2rem))]" : ""}`}
-        closeButton={
-          <Button
-            variant="ghost"
-            size="icon"
-            className="absolute right-3 top-3"
-            aria-label="Close"
-            disabled={pending}
-            onClick={props.onClose}
-          >
-            <X className="size-4" />
-          </Button>
-        }
+        closeDisabled={pending}
         onEscapeKeyDown={(event) => {
           if (pending) event.preventDefault();
         }}
