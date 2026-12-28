@@ -292,6 +292,11 @@ export const createNodeTaskSessionServices = ({
       Effect.flatMap(agentRuntimeQueries.loadVerificationHistory),
       Effect.mapError((cause) => toHostOperationError(cause, "session.verifyHistory")),
     );
+  const readSessionMessage = (target: AgentMessageTarget, messageId: string) =>
+    historyInput(target).pipe(
+      Effect.flatMap((input) => agentRuntimeQueries.loadSessionMessage(input, messageId)),
+      Effect.mapError((cause) => toHostOperationError(cause, "session.readMessage")),
+    );
   const turnPreparation = createSessionTurnPreparation({
     supportsSubagents: workflowLaunch.supportsSubagents,
     settings: taskServiceInput.workspaceSettingsService,
@@ -472,6 +477,7 @@ export const createNodeTaskSessionServices = ({
     ...eventServices,
     taskPlacement,
     readVerificationHistory,
+    readSessionMessage,
     mergeDetection,
     taskService,
     shutdownCompletionOperations: completionWorkers.shutdown,

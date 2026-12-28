@@ -317,11 +317,12 @@ const buildNodeServerCore = (
     ports.runners.registry,
   );
   const { taskService, taskSyncService, agentSessionCommandService } = taskSessions;
+  // A recovery reports results, questions and turn ends before the runner is online. The work that
+  // they cause waits for its end, because nothing starts that work again.
+  const afterRecovery: RunOnRunner = (runnerId, work) =>
+    ports.runners.awaitRecovery(runnerId).pipe(Effect.andThen(onRunner(runnerId, work)));
   const { subagents, drainSubagentWrites } = createNodeSubagents({
-    // A recovery reports results and questions before the runner is online. Their background work
-    // waits for its end, because nothing starts that work again.
-    onRunner: (runnerId, work) =>
-      ports.runners.awaitRecovery(runnerId).pipe(Effect.andThen(onRunner(runnerId, work))),
+    onRunner: afterRecovery,
     runner: runnerPorts,
     taskSessions,
     assets,
@@ -368,6 +369,8 @@ const buildNodeServerCore = (
     registry: ports.runners.registry,
     live: runnerPorts.live,
     workspaceSessions: workspaceSessions.store,
+    readReply: (target, messageId) =>
+      afterRecovery(target.runnerId, taskSessions.readSessionMessage(target, messageId)),
   });
   sessionSnoozes = createNodeSessionSnoozes({
     store: assets.sessionSnoozes,

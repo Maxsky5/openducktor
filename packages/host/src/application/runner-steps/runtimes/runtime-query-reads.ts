@@ -222,13 +222,15 @@ export const createRuntimeQueryReads = (
       ),
     searchFiles: (input) =>
       read("searchFiles", input, DIRECT, (queries) => queries.searchFiles(input)),
-    loadSessionHistory: (input, access) =>
+    loadSessionHistory: (input, access, messageId) =>
       read("loadSessionHistory", input, access, (queries, runtime) =>
         queries
           .loadSessionHistory(input, { withDeniedToolParts: access.kind !== "staged_handoff" })
           .pipe(
             Effect.map((history) => ({
-              history,
+              history: messageId
+                ? history.filter((message) => message.messageId === messageId)
+                : history,
               exposesCompletionState:
                 runtime.descriptor.capabilities.history.exposesCompletionState,
             })),

@@ -185,6 +185,7 @@ test.each([
       registry: createTestRunnerRegistry([{ workspaceId, runnerId: TEST_RUNNER_ID }]).registry,
       live,
       workspaceSessions: store,
+      readReply: () => Effect.succeed(null),
       boundIdentity: (identity) => identity,
     });
     try {

@@ -8,6 +8,7 @@ import { unbatchedPublications } from "../../test-support/live-publication-test-
 import { expect, mock, test } from "bun:test";
 import {
   globalConfigSchema,
+  type AgentSessionHistoryMessage,
   type AgentSessionLiveSnapshot,
   type AgentSessionLiveRef,
   type ExternalTaskSyncEvent,
@@ -17,6 +18,7 @@ import {
   type WorkspaceSession,
 } from "@openducktor/contracts";
 import { emptyArtifactSummary, specPlanBuildReference } from "@openducktor/workflows/test-support";
+import { agentSessionRefKey } from "@openducktor/core";
 import { Stream, Effect } from "effect";
 import { HostOperationError, HostPathAccessError } from "../../effect/host-errors";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
@@ -33,6 +35,7 @@ import {
   type AgentSessionLiveStateService,
 } from "../agent-sessions/agent-session-live-state-service";
 import { createNotificationService } from "./notification-service";
+import type { ReadReply } from "./missed-turn-reply";
 import { handoffChatKey } from "../../domain/handoff-chat-key";
 import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import type { TaskService } from "../tasks/task-service";
@@ -141,6 +144,7 @@ const harness = (
     registry?: RunnerRegistryPort;
     live?: Pick<AgentSessionLiveStateService, "attach">;
     taskWorkflows?: TaskWorkflowResolver;
+    readReply?: ReadReply;
   } = {},
 ) => {
   let saved = config();
@@ -193,6 +197,7 @@ const harness = (
       ).registry,
     live: options.live ?? { attach: attachLive },
     workspaceSessions: { listActive },
+    readReply: options.readReply ?? (() => Effect.succeed(null)),
     boundIdentity: (id) => id,
   });
   const frames: NotificationStreamFrame[] = [];
@@ -1491,19 +1496,84 @@ test("startup-captured requests and resolutions stay silent with synchronous bas
   }
 });
 
+const recovery = (...sessions: AgentSessionLiveSnapshot[]) => ({
+  snapshot: {
+    type: "snapshot" as const,
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "alpha",
+    sessions,
+    messageQueues: [],
+  },
+  turnEnds: new Map(),
+  replyIds: new Map([[agentSessionRefKey(ref()), "final"]]),
+  changes: [],
+});
+
+test("a turn that ended in an outage alerts with its reply and holds back no other alert", async () => {
+  const read = Promise.withResolvers<AgentSessionHistoryMessage | null>();
+  const readReply = mock<ReadReply>(() => Effect.promise(() => read.promise));
+  const other = ref("/alpha", "other");
+  const h = harness({ baseline: [snapshot(), snapshot({ ref: other })], readReply });
+  const statuses = () => occurrences(h.frames).map(({ selected }) => selected.occurrence.status);
+  try {
+    h.listActive.mockReturnValue(Effect.succeed([association(), association("/alpha", "other")]));
+    await Effect.runPromise(h.service.initialize());
+    await flush();
+    h.service.acceptOutageRecovery(
+      recovery(snapshot({ activity: "idle", runtimeProfileId: "team" }), snapshot({ ref: other })),
+    );
+    h.service.acceptLive({
+      type: "session_upsert",
+      session: snapshot({ ref: other, pendingQuestions: [question("live")] }),
+    });
+    await flush();
+    expect(statuses()).toEqual(["What next?"]);
+
+    read.resolve({
+      role: "assistant",
+      messageId: "final",
+      timestamp: "2026-09-01T00:00:00Z",
+      text: "The cache  is safe.",
+      parts: [],
+    });
+    await flush();
+    expect(statuses()).toEqual(["What next?", "The cache is safe."]);
+    expect(readReply.mock.calls).toEqual([
+      [
+        {
+          ...ref(),
+          runtimeProfileId: "team",
+          sessionScope: { kind: "repository", workspaceId: "alpha" },
+        },
+        "final",
+      ],
+    ]);
+  } finally {
+    await Effect.runPromise(h.service.dispose());
+  }
+});
+
+test("a turn that ended in an outage still alerts when its reply is not readable", async () => {
+  const h = harness({
+    baseline: [snapshot()],
+    readReply: () =>
+      Effect.fail(new HostOperationError({ operation: "test.read", message: "Unreadable." })),
+  });
+  try {
+    await Effect.runPromise(h.service.initialize());
+    await flush();
+    h.service.acceptOutageRecovery(recovery(snapshot({ activity: "idle" })));
+    await flush();
+    expect(occurrences(h.frames)).toMatchObject([
+      { selected: { occurrence: { status: "Ready for your next message." } } },
+    ]);
+  } finally {
+    await Effect.runPromise(h.service.dispose());
+  }
+});
+
 test("a recovered outage alerts for what a connected runner would have shown", async () => {
   const h = harness({ baseline: [snapshot()] });
-  const recovery = (session: AgentSessionLiveSnapshot) => ({
-    snapshot: {
-      type: "snapshot" as const,
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "alpha",
-      sessions: [session],
-      messageQueues: [],
-    },
-    turnEnds: new Map(),
-    changes: [],
-  });
   try {
     await Effect.runPromise(h.service.initialize());
     await flush();

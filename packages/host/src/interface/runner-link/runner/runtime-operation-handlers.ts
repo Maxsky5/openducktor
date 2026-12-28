@@ -44,7 +44,8 @@ export const createRuntimeQueryOperationHandlers = (
     queryAdapters.resolveForScope(scope).pipe(Effect.map((adapter) => ({ ...adapter.binding }))),
   "runtimeQuery.loadRuntimeCatalog": ({ input }) => reads.loadRuntimeCatalog(input),
   "runtimeQuery.searchFiles": ({ input }) => reads.searchFiles(input),
-  "runtimeQuery.loadSessionHistory": ({ input, access }) => reads.loadSessionHistory(input, access),
+  "runtimeQuery.loadSessionHistory": ({ input, access, messageId }) =>
+    reads.loadSessionHistory(input, access, messageId),
   "runtimeQuery.loadSessionTodos": ({ input, access }) => reads.loadSessionTodos(input, access),
   "runtimeQuery.loadSessionMcpServers": ({ input }) => reads.loadSessionMcpServers(input),
   "runtimeQuery.loadSessionDiff": ({ input }) => reads.loadSessionDiff(input),

@@ -35,6 +35,8 @@ export type OutageRecovery = {
   readonly snapshot: Extract<AgentSessionLiveEnvelope, { type: "snapshot" }>;
   /** How the last turn that ended during the outage ended, by session. */
   readonly turnEnds: ReadonlyMap<string, AgentTurnOutcome>;
+  /** The ID of the final message of each of these turns that has one. */
+  readonly replyIds: ReadonlyMap<string, string>;
   /** The missed live changes in their order, with the messages of the awaited sessions only. */
   readonly changes: readonly AgentSessionLiveEnvelope[];
 };
@@ -201,12 +203,17 @@ export const createOutageRecovery = (deps: {
           missed.delete(key);
           for (const failure of earlier?.failures ?? []) yield* reportFailure(failure);
           const turnEnds = new Map<string, AgentTurnOutcome>();
-          for (const [session, items] of facts)
-            for (const fact of items)
-              if (fact.kind === "turn_ended") turnEnds.set(session, fact.outcome);
+          const replyIds = new Map<string, string>();
+          for (const [session, items] of facts) {
+            const end = items.findLast((fact) => fact.kind === "turn_ended");
+            if (!end) continue;
+            turnEnds.set(session, end.outcome);
+            if (end.turn?.finalMessageId) replyIds.set(session, end.turn.finalMessageId);
+          }
           return {
             snapshot,
             turnEnds,
+            replyIds,
             changes: [
               ...changes.flat(),
               ...snapshot.sessions.map((session) => ({ type: "session_upsert" as const, session })),

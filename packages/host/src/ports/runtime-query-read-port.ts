@@ -46,10 +46,14 @@ type Read<Method extends QueryMethod> = (
 export type RuntimeQueryReadPort = {
   readonly loadRuntimeCatalog: Read<"loadRuntimeCatalog">;
   readonly searchFiles: Read<"searchFiles">;
-  /** The runtime history. A read for a staged handoff has no live denials. */
+  /**
+   * The runtime history, or only the message `messageId` of it. A read for a staged handoff has no
+   * live denials.
+   */
   readonly loadSessionHistory: (
     input: QueryInput<"loadSessionHistory">,
     access: RuntimeQuerySessionAccess,
+    messageId?: string,
   ) => Effect.Effect<RuntimeQueryHistory, RuntimeQueryError>;
   readonly loadSessionTodos: (
     input: QueryInput<"loadSessionTodos">,

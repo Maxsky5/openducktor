@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AgentSessionLiveRef, AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import type { SessionFact } from "@openducktor/contracts/runner-link";
+import { agentSessionRefKey } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { setupSubagentTests, timestamp } from "../subagents/test-support/coordinator";
@@ -72,8 +73,9 @@ test("a subagent that ended in an outage gives its result to the parent once", a
   const h = await outage();
   const link = h.reconnect();
   link.committed(h.endUnseen(h.child, "The cache is safe."));
-  await link.recover(...h.sessions());
+  const missed = await link.recover(...h.sessions());
 
+  expect([...missed!.replyIds]).toEqual([[agentSessionRefKey(h.child), "reply"]]);
   expect(await h.get(h.subagentId)).toMatchObject({ status: "succeeded", delivery: "delivered" });
   expect(h.noticeTexts()).toEqual([expect.stringContaining("The cache is safe.")]);
   expect(h.host.hasWork(h.parent)).toBe(false);

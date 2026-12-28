@@ -42,7 +42,7 @@ export const createNodeNotificationServices = (
     attach(
       dependencies: Pick<
         Parameters<typeof createNotificationService>[0],
-        "tasks" | "registry" | "live" | "workspaceSessions" | "taskWorkflows"
+        "tasks" | "registry" | "live" | "workspaceSessions" | "taskWorkflows" | "readReply"
       >,
     ) {
       const notifications = createNotificationService({

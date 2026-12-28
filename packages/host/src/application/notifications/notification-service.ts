@@ -25,6 +25,7 @@ import type { SnoozeEnded } from "../agent-sessions/session-snooze-service";
 import type { OutageRecovery } from "../runners/outage-recovery";
 import type { SubagentWork } from "../subagents/subagent-work";
 import { openWorkspacesInEffectiveOrder } from "../workspaces/workspace-catalog-model";
+import type { ReadReply } from "./missed-turn-reply";
 import { createNotificationStream } from "./notification-stream";
 import type { SessionAutoArchiveFailure } from "../workspaces/workspace-session-pull-request-sync";
 import {
@@ -42,6 +43,7 @@ export const createNotificationService = ({
   registry,
   live,
   workspaceSessions,
+  readReply,
   boundIdentity,
 }: {
   settingsConfig: SettingsConfigPort;
@@ -50,6 +52,7 @@ export const createNotificationService = ({
   registry: RunnerRegistryPort;
   live: Pick<AgentSessionLiveStateService, "attach">;
   workspaceSessions: Pick<WorkspaceSessionStorePort, "listActive">;
+  readReply: ReadReply;
   boundIdentity(identity: string): string;
 }) => {
   const stream = createNotificationStream();
@@ -154,6 +157,7 @@ export const createNotificationService = ({
           tasks,
           live,
           workspaceSessions,
+          readReply,
           select: (occurrence) => select(occurrence).pipe(Effect.asVoid),
           failure,
           recovered: (scope) =>

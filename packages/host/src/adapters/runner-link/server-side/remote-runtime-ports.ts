@@ -79,8 +79,12 @@ export const createRemoteRuntimeQueryReads = (runner: RunnerPort): RuntimeQueryR
   return {
     loadRuntimeCatalog: (input) => query("runtimeQuery.loadRuntimeCatalog", { input }, input),
     searchFiles: (input) => query("runtimeQuery.searchFiles", { input }, input),
-    loadSessionHistory: (input, access) =>
-      query("runtimeQuery.loadSessionHistory", { input, access: accessJson(access) }, input),
+    loadSessionHistory: (input, access, messageId) =>
+      query(
+        "runtimeQuery.loadSessionHistory",
+        { input, access: accessJson(access), messageId },
+        input,
+      ),
     loadSessionTodos: (input, access) =>
       query("runtimeQuery.loadSessionTodos", { input, access: accessJson(access) }, input),
     loadSessionMcpServers: (input) => query("runtimeQuery.loadSessionMcpServers", { input }, input),

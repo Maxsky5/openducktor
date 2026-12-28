@@ -46,6 +46,11 @@ type StagedHandoffHistoryInput = Parameters<LoadSessionHistory>[0] & AgentMessag
 type AgentRuntimeQueryService = AgentRuntimeQueryPort & {
   /** Recovery must inspect native input before applying its journal cursor. */
   loadVerificationHistory: LoadSessionHistory;
+  /** One message of the runtime history, or null when the history does not have it. */
+  loadSessionMessage: (
+    input: Parameters<LoadSessionHistory>[0],
+    messageId: string,
+  ) => Effect.Effect<AgentSessionHistoryMessage | null, RuntimeQueryError>;
   loadInheritedHistory: ReadInheritedHistory<Parameters<LoadSessionHistory>[0]>;
   loadStagedHandoffHistory: (input: StagedHandoffHistoryInput) => ReturnType<LoadSessionHistory>;
 };
@@ -184,6 +189,12 @@ export const createAgentRuntimeQueryService = (
         dependencies.reads
           .loadSessionHistory(input, access)
           .pipe(Effect.map((value) => value.history)),
+      ),
+    loadSessionMessage: (input, messageId) =>
+      read("loadSessionHistory", input, (access) =>
+        dependencies.reads
+          .loadSessionHistory(input, access, messageId)
+          .pipe(Effect.map(({ history }) => history[0] ?? null)),
       ),
     loadSessionHistory: (input) =>
       readHistory(input).pipe(Effect.flatMap((result) => visibleHistory(input, result))),

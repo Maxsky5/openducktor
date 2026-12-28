@@ -157,6 +157,8 @@ export const RUNTIME_QUERY_OPERATIONS = {
         z.object({ ...history[3].shape, ...historyFields }),
       ]),
       access: sessionAccessSchema,
+      /** Returns only this message, so a long history does not cross the link. */
+      messageId: z.string().trim().min(1).optional(),
     }),
     result: z.strictObject({
       history: agentSessionHistorySchema,

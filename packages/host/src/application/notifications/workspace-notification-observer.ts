@@ -14,6 +14,7 @@ import { agentSessionRefKey, runnerWorkspaceKey } from "@openducktor/core";
 import { observeOnlineRunner } from "../runners/observe-online-runner";
 import type { OutageRecovery } from "../runners/outage-recovery";
 import { createSessionOccurrenceProjector } from "./session-occurrence-projector";
+import { type ReadReply, withMissedReply } from "./missed-turn-reply";
 import type { SessionNotificationOccurrence } from "./session-notification-builder";
 import { createTaskOccurrenceProjector } from "./task-occurrence-projector";
 import { Effect, Fiber, Queue } from "effect";
@@ -74,6 +75,7 @@ export const createWorkspaceNotificationObserver = ({
   tasks,
   live,
   workspaceSessions,
+  readReply,
   select,
   failure,
   recovered,
@@ -84,6 +86,7 @@ export const createWorkspaceNotificationObserver = ({
   tasks: Pick<TaskService, "listTasks" | "agentSessionsListForTasks">;
   live: Pick<AgentSessionLiveStateService, "attach">;
   workspaceSessions: Pick<WorkspaceSessionStorePort, "listActive">;
+  readReply: ReadReply;
   select(occurrence: NotificationOccurrence): Effect.Effect<void, HostOperationError>;
   failure(scope: string, source: "initialization" | "task" | "session", cause: unknown): void;
   recovered(scope: string): void;
@@ -105,16 +108,16 @@ export const createWorkspaceNotificationObserver = ({
         taskWorkflows,
       }),
       projector: createSessionOccurrenceProjector({
-        resolveAssociation: (ref) => {
-          if (!state.initialized) return null;
-          const key = agentSessionRefKey(ref);
-          const task = state.taskOwners.get(key);
-          if (task) return task.scope;
-          return state.workspaceOwners.has(key)
-            ? { kind: "repository", workspaceId: state.record.workspaceId }
-            : null;
-        },
+        resolveAssociation: (ref) =>
+          state.initialized ? associationOf(agentSessionRefKey(ref)) : null,
       }),
+    };
+    const associationOf = (key: string): AgentSessionScope | null => {
+      const task = state.taskOwners.get(key);
+      if (task) return task.scope;
+      return state.workspaceOwners.has(key)
+        ? { kind: "repository", workspaceId: state.record.workspaceId }
+        : null;
     };
     /** Adds the workspace name and the task title to a session notification. */
     const decorateSessionOccurrence = ({
@@ -339,7 +342,19 @@ export const createWorkspaceNotificationObserver = ({
           return;
         }
         if (input.type === "outage_recovery") {
-          yield* publishSession(state.projector.recover(input.recovery));
+          for (const occurrence of state.projector.recover(input.recovery)) {
+            if (occurrence.kind !== "agent.session_idle") yield* publishSession([occurrence]);
+            // The read must not hold back the live changes of the workspace.
+            else
+              yield* Effect.forkChild(
+                withMissedReply(occurrence, input.recovery, { readReply, associationOf }).pipe(
+                  Effect.flatMap((shown) => publishSession([shown])),
+                  Effect.catch((cause) =>
+                    Effect.sync(() => failure(state.record.workspaceId, "session", cause)),
+                  ),
+                ),
+              );
+          }
           return;
         }
         const event = input.event;
