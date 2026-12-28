@@ -116,13 +116,13 @@ export const serializeAgentUserMessagePartsToText = (parts: AgentUserMessagePart
   let skippedStructuredPart = false;
 
   for (const part of normalized) {
-    if (shouldInsertSyntheticSpaceBeforePart(previousPart, part)) {
-      text += " ";
-    }
     const serializedPart = serializeAgentUserMessagePart(part);
     if (serializedPart === null) {
       skippedStructuredPart = true;
       continue;
+    }
+    if (shouldInsertSyntheticSpaceBeforePart(previousPart, part)) {
+      text += " ";
     }
     text +=
       part.kind === "text"

@@ -620,15 +620,19 @@ const codexUserInputTextContributions = (input: CodexUserInput[]): string[] => {
   });
 };
 
-const appendedTextStartOffset = (text: string, next: string): number => {
-  if (text.length === 0 || next.length === 0) {
-    return text.length;
-  }
-  if (/\s$/.test(text) || /^\s/.test(next)) {
-    return text.length;
-  }
-  return text.length + 1;
+/**
+ * The space that a client can leave out between two inputs: before a word, and between a word and
+ * a reference. Punctuation next to a reference gets no space, as in the sent message.
+ */
+const inputSeparator = (text: string, next: string): string => {
+  const needsSpace = /^[\p{L}\p{N}_]/u.test(next)
+    ? /\S$/.test(text)
+    : /^[@$]/.test(next) && /[\p{L}\p{N}_]$/u.test(text);
+  return needsSpace ? " " : "";
 };
+
+const appendedTextStartOffset = (text: string, next: string): number =>
+  text.length + inputSeparator(text, next).length;
 
 export const codexUserInputsToDisplayParts = (
   input: CodexUserInput[],
@@ -706,18 +710,8 @@ export const codexUserInputsToDisplayParts = (
   return parts;
 };
 
-const appendUserInputText = (text: string, next: string): string => {
-  if (text.length === 0) {
-    return next;
-  }
-  if (next.length === 0) {
-    return text;
-  }
-  if (/\s$/.test(text) || /^\s/.test(next)) {
-    return `${text}${next}`;
-  }
-  return `${text} ${next}`;
-};
+const appendUserInputText = (text: string, next: string): string =>
+  `${text}${inputSeparator(text, next)}${next}`;
 
 export const codexUserInputListToText = (input: CodexUserInput[]): string => {
   return codexUserInputTextContributions(input).reduce(appendUserInputText, "");
