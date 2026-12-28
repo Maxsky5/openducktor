@@ -96,6 +96,8 @@ describe("WorkflowsPage repositories", () => {
     expect(within(popover).queryByRole("button", { name: "Apply" })).toBeNull();
     fireEvent.keyDown(popover, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // The trigger gets the focus back and opens its tooltip. Wait for it, so its updates run in act.
+    await screen.findByRole("tooltip");
   });
 
   test("saves in several repositories at once and shows each result in its row", async () => {

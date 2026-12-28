@@ -140,6 +140,8 @@ describe("actions in the repository", () => {
     ]);
     expect(rowNames()).toEqual(["Install", "Lint", "Own"]);
     expect(screen.getByText(/Repository value:/)).toBeTruthy();
+    // The trigger gets the focus back and opens its tooltip. Wait for it, so its updates run in act.
+    await screen.findByRole("tooltip");
   });
 
   test("a repository action can be the default, and the choice stays local", async () => {
