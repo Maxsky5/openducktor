@@ -31,12 +31,7 @@ test("edits only one runner variable and keeps empty and inherited values distin
   });
   const view = render(
     <QueryProvider connection={connection}>
-      <SettingsCheckoutOverrides
-        review={review}
-        runnerName="Lab"
-        workspaceId="repo"
-        disabled={false}
-      />
+      <SettingsCheckoutOverrides review={review} runnerName="Lab" disabled={false} />
     </QueryProvider>,
   );
   try {
@@ -142,17 +137,12 @@ const renderKeptValues = (client: Partial<HostClient> = {}) => {
   });
   const view = render(
     <QueryProvider connection={connection}>
-      <SettingsCheckoutOverrides
-        review={review}
-        runnerName="Lab"
-        workspaceId="repo"
-        disabled={false}
-      />
+      <SettingsCheckoutOverrides review={review} runnerName="Lab" disabled={false} />
     </QueryProvider>,
   );
   const press = async (name: string) => {
     const button = screen.getByRole("button", { name });
-    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    await waitFor(() => expect(button.closest("[aria-busy=true]")).toBeNull());
     fireEvent.click(button);
   };
   return {

@@ -5,6 +5,7 @@ import {
   type WorkspaceRecord,
 } from "@openducktor/contracts";
 import { memo, type ReactElement, type ReactNode, useId } from "react";
+import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
 import { DefaultTargetBranchField } from "@/components/features/repository/default-target-branch-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -81,11 +82,7 @@ export function RepositoryConfigurationSection({
         <WorkspaceIdField workspaceId={selectedRepoConfig.workspaceId} />
       </ConfigurationGroup>
 
-      {repositoryRunner && (
-        <ConfigurationGroup title={`Folders on ${repositoryRunner.runner.displayName}`}>
-          <RepositoryRunnerFolders {...repositoryRunner} />
-        </ConfigurationGroup>
-      )}
+      {repositoryRunner && <FoldersGroup {...repositoryRunner} />}
 
       <ConfigurationGroup title="Branches">
         <BranchFields
@@ -122,6 +119,16 @@ function ConfigurationGroup({
       </h3>
       {children}
     </section>
+  );
+}
+
+/** The folders of the repository. The title names the runner, unless it is the only one in use. */
+function FoldersGroup(repositoryRunner: RepositoryRunner): ReactElement {
+  const identity = useRunnerIdentity(repositoryRunner.runner.runnerId);
+  return (
+    <ConfigurationGroup title={identity ? `Folders on ${identity.label}` : "Folders"}>
+      <RepositoryRunnerFolders {...repositoryRunner} />
+    </ConfigurationGroup>
   );
 }
 

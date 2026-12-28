@@ -90,7 +90,7 @@ function VariableDialog({
         title={name ? "Edit variable" : "Add variable"}
         description={
           runnerName
-            ? `Applies to ${runnerName} only. Do not enter secrets.`
+            ? `Applies only to ${runnerName}. Do not enter secrets.`
             : "Repository default. Do not enter secrets."
         }
         onCloseAutoFocus={onCloseAutoFocus}

@@ -158,7 +158,6 @@ function FolderSettings({
         />
       )}
       <SettingsCheckoutOverrides
-        workspaceId={scope.workspaceId}
         runnerName={runnerName}
         review={review}
         disabled={disabled || read.isFetching}

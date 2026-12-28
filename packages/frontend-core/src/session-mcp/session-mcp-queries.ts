@@ -23,7 +23,7 @@ import { agentAssetMcpConnectionsQueryOptions } from "../agent-assets/agent-asse
 import { agentAssetQueryKeys } from "../agent-assets/agent-asset-query-keys";
 import { connectionHost } from "../connection/client-connection";
 import type { SessionStartModalModel } from "../sessions/start/session-start-modal-model";
-import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
+import type { WorkspaceRunnerRef } from "../workspaces/workspace-runner";
 import { useSessionMcpCapability } from "./session-mcp-capabilities";
 import { compactSessionMcpOverrides } from "./session-mcp-overrides";
 
@@ -115,7 +115,8 @@ export const useSessionMcpOptions = ({
   enabled = true,
   loadConnections = true,
 }: {
-  workspace: WorkspaceCheckoutRef | null;
+  /** An offline runner reads nothing and keeps the last options. */
+  workspace: WorkspaceRunnerRef | null;
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget | null;
@@ -123,7 +124,7 @@ export const useSessionMcpOptions = ({
   loadConnections?: boolean;
 }) => {
   const supported = useSessionMcpCapability();
-  const canQuery = supported && enabled;
+  const canQuery = supported && enabled && workspace !== null && workspace.repoPath !== null;
 
   const optionsQuery = useQuery(
     workspace !== null && runtimeKind !== null && target !== null

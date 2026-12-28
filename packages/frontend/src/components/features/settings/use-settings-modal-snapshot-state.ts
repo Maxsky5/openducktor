@@ -1,3 +1,4 @@
+import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
   applySettingsSnapshotPatch,
@@ -18,7 +19,10 @@ import {
 } from "./settings-workspace-selection";
 
 type UseSettingsModalSnapshotStateArgs = {
-  runnerId?: string | null;
+  /** The runner of the pending runner settings or shared file edits, or null without them. */
+  owner?: string | null;
+  /** The draft that an earlier opening kept. */
+  retained: RetainedSettingsDraft | null;
   targetRunnerId?: string | undefined;
   open: boolean;
   workspaceSelectionPolicy: SettingsWorkspaceSelectionPolicy;
@@ -48,7 +52,17 @@ export type SettingsSnapshotDraftUpdater = (
   current: SettingsSnapshot | null,
 ) => SettingsSnapshot | null;
 
-type RetainedSettingsDraft = { baseline: SettingsSnapshot; draft: SettingsSnapshot };
+type RetainedSettingsDraft = NonNullable<ClientConnection["drafts"]["settings"]["retained"]>;
+
+/** The draft with the saved runtimes and profiles, which are the settings of one runner. */
+export const withoutRunnerEdits = ({
+  baseline: { agentRuntimes, runtimeProfiles },
+  draft,
+}: Pick<RetainedSettingsDraft, "baseline" | "draft">): SettingsSnapshot => ({
+  ...draft,
+  agentRuntimes,
+  runtimeProfiles,
+});
 
 type SettingsSnapshotState = {
   policy: SettingsWorkspaceSelectionPolicy | null;
@@ -62,6 +76,7 @@ type SettingsSnapshotState = {
 type SettingsSnapshotAction =
   | { type: "acknowledged"; baseline: SettingsSnapshot; draft: SettingsSnapshot }
   | { type: "discarded" }
+  | { type: "runnerForgotten" }
   | {
       type: "opened";
       snapshot: SettingsSnapshot | null;
@@ -89,42 +104,40 @@ export const useSettingsSnapshotReducer = () => useReducer(settingsSnapshotReduc
 export const useSettingsModalSnapshotState = (
   {
     open,
-    runnerId = null,
+    owner = null,
+    retained,
     targetRunnerId,
     workspaceSelectionPolicy,
   }: UseSettingsModalSnapshotStateArgs,
   [state, dispatch]: ReturnType<typeof useSettingsSnapshotReducer>,
 ): SettingsModalSnapshotState => {
   const connection = useClientConnection();
+  // An offline runner cannot answer, so its draft opens on the settings that it started from.
+  const kept = targetRunnerId && retained?.runnerId === targetRunnerId ? retained.baseline : null;
   const savedQuery = useQuery({
     ...settingsSnapshotQueryOptions(targetRunnerId),
     enabled: open,
+    ...(kept && { initialData: kept, initialDataUpdatedAt: 0 }),
   });
   const read = readSettingsForWorkspace(
     savedQuery,
     state.selectedWorkspaceId ?? workspaceSelectionPolicy.workspaceId,
     state.loadedSnapshot,
   );
-  const action = settingsReadAction(
-    state,
-    open,
-    workspaceSelectionPolicy,
-    read,
-    connection.drafts.settings.retained,
-  );
+  const action = settingsReadAction(state, open, workspaceSelectionPolicy, read, retained);
   if (action) dispatch(action);
-  const owner = useRef(runnerId);
+  const ownerRef = useRef(owner);
   const stateRef = useRef(state);
   useEffect(() => {
-    owner.current = runnerId;
+    ownerRef.current = owner;
     stateRef.current = state;
-  }, [state, runnerId]);
+  }, [state, owner]);
   const retainDraft = useCallback(() => {
     const { draftBaseline, snapshotDraft } = stateRef.current;
     if (draftBaseline && snapshotDraft)
       connection.drafts.settings.retained = jsonValuesEqual(draftBaseline, snapshotDraft)
         ? null
-        : { runnerId: owner.current, baseline: draftBaseline, draft: snapshotDraft };
+        : { runnerId: ownerRef.current, baseline: draftBaseline, draft: snapshotDraft };
   }, [connection]);
   const discardDraft = useCallback(() => {
     connection.drafts.settings.retained = null;
@@ -145,7 +158,7 @@ export const useSettingsModalSnapshotState = (
         ? applySettingsSnapshotPatch(draftBaseline, submitted, { preferences: false })
         : draft;
       connection.drafts.settings.retained = partial
-        ? { runnerId: owner.current, baseline, draft }
+        ? { runnerId: ownerRef.current, baseline, draft }
         : null;
       stateRef.current = { ...stateRef.current, draftBaseline: baseline, snapshotDraft: draft };
       dispatch({ type: "acknowledged", baseline, draft });
@@ -155,7 +168,7 @@ export const useSettingsModalSnapshotState = (
   useEffect(() => {
     if (open && connection.drafts.settings.retained && state.draftBaseline && state.snapshotDraft)
       connection.drafts.settings.retained = {
-        runnerId: owner.current,
+        runnerId: ownerRef.current,
         baseline: state.draftBaseline,
         draft: state.snapshotDraft,
       };
@@ -257,6 +270,12 @@ function settingsSnapshotReducer(
       return { ...state, draftBaseline: action.baseline, snapshotDraft: action.draft };
     case "closed":
       return CLOSED;
+    case "runnerForgotten": {
+      const { draftBaseline: baseline, snapshotDraft: draft } = state;
+      return baseline && draft
+        ? { ...state, snapshotDraft: withoutRunnerEdits({ baseline, draft }) }
+        : state;
+    }
     case "discarded":
       return { ...state, draftBaseline: state.loadedSnapshot, snapshotDraft: state.loadedSnapshot };
     case "opened": {

@@ -145,9 +145,12 @@ export function SessionNavigationList({
 function SessionRowMetadata({
   entry,
   sampleNow,
+  runnerProblem,
 }: {
   entry: SessionNavigationEntry;
   sampleNow: number | undefined;
+  /** The runner line of the row already tells why the status is unavailable. */
+  runnerProblem: boolean;
 }): ReactElement | null {
   // Each row follows the minute clock itself, so a tick renders only the rows whose time changed.
   const liveTime = useMinuteClockLabel((now) => sessionEntryShortTime(entry, now));
@@ -155,7 +158,9 @@ function SessionRowMetadata({
   if (entry.attention.length > 0) return <AttentionBadges entry={entry} />;
   return (
     <span className="flex shrink-0 items-center gap-1">
-      <SessionEntryIssueIcon entry={entry} />
+      {runnerProblem && entry.status.kind === "unavailable" ? null : (
+        <SessionEntryIssueIcon entry={entry} />
+      )}
       {entry.snooze ? (
         <AlarmClock className="size-3 shrink-0 text-sidebar-muted-foreground" aria-hidden="true" />
       ) : null}
@@ -243,7 +248,11 @@ export function SessionRowContent({
         )}
         {/* The slot fits the snooze button that a hovered row shows in place of the time. */}
         <span data-row-meta="" className="flex min-w-5 shrink-0 justify-end">
-          <SessionRowMetadata entry={entry} sampleNow={sampleNow} />
+          <SessionRowMetadata
+            entry={entry}
+            sampleNow={sampleNow}
+            runnerProblem={!!runner?.problem}
+          />
         </span>
       </span>
       <span className="flex w-full min-w-0 items-center gap-2">

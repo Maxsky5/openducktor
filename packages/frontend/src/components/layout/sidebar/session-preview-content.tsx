@@ -1,3 +1,4 @@
+import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import { RunnerOwner } from "@/components/features/runners/runner-owner";
 import { checkoutRuntimeRef } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-runtime-ref";
@@ -84,7 +85,10 @@ export function SessionPreviewContent({
   const selectedStepId = details.steps.find((step) => step.role === selectedRole)?.id ?? null;
   const task = entry.context.kind === "task" ? entry.context.task : null;
   const time = useMinuteClockLabel((now) => sessionEntryTimeText(entry, now));
-  const statusIssue = entry.status.kind === "unavailable" ? entry.status.reason : entry.fault;
+  // The header names a runner with a problem, which is why the status is unavailable.
+  const runnerProblem = useRunnerIdentity(sessionEntryRunnerId(entry))?.problem;
+  const unavailable = entry.status.kind === "unavailable" ? entry.status.reason : null;
+  const statusIssue = unavailable && runnerProblem ? null : (unavailable ?? entry.fault);
   return (
     <>
       <SessionPreviewHeader

@@ -1,3 +1,4 @@
+import type { DirectoryListing } from "@openducktor/contracts";
 import {
   ArrowRight,
   ArrowUp,
@@ -29,7 +30,7 @@ function GitRepoBadge(): ReactElement {
 }
 
 function FolderLocation({ controller }: { controller: FolderPickerController }): ReactElement {
-  const { listing, isSubmitting, manualPath, goHome, loadDirectory } = controller;
+  const { listing, manualPath, goHome, loadDirectory } = controller;
   const parentPath = listing?.parentPath;
   return (
     <form className="flex min-w-0 items-center gap-1" action={controller.loadManualPath}>
@@ -38,9 +39,8 @@ function FolderLocation({ controller }: { controller: FolderPickerController }):
         variant="ghost"
         size="icon"
         aria-label="Go to home folder"
-        aria-disabled={isSubmitting || !goHome}
+        aria-disabled={!goHome}
         title="Home"
-        disabled={isSubmitting}
         className="text-muted-foreground aria-disabled:opacity-50"
         onClick={goHome}
       >
@@ -51,9 +51,8 @@ function FolderLocation({ controller }: { controller: FolderPickerController }):
         variant="ghost"
         size="icon"
         aria-label="Go to parent folder"
-        aria-disabled={isSubmitting || !parentPath}
+        aria-disabled={!parentPath}
         title="Parent folder"
-        disabled={isSubmitting}
         className="text-muted-foreground aria-disabled:opacity-50"
         onClick={parentPath ? () => loadDirectory(parentPath) : undefined}
       >
@@ -70,7 +69,6 @@ function FolderLocation({ controller }: { controller: FolderPickerController }):
             title={manualPath}
             placeholder="Full folder path"
             className="peer h-8 text-xs text-transparent focus:text-foreground"
-            disabled={isSubmitting}
             onFocus={(event) => event.currentTarget.select()}
             onChange={(event) => controller.changeManualPath(event.currentTarget.value)}
           />
@@ -89,13 +87,22 @@ function FolderLocation({ controller }: { controller: FolderPickerController }):
           className="size-7 text-muted-foreground"
           aria-label="Load path"
           title="Load path"
-          disabled={isSubmitting || !manualPath.trim()}
+          disabled={!manualPath.trim()}
         >
           {controller.isRefreshing ? <Spinner className="size-4" /> : <ArrowRight />}
         </Button>
       </div>
     </form>
   );
+}
+
+/** A list for a folder choice leaves out the files, so its text speaks only of the subfolders. */
+function emptyListText({ entries }: DirectoryListing, filterText: string): string {
+  if (filterText.trim()) return "No matching entries.";
+  if (entries.length === 0) return "No entries to show.";
+  return entries.every(({ isDirectory }) => isDirectory)
+    ? "The subfolders of this folder are hidden."
+    : "This folder only contains hidden items.";
 }
 
 export function FolderPickerContent({
@@ -118,7 +125,15 @@ export function FolderPickerContent({
     helperMessage,
   } = controller;
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+    // A disabled list would go gray for a moment at each submit, because most submits end at once.
+    <div
+      className={cn(
+        "flex min-w-0 flex-1 flex-col gap-3",
+        // In a short window, the dialog body scrolls and the list keeps some rows.
+        treeHeight === "fill" ? "min-h-52" : "min-h-0",
+      )}
+      inert={isSubmitting}
+    >
       <FolderLocation controller={controller} />
       <div className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border">
         <div className="flex items-center gap-2 border-b border-border px-3 focus-within:border-ring">
@@ -129,7 +144,6 @@ export function FolderPickerContent({
             value={filterText}
             placeholder="Filter by name"
             className="min-w-0 flex-1 px-0"
-            disabled={isSubmitting}
             onChange={(event) => controller.changeFilterText(event.currentTarget.value)}
           />
           {helperMessage ? (
@@ -148,7 +162,6 @@ export function FolderPickerContent({
             aria-label="Show hidden files and folders"
             aria-pressed={showHidden}
             title={showHidden ? "Hide hidden files and folders" : "Show hidden files and folders"}
-            disabled={isSubmitting}
             onClick={controller.toggleHidden}
           >
             {showHidden ? <Eye /> : <EyeOff />}
@@ -167,11 +180,7 @@ export function FolderPickerContent({
               <div className="p-1">
                 {listing && filteredEntries.length === 0 ? (
                   <div className="px-3 py-6 text-sm text-muted-foreground">
-                    {filterText.trim()
-                      ? "No matching entries."
-                      : listing.entries.length
-                        ? "This folder only contains hidden items."
-                        : "No entries to show."}
+                    {emptyListText(listing, filterText)}
                   </div>
                 ) : null}
 
@@ -186,7 +195,6 @@ export function FolderPickerContent({
                         selectedFilePath === entry.path &&
                         "bg-selected-surface",
                     )}
-                    disabled={isSubmitting}
                     aria-pressed={entry.isDirectory ? undefined : selectedFilePath === entry.path}
                     data-selected={entry.isDirectory ? undefined : selectedFilePath === entry.path}
                     onClick={() =>

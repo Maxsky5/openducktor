@@ -1,17 +1,27 @@
 import type { CloneProtocol, RunnerSummary } from "@openducktor/contracts";
 import type { RepositoryCloneUrls } from "@openducktor/core";
-import { FolderOpen, GitFork, type LucideIcon } from "lucide-react";
+import { FolderOpen, GitFork, type LucideIcon, X } from "lucide-react";
 import { type ReactElement, type ReactNode, useId, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
 import { CloneRepositoryAction, CloneRepositoryFields } from "./clone-repository-form";
 import { FolderPickerConfirmAction } from "./folder-picker-actions";
 import { FolderPickerContent } from "./folder-picker-content";
+import { FooterAction } from "./footer-action";
 import { useFolderPickerController } from "./use-folder-picker-controller";
-import { type CloneRepositoryHandler, useCloneRepository } from "./use-clone-repository";
+import {
+  type CloneRepositoryController,
+  type CloneRepositoryHandler,
+  useCloneRepository,
+} from "./use-clone-repository";
 
 type Source = "folder" | "clone";
-export type RepositoryLayout = (step: { fields: ReactNode; action: ReactNode }) => ReactElement;
+export type RepositoryLayout = (step: {
+  fields: ReactNode;
+  action: ReactNode;
+  /** Cancels a running clone. It takes the place of the first footer button, which cannot run. */
+  cancel?: ReactNode;
+}) => ReactElement;
 
 type RepositorySourceProps = {
   runner: RunnerSummary;
@@ -36,6 +46,18 @@ type RepositorySourceProps = {
       missingRepository: ReactNode;
     }
 );
+
+/** Stops the running clone and keeps the form. Null while no clone runs. */
+const cancelCloneAction = ({ cancel, cancelling }: CloneRepositoryController) =>
+  cancel && (
+    <FooterAction
+      icon={X}
+      label="Cancel clone"
+      disabled={cancelling}
+      pending={cancelling}
+      onClick={cancel}
+    />
+  );
 
 export function RepositorySource({
   runner,
@@ -81,7 +103,7 @@ export function RepositorySource({
   const showUnavailable = unavailable && !(isFolder && folder.activeError === unavailable);
   return children({
     fields: (
-      <div className="@container/source grid min-w-0 gap-4">
+      <div className="@container/source grid min-w-0 gap-4" inert={folder.isSubmitting}>
         <div className="grid min-w-0 items-end gap-4 @2xl/source:grid-flow-col @2xl/source:auto-cols-fr">
           {runnerField}
           <div className="grid min-w-0 gap-1.5">
@@ -90,7 +112,7 @@ export function RepositorySource({
               aria-label="Repository source"
               value={source}
               onValueChange={onSourceChange}
-              disabled={busy || folder.isSubmitting}
+              disabled={busy}
               className="grid w-full grid-cols-2 gap-1"
             >
               <ToggleTabsItem value="folder" className="min-w-0 px-1">
@@ -115,7 +137,7 @@ export function RepositorySource({
             aria-describedby={descriptionId}
           >
             <p id={descriptionId} className="sr-only">
-              Choose an existing Git repository on {runner.displayName}.
+              Choose an existing Git repository.
             </p>
             <FolderPickerContent controller={folder} treeHeight="fixed" />
           </section>
@@ -133,7 +155,8 @@ export function RepositorySource({
         icon={confirmIcon}
       />
     ) : canClone ? (
-      <CloneRepositoryAction runner={runner} controller={clone} />
+      <CloneRepositoryAction controller={clone} />
     ) : null,
+    cancel: cancelCloneAction(clone),
   });
 }

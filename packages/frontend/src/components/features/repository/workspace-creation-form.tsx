@@ -13,11 +13,13 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PathText } from "@/components/ui/path-text";
 import { Stepper, type StepperStep } from "@/components/ui/stepper";
 import { Switch } from "@/components/ui/switch";
 import { type RepositoryLayout, RepositorySource } from "./repository-source";
 import { Spinner } from "@/components/ui/spinner";
 import { DefaultTargetBranchField } from "./default-target-branch-field";
+import { FooterAction } from "./footer-action";
 import type { WorkspaceCreationController, WorkspaceCreationStage } from "./use-workspace-creation";
 import type { WorkspaceCreationModelSurface } from "./use-workspace-creation-models";
 import { getModelWarnings } from "./workspace-model-warnings";
@@ -95,7 +97,7 @@ export function WorkspaceCreationStep({
         cloning={controller.cloning}
         confirmLabel="Use this folder"
       >
-        {({ fields, action }) =>
+        {({ fields, action, cancel }) =>
           children({
             fields: (
               <>
@@ -108,6 +110,7 @@ export function WorkspaceCreationStep({
               </>
             ),
             action,
+            cancel,
           })
         }
       </RepositorySource>
@@ -154,31 +157,30 @@ function MissingRunner({ controller }: ControllerProps): ReactElement {
 export function WorkspaceCreationBackAction({ controller }: ControllerProps): ReactElement | null {
   if (controller.stage === "repository") return null;
   return (
-    <Button
-      type="button"
-      variant="outline"
-      title="Back"
-      className="@max-sm/actions:w-11"
+    <FooterAction
+      icon={ArrowLeft}
+      label="Back"
       disabled={!controller.canGoBack}
       onClick={controller.back}
-    >
-      <ArrowLeft data-icon="inline-start" /> <span className="@max-sm/actions:sr-only">Back</span>
-    </Button>
+    />
   );
 }
 
 function ContinueAction({ controller }: ControllerProps): ReactElement {
-  const checking = controller.provider.pending === "Check provider readiness";
   return (
     <Button
       type="button"
       className="min-w-0 max-w-full"
       disabled={!controller.canContinue || machineBlocked(controller)}
-      aria-busy={checking}
+      aria-busy={controller.continuing}
       onClick={() => void controller.next()}
     >
-      <span className="truncate">{checking ? "Checking provider…" : "Continue"}</span>
-      {checking ? <Spinner className="size-4" /> : <ArrowRight data-icon="inline-end" />}
+      <span className="truncate">Continue</span>
+      {controller.continuing ? (
+        <Spinner className="size-4" />
+      ) : (
+        <ArrowRight data-icon="inline-end" />
+      )}
     </Button>
   );
 }
@@ -259,13 +261,8 @@ function WorkspaceDetailsFields({ controller }: ControllerProps): ReactElement {
               />
             )}
             <FolderGit2 className="size-4 shrink-0" aria-hidden="true" />
-            <output
-              aria-label="Selected repository path"
-              dir="rtl"
-              className="min-w-0 truncate text-left font-mono"
-              title={controller.repoPath}
-            >
-              <bdi dir="ltr">{controller.repoPath}</bdi>
+            <output aria-label="Selected repository path" className="min-w-0 font-mono">
+              <PathText path={controller.repoPath} />
             </output>
           </p>
           {controller.canLinkAnotherRunner && (
@@ -374,13 +371,19 @@ function WorkspaceModelsFields({
   controller: WorkspaceCreationController;
   surface: WorkspaceCreationModelSurface;
 }): ReactElement {
+  const { defaultModelTouched, modelDraft } = controller;
+  const isProposalPending =
+    !defaultModelTouched &&
+    !modelDraft.defaultModel &&
+    surface.catalogResources.some((resource) => resource.isLoading);
   return (
     <div className="grid min-w-0 gap-4">
       <RepositoryModelDefaultsFields
         runnerId={surface.runnerId}
         presentation="creation"
+        defaultModelPlaceholder={isProposalPending ? "Loading models…" : undefined}
         showNamingModel
-        selectedRepoConfig={controller.modelDraft}
+        selectedRepoConfig={modelDraft}
         availableRuntimeDefinitions={surface.availableRuntimeDefinitions}
         catalogResources={surface.catalogResources}
         favoriteState={surface.favoriteState}
@@ -389,7 +392,7 @@ function WorkspaceModelsFields({
           isSaving: controller.busy || controller.createdWorkspaceId !== null,
         }}
         runtimeDefinitionsError={null}
-        modelWarnings={[...surface.errors, ...getModelWarnings(controller.modelDraft, surface)]}
+        modelWarnings={[...surface.errors, ...getModelWarnings(modelDraft, surface)]}
         getCatalogForRuntime={surface.getCatalogForRuntime}
         isCatalogLoadingForRuntime={surface.isCatalogLoadingForRuntime}
         onUpdateSelectedRepoConfig={controller.updateModelDraft}

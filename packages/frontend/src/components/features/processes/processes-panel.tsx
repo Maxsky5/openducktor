@@ -19,6 +19,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { RunnerStatus } from "@/components/features/runners/runner-picker";
 import { Button } from "@/components/ui/button";
 import { CssPresenceList } from "@/components/ui/css-presence";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -79,7 +80,7 @@ const RunnerProcesses = memo(function RunnerProcesses({
   className,
   listClassName,
 }: ProcessesPanelProps & { actions: ProcessesActions }): ReactElement {
-  const { runnerId, activeWorkspaceId, runnerName, openUrl } = actions;
+  const { runnerId, activeWorkspaceId, runner, openUrl } = actions;
   const { focus } = useProcessesViewState();
   const titleId = useId();
   const { workspaces } = useWorkspaceScope();
@@ -198,11 +199,7 @@ const RunnerProcesses = memo(function RunnerProcesses({
           className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
           onChange={(event) => changeFilter(event.target.value)}
         />
-        {runnerName && (
-          <span className="max-w-28 truncate text-xs text-muted-foreground" title={runnerName}>
-            {runnerName}
-          </span>
-        )}
+        {runner && <RunnerStatus runner={runner} compact className="max-w-40" />}
         {filter ? (
           <Button
             type="button"

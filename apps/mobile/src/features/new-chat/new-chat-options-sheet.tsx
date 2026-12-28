@@ -204,6 +204,8 @@ export function NewChatOptionChips({
     onChangeMcpServerOverrides,
   } = optionsModel;
 
+  // Every chip keeps its place for each runner. An offline runner only disables them.
+  const optionsDisabled = disabled || !runner.choice.ready;
   const mcpOverrideCount = countSessionMcpOverrides(options.mcpServerOverrides);
   const mcpChipLabel = mcpOverrideCount > 0 ? `MCP (${mcpOverrideCount})` : "MCP";
   const mcpTarget = useMemo(() => resolveDraftMcpTarget(options), [options]);
@@ -246,42 +248,38 @@ export function NewChatOptionChips({
           />
         ) : null}
         {runner.choice.showRunner ? <RunnerChip runner={runner} disabled={disabled} /> : null}
-        {runner.choice.ready ? (
-          <>
-            <OptionChip
-              icon={locationChipIcon(options.location)}
-              label={locationChipLabel(options)}
-              hasError={locationHasError}
-              disabled={disabled}
-              accessibilityLabel={`Work location: ${locationChipLabel(options)}`}
-              onPress={() => setOpenSheet("location")}
-            />
-            <OptionChip
-              icon="git-compare"
-              label={effectiveTargetBranch ? targetLabel(effectiveTargetBranch) : "Target branch"}
-              hasError={Boolean(fieldErrors.targetBranch)}
-              disabled={disabled}
-              accessibilityLabel={`Target branch: ${effectiveTargetBranch ? targetLabel(effectiveTargetBranch) : "Unset"}`}
-              onPress={() => setOpenSheet("target")}
-            />
-            <OptionChip
-              icon="bot"
-              label={roleChip.label}
-              hasError={Boolean(fieldErrors.role)}
-              disabled={disabled}
-              accessibilityLabel={roleChip.accessibilityLabel}
-              onPress={() => setOpenSheet("role")}
-            />
-            {supportsSessionMcp && runtimeKind ? (
-              <OptionChip
-                icon="cable"
-                label={mcpChipLabel}
-                disabled={disabled}
-                accessibilityLabel={`MCP servers: ${mcpChipLabel}`}
-                onPress={() => setOpenSheet("mcp")}
-              />
-            ) : null}
-          </>
+        <OptionChip
+          icon={locationChipIcon(options.location)}
+          label={locationChipLabel(options)}
+          hasError={locationHasError}
+          disabled={optionsDisabled}
+          accessibilityLabel={`Work location: ${locationChipLabel(options)}`}
+          onPress={() => setOpenSheet("location")}
+        />
+        <OptionChip
+          icon="git-compare"
+          label={effectiveTargetBranch ? targetLabel(effectiveTargetBranch) : "Target branch"}
+          hasError={Boolean(fieldErrors.targetBranch)}
+          disabled={optionsDisabled}
+          accessibilityLabel={`Target branch: ${effectiveTargetBranch ? targetLabel(effectiveTargetBranch) : "Unset"}`}
+          onPress={() => setOpenSheet("target")}
+        />
+        <OptionChip
+          icon="bot"
+          label={roleChip.label}
+          hasError={Boolean(fieldErrors.role)}
+          disabled={optionsDisabled}
+          accessibilityLabel={roleChip.accessibilityLabel}
+          onPress={() => setOpenSheet("role")}
+        />
+        {supportsSessionMcp ? (
+          <OptionChip
+            icon="cable"
+            label={mcpChipLabel}
+            disabled={optionsDisabled || !runtimeKind}
+            accessibilityLabel={`MCP servers: ${mcpChipLabel}`}
+            onPress={() => setOpenSheet("mcp")}
+          />
         ) : null}
       </ScrollView>
 

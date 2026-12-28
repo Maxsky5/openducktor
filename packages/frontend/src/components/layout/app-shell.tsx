@@ -1,5 +1,8 @@
 import { CheckoutTrustPrompt } from "@/components/features/settings/repository-sharing/checkout-trust-prompt";
-import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import {
+  useCheckoutToReview,
+  useWorkspaceCheckout,
+} from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { DiagnosticsTrigger } from "@/components/features/diagnostics";
 import { ChartSpline } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -96,14 +99,21 @@ const persistLeftSidebarPreference = (preference: AppShellSidebarPreference): vo
 
 // These read workspace state in their own components, so a workspace switch does not render the
 // whole shell again.
-function ActiveRepoConfigQuery(): ReactElement | null {
+function ActiveRepoConfigQuery(): null {
   const activeWorkspace = useActiveWorkspace();
   const target = useWorkspaceCheckout(activeWorkspace);
   useQuery(repoConfigQueryOptionsOrSkip(target?.workspaceId ?? null, target?.runnerId));
-  return target && activeWorkspace ? (
+  return null;
+}
+
+function ActiveCheckoutTrustPrompt(): ReactElement | null {
+  const activeWorkspace = useActiveWorkspace();
+  const { scope, launching } = useCheckoutToReview(activeWorkspace);
+  return scope && activeWorkspace ? (
     <CheckoutTrustPrompt
-      key={JSON.stringify(target)}
-      scope={target}
+      key={JSON.stringify(scope)}
+      scope={scope}
+      launching={launching}
       workspaceName={activeWorkspace.workspaceName}
     />
   ) : null;
@@ -177,6 +187,7 @@ const WorkspaceAppShell = memo(function WorkspaceAppShell(): ReactElement {
   return (
     <VisibleSessionTargetProvider>
       <ActiveRepoConfigQuery />
+      <ActiveCheckoutTrustPrompt />
       <SessionDraftCleanup />
       <OpenRepositoryModalWhenEmpty onEmpty={openDefaultRepositoryModal} />
       <SessionReadStateProvider visibility={documentVisibility}>

@@ -28,7 +28,7 @@ export function OpenRepositoryChoices({
   return (
     <section aria-labelledby={headingId} className="grid min-w-0 gap-3">
       <h3 id={headingId} className="text-sm font-medium">
-        Reopen a workspace
+        Closed workspaces
       </h3>
       {closedWorkspaces.length > 0 ? (
         <ul className="min-w-0 divide-y divide-border overflow-hidden rounded-lg border border-border">

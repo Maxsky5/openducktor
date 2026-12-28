@@ -21,10 +21,11 @@ export const hasOpenModalDialog = (): boolean => {
   return false;
 };
 
-/** Closing dialog content keeps its focus scope until it unmounts. */
+/** Closing dialog or sheet content keeps its focus scope until it unmounts. */
 const hasMountedModalDialog = (): boolean =>
+  hasOpenModalDialog() ||
   document.querySelector(
-    '[data-slot="dialog-content"][aria-modal="true"], [data-slot="dialog-positioner"]',
+    '[data-slot="dialog-content"][aria-modal="true"], [data-slot="dialog-positioner"], [data-slot="sheet-content"][data-state="closed"]',
   ) !== null;
 
 export const subscribeDialogFocusReleased = (listener: () => void): (() => void) => {
@@ -34,13 +35,19 @@ export const subscribeDialogFocusReleased = (listener: () => void): (() => void)
   };
 };
 
-/** Queue one automatic dialog after the active modal releases its focus scope. */
-export function afterModalDialogs(show: () => void): () => void {
+/** The automatic dialog that React renders now. The others wait until it is open. */
+let opening: (() => boolean) | null = null;
+
+/**
+ * Queues one automatic dialog after the active modal dialog or sheet releases its focus scope.
+ * `show` opens the dialog, or returns false when it needs no dialog any more.
+ */
+export function afterModalDialogs(show: () => boolean): () => void {
   let pending = true;
   const check = () => {
-    if (!pending || hasMountedModalDialog()) return;
+    if (!pending || opening || hasMountedModalDialog()) return;
     pending = false;
-    show();
+    if (show()) opening = show;
   };
   const offFocus = subscribeDialogFocusReleased(check);
   const offOpen = subscribeOpenDialogs(() => queueMicrotask(check));
@@ -49,6 +56,9 @@ export function afterModalDialogs(show: () => void): () => void {
     pending = false;
     offFocus();
     offOpen();
+    if (opening !== show) return;
+    opening = null;
+    changed();
   };
 }
 
@@ -67,6 +77,7 @@ export const afterDialogCloseAutoFocus =
 /** Counts a dialog root as open until the returned cleanup runs. */
 export const trackOpenDialog = (root: symbol, modal = true): (() => void) => {
   openDialogRoots.set(root, modal);
+  opening = null;
   changed();
   return () => {
     openDialogRoots.delete(root);

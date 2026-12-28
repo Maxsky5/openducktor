@@ -52,7 +52,7 @@ export function useDesignerNewChat({
     [store, workspaceId],
   );
   const launch = useNewSessionDraftLaunch({
-    checkout,
+    target: checkout,
     workspaceId,
     draftId: newChat.draftId,
     launchDraftId,

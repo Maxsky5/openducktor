@@ -50,9 +50,9 @@ export function useWorkspaceSessionDraftController({
   WorkspaceSessionDraftViewProps,
   "workspace" | "draft" | "supportsTools" | "onSwitchRunner" | "onSavedRecord"
 >) {
-  const { choice, selectRunner, checkout } = useWorkspaceDraftRunner(workspace, draft);
+  const { choice, selectRunner, checkout, target } = useWorkspaceDraftRunner(workspace, draft);
   const core = useWorkspaceSessionDraftCore({
-    checkout,
+    target,
     draft,
     runnerBlockedReason: choice.reason,
     reserveSessionId: supportsTools,
@@ -69,7 +69,7 @@ export function useWorkspaceSessionDraftController({
   const { chatSettings, chatSettingsError, retryChatSettingsLoad } = useWorkspaceChatSettings({
     hasWorkspace: true,
   });
-  const picker = useCreateModelPickerProps(core.model);
+  const picker = useCreateModelPickerProps(core.model, choice.reason);
 
   const { actions, composerPersistence, promptInput, startup, validation } = core;
 
@@ -122,20 +122,19 @@ export function useWorkspaceSessionDraftController({
   );
   const draftMcpTarget = useMemo(() => resolveDraftMcpTarget(draft.options), [draft.options]);
   const { onChangeMcpServerOverrides, options: effectiveDraftOptions } = core.optionsModel;
-  const mcpControl = useMemo<SessionMcpControlProps | null>(
-    () =>
-      checkout && {
-        mode: "editable",
-        workspace: checkout,
-        runtimeKind: picker.runtimeKind,
-        runtimeProfileId: core.model.runtimeProfileId ?? undefined,
-        target: draftMcpTarget,
-        overrides: effectiveDraftOptions.mcpServerOverrides,
-        onChangeOverrides: onChangeMcpServerOverrides,
-        disabled: startup.isStarting || startup.showingTranscript,
-      },
+  const mcpControl = useMemo<SessionMcpControlProps>(
+    () => ({
+      mode: "editable",
+      workspace: target,
+      runtimeKind: picker.runtimeKind,
+      runtimeProfileId: core.model.runtimeProfileId ?? undefined,
+      target: draftMcpTarget,
+      overrides: effectiveDraftOptions.mcpServerOverrides,
+      onChangeOverrides: onChangeMcpServerOverrides,
+      disabled: !choice.ready || startup.isStarting || startup.showingTranscript,
+    }),
     [
-      checkout,
+      choice.ready,
       core.model.runtimeProfileId,
       draftMcpTarget,
       effectiveDraftOptions.mcpServerOverrides,
@@ -143,6 +142,7 @@ export function useWorkspaceSessionDraftController({
       picker.runtimeKind,
       startup.isStarting,
       startup.showingTranscript,
+      target,
     ],
   );
   const composerModel = useNewDraftComposerModel({
@@ -176,9 +176,8 @@ export function useWorkspaceSessionDraftController({
       onRetry: retryChatSettingsLoad,
     },
     banners: {
-      repoConfigError: core.optionsModel.repoConfig.isError
-        ? core.optionsModel.repoConfig.error
-        : null,
+      // The bar already tells that the runner is offline.
+      repoConfigError: choice.ready ? core.optionsModel.repoConfig.error : null,
       onRetryRepoConfig: retryRepoConfig,
       preSaveError: core.hostValidationError ? null : core.preSaveError,
     },

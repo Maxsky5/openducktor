@@ -100,7 +100,10 @@ export function Stepper<Id extends string>({
             key={item.id}
             ref={isActive ? activeStepRef : undefined}
             aria-current={isActive ? "step" : undefined}
-            className={cn("flex items-stretch gap-1 sm:gap-3", fill && "flex-1")}
+            className={cn(
+              "flex items-stretch gap-1 sm:gap-3",
+              fill && (index < steps.length - 1 ? "flex-[1_1_1rem] sm:flex-[1_1_2rem]" : "flex-1"),
+            )}
           >
             {onStepChange ? (
               <button

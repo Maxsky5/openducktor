@@ -41,6 +41,7 @@ type RepositoryDefaultModelBlockProps = {
   ) => void;
   onUpdateSelectedRepoDefaultModel: (field: RepoAgentDefaultField, value: string) => void;
   onClearSelectedRepoDefaultModel: () => void;
+  placeholder?: string | undefined;
 };
 
 export function RepositoryDefaultModelBlock({
@@ -56,6 +57,7 @@ export function RepositoryDefaultModelBlock({
   onUpdateSelectedRepoConfig,
   onUpdateSelectedRepoDefaultModel,
   onClearSelectedRepoDefaultModel,
+  placeholder,
 }: RepositoryDefaultModelBlockProps): ReactElement {
   const workflows = useWorkflowSettings({ workspaceId: selectedRepoConfig.workspaceId });
   const runtimeDefinitions = useMemo(
@@ -104,6 +106,7 @@ export function RepositoryDefaultModelBlock({
       onUpdateField={onUpdateSelectedRepoDefaultModel}
       onClear={onClearSelectedRepoDefaultModel}
       sharedTarget={DEFAULT_MODEL}
+      placeholder={placeholder}
     />
   );
 }

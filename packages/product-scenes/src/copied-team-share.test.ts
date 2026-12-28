@@ -83,7 +83,7 @@ describe("the shared settings copied from the app", () => {
     const { defaultModel, namingModel, ...text } = SHARED_MODEL_TEXT;
     for (const card of [defaultModel, namingModel]) {
       expect(words).toContain(`title="${card.title}"`);
-      expect(words).toContain(`description="${card.description}"`);
+      expect(words).toContain(`: "${card.description}"`);
     }
     for (const copy of Object.values(text)) expect(words).toContain(copy);
     expect(repositoryValueText(SHARED.defaultModel)).toEndWith(". Trust the repository to use it.");

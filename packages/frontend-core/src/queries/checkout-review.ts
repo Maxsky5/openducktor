@@ -19,7 +19,7 @@ export const hasRepositoryTrustSettings = (review: RepoSharedSettingsReview) =>
 
 /** The review cache is keyed by workspace and runner. A folder change invalidates its contents. */
 export function useFolderReview(scope: WorkspaceCheckoutRef | null, enabled = true) {
-  const { data, error, isPending, isFetching, isFetchedAfterMount, refetch } =
+  const { data, error, isPending, isFetched, isFetching, isFetchedAfterMount, refetch } =
     useSharedRepoSettingsReview(scope, enabled);
   const mismatch =
     scope &&
@@ -33,6 +33,7 @@ export function useFolderReview(scope: WorkspaceCheckoutRef | null, enabled = tr
       error ??
       (mismatch ? new Error("The repository folder changed. Read the folder again.") : null),
     isPending,
+    isFetched,
     isFetching,
     isFetchedAfterMount,
     refetch,

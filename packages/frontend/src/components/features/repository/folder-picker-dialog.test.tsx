@@ -225,6 +225,20 @@ describe("FolderPickerDialog", () => {
     }
   });
 
+  test("says that only the subfolders are hidden, because the list leaves out the files", async () => {
+    filesystemListDirectoryMock.mockImplementation(async () =>
+      createListing({
+        entries: [{ name: ".git", path: "/Users/dev/.git", isDirectory: true, isGitRepo: false }],
+      }),
+    );
+    const rendered = await renderDialog();
+    try {
+      expect(await screen.findByText("The subfolders of this folder are hidden.")).toBeTruthy();
+    } finally {
+      rendered.unmount();
+    }
+  });
+
   test("selects a file and requests file entries only in file mode", async () => {
     const onConfirm = mock(async (_path: string) => {});
     filesystemListDirectoryMock.mockImplementation(async (input?: ListDirectoryInput) => {

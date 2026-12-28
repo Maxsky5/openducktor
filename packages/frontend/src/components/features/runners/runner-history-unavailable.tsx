@@ -8,7 +8,7 @@ import { sideChatAddress, type SideChatRow } from "@openducktor/frontend-core/se
 import { useChildTabs } from "@/features/session-panels/session-child-tabs";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { CopyIconButton } from "@/components/ui/copy-icon-button";
-import { RunnerIcon } from "./runner-owner";
+import { RunnerProblem } from "./runner-problem";
 import type { AgentChatDraftIdentity } from "@openducktor/frontend-core/drafts/agent-chat-draft-storage";
 import {
   draftToSerializedText,
@@ -26,23 +26,9 @@ export function RunnerHistoryUnavailable({
   taskId?: string | null;
 }) {
   const tabs = useChildTabs();
-  const { title, message } = runnerHistoryNotice(owner);
   return (
-    <section className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto p-6 text-center">
-      <div
-        role="status"
-        className="grid max-w-sm justify-items-center gap-2 text-sm text-muted-foreground"
-      >
-        {owner.isPending ? (
-          "Loading runners…"
-        ) : (
-          <>
-            <RunnerIcon status={owner.runner?.status} className="mb-1 size-6" />
-            <h2 className="break-words text-base font-semibold text-foreground">{title}</h2>
-            <p className="break-words">{message}</p>
-          </>
-        )}
-      </div>
+    <section className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto p-6">
+      <RunnerProblem owner={owner} notice={runnerHistoryNotice(owner)} />
       {identity && !owner.isPending ? <UnsentDraft identity={identity} taskId={taskId} /> : null}
       {tabs && tabs.sideChats.all.length > 0 ? (
         <div className="grid w-full max-w-2xl gap-2 text-left">

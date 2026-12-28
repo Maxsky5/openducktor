@@ -79,8 +79,8 @@ function worktreeTriggerToneClass({
   return "text-foreground hover:bg-muted/70";
 }
 
-function existingWorktreePlaceholder(isPending: boolean, isEmpty: boolean): string {
-  if (isPending) return "Loading worktrees…";
+function existingWorktreePlaceholder(isLoading: boolean, isEmpty: boolean): string {
+  if (isLoading) return "Loading worktrees…";
   if (isEmpty) return "No other worktrees";
   return "Select worktree…";
 }
@@ -480,7 +480,7 @@ export function DraftExistingWorktreePicker({
   const hasInvalidSelection = Boolean(selectedDirectory && fieldErrors.existingWorktree);
   const needsSelection =
     !selectedDirectory && !isEmpty && !worktrees.isPending && !worktrees.isError;
-  const placeholder = existingWorktreePlaceholder(worktrees.isPending, isEmpty);
+  const placeholder = existingWorktreePlaceholder(worktrees.isLoading, isEmpty);
 
   return (
     <div className="flex min-w-0 items-center">

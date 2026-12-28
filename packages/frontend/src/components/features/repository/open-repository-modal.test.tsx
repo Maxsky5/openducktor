@@ -5,19 +5,21 @@ import {
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, type Mock, mock, test } from "bun:test";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import {
   type AzureDevOpsRepository,
+  CLAUDE_RUNTIME_DESCRIPTOR,
   DEFAULT_AGENT_RUNTIMES,
   GITLAB_ACCOUNT_REFUSED_REASON,
   type GitlabAccount,
   type RunnersListResult,
+  type RuntimeDescriptor,
   type SettingsSnapshot,
   type WorkspaceRecord,
 } from "@openducktor/contracts";
-import type { PropsWithChildren } from "react";
+import { type PropsWithChildren, useMemo } from "react";
 import { type HostClient, HostInvokeError } from "@openducktor/host-client";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
@@ -33,6 +35,7 @@ import { filesystemQueryKeys } from "@openducktor/frontend-core/queries/filesyst
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import {
   createHostRuntimeStatusContextValue,
+  createRuntimeCatalogFixture,
   createSettingsSnapshotFixture,
 } from "@/test-utils/shared-test-fixtures";
 import {
@@ -135,6 +138,7 @@ const runtimeDefinitionsValue = {
   loadRepoRuntimeFileSearch: async () => [],
 };
 
+const NO_RUNTIMES: RuntimeDescriptor[] = [];
 const runtimeStatus = createHostRuntimeStatusContextValue();
 
 const createModalConnection = (
@@ -162,14 +166,20 @@ const createModalConnection = (
 function ModalProviders({
   connection,
   state,
+  runtimeDefinitions = NO_RUNTIMES,
   children,
 }: PropsWithChildren<{
   connection: ReturnType<typeof createModalConnection>;
   state: WorkspaceStateContextValue;
+  runtimeDefinitions?: RuntimeDescriptor[] | undefined;
 }>) {
+  const definitions = useMemo(
+    () => ({ ...runtimeDefinitionsValue, runtimeDefinitions }),
+    [runtimeDefinitions],
+  );
   return (
     <ClientConnectionProvider connection={connection}>
-      <RuntimeDefinitionsContext.Provider value={runtimeDefinitionsValue}>
+      <RuntimeDefinitionsContext.Provider value={definitions}>
         <HostRuntimeStatusContext value={runtimeStatus}>
           <WorkspaceStateContext.Provider value={state}>{children}</WorkspaceStateContext.Provider>
         </HostRuntimeStatusContext>
@@ -186,6 +196,7 @@ const renderModal = ({
   client,
   runners,
   settings,
+  runtimeDefinitions,
 }: {
   state?: WorkspaceStateContextValue;
   onOpenChange?: (open: boolean) => void;
@@ -194,10 +205,11 @@ const renderModal = ({
   client?: Partial<HostClient>;
   runners?: RunnersListResult;
   settings?: SettingsSnapshot;
+  runtimeDefinitions?: RuntimeDescriptor[];
 } = {}) => {
   const connection = createModalConnection(client, runners, settings);
   const tree = (isOpen: boolean) => (
-    <ModalProviders connection={connection} state={state}>
+    <ModalProviders connection={connection} state={state} runtimeDefinitions={runtimeDefinitions}>
       <OpenRepositoryModal
         open={isOpen}
         canClose
@@ -260,6 +272,10 @@ const gitlabAccount = (username: string, userId = 1): GitlabAccount => ({
   tokenExpiresAt: null,
 });
 const apiEntry = { name: "engineering/api", url: "https://gitlab.com/engineering/api.git" };
+type ListRepositories = HostClient["listCloneRepositories"];
+/** The searches that a user choice starts. The clone form itself reads GitHub, which asks nothing. */
+const chosenSearches = (list: Mock<ListRepositories>) =>
+  list.mock.calls.flatMap(([input]) => (input.provider === "github" ? [] : [input]));
 const openGitlabSearch = async () => {
   fireEvent.click(await screen.findByRole("radio", { name: "Clone" }));
   fireEvent.click(screen.getByRole("button", { name: "GitLab" }));
@@ -295,7 +311,7 @@ const azureFixture = () => {
       };
     }),
     discard: mock<HostClient["azureOrganizationConnectionDiscard"]>(async () => {}),
-    list: mock<HostClient["listCloneRepositories"]>(async (input) => {
+    list: mock<ListRepositories>(async (input) => {
       if (input.provider !== "azure_devops") throw new Error("Unexpected provider");
       return [
         {
@@ -357,10 +373,10 @@ const openAzureSearch = async () => {
 };
 
 describe("OpenRepositoryModal", () => {
-  test("searches on demand with the sole GitLab account and uses the selected SSH address", async () => {
+  test("searches with the sole GitLab account and uses the selected SSH address", async () => {
     const alice = gitlabAccount("alice");
     const sshUrl = "git@gitlab.com:engineering/north/star.git";
-    const list = mock<HostClient["listCloneRepositories"]>(async () => [
+    const list = mock<ListRepositories>(async () => [
       {
         name: "engineering/north/star",
         url: "https://gitlab.com/engineering/north/star.git",
@@ -380,10 +396,11 @@ describe("OpenRepositoryModal", () => {
       },
     });
     fireEvent.click(await screen.findByRole("radio", { name: "Clone" }));
-    expect(list).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(chosenSearches(list)).toEqual([{ provider: "gitlab", accountId: alice.accountId }]),
+    );
     fireEvent.click(screen.getByRole("button", { name: "GitLab" }));
     await screen.findByRole("option", { name: "engineering/api" });
-    expect(list).toHaveBeenCalledWith({ provider: "gitlab", accountId: alice.accountId });
     fireEvent.change(screen.getByPlaceholderText("Search repositories"), {
       target: { value: "star" },
     });
@@ -393,7 +410,7 @@ describe("OpenRepositoryModal", () => {
     expect(screen.getByLabelText<HTMLInputElement>("New destination folder").value).toBe(
       "/repo/star",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Clone on This computer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clone" }));
     await waitFor(() =>
       expect(begin).toHaveBeenCalledWith({
         kind: "clone",
@@ -402,7 +419,46 @@ describe("OpenRepositoryModal", () => {
         repository: { provider: "gitlab", url: sshUrl },
       }),
     );
+    expect(chosenSearches(list)).toHaveLength(1);
+  });
+
+  test("reads GitHub before the user opens it, holds its rows, and keeps the list between openings", async () => {
+    const repositories = Promise.withResolvers<Awaited<ReturnType<ListRepositories>>>();
+    const list = mock<ListRepositories>(() => repositories.promise);
+    const { rerenderOpen } = renderModal({
+      client: { gitlabAccountsList: async () => [], listCloneRepositories: list },
+    });
+    const openClone = async () =>
+      fireEvent.click(await screen.findByRole("radio", { name: "Clone" }));
+    const openGithub = () => fireEvent.click(screen.getByRole("button", { name: "GitHub" }));
+    await openClone();
+    await waitFor(() => expect(list.mock.calls).toEqual([[{ provider: "github" }]]));
+
+    openGithub();
+    const rows = screen.getByRole("listbox");
+    expect(rows.querySelectorAll("[data-slot=skeleton]").length).toBeGreaterThan(0);
+    expect(screen.queryByText("This account has no repositories.")).toBeNull();
+    await act(async () =>
+      repositories.resolve([{ name: "acme/web", url: "https://github.com/acme/web.git" }]),
+    );
+    await screen.findByRole("option", { name: "acme/web" });
+    expect(screen.getByRole("listbox")).toBe(rows);
+    expect(rows.querySelector("[data-slot=skeleton]")).toBeNull();
+
+    rerenderOpen(false);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    rerenderOpen(true);
+    await openClone();
+    openGithub();
+    screen.getByRole("option", { name: "acme/web" });
     expect(list).toHaveBeenCalledTimes(1);
+
+    list.mockImplementation(async () => {
+      throw new Error("GitHub did not answer.");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh repositories" }));
+    await screen.findByText("GitHub did not answer.");
+    screen.getByRole("option", { name: "acme/web" });
   });
 
   test("keeps the GitLab account of the search in the workspace details", async () => {
@@ -412,7 +468,7 @@ describe("OpenRepositoryModal", () => {
       instanceUrl: "https://gitlab.com",
       projectPath: "engineering/api",
     };
-    const list = mock<HostClient["listCloneRepositories"]>(async () => [apiEntry]);
+    const list = mock<ListRepositories>(async () => [apiEntry]);
     const setup = localOnlyProviderSetupClient();
     const select = mock(setup.workspaceProviderSetupSet);
     renderModal({
@@ -442,12 +498,12 @@ describe("OpenRepositoryModal", () => {
     });
     await openGitlabSearch();
     const choice = await screen.findByRole("button", { name: "Account" });
-    expect(list).not.toHaveBeenCalled();
+    expect(chosenSearches(list)).toEqual([]);
     fireEvent.click(choice);
     fireEvent.click(await screen.findByRole("option", { name: /@bob/ }));
     fireEvent.click(await screen.findByRole("option", { name: "engineering/api" }));
-    expect(list.mock.calls).toEqual([[{ provider: "gitlab", accountId: bob.accountId }]]);
-    fireEvent.click(screen.getByRole("button", { name: "Clone on This computer" }));
+    expect(chosenSearches(list)).toEqual([{ provider: "gitlab", accountId: bob.accountId }]);
+    fireEvent.click(screen.getByRole("button", { name: "Clone" }));
     await screen.findByText("Connected as @bob on gitlab.com");
     await waitFor(() =>
       expect(select.mock.lastCall?.[0].selection).toMatchObject({
@@ -487,7 +543,7 @@ describe("OpenRepositoryModal", () => {
     await choose(/@alice/);
     fireEvent.click(await screen.findByRole("option", { name: "alice/app" }));
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
-    const clone = screen.getByRole<HTMLButtonElement>("button", { name: "Clone on This computer" });
+    const clone = screen.getByRole<HTMLButtonElement>("button", { name: "Clone" });
     expect(clone.disabled).toBe(true);
     await choose(/@bob/);
     await screen.findByRole("option", { name: "bob/app" });
@@ -507,12 +563,12 @@ describe("OpenRepositoryModal", () => {
     const alice = { ...gitlabAccount("alice"), instanceUrl: "https://git.example.com" };
     const plain = { ...gitlabAccount("plain", 2), instanceUrl: "http://git.local" };
     const accounts = mock<HostClient["gitlabAccountsList"]>(async () => [alice, plain]);
-    const list = mock<HostClient["listCloneRepositories"]>(async () => [apiEntry]);
+    const list = mock<ListRepositories>(async () => [apiEntry]);
     renderModal({ client: { gitlabAccountsList: accounts, listCloneRepositories: list } });
     await openGitlabSearch();
     await screen.findByRole("option", { name: "engineering/api" });
     expect(accounts.mock.calls).toEqual([[{}]]);
-    expect(list.mock.calls).toEqual([[{ provider: "gitlab", accountId: alice.accountId }]]);
+    expect(chosenSearches(list)).toEqual([{ provider: "gitlab", accountId: alice.accountId }]);
     expect(screen.queryByLabelText("Instance URL")).toBeNull();
     const choice = screen.getByRole("button", { name: "Account" });
     expect(choice.textContent).toBe("@alice · git.example.com");
@@ -523,14 +579,14 @@ describe("OpenRepositoryModal", () => {
 
   test("sends an HTTP-only GitLab account to Paste URL without a new sign-in", async () => {
     const plain = { ...gitlabAccount("plain"), instanceUrl: "http://git.local" };
-    const list = mock<HostClient["listCloneRepositories"]>(async () => []);
+    const list = mock<ListRepositories>(async () => []);
     renderModal({
       client: { gitlabAccountsList: async () => [plain], listCloneRepositories: list },
     });
     await openGitlabSearch();
     await screen.findByText(/Choose Paste URL/);
     expect(screen.queryByRole("button", { name: "Sign in with GitLab" })).toBeNull();
-    expect(list).not.toHaveBeenCalled();
+    expect(chosenSearches(list)).toEqual([]);
   });
 
   test("retries a failed GitLab account read and does not ask for a new sign-in", async () => {
@@ -596,7 +652,7 @@ describe("OpenRepositoryModal", () => {
         },
       ],
     ]);
-    fireEvent.click(screen.getByRole("button", { name: "Clone on This computer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clone" }));
     await screen.findByText("Connected as alice@contoso.com with Microsoft Entra.");
     expect(begin.mock.lastCall?.[0]).toMatchObject({ azureConnectionId: azure.ids[0] });
     expect(detect).toHaveBeenCalledTimes(1);
@@ -647,7 +703,7 @@ describe("OpenRepositoryModal", () => {
     fireEvent.change(organization, { target: { value: "contoso" } });
     await waitFor(() => expect(azure.discard.mock.calls).toEqual([[{ connectionId }]]));
     expect(screen.queryByText("The token was refused.")).toBeNull();
-    expect(azure.list).not.toHaveBeenCalled();
+    expect(chosenSearches(azure.list)).toEqual([]);
   });
 
   test("connects a new Azure DevOps organization with a token and keeps it after a failed clone", async () => {
@@ -674,7 +730,7 @@ describe("OpenRepositoryModal", () => {
       { organization: "fabrikam", approved: true, source: { kind: "pat", pat: "pat" } },
     ]);
     for (const attempt of [1, 2]) {
-      fireEvent.click(screen.getByRole("button", { name: "Clone on This computer" }));
+      fireEvent.click(screen.getByRole("button", { name: "Clone" }));
       await waitFor(() => expect(begin).toHaveBeenCalledTimes(attempt));
       await screen.findByText("The clone failed.");
       expect(begin.mock.lastCall?.[0]).toMatchObject({ azureConnectionId: azure.ids[0] });
@@ -736,7 +792,7 @@ describe("OpenRepositoryModal", () => {
     fireEvent.click(await screen.findByRole("radio", { name: "Clone" }));
     const type = (value: string) =>
       fireEvent.change(screen.getByLabelText("Git URL"), { target: { value } });
-    const clone = screen.getByRole<HTMLButtonElement>("button", { name: "Clone on This computer" });
+    const clone = screen.getByRole<HTMLButtonElement>("button", { name: "Clone" });
     const azure = "https://dev.azure.com/contoso/shop/_git/api";
     type(azure);
     fireEvent.click(clone);
@@ -745,7 +801,6 @@ describe("OpenRepositoryModal", () => {
       repository: { provider: "azure_devops", url: azure },
       azureConnectionId: undefined,
     });
-    expect(accounts).not.toHaveBeenCalled();
 
     const known = "git@git.example.com:acme/app.git";
     type(known);
@@ -780,7 +835,7 @@ describe("OpenRepositoryModal", () => {
     fireEvent.change(screen.getByLabelText("Git URL"), {
       target: { value: "https://github.com/acme/app.git" },
     });
-    const clone = screen.getByRole<HTMLButtonElement>("button", { name: "Clone on This computer" });
+    const clone = screen.getByRole<HTMLButtonElement>("button", { name: "Clone" });
     clone.focus();
     fireEvent.click(clone);
     await waitFor(() => expect(begin).toHaveBeenCalledTimes(1));
@@ -898,7 +953,7 @@ describe("OpenRepositoryModal", () => {
 
   test("connects a GitLab account in the search when none is saved for the instance", async () => {
     const saved: GitlabAccount[] = [];
-    const list = mock<HostClient["listCloneRepositories"]>(async () => [apiEntry]);
+    const list = mock<ListRepositories>(async () => [apiEntry]);
     const addToken = mock<HostClient["gitlabAccountAddToken"]>(async ({ instanceUrl }) => {
       const account = { ...gitlabAccount("alice"), instanceUrl };
       saved.push(account);
@@ -925,7 +980,7 @@ describe("OpenRepositoryModal", () => {
     expect(addToken.mock.calls).toEqual([
       [{ instanceUrl: "https://git.example.com", token: "secret" }],
     ]);
-    expect(list.mock.calls).toEqual([[{ provider: "gitlab", accountId: saved[0]!.accountId }]]);
+    expect(chosenSearches(list)).toEqual([{ provider: "gitlab", accountId: saved[0]!.accountId }]);
   });
 
   test("offers a second runner only after the new workspace is saved", async () => {
@@ -993,7 +1048,7 @@ describe("OpenRepositoryModal", () => {
     fireEvent.change(screen.getByLabelText("Git URL"), {
       target: { value: "git@github.com:acme/app.git" },
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Clone on This computer" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Clone" }));
     fireEvent.click(
       await screen.findByRole("switch", { name: "Link another runner after creation" }),
     );
@@ -1036,7 +1091,7 @@ describe("OpenRepositoryModal", () => {
     });
     const url = screen.getByLabelText("Git URL");
     fireEvent.change(url, { target: { value: "https://name:secret@example.com/org/project.git" } });
-    const clone = screen.getByRole("button", { name: "Clone on This computer" });
+    const clone = screen.getByRole("button", { name: "Clone" });
     expect(clone.hasAttribute("disabled")).toBe(true);
     fireEvent.change(url, { target: { value: "git@github.com:org/project.git" } });
     expect(screen.getByLabelText<HTMLInputElement>("New destination folder").value).toBe(
@@ -1124,7 +1179,7 @@ describe("OpenRepositoryModal", () => {
       request?.runnerId === studio.runnerId ? [request.path] : [],
     );
     expect(new Set(studioPaths)).toEqual(new Set([undefined]));
-    fireEvent.click(screen.getByRole("button", { name: "Clone on Studio" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clone" }));
     await screen.findByText("The link ended during the clone.");
 
     await setStudio("offline", 1);
@@ -1132,7 +1187,7 @@ describe("OpenRepositoryModal", () => {
     screen.getByText("The link ended during the clone.");
     expect(input("Git URL")).toBe("https://github.com/acme/atlas.git");
     expect(input("New destination folder")).toBe("/studio/atlas");
-    const clone = screen.getByRole<HTMLButtonElement>("button", { name: "Clone on Studio" });
+    const clone = screen.getByRole<HTMLButtonElement>("button", { name: "Clone" });
     expect(clone.disabled).toBe(true);
     await setStudio("online", 2);
     expect(clone.disabled).toBe(false);
@@ -1324,11 +1379,11 @@ describe("OpenRepositoryModal", () => {
       onOpenChange,
     });
     expect(screen.getByRole("dialog", { name: "Open a workspace" })).toBeTruthy();
-    expect(screen.getByText("Reopen a workspace")).toBeTruthy();
+    expect(screen.getByText("Closed workspaces")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reopen Old" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "New workspace" }));
     await chooseRepository();
-    expect(screen.queryByText("Reopen a workspace")).toBeNull();
+    expect(screen.queryByText("Closed workspaces")).toBeNull();
     expect(screen.queryByRole("button", { name: "Reopen Old" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     expect(screen.getByLabelText<HTMLInputElement>("Workspace ID").value).toBe("repo");
@@ -1358,6 +1413,51 @@ describe("OpenRepositoryModal", () => {
       ],
     ]);
     expect(onOpenChange.mock.calls).toEqual([[false]]);
+  });
+
+  test("reads the models during the details, so the models step opens with its default model", async () => {
+    const models = Promise.withResolvers<ReturnType<typeof createRuntimeCatalogFixture>>();
+    const preview = mock<HostClient["agentRuntimePreviewModels"]>(() => models.promise);
+    renderModal({
+      client: { agentRuntimePreviewModels: preview },
+      runtimeDefinitions: [CLAUDE_RUNTIME_DESCRIPTOR],
+    });
+    await chooseRepository();
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(1));
+    expect(preview.mock.calls[0]?.[0]).toMatchObject({ runtimeKind: "claude", repoPath: "/repo" });
+
+    // A user who is faster than the read does not see an empty choice.
+    await continueToModels();
+    const field = within(screen.getByRole("region", { name: "Default model" }));
+    field.getByRole("button", { name: "Select model, Loading models…" });
+    await act(async () =>
+      models.resolve(
+        createRuntimeCatalogFixture({
+          models: {
+            runtime: CLAUDE_RUNTIME_DESCRIPTOR,
+            models: [
+              {
+                id: "claude-opus-5-5",
+                providerId: "claude",
+                providerName: "Claude",
+                modelId: "claude-opus-5-5",
+                modelName: "Opus 5.5",
+                variants: ["high"],
+              },
+            ],
+            defaultModelsByProvider: {},
+          },
+        }),
+      ),
+    );
+    await field.findByRole("button", { name: /Opus 5.5/ });
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await continueToModels();
+    within(screen.getByRole("region", { name: "Default model" })).getByRole("button", {
+      name: /Opus 5.5/,
+    });
+    expect(preview).toHaveBeenCalledTimes(1);
   });
 
   test("reserves workspace IDs used by closed and incomplete-removal workspaces", async () => {
@@ -1464,7 +1564,7 @@ describe("OpenRepositoryModal", () => {
       }),
       onOpenChange,
     });
-    expect(screen.getByText("Reopen a workspace")).toBeTruthy();
+    expect(screen.getByText("Closed workspaces")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "New workspace" }));
     fireEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
     await waitFor(() =>

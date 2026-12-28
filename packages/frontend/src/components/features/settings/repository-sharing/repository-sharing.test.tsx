@@ -93,8 +93,56 @@ describe("repository sharing in Repository settings", () => {
     fireEvent.change(copyPathsField(), { target: { value: "" } });
     expect(state.current.local.sharedSettingOverrides).toEqual([key]);
     expect(screen.getByText("No repository edits")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Clear server override" }));
+    // The server value replaces no other value, so no line comes under the field.
+    expect(screen.queryByRole("button", { name: "Use it" })).toBeNull();
+  });
+
+  test("a kept value that a server value replaced stays under the field, and Use it clears the server value", async () => {
+    const key = sharedSettingKey({ name: "worktreeCopyPaths" });
+    const state = renderHarness(
+      {
+        workspaceGetSharedRepoSettings: async () =>
+          settingsReview(
+            { version: 1 },
+            {
+              local: { worktreeCopyPaths: [".env.local"], beforeWorktreeRemoval: [] },
+              sources: [{ name: "worktreeCopyPaths", source: "server" }],
+            },
+          ),
+      },
+      localConfig({ worktreeCopyPaths: ["config.lock"], sharedSettingOverrides: [key] }),
+    );
+    const useIt = await screen.findByRole<HTMLButtonElement>("button", { name: "Use it" });
+    const line = useIt.closest("p");
+    expect(line?.textContent).toBe("Local value: .env.local · Use it");
+    expect(useIt.disabled).toBe(false);
+
+    fireEvent.click(useIt);
+    expect(state.current.local.worktreeCopyPaths).toEqual([]);
     expect(state.current.local.sharedSettingOverrides).toBeUndefined();
+    expect(useIt.closest("p")).toBe(line);
+    expect(useIt.disabled).toBe(true);
+  });
+
+  test("an edit under a broken settings file keeps the cause of the block", async () => {
+    const problem = {
+      path: ".openducktor.json",
+      message: "The file is not valid.",
+      nextAction: "Fix .openducktor.json.",
+    };
+    renderHarness({
+      workspaceGetSharedRepoSettings: async () =>
+        settingsReview(
+          { version: 1 },
+          {
+            settings: { state: "invalid", revision: "file-1", text: "{", problem },
+            blocked: { names: ["worktreeCopyPaths"], problem },
+          },
+        ),
+    });
+    expect(await screen.findAllByText(problem.nextAction)).toHaveLength(2);
+    fireEvent.change(copyPathsField(), { target: { value: "config.lock" } });
+    expect(screen.getAllByText(problem.nextAction)).toHaveLength(2);
   });
 
   test("a server variable edit stays out of a trusted shared file", async () => {

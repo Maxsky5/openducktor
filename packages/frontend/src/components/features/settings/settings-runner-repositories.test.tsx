@@ -115,7 +115,7 @@ test("opens the shared link dialog for this computer from a repository without a
     link.focus();
     fireEvent.click(link);
     const dialog = screen.getByRole("dialog", {
-      name: "Link another runner",
+      name: "Link repository",
       description: "Atlas",
     });
     expect(within(dialog).getByText(runner.displayName)).toBeDefined();
@@ -125,7 +125,7 @@ test("opens the shared link dialog for this computer from a repository without a
     await waitFor(() => expect(document.activeElement === link).toBe(true));
     fireEvent.click(link);
     fireEvent.click(await screen.findByRole("radio", { name: "Clone" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Set up Git to clone" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Set up Git provider" }));
     expect(onConfigureGit).toHaveBeenCalledWith("repo");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   } finally {

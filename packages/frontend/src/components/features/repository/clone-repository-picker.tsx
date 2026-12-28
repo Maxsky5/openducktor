@@ -13,9 +13,9 @@ import {
   cloneProviderOptions,
   cloneRepositoriesQueryOptions,
 } from "@openducktor/frontend-core/workspaces/checkout-setup";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderGit2, KeyRound, Link2, LogIn, Plus, RefreshCw, Search } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { gitProviderOptions } from "@/components/features/settings/git-provider-options";
 import { GitlabAccountPanel } from "@/components/features/settings/gitlab-account-panel";
 import {
@@ -35,8 +35,10 @@ import {
 } from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
+import { cn } from "@/lib/utils";
 import { AzureRepositories } from "./azure-repositories";
 import { LoadFailure } from "./load-status";
 import type { CloneRepositoryController } from "./use-clone-repository";
@@ -49,6 +51,7 @@ export function CloneRepositoryPicker({
 }: PickerProps & { children: ReactNode }) {
   const available = useHostCapability(REMOTE_CLONE_REPOSITORIES_CAPABILITY);
   const { browse, locked, origin } = controller;
+  usePrefetchedRepositories(available);
   if (!available)
     return (
       <>
@@ -107,6 +110,22 @@ export function CloneRepositoryPicker({
       </div>
     </div>
   );
+}
+
+/** Reads the lists that need no question, so a provider mostly opens with its repositories. */
+function usePrefetchedRepositories(available: boolean) {
+  const client = useQueryClient();
+  const accounts = useQuery({ ...everyGitlabAccountQueryOptions(), enabled: available });
+  const gitlabAccountId = soleSearchAccount(accounts.data)?.accountId;
+  useEffect(() => {
+    if (available) void client.prefetchQuery(cloneRepositoriesQueryOptions({ provider: "github" }));
+  }, [available, client]);
+  useEffect(() => {
+    if (gitlabAccountId)
+      void client.prefetchQuery(
+        cloneRepositoriesQueryOptions({ provider: "gitlab", accountId: gitlabAccountId }),
+      );
+  }, [client, gitlabAccountId]);
 }
 
 function CloneUrl({ controller }: PickerProps) {
@@ -211,6 +230,11 @@ function SelectedRepository({ controller, entry }: PickerProps & { entry: CloneR
 }
 
 const usesHttp = (account: GitlabAccount) => account.instanceUrl.startsWith("http://");
+/** The account that a search uses without a question. */
+const soleSearchAccount = (accounts: GitlabAccount[] | undefined) => {
+  const [account, ...others] = (accounts ?? []).filter((row) => !usesHttp(row));
+  return others.length === 0 ? account : undefined;
+};
 const accountLabel = ({ username, instanceUrl }: GitlabAccount) =>
   `@${username} · ${gitlabInstanceLabel(instanceUrl)}`;
 const HTTP_SEARCH_MESSAGE =
@@ -232,9 +256,9 @@ function GitlabRepositories({ controller }: PickerProps) {
       />
     );
   const accounts = data ?? [];
-  const usable = accounts.filter((row) => !usesHttp(row));
   const account =
-    usable.length === 1 ? usable[0] : usable.find(({ accountId }) => accountId === gitlabAccountId);
+    soleSearchAccount(accounts) ??
+    accounts.find((row) => row.accountId === gitlabAccountId && !usesHttp(row));
   if (!isPending && (connecting || accounts.length === 0))
     return (
       <ConnectGitlabAccount
@@ -434,6 +458,9 @@ function ConnectGitlabAccount({
 const isRefusedAccount = (error: Error) =>
   error instanceof HostInvokeError && error.details?.reason === GITLAB_ACCOUNT_REFUSED_REASON;
 
+/** The name widths of the rows that fill the list during its first read. */
+const REPOSITORY_SKELETONS = ["w-44", "w-32", "w-52", "w-36", "w-48"];
+
 function Repositories({
   input,
   onPick,
@@ -445,55 +472,65 @@ function Repositories({
   renewal?: { authKind: GitlabAccount["authKind"]; start: () => void };
 }) {
   const { data, error, isFetching, refetch } = useQuery(cloneRepositoriesQueryOptions(input));
-  if (error)
-    return (
-      <LoadFailure message={error.message} retrying={isFetching} onRetry={() => void refetch()}>
-        {renewal && isRefusedAccount(error) && (
-          <Button type="button" variant="outline" size="sm" onClick={renewal.start}>
-            {renewal.authKind === "token" ? (
-              <>
-                <KeyRound /> Replace token
-              </>
-            ) : (
-              <>
-                <LogIn /> Sign in again
-              </>
-            )}
-          </Button>
-        )}
-      </LoadFailure>
-    );
-  return (
-    <Command className="h-auto border border-border bg-card" label="Repositories">
-      <div className="relative">
-        <CommandInput placeholder="Search repositories" className="pr-10" />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="absolute right-1 top-0.5 text-muted-foreground"
-          aria-label="Refresh repositories"
-          disabled={isFetching}
-          onClick={() => void refetch()}
-        >
-          {isFetching ? <Spinner className="size-4" /> : <RefreshCw />}
+  const failure = error && (
+    <LoadFailure message={error.message} retrying={isFetching} onRetry={() => void refetch()}>
+      {renewal && isRefusedAccount(error) && (
+        <Button type="button" variant="outline" size="sm" onClick={renewal.start}>
+          {renewal.authKind === "token" ? (
+            <>
+              <KeyRound /> Replace token
+            </>
+          ) : (
+            <>
+              <LogIn /> Sign in again
+            </>
+          )}
         </Button>
-      </div>
-      <CommandList className="h-40 p-1" aria-busy={isFetching}>
-        {!isFetching && (
-          <CommandEmpty>
-            {data?.length ? "No matching repositories." : "This account has no repositories."}
-          </CommandEmpty>
-        )}
-        {data?.map((row) => (
-          <CommandItem key={row.url} value={row.name} onSelect={() => onPick(row)}>
-            <FolderGit2 className="size-4 shrink-0 text-muted-foreground" />
-            <span className="truncate" title={row.name}>
-              {row.name}
-            </span>
-          </CommandItem>
-        ))}
-      </CommandList>
-    </Command>
+      )}
+    </LoadFailure>
+  );
+  if (!data && failure) return failure;
+  return (
+    <>
+      <Command className="h-auto border border-border bg-card" label="Repositories">
+        <div className="relative">
+          <CommandInput placeholder="Search repositories" className="pr-10" />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="absolute right-1 top-0.5 text-muted-foreground"
+            aria-label="Refresh repositories"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+          >
+            {isFetching ? <Spinner className="size-4" /> : <RefreshCw />}
+          </Button>
+        </div>
+        <CommandList className={cn("h-40 p-1", !data && "overflow-hidden")} aria-busy={isFetching}>
+          {data ? (
+            <CommandEmpty>
+              {data.length ? "No matching repositories." : "This account has no repositories."}
+            </CommandEmpty>
+          ) : (
+            REPOSITORY_SKELETONS.map((width) => (
+              <div key={width} className="flex h-8 items-center gap-2 px-2" aria-hidden="true">
+                <Skeleton className="size-4 shrink-0" />
+                <Skeleton className={cn("h-3", width)} />
+              </div>
+            ))
+          )}
+          {data?.map((row) => (
+            <CommandItem key={row.url} value={row.name} onSelect={() => onPick(row)}>
+              <FolderGit2 className="size-4 shrink-0 text-muted-foreground" />
+              <span className="truncate" title={row.name}>
+                {row.name}
+              </span>
+            </CommandItem>
+          ))}
+        </CommandList>
+      </Command>
+      {failure}
+    </>
   );
 }

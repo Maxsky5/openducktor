@@ -1,5 +1,9 @@
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
-import { REMOTE_PROCESSES_CAPABILITY, type WorkspaceProcessList } from "@openducktor/contracts";
+import {
+  REMOTE_PROCESSES_CAPABILITY,
+  type RunnerSummary,
+  type WorkspaceProcessList,
+} from "@openducktor/contracts";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
@@ -50,8 +54,18 @@ export type ProcessesActions = {
   /** Turns the floating window back into the flyout of the rail. */
   attach(): void;
   runnerId: string;
-  runnerName: string | null;
+  /** The runner of the list, when there are several. */
+  runner: RunnerSummary | null;
   openUrl: ((url: string) => void) | null;
+};
+
+/**
+ * The Processes button of the rail. It exists before the runner loads and while the runner is
+ * offline, so the other buttons of the rail do not move.
+ */
+type ProcessesRail = Pick<ProcessesActions, "toggleProcesses" | "closeProcesses" | "detach"> & {
+  /** Why the view cannot open. Null while the workspace and its runner load: it opens after them. */
+  unavailable: string | null;
 };
 
 /** How the view shows now. */
@@ -89,6 +103,7 @@ const defaultFloatingRect = (): FloatingWindowRect => {
 
 // Actions exist only for a connected checkout with process access.
 const ActionsContext = createContext<ProcessesActions | null>(null);
+const RailContext = createContext<ProcessesRail | null>(null);
 const ViewStateContext = createContext<ProcessesViewState>({ view: "closed", focus: null });
 const PlacementContext = createContext<FloatingPlacement | null>(null);
 
@@ -134,9 +149,8 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
     setOpen(false);
   }, []);
   const toggleProcesses = useCallback(() => {
-    if (!runnerId) return;
     setOpen((current) => !current);
-  }, [runnerId]);
+  }, []);
   const detach = useCallback((rect: FloatingWindowRect) => {
     setFloatingRect(rect);
     setMode("floating");
@@ -166,7 +180,7 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
       runner
         ? {
             runnerId: runner.runnerId,
-            runnerName: choice.showRunner ? runner.displayName : null,
+            runner: choice.showRunner ? runner : null,
             activeWorkspaceId,
             toggleProcesses,
             closeProcesses,
@@ -187,6 +201,11 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
       openUrl,
     ],
   );
+  const unavailable = activeWorkspace && !choice.isPending ? choice.reason : null;
+  const rail = useMemo(
+    () => (supported ? { unavailable, toggleProcesses, closeProcesses, detach } : null),
+    [supported, unavailable, toggleProcesses, closeProcesses, detach],
+  );
   const viewState = useMemo(() => ({ view, focus }), [view, focus]);
   const placement = useMemo(
     () => ({ rect: floatingRect, setRect: setFloatingRect }),
@@ -194,12 +213,14 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
   );
   return (
     <ActionsContext value={actions}>
-      <ViewStateContext value={viewState}>
-        <PlacementContext value={placement}>
-          {runnerId ? <LiveProcessRead runnerId={runnerId} open={view !== "closed"} /> : null}
-          {children}
-        </PlacementContext>
-      </ViewStateContext>
+      <RailContext value={rail}>
+        <ViewStateContext value={viewState}>
+          <PlacementContext value={placement}>
+            {runnerId ? <LiveProcessRead runnerId={runnerId} open={view !== "closed"} /> : null}
+            {children}
+          </PlacementContext>
+        </ViewStateContext>
+      </RailContext>
     </ActionsContext>
   );
 }
@@ -293,6 +314,11 @@ export function useProcessList<T>(select: (list: WorkspaceProcessList) => T): Us
 /** The actions of the Processes view, or null without a selected checkout. */
 export function useProcessesActions(): ProcessesActions | null {
   return use(ActionsContext);
+}
+
+/** The Processes button of the rail, or null on a host without process access. */
+export function useProcessesRail(): ProcessesRail | null {
+  return use(RailContext);
 }
 
 /** How the Processes view shows now. Closed without a selected checkout. */

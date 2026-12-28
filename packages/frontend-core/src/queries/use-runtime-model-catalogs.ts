@@ -29,7 +29,11 @@ import {
   readRuntimeProfileReadiness,
   type RuntimeReadinessSnapshot,
 } from "../lib/runtime-readiness";
-import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
+import {
+  readableCheckout,
+  type WorkspaceCheckoutRef,
+  type WorkspaceRunnerRef,
+} from "../workspaces/workspace-runner";
 import {
   useOptionalHostRuntimeStatus,
   useHostRuntimeProfiles,
@@ -142,7 +146,7 @@ export const deriveActiveRuntimeProfileTargets = (
 };
 
 /** The live catalogs shared by workspace drafts and the runner's favorites. */
-export function useWorkspaceModelCatalogs(checkout: WorkspaceCheckoutRef | null) {
+export function useWorkspaceModelCatalogs(checkout: WorkspaceRunnerRef | null) {
   const runtime = useRuntimeAvailabilityContext(checkout?.runnerId);
   const hostProfiles = useHostRuntimeProfiles(checkout?.runnerId);
   const runtimeKinds = useMemo(
@@ -165,9 +169,10 @@ export function useWorkspaceModelCatalogs(checkout: WorkspaceCheckoutRef | null)
 type CatalogQueryScope = {
   /**
    * The checkout of the workspace, a stable object such as `useWorkspaceCheckout` gives. Its
-   * repository folder is the default working directory.
+   * repository folder is the default working directory. An offline runner gives no folder, so its
+   * last known models show.
    */
-  checkout: WorkspaceCheckoutRef | null;
+  checkout: WorkspaceRunnerRef | null;
   workingDirectory?: string | undefined;
   /** Profile targets to query. When omitted, defaults to one default profile per `runtimeKinds`. */
   runtimeProfiles?: readonly RuntimeCatalogProfileTarget[] | undefined;
@@ -265,7 +270,7 @@ const availableModels = (
  */
 const runnerModelSurface = (
   queryClient: QueryClient,
-  runtimeRef: RuntimeCatalogRef,
+  runtimeRef: Omit<RuntimeCatalogRef, "workingDirectory">,
 ): CachedRuntimeCatalog["models"] => {
   const { runnerId, workspaceId, runtimeKind, runtimeProfileId } = runtimeRef;
   const folders = queryClient.getQueriesData<CachedRuntimeCatalog>({
@@ -407,14 +412,15 @@ const catalogReads = (results: UseQueryResult<CachedRuntimeCatalog, Error>[]): C
 
 export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
   const {
-    checkout,
+    checkout: runnerWorkspace,
     workingDirectory,
     runtimeKinds,
     enabledRuntimeKinds,
     runtimeProfiles,
     enabledProfileIds,
   } = args;
-  const runtimeStatus = useOptionalHostRuntimeStatus(checkout?.runnerId);
+  const checkout = readableCheckout(runnerWorkspace);
+  const runtimeStatus = useOptionalHostRuntimeStatus(runnerWorkspace?.runnerId);
   const source = useMemo<LiveCatalogSource | PreviewCatalogSource>(() => {
     if (args.loadPreviewModels) {
       return { loadPreviewModels: args.loadPreviewModels, agentRuntimes: args.agentRuntimes };
@@ -422,7 +428,6 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
     return { loadRuntimeCatalog: args.loadRuntimeCatalog };
   }, [args.loadPreviewModels, args.agentRuntimes, args.loadRuntimeCatalog]);
   const queryClient = useQueryClient();
-  const hasCheckout = checkout !== null;
   const uniqueTargets = useMemo<RuntimeCatalogProfileTarget[]>(() => {
     const raw =
       runtimeProfiles ??
@@ -478,7 +483,9 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
           ? sourceQueryOptions(checkout, target, source, workingDirectory)
           : skippedSourceQueryOptions(target, source)),
         enabled:
-          hasCheckout && isTargetEnabled(target) && readinessByTarget[index]?.state === "ready",
+          checkout !== null &&
+          isTargetEnabled(target) &&
+          readinessByTarget[index]?.state === "ready",
       };
     }),
     combine: catalogReads,
@@ -502,14 +509,13 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
             sourceQueryOptions(checkout, target, source, workingDirectory),
           );
         };
-        // A worktree shares the models of this runner and profile.
+        // A worktree shares the models of this runner and profile. An offline runner has no folder.
         const models =
           !query.data?.models &&
-          checkout &&
-          workingDirectory &&
-          workingDirectory !== checkout.repoPath &&
+          runnerWorkspace &&
+          (!checkout || (workingDirectory && workingDirectory !== checkout.repoPath)) &&
           source.loadRuntimeCatalog
-            ? runnerModelSurface(queryClient, checkoutRuntimeRef(checkout, target))
+            ? runnerModelSurface(queryClient, { ...runnerWorkspace, ...target })
             : undefined;
         return {
           runtimeKind: target.runtimeKind,
@@ -517,7 +523,7 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
           ...toRuntimeModelCatalogResource({
             query: models ? { ...query, data: { ...query.data, models } } : query,
             readiness: readinessByTarget[index] ?? null,
-            isEnabled: hasCheckout && isTargetEnabled(target),
+            isEnabled: runnerWorkspace !== null && isTargetEnabled(target),
             retry,
           }),
         };
@@ -525,10 +531,10 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
     [
       catalogQueries,
       checkout,
-      hasCheckout,
       isTargetEnabled,
       queryClient,
       readinessByTarget,
+      runnerWorkspace,
       source,
       uniqueTargets,
       workingDirectory,

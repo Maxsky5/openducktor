@@ -8,7 +8,8 @@ import { testTwoRunnerWorkspace, TEST_RUNNER_ID } from "../../test-support/runne
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { useWorkspaceDraftRunner } from "./use-workspace-draft-runner";
 
-test("a draft for a removed runner moves to a registered runner", async () => {
+/** A saved draft of `workspace-1` on the remote runner, in a view that shows that workspace. */
+const createDraftView = () => {
   const { list, remote, checkouts } = testTwoRunnerWorkspace();
   const connection = createTestClientConnection();
   const { queryClient, drafts } = connection;
@@ -29,6 +30,11 @@ test("a draft for a removed runner moves to a registered runner", async () => {
       ),
     },
   );
+  return { list, remote, connection, queryClient, store, id, harness };
+};
+
+test("a draft for a removed runner moves to a registered runner", async () => {
+  const { list, remote, connection, queryClient, store, id, harness } = createDraftView();
   try {
     await harness.mount();
     expect(harness.getLatest().choice.runnerId).toBe(remote.runnerId);
@@ -41,6 +47,24 @@ test("a draft for a removed runner moves to a registered runner", async () => {
     });
     await harness.waitFor(() => store.getDraft(id)?.options.runnerId === TEST_RUNNER_ID);
     expect(harness.getLatest().choice).toMatchObject({ runnerId: TEST_RUNNER_ID, ready: true });
+  } finally {
+    await harness.unmount();
+    await connection.dispose();
+  }
+});
+
+test("a draft that moves to another workspace does not keep the runner of the old one", async () => {
+  const { connection, store, id, harness } = createDraftView();
+  try {
+    await harness.mount();
+    // The mobile view still has the old workspace when the store publishes the moved draft.
+    await harness.run(() => {
+      store.updateOptions(id, { location: "local_worktree" });
+      store.switchWorkspace(id, "workspace-2");
+    });
+    const moved = store.getDraft(id)!;
+    expect(moved).toMatchObject({ workspaceId: "workspace-2", lifecycle: "retained" });
+    expect(moved.options.runnerId).toBeUndefined();
   } finally {
     await harness.unmount();
     await connection.dispose();

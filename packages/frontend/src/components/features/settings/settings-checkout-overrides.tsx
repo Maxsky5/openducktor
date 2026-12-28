@@ -10,6 +10,7 @@ import { useSingleFlightMutation } from "@openducktor/frontend-core/lib/use-sing
 import { useSharedRepoSettingsWrites } from "@openducktor/frontend-core/queries/shared-repo-files";
 import {
   checkoutSource,
+  checkoutValuesMutationKey,
   keptActionEdits,
   type ListOverride,
   type SaveOverride,
@@ -26,7 +27,7 @@ import {
   RotateCcw,
   Trash2,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useSettingsDialogFocus } from "./use-settings-dialog-focus";
 import { useSettingsEditor } from "./use-settings-editor";
 import { RepositoryControl } from "@/components/features/repository/repository-control";
@@ -41,21 +42,34 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { createRepoAction } from "./repo-actions-draft";
 import { RepoActionDialog } from "./settings-repo-action-dialog";
+import { RepoActionSummary } from "./settings-repo-action-summary";
 import { DefaultActionButton, RowButton } from "./settings-row-button";
 import { SettingsWorkspaceEnvironment } from "./settings-workspace-environment";
 
 type Props = {
   review: RepoSharedSettingsReview;
   disabled: boolean;
+  /** True while a save runs. An edit waits for the end of the save. */
+  saving: boolean;
   error: string | undefined;
   save: SaveOverride;
   /** Saves a value that the upgrade kept on this runner. Null when the file cannot take it. */
   share: ((target: SharedSettingTarget, value: SharedSettingValue) => void) | null;
-  runnerName: string;
+  /** Undefined for the only runner in use, which needs no name in Repository settings. */
+  runnerName: string | undefined;
   mutation: ReturnType<typeof useSaveWorkspaceSetting>;
+  /**
+   * The line over the values in Repository settings, in place of the title, the sources, Add action,
+   * and the sharing of a list in the runner dialog. The page around the values has its own.
+   */
+  caption?: ReactNode;
 };
+
+/** Dims the values during a save. A save that ends at once does not flash, and the focus stays. */
+const BUSY_CLASS = "transition-opacity aria-busy:opacity-50 aria-busy:delay-150";
 
 /** The file wins over a kept value, so the kept value needs no change. */
 function useShareKeptValue(review: RepoSharedSettingsReview) {
@@ -78,6 +92,8 @@ function useShareKeptValue(review: RepoSharedSettingsReview) {
 function ActionRow({
   review,
   action,
+  isDefault,
+  source,
   disabled,
   save,
   share,
@@ -85,30 +101,20 @@ function ActionRow({
   onEdit,
 }: Pick<Props, "review" | "disabled" | "save" | "share"> & {
   action: RepoAction;
+  isDefault: boolean;
+  source: string | undefined;
   onSetDefault: () => void;
   onEdit: (button: HTMLButtonElement) => void;
 }) {
   const { id, name } = action;
-  const isDefault = review.effective.actions.defaultActionId === id;
   const overridden = review.overrides.actions?.some((row) => row.id === id);
   const kept = keptActionEdits(review, id);
   const { up, down } = kept ?? {};
-  const editLabel = overridden ? "Edit" : "Customize";
+  const editLabel = overridden || kept ? "Edit" : "Customize";
   return (
     <li className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2.5">
-      <div className="grid min-w-0 flex-[1_1_12rem] gap-1 text-xs">
-        <span className="break-words text-sm font-medium">
-          {name}
-          {isDefault ? " · Default" : ""}
-        </span>
-        <code className="select-text whitespace-pre-wrap break-all">{action.command}</code>
-        <span className="text-muted-foreground">
-          {checkoutSource(review, "actions", id)}
-          {action.runOnWorktreeCreate &&
-            (action.waitBeforeAgentStart
-              ? " · Runs before the agent starts"
-              : " · Runs on worktree creation")}
-        </span>
+      <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-3">
+        <RepoActionSummary action={action} isDefault={isDefault} source={source} />
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
         {kept && (
@@ -181,47 +187,65 @@ function ActionRow({
   );
 }
 
-function ActionOverrides({
+/** The actions of a review, with the controls that change them on its runner. */
+export function ActionOverrides({
+  actions,
+  defaultActionId,
+  setDefault,
+  caption,
   review,
   save,
   share,
-  setDefault,
   disabled,
+  saving,
   mutation,
   runnerName,
   error,
-}: Props & { setDefault: (id: string) => void }) {
+}: Props & {
+  actions: readonly RepoAction[];
+  defaultActionId: string | null;
+  setDefault: (id: string) => void;
+}) {
   const { trigger, onCloseAutoFocus } = useSettingsDialogFocus();
   const { editor, show, close } = useSettingsEditor<RepoAction | null>();
-  const { actions } = review.effective;
   const open = (button: HTMLButtonElement, action: RepoAction | null) => {
     trigger.current = button;
     mutation.reset();
     show(action);
   };
   return (
-    <section className="grid min-w-0 gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-sm font-medium">Repository actions</h4>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={disabled}
-          onClick={(event) => open(event.currentTarget, null)}
-        >
-          <Plus />
-          Add action
-        </Button>
-      </div>
-      {actions.items.length > 0 && (
+    <section className={cn("grid min-w-0", caption ? "gap-2" : "gap-3")}>
+      {caption ?? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-medium">Repository actions</h4>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={(event) => open(event.currentTarget, null)}
+          >
+            <Plus />
+            Add action
+          </Button>
+        </div>
+      )}
+      {actions.length > 0 && (
         <TooltipProvider>
-          <ul className="min-w-0 divide-y divide-border rounded-lg border border-border">
-            {actions.items.map((action) => (
+          <ul
+            aria-busy={saving}
+            className={cn(
+              "min-w-0 divide-y divide-border rounded-md border border-border bg-card",
+              BUSY_CLASS,
+            )}
+          >
+            {actions.map((action) => (
               <ActionRow
                 key={action.id}
                 review={review}
                 action={action}
+                isDefault={action.id === defaultActionId}
+                source={caption ? undefined : checkoutSource(review, "actions", action.id)}
                 disabled={disabled}
                 save={save}
                 share={share}
@@ -260,10 +284,13 @@ function ActionOverrides({
   );
 }
 
-function ListField({
+/** The removal commands or the copied files of a review, with the controls that change them. */
+export function ListField({
   name,
+  caption,
   review,
   disabled,
+  saving,
   save,
   share,
   mutation,
@@ -280,6 +307,8 @@ function ListField({
   );
   const commands = name === "beforeWorktreeRemoval";
   const label = commands ? "Before worktree removal" : "Files to copy to worktrees";
+  const empty = commands ? "No commands" : "No files";
+  const editLabel = list.overridden || list.remove ? "Edit" : "Customize";
   const toggle = (open: boolean) => {
     if (mutation.isPending) return;
     list.reset();
@@ -287,14 +316,17 @@ function ListField({
     setEditing(open);
   };
   return (
-    <div className="grid min-w-0 gap-3">
+    <div aria-busy={saving} className={cn("grid min-w-0", caption ? "gap-2" : "gap-3", BUSY_CLASS)}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="grid min-w-0 flex-1 gap-1">
-          <h4 className="text-sm font-medium">{label}</h4>
-          <p className="text-xs text-muted-foreground">
-            {checkoutSource(review, name)}
-            {!list.value && (commands ? " · No commands" : " · No files")}
-          </p>
+          {caption ?? (
+            <>
+              <h4 className="text-sm font-medium">{label}</h4>
+              <p className="text-xs text-muted-foreground">
+                {list.value ? checkoutSource(review, name) : empty}
+              </p>
+            </>
+          )}
         </div>
         {list.overridden && (
           <Button
@@ -309,7 +341,7 @@ function ListField({
             <RotateCcw /> <span className="max-sm:hidden">Reset</span>
           </Button>
         )}
-        {list.remove && (
+        {list.remove && !caption && (
           <RepositoryControl
             status="local"
             subject={label}
@@ -340,15 +372,14 @@ function ListField({
               type="button"
               disabled={disabled}
               className="max-sm:size-10"
-              aria-label={`${list.overridden ? "Edit" : "Customize"} ${label}`}
+              aria-label={`${editLabel} ${label}`}
             >
-              <Pencil />{" "}
-              <span className="max-sm:hidden">{list.overridden ? "Edit" : "Customize"}</span>
+              <Pencil /> <span className="max-sm:hidden">{editLabel}</span>
             </Button>
           </DialogTrigger>
           <SettingsDialogForm
             title={label}
-            description={`Changes apply only to ${runnerName}.`}
+            {...(runnerName && { description: `Applies only to ${runnerName}.` })}
             className="max-w-lg"
             pending={mutation.isPending}
             disabled={disabled}
@@ -377,54 +408,65 @@ function ListField({
           </SettingsDialogForm>
         </Dialog>
       </div>
-      {list.value && (
+      {(list.value || caption) && (
         <pre className="select-text whitespace-pre-wrap break-all rounded-lg bg-muted/50 p-3 text-xs">
-          {list.value}
+          {list.value || empty}
         </pre>
       )}
     </div>
   );
 }
 
-export function SettingsCheckoutOverrides({
+/** The edits of the values that a runner keeps. Each edit saves at once, outside the Settings draft. */
+export function useCheckoutEdits({
   review,
   runnerName,
-  workspaceId,
   disabled,
   unavailable,
 }: {
   review: RepoSharedSettingsReview;
-  runnerName: string;
-  workspaceId: string;
+  runnerName: string | undefined;
   disabled: boolean;
   unavailable?: string | undefined;
 }) {
-  const edit = useSaveWorkspaceSetting();
+  const edit = useSaveWorkspaceSetting(checkoutValuesMutationKey);
   const sharing = useShareKeptValue(review);
+  const { runnerId, workspaceId, repoPath } = review;
   const saving = edit.isPending || sharing.isPending;
-  const busy = disabled || saving;
   const saveError = edit.error
     ? checkoutSetupError(edit.error)
     : sharing.error
       ? errorMessage(sharing.error)
       : undefined;
   const save: SaveOverride = (overrides, onSuccess) => {
-    const { runnerId, repoPath } = review;
     sharing.reset();
     edit.mutate(
       { scope: { runnerId, workspaceId, repoPath }, overrides },
       onSuccess ? { onSuccess } : undefined,
     );
   };
-  const shared = {
-    review,
-    disabled: busy,
-    save,
-    share: sharing.share,
-    runnerName,
-    mutation: edit,
-    error: unavailable ?? saveError,
+  return {
+    saveError,
+    setDefault: (defaultActionId: string) => edit.mutate({ workspaceId, defaultActionId }),
+    values: {
+      review,
+      disabled,
+      saving,
+      save,
+      share: sharing.share,
+      runnerName,
+      mutation: edit,
+      error: unavailable ?? saveError,
+    } satisfies Props,
   };
+}
+
+export function SettingsCheckoutOverrides(
+  props: Parameters<typeof useCheckoutEdits>[0] & { runnerName: string },
+) {
+  const { review, runnerName, unavailable } = props;
+  const { saveError, setDefault, values } = useCheckoutEdits(props);
+  const { actions } = review.effective;
   return (
     <section className="grid min-w-0 gap-1 border-t border-border pt-3">
       {review.blocked && (
@@ -434,15 +476,17 @@ export function SettingsCheckoutOverrides({
       )}
       <div className="grid min-w-0 divide-y divide-border [&>*]:py-3 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
         <ActionOverrides
-          {...shared}
-          setDefault={(defaultActionId) => edit.mutate({ workspaceId, defaultActionId })}
+          {...values}
+          actions={actions.items}
+          defaultActionId={actions.defaultActionId}
+          setDefault={setDefault}
         />
-        <ListField {...shared} name="beforeWorktreeRemoval" />
-        <ListField {...shared} name="worktreeCopyPaths" />
+        <ListField {...values} name="beforeWorktreeRemoval" />
+        <ListField {...values} name="worktreeCopyPaths" />
         <div>
           <SettingsWorkspaceEnvironment
             target={{ runnerName, review }}
-            disabled={busy}
+            disabled={values.disabled || values.saving}
             unavailable={unavailable}
           />
         </div>
@@ -451,7 +495,7 @@ export function SettingsCheckoutOverrides({
         <p role="alert" className="text-sm text-destructive">
           {saveError}
         </p>
-      ) : saving ? (
+      ) : values.saving ? (
         <p role="status" className="flex items-center gap-2 text-sm">
           <LoaderCircle className="size-4 animate-spin" />
           Saving settings…

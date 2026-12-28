@@ -15,6 +15,7 @@ import {
   type SettingsSnapshot,
   type SharedRepoSettingsFile,
   type SharedSettingTarget,
+  type SharedSettingValue,
 } from "@openducktor/contracts";
 import type { SharedRepoSettingsReviewRead } from "@openducktor/frontend-core/queries/shared-repo-files";
 
@@ -85,6 +86,25 @@ export function markServerEdits(previous: SettingsRepoConfig, edited: SettingsRe
 
 export const machineSetting = ({ name }: SharedSettingTarget) =>
   name === "actions" || name === "beforeWorktreeRemoval" || name === "worktreeCopyPaths";
+
+/**
+ * The value that the upgrade kept on this checkout. A server override replaces it, and it applies
+ * again without the override. Undefined when the runner has its own override of the setting.
+ */
+export const keptValueOf = (
+  { review: { local, overrides } }: SharingSource,
+  target: SharedSettingTarget,
+): SharedSettingValue | undefined => {
+  if (target.name === "actions") {
+    if (overrides.actions?.some(({ id }) => id === target.entry)) return undefined;
+    return local.actions?.find(({ action }) => action.id === target.entry)?.action;
+  }
+  if (target.name !== "beforeWorktreeRemoval" && target.name !== "worktreeCopyPaths")
+    return undefined;
+  if (overrides[target.name]) return undefined;
+  // The upgrade keeps an empty list for a setting without a value.
+  return local[target.name]?.length ? local[target.name] : undefined;
+};
 
 /** Clearing a server override must not leave a value active on other runners. */
 export function followRepository(local: SettingsRepoConfig, target: SharedSettingTarget) {
@@ -198,12 +218,15 @@ const editsRepositoryAction = (source: SharingSource, local: SettingsRepoConfig,
  * actions. A repository action in `shared` status shows its repository value, any other its local
  * action when it has one.
  */
-export const actionsViewOf = (source: SharingSource, local: SettingsRepoConfig): RepoActions =>
-  effectiveRepoActions(
-    local.actions,
+export const actionsViewOf = (source: SharingSource, local: SettingsRepoConfig): RepoActions => ({
+  items: effectiveRepoActions(
+    local.actions.items,
     source.file?.actions ?? [],
     (id) => !editsRepositoryAction(source, local, id),
-  );
+  ),
+  // The choice can name an action that only the runner has, so the view does not replace it.
+  defaultActionId: local.actions.defaultActionId,
+});
 
 /** The file with `actions` as its repository actions. */
 const withFileActions = (
@@ -243,10 +266,6 @@ export const actionsAfterEdit = (
   const order = edited.items.map(({ id }) => id);
   const rank = (id: string) => (editedIds.has(id) ? order.indexOf(id) : order.length);
   const items = [...actions.items].sort((a, b) => rank(a.id) - rank(b.id));
-  const defaultActionId =
-    edited.defaultActionId !== view.defaultActionId
-      ? edited.defaultActionId
-      : actions.defaultActionId;
 
   const file = source.file
     ? withFileActions(
@@ -258,7 +277,7 @@ export const actionsAfterEdit = (
         }),
       )
     : null;
-  return { local: { items, defaultActionId }, file };
+  return { local: { items, defaultActionId: edited.defaultActionId }, file };
 };
 
 /** A read-only view for warnings. Never copy a shared default into the local draft. */

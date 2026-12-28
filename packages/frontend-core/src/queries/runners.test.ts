@@ -19,7 +19,12 @@ import { testRunnersList, TEST_RUNNER_ID } from "../test-support/runner-fixture"
 import { createMemoryClientStorage } from "../platform/client-storage";
 import { runnerCaption, runnerBlockReason } from "../connection/runner-selection";
 import type { RunnerChangeListener } from "../connection/host-connection";
-import { rememberManualLaunch, runnersListQueryOptions, useRunnerIdentity } from "./runners";
+import {
+  rememberManualLaunch,
+  runnersListQueryOptions,
+  useRunnerIdentity,
+  useRunnerSelection,
+} from "./runners";
 import { createRuntimeHookHarness } from "../test-support/runtime-hook-harness";
 import { workflowQueryKeys } from "./workflows";
 import { settingsSnapshotQueryOptions } from "./workspace";
@@ -476,9 +481,63 @@ test("runner events keep the settings of each runner without a needless read", a
     expect(await publish(runners, true)).toBe(3);
     expect(client.getQueryState(board)?.isInvalidated).toBe(true);
     expect(await change({ status: "offline", instanceId: null })).toBe(3);
+    // The embedded checkout is then the only one, so the board gets its repository workflows.
+    client.setQueryData(board, "board of two checkouts");
+    expect(await change({ status: "revoked" })).toBe(3);
+    expect(client.getQueryState(board)?.isInvalidated).toBe(true);
+    expect(await change({ displayName: "Renamed again" })).toBe(0);
   } finally {
     for (const stop of observers) stop();
     await c.dispose();
+  }
+});
+
+test("the default after a forgotten choice stays selected through an outage", async () => {
+  const { list, workspace } = setup();
+  const third = "a41b389f-0000-4000-8000-000000000003";
+  const [local, other] = [list.runners[0]!, { ...list.runners[1]!, status: "online" as const }];
+  const lost = { ...other, runnerId: third, status: "revoked" as const };
+  const connection = createTestClientConnection();
+  const before = {
+    ...workspace,
+    checkouts: [...workspace.checkouts, { runnerId: third, checkout: null }],
+  };
+  const harness = createRuntimeHookHarness<typeof before, ReturnType<typeof useRunnerSelection>>(
+    useRunnerSelection,
+    before,
+    { connection },
+  );
+  let revision = 0;
+  const publish = (runners: RunnersListResult["runners"]) => {
+    revision += 1;
+    connection.queryClient.setQueryData(runnersListQueryOptions().queryKey, {
+      ...list,
+      revision,
+      runners,
+    });
+  };
+  const show = async (runners: RunnersListResult["runners"]) => {
+    publish(runners);
+    await harness.waitFor((choice) => choice.list?.revision === revision);
+    return harness.getLatest().runnerId;
+  };
+  try {
+    // The choice comes from a list that has the runner, so that list is there first.
+    publish([local, other, lost]);
+    connection.runnerSelection.select("repo", third);
+    await harness.mount();
+    expect(harness.getLatest().runnerId).toBe(third);
+
+    await show([local, other]);
+    await harness.update(workspace);
+    expect(harness.getLatest().runnerId).toBe(TEST_RUNNER_ID);
+    expect(await show([{ ...local, status: "offline" }, other])).toBe(TEST_RUNNER_ID);
+
+    await harness.run(({ select }) => select(second));
+    expect(harness.getLatest().runnerId).toBe(second);
+  } finally {
+    await harness.unmount();
+    await connection.dispose();
   }
 });
 

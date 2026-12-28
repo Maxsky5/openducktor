@@ -1,5 +1,5 @@
 import { checkoutRuntimeRef } from "../../sessions/agent-orchestrator/support/session-runtime-ref";
-import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
+import { readableCheckout, type WorkspaceRunnerRef } from "../../workspaces/workspace-runner";
 import {
   resolveRuntimeProfileId,
   RUNTIME_DESCRIPTORS_BY_KIND,
@@ -12,6 +12,7 @@ import {
   STANDARD_SPEED,
 } from "@openducktor/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAreRuntimesPending } from "../../app-state/app-state-contexts";
 import { useClientConnection } from "../../connection/client-connection-react";
 import { readRuntimeProfileReadiness } from "../../lib/runtime-readiness";
 import { useRefreshStaleRuntimeCatalog } from "../../queries/use-runtime-catalog-query";
@@ -77,7 +78,7 @@ const isCatalogLoadingForCreate = (
   return resources.length > 0 && resources.every((entry) => entry.isLoading);
 };
 
-/** Why the host cannot use the runtime profile of `model`, such as a disabled profile, or null. */
+/** Why the runner cannot use the runtime profile of `model`, such as a disabled profile, or null. */
 const useRuntimeBlockedReason = (
   model: AgentModelSelection | null,
   runnerId: string | null,
@@ -98,8 +99,8 @@ const useRuntimeBlockedReason = (
  * session can use each enabled runtime profile.
  */
 export function useWorkspaceSessionCreateModel(
-  /** A stable object, such as `useWorkspaceCheckout` gives. */
-  checkout: WorkspaceCheckoutRef | null,
+  /** A stable object, such as `useWorkspaceDraftRunner` gives. */
+  target: WorkspaceRunnerRef | null,
   defaultSelection: AgentModelSelection | null,
   controlled?: {
     selection: AgentModelSelection | null;
@@ -107,14 +108,15 @@ export function useWorkspaceSessionCreateModel(
   },
 ) {
   const { feedback } = useClientConnection();
-  const runnerId = checkout?.runnerId ?? null;
+  const checkout = readableCheckout(target);
+  const runnerId = target?.runnerId ?? null;
   const {
     runtime: { availableRuntimeDefinitions, loadRepoRuntimeCatalog },
     hostProfiles: allProfiles,
     runtimeProfiles,
     runtimeKinds,
     resources,
-  } = useWorkspaceModelCatalogs(checkout);
+  } = useWorkspaceModelCatalogs(target);
   const [localSelection, setLocalSelection] = useState<AgentModelSelection | null>(null);
   const draftSelection = controlled ? controlled.selection : localSelection;
   const setDraftSelection = controlled ? controlled.onSelectionChange : setLocalSelection;
@@ -122,16 +124,16 @@ export function useWorkspaceSessionCreateModel(
     ? resolveRuntimeProfileId(defaultSelection.runtimeKind, defaultSelection.runtimeProfileId)
     : null;
   const defaultCatalog = catalogForProfile(resources, defaultProfileId);
-  const catalogDefault = useMemo(
-    () =>
-      defaultSelection && defaultCatalog
-        ? coerceVisibleSelectionToCatalog(defaultCatalog, defaultSelection)
-        : null,
-    [defaultCatalog, defaultSelection],
-  );
+  const isOffline = target !== null && checkout === null;
+  const catalogDefault = useMemo(() => {
+    if (defaultSelection && defaultCatalog)
+      return coerceVisibleSelectionToCatalog(defaultCatalog, defaultSelection);
+    // No read can check the default against the models of an offline runner.
+    return isOffline ? defaultSelection : null;
+  }, [defaultCatalog, defaultSelection, isOffline]);
   const notifiedUnsupportedDefaultKey = useRef<string | null>(null);
   const unsupportedDefaultSpeedKey = resolveUnsupportedDefaultSpeedKey({
-    workspaceId: checkout?.workspaceId ?? "",
+    workspaceId: target?.workspaceId ?? "",
     draftSelection,
     defaultSelection,
     catalogDefault,
@@ -154,7 +156,10 @@ export function useWorkspaceSessionCreateModel(
     ? resolveRuntimeProfileId(runtimeKind, selection?.runtimeProfileId)
     : null;
   const catalog = catalogForProfile(resources, runtimeProfileId);
-  const runtimeBlockedReason = useRuntimeBlockedReason(selection ?? defaultSelection, runnerId);
+  const blockedReason = useRuntimeBlockedReason(selection ?? defaultSelection, runnerId);
+  // The runtimes of an offline runner stopped with it, so its own reason explains the state.
+  const runtimeBlockedReason = isOffline ? null : blockedReason;
+  const runtimesPending = useAreRuntimesPending(runnerId);
   const runtimes = useMemo(
     () =>
       buildModelPickerRuntimesFromCatalogs({
@@ -185,7 +190,7 @@ export function useWorkspaceSessionCreateModel(
   });
   const { handleSelectModelPair, handleSelectSpeed } = actions;
   const speed = useSpeedControl({
-    key: JSON.stringify([runnerId, checkout?.workspaceId]),
+    key: JSON.stringify([runnerId, target?.workspaceId]),
     runtimeKind,
     catalog,
     selection,
@@ -227,8 +232,9 @@ export function useWorkspaceSessionCreateModel(
      * model is ready. `resources` has no entry for a disabled profile.
      */
     runtimeBlockedReason,
-    /** The runtimes that a new session can use. */
+    /** The runtimes that a new session can use. Empty until the first report of the runner. */
     runtimeKinds,
+    runtimesPending,
     /** The model catalog read of each runtime profile that a new session can use. */
     resources,
     runtimes,

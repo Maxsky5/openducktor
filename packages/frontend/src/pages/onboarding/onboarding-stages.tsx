@@ -27,6 +27,7 @@ import {
   useWorkspaceCreationModels,
   useWorkspaceCreationWithRecommendedDefault,
 } from "@/components/features/repository/use-workspace-creation-models";
+import { FooterAction } from "@/components/features/repository/footer-action";
 import { RuntimeExecutablePanel } from "@/components/features/settings/runtime-executable-panel";
 import { SettingsNotificationsSection } from "@/components/features/settings/settings-notifications-section";
 import { Button } from "@/components/ui/button";
@@ -36,10 +37,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { RuntimeExecutableValidationResult } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
 
-const SETUP_STEPS = [
+const setupSteps = (computer: string) => [
   {
     label: "Configure coding agents",
-    detail: "Choose coding agents on your runner and confirm their executable paths.",
+    detail: `Choose coding agents on ${computer} and confirm their executable paths.`,
     icon: Bot,
   },
   {
@@ -52,7 +53,7 @@ const SETUP_STEPS = [
     detail: "Choose a Git repository for your tasks and agent sessions.",
     icon: FolderGit2,
   },
-] as const;
+];
 
 type WelcomeStageProps = {
   embedded: boolean;
@@ -60,6 +61,7 @@ type WelcomeStageProps = {
 };
 
 export function WelcomeStage({ onContinue, embedded }: WelcomeStageProps): ReactElement {
+  const computer = embedded ? "this computer" : "your runner";
   return (
     <Card className="flex min-h-[34rem] flex-col overflow-hidden shadow-sm">
       <CardContent className="grid flex-1 p-0 lg:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)]">
@@ -68,7 +70,7 @@ export function WelcomeStage({ onContinue, embedded }: WelcomeStageProps): React
             {embedded ? "Set up your local coding workspace" : "Set up your coding workspace"}
           </h1>
           <CardDescription className="mt-4 max-w-2xl text-base leading-relaxed sm:text-lg">
-            OpenDucktor uses the Git repository on your runner. Each change can go through Spec,
+            OpenDucktor uses the Git repository on {computer}. Each change can go through Spec,
             Plan, Build, and QA.
           </CardDescription>
           <div className="mt-8 rounded-xl border border-border bg-muted/30 p-5">
@@ -85,7 +87,7 @@ export function WelcomeStage({ onContinue, embedded }: WelcomeStageProps): React
         >
           <p className="text-sm font-semibold text-foreground">Three quick setup steps</p>
           <div className="mt-5 divide-y divide-border border-y border-border">
-            {SETUP_STEPS.map((step, index) => {
+            {setupSteps(computer).map((step, index) => {
               const Icon = step.icon;
               return (
                 <div key={step.label} className="flex gap-4 py-5">
@@ -414,7 +416,7 @@ export function WorkspaceStage({
   });
   const models = useWorkspaceCreationModels({
     checkout: rawWorkspaceCreation.checkout,
-    active: rawWorkspaceCreation.stage === "models",
+    active: rawWorkspaceCreation.stage !== "repository",
     saveAgentModelFavorites: workspaceState.saveAgentModelFavorites,
   });
   const workspaceCreation = useWorkspaceCreationWithRecommendedDefault(
@@ -439,32 +441,28 @@ export function WorkspaceStage({
       </CardHeader>
 
       <WorkspaceCreationStep controller={workspaceCreation} models={models}>
-        {({ fields, action }) => (
+        {({ fields, action, cancel }) => (
           <>
             <CardContent className="grid min-w-0 grid-cols-1 gap-4 px-4 py-5 sm:gap-5 sm:px-9">
               <WorkspaceCreationStepper stage={workspaceCreation.stage} />
               {fields}
             </CardContent>
             <div className="@container/actions flex justify-between gap-2 border-t border-border px-4 py-4 sm:px-9">
-              {workspaceCreation.stage === "repository" ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  aria-label="Back to notifications"
-                  className="@max-sm/actions:w-11"
-                  disabled={workspaceCreation.busy}
-                  onClick={() => {
-                    void workspaceCreation.abandon().then((done) => {
-                      if (done) onBack();
-                    });
-                  }}
-                >
-                  <ArrowLeft data-icon="inline-start" />{" "}
-                  <span className="@max-sm/actions:sr-only">Back to notifications</span>
-                </Button>
-              ) : (
-                <WorkspaceCreationBackAction controller={workspaceCreation} />
-              )}
+              {cancel ??
+                (workspaceCreation.stage === "repository" ? (
+                  <FooterAction
+                    icon={ArrowLeft}
+                    label="Back to notifications"
+                    disabled={workspaceCreation.busy}
+                    onClick={() => {
+                      void workspaceCreation.abandon().then((done) => {
+                        if (done) onBack();
+                      });
+                    }}
+                  />
+                ) : (
+                  <WorkspaceCreationBackAction controller={workspaceCreation} />
+                ))}
               {action}
             </div>
           </>

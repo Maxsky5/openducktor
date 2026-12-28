@@ -171,7 +171,7 @@ function WorkspaceRunnerMenu({ workspace }: { workspace: WorkspaceRecord }) {
           checked={runner.runnerId === runnerId}
           onSelect={() => select(runner.runnerId)}
         >
-          <RunnerStatus runner={runner} />
+          <RunnerStatus runner={runner} className="text-sm text-inherit" />
         </ContextMenuCheckboxItem>
       ))}
       <ContextMenuSeparator />

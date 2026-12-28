@@ -20,6 +20,7 @@ import {
   createSettingsSnapshotFixture,
   createWorkspaceRecordFixture,
 } from "@/test-utils/shared-test-fixtures";
+import { SettingsMachine } from "./settings-machine";
 import { SettingsModalContent } from "./settings-modal-content";
 import { EMPTY_RUNTIME_PROFILE_VALIDATION_RESULT } from "./settings-runtime-profiles-model";
 import {
@@ -507,6 +508,22 @@ describe("settings modal content", () => {
     );
     expect(html).toContain("Codex");
     expect(html).toContain("Disabled");
+  });
+
+  test("the runner tabs tell why an edit locks them", () => {
+    const machine = testRunnerChoice();
+    const studio = { ...machine.options[0]!, runnerId: crypto.randomUUID(), displayName: "Studio" };
+    const controller = {
+      ...createMockController(createMockSnapshot()),
+      machine: { ...machine, showRunner: true, options: [...machine.options, studio] },
+    };
+    const view = render(<SettingsMachine controller={{ ...controller, machineDirty: false }} />);
+    expect(screen.getByRole("status").textContent).toBe("");
+    view.rerender(<SettingsMachine controller={{ ...controller, machineDirty: true }} />);
+    expect(screen.getByRole("status").textContent).toBe(
+      "Save or cancel your changes to switch runners.",
+    );
+    view.unmount();
   });
 
   test("renders kanban section when section is kanban", () => {

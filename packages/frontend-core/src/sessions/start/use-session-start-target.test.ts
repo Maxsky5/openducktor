@@ -9,6 +9,7 @@ import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixtu
 import { TEST_RUNNER_ID, testTwoRunnerWorkspace } from "../../test-support/runner-fixture";
 import { createRuntimeHookHarness } from "../../test-support/runtime-hook-harness";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
+import { useCheckoutToReview } from "../../workspaces/use-workspace-checkout";
 import type { SessionStartModalIntent } from "./session-start-modal-types";
 import { useSessionStartTarget } from "./use-session-start-target";
 
@@ -44,8 +45,17 @@ const setup = (remoteSettings?: Promise<void>) => {
   const workspace = { workspaceId: "repo", checkouts };
   const harness = createRuntimeHookHarness<
     SessionStartModalIntent | null,
-    ReturnType<typeof useSessionStartTarget>
-  >((request) => useSessionStartTarget(workspace, request), null, { connection });
+    ReturnType<typeof useSessionStartTarget> & {
+      review: ReturnType<typeof useCheckoutToReview>["scope"];
+    }
+  >(
+    (request) => ({
+      ...useSessionStartTarget(workspace, request),
+      review: useCheckoutToReview(workspace).scope,
+    }),
+    null,
+    { connection },
+  );
   let revision = 0;
   const publish = (local: RunnerSummary["status"], other: RunnerSummary["status"]) => {
     revision += 1;
@@ -124,6 +134,35 @@ test("a runner pick stays in its dialog until a launch completes", async () => {
     );
     await h.harness.update(null);
     expect(h.choice().runnerId).toBe(h.remote.runnerId);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("the trust question covers the checkout of the open launch dialog", async () => {
+  // The question comes while the settings of the checkout still load.
+  const h = setup(new Promise(() => {}));
+  h.publish("online", "online");
+  const review = () => h.harness.getLatest().review?.runnerId;
+  try {
+    await h.harness.mount();
+    expect(review()).toBe(TEST_RUNNER_ID);
+    await h.harness.update({ ...specRequest, requestId: "first" });
+    expect(review()).toBe(TEST_RUNNER_ID);
+    await h.harness.run(() => h.choice().select(h.remote.runnerId));
+    expect(h.harness.getLatest().review).toMatchObject({
+      runnerId: h.remote.runnerId,
+      repoPath: "/studio/repo",
+    });
+
+    // Cancel gives the question back to the checkout of the workspace.
+    await h.harness.update(null);
+    expect(review()).toBe(TEST_RUNNER_ID);
+
+    // The work of a task launches on its own runner.
+    const placement = { runnerId: h.remote.runnerId };
+    await h.harness.update({ ...specRequest, requestId: "second", placement });
+    expect(review()).toBe(h.remote.runnerId);
   } finally {
     await h.dispose();
   }

@@ -11,7 +11,7 @@ import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-st
 import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import { usageSourcesQueryOptions } from "@openducktor/frontend-core/queries/usage";
 import { useQueries } from "@tanstack/react-query";
-import { USAGE_RUNTIMES } from "./usage-format";
+import { isDefaultProfileName, USAGE_RUNTIMES } from "./usage-format";
 
 const enabledUsageRuntimes = (
   agentRuntimes: AgentRuntimes,
@@ -52,7 +52,11 @@ function reportScope(
       ...source,
       id: runner.runnerId + ":" + source.id,
       runtimeProfileNames: showRunner
-        ? source.runtimeProfileNames.map((name) => runner.displayName + " · " + name)
+        ? source.runtimeProfileNames.map((name) =>
+            isDefaultProfileName(source.runtimeKind, name)
+              ? runner.displayName
+              : `${runner.displayName} · ${name}`,
+          )
         : source.runtimeProfileNames,
     }));
   });

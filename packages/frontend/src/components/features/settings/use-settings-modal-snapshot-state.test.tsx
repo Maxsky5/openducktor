@@ -19,11 +19,12 @@ import {
 
 const createSnapshotHarness = (
   connection: ClientConnection,
-  props: Parameters<typeof useSettingsModalSnapshotState>[0],
+  props: Omit<Parameters<typeof useSettingsModalSnapshotState>[0], "retained">,
 ) =>
   createHookHarness(
     function useSnapshot(input) {
-      return useSettingsModalSnapshotState(input, useSettingsSnapshotReducer());
+      const { retained } = connection.drafts.settings;
+      return useSettingsModalSnapshotState({ ...input, retained }, useSettingsSnapshotReducer());
     },
     props,
     {

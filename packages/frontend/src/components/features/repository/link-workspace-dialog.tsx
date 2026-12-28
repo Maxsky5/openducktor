@@ -33,6 +33,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FooterAction } from "./footer-action";
 import { LoadingStatus } from "./load-status";
 import { type RepositoryLayout, RepositorySource } from "./repository-source";
 
@@ -77,13 +78,11 @@ export function LinkWorkspaceDialog({
     onClose();
   };
 
-  const layout: RepositoryLayout = ({ fields, action }) => (
+  const layout: RepositoryLayout = ({ fields, action, cancel }) => (
     <>
       <DialogBody className="min-h-0 overflow-y-auto p-4 sm:px-6">{fields}</DialogBody>
-      <DialogFooter className="mt-0 flex-row border-t border-border p-3 sm:px-6 sm:py-4">
-        <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-          <X data-icon="inline-start" /> Close
-        </Button>
+      <DialogFooter className="@container/actions mt-0 flex-row border-t border-border p-3 sm:px-6 sm:py-4">
+        {cancel ?? <FooterAction icon={X} label="Close" disabled={busy} onClick={onClose} />}
         {action}
       </DialogFooter>
     </>
@@ -103,7 +102,9 @@ export function LinkWorkspaceDialog({
       }}
     >
       <DialogContent
-        className="max-w-5xl overflow-hidden p-0"
+        // Each source has its own height. The height of the folder list, the tallest one, keeps the
+        // dialog and its buttons still. The runner and the source share one row from `md`.
+        className="h-[calc(27rem+clamp(9rem,28dvh,18rem))] max-w-5xl overflow-hidden p-0 md:h-[calc(22rem+clamp(9rem,28dvh,18rem))]"
         positionerClassName="max-sm:p-2"
         closeButton={null}
         onCloseAutoFocus={(event) => {
@@ -116,7 +117,7 @@ export function LinkWorkspaceDialog({
         <DialogHeader className="flex-row items-center gap-3 border-b border-border p-4 sm:px-6">
           <WorkspaceTile workspace={workspace} size="md" className="shrink-0" />
           <div className="grid min-w-0 gap-0.5">
-            <DialogTitle>Link another runner</DialogTitle>
+            <DialogTitle>{fixedRunner ? "Link repository" : "Link another runner"}</DialogTitle>
             <DialogDescription className="wrap-anywhere">{workspaceName}</DialogDescription>
           </div>
         </DialogHeader>
@@ -239,7 +240,7 @@ function LinkRunnerField({ target, disabled }: { target: LinkTarget; disabled: b
   return (
     <div className="grid min-w-0 content-start gap-1.5">
       <span className="text-sm font-medium">Runner</span>
-      <RunnerStatus runner={runner} expanded className="min-h-9" />
+      <RunnerStatus runner={runner} expanded className="min-h-9 text-sm text-foreground" />
     </div>
   );
 }
@@ -270,13 +271,13 @@ function MissingRepository({
       </div>
     );
   return (
-    <div className="grid min-w-0 justify-items-start gap-3">
-      <p className="text-sm text-muted-foreground">
-        This workspace has no Git repository to clone. Configure its Git provider first.
+    <div className="grid min-w-0 justify-items-center gap-4 py-10 text-center">
+      <p className="max-w-sm text-sm text-muted-foreground">
+        Clone needs the Git provider of this workspace.
       </p>
       {onConfigureGit ? (
         <Button type="button" variant="outline" disabled={disabled} onClick={onConfigureGit}>
-          <FolderGit2 data-icon="inline-start" /> Set up Git to clone
+          <FolderGit2 data-icon="inline-start" /> Set up Git provider
         </Button>
       ) : null}
     </div>

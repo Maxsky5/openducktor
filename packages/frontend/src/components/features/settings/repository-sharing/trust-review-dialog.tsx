@@ -1,5 +1,5 @@
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
-import { useRunners } from "@openducktor/frontend-core/queries/runners";
+import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
 import {
   isSharedCommandSetting,
   SHARED_SCALAR_SETTING_NAMES,
@@ -20,6 +20,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "@/components/ui/dialog";
+import { PathText } from "@/components/ui/path-text";
 import { focusDialogContent } from "@/lib/focus-dialog-content";
 import {
   type SharedSettingNames,
@@ -279,8 +280,7 @@ export function TrustReviewDialog({
   onOpenChange: (open: boolean) => void;
 }): ReactElement {
   const trust = useSetSharedRepoTrust(scope);
-  const runner = useRunners().data?.runners.find((row) => row.runnerId === scope.runnerId);
-  const runnerName = runner?.displayName ?? scope.runnerId;
+  const identity = useRunnerIdentity(scope.runnerId);
   const { title, description, confirm } = trustReviewText(!!opening, workspaceName, review);
   const [inspecting, setInspecting] = useState(false);
   const expanded = !opening || inspecting;
@@ -316,9 +316,7 @@ export function TrustReviewDialog({
         >
           <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             <FolderGit2 aria-hidden="true" className="size-3.5 shrink-0" />
-            <code className="truncate font-mono" title={review.repoPath}>
-              {review.repoPath}
-            </code>
+            <PathText path={review.repoPath} className="font-mono" />
           </div>
         </ConfirmHeader>
         <DialogBody className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pb-4 sm:px-6 sm:pb-6">
@@ -347,8 +345,9 @@ export function TrustReviewDialog({
           {expanded ? <ReviewedFiles review={review} names={names} /> : null}
           <Alert variant="warning" role="note">
             <TriangleAlert aria-hidden="true" />
-            <AlertDescription>
-              Trust only repositories that you know. Commands run on {runnerName}.
+            <AlertDescription className="text-balance">
+              Trust only repositories that you know.
+              {identity ? ` Commands run on ${identity.label}.` : null}
             </AlertDescription>
           </Alert>
           {trust.error ? (

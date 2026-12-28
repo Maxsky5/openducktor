@@ -23,6 +23,7 @@ describe("taskEditorSaveDisabled", () => {
     documentSection: false,
     title: "Add login",
     beforeDetails: false,
+    workflowPending: false,
     destinationError: false,
     documentDirty: false,
     documentDraft: "",
@@ -32,9 +33,10 @@ describe("taskEditorSaveDisabled", () => {
     expect(taskEditorSaveDisabled(task)).toBe(false);
   });
 
-  test("waits for a title, a choice step, and a destination error", () => {
+  test("waits for a title, a choice step, a loading workflow, and a destination error", () => {
     expect(taskEditorSaveDisabled({ ...task, title: "  " })).toBe(true);
     expect(taskEditorSaveDisabled({ ...task, beforeDetails: true })).toBe(true);
+    expect(taskEditorSaveDisabled({ ...task, workflowPending: true })).toBe(true);
     expect(taskEditorSaveDisabled({ ...task, destinationError: true })).toBe(true);
   });
 

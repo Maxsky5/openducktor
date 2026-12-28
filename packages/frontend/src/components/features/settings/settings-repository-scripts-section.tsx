@@ -1,14 +1,29 @@
-import type { SettingsRepoConfig } from "@openducktor/contracts";
-import { type ReactElement, useContext, useEffect, useRef } from "react";
+import type {
+  RepoAction,
+  RepoActions,
+  RepoSharedSettingsReview,
+  SettingsRepoConfig,
+} from "@openducktor/contracts";
+import { runnerWorkspaceKey } from "@openducktor/core";
+import { type ReactElement, useEffect, useRef } from "react";
+import { runnerDefaultActionId } from "@openducktor/frontend-core/queries/checkout-overrides";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { parseHookLines } from "@/state/read-models/settings-read-model";
 import type { SettingsContentFocusRequest } from "./settings-deep-link";
-import { RepositorySharingContext } from "./repository-sharing/repository-sharing-context";
 import { SharingControl, SharingHint } from "./repository-sharing/sharing-control";
 import { RepoActionsList } from "./settings-repo-actions-list";
 import { copyPathErrors } from "./settings-repository-copy-paths";
-import { type RepositoryRunner, RepositoryRunnerValues } from "./settings-repository-runner";
+import { setDefaultRepoAction } from "./repo-actions-draft";
+import {
+  type RepositoryRunner,
+  RepositoryRunnerOffline,
+  RunnerActions,
+  runnerActionsOf,
+  RunnerList,
+  type RunnerValues,
+  useRepositoryRunnerReview,
+} from "./settings-repository-runner";
 
 const BEFORE_REMOVAL = { name: "beforeWorktreeRemoval" } as const;
 const COPY_PATHS = { name: "worktreeCopyPaths" } as const;
@@ -31,6 +46,17 @@ type RepositoryScriptsSectionProps = {
 
 type UpdateSelectedRepoConfig = RepositoryScriptsSectionProps["onUpdateSelectedRepoConfig"];
 
+/** The default of the workspace actions and the runner actions: an unsaved choice, else the saved one. */
+const shownDefaultActionId = (
+  { items, defaultActionId }: RepoActions,
+  runnerActions: readonly RepoAction[],
+  review: RepoSharedSettingsReview | undefined,
+): string | null => {
+  const chosenId = defaultActionId ?? review?.local.defaultActionId ?? null;
+  if ([...items, ...runnerActions].some(({ id }) => id === chosenId)) return chosenId;
+  return (review && runnerDefaultActionId(review)) ?? items[0]?.id ?? null;
+};
+
 export function RepositoryScriptsSection({
   selectedRepoConfig,
   repositoryRunner = null,
@@ -39,7 +65,7 @@ export function RepositoryScriptsSection({
   onFocusRequestHandled,
   onUpdateSelectedRepoConfig,
 }: RepositoryScriptsSectionProps): ReactElement {
-  const review = useContext(RepositorySharingContext)?.sharing.review;
+  const review = useRepositoryRunnerReview(repositoryRunner);
   const actionsRef = useRef<HTMLDivElement>(null);
   const handledFocusRequestRef = useRef<SettingsContentFocusRequest | null>(null);
 
@@ -58,20 +84,42 @@ export function RepositoryScriptsSection({
   }, [focusRequest, onFocusRequestHandled]);
 
   const isDisabled = loadingState.isLoadingSettings || loadingState.isSaving;
+  const { actions } = selectedRepoConfig;
+  const updateActions = (updater: (current: RepoActions) => RepoActions) =>
+    onUpdateSelectedRepoConfig((repoConfig) => ({
+      ...repoConfig,
+      actions: updater(repoConfig.actions),
+    }));
+  const runnerValues =
+    repositoryRunner && review
+      ? { runner: repositoryRunner.runner, disabled: repositoryRunner.disabled, review }
+      : null;
+  const runnerActions = review ? runnerActionsOf(review) : [];
+  const defaultActionId = shownDefaultActionId(actions, runnerActions, review);
 
   return (
     <div className="grid gap-4 p-4">
-      {repositoryRunner && <RepositoryRunnerValues {...repositoryRunner} review={review} />}
+      {repositoryRunner && (
+        <RepositoryRunnerOffline runner={repositoryRunner.runner} review={review} />
+      )}
       <div ref={actionsRef} id="repository-actions">
         <RepoActionsList
-          actions={selectedRepoConfig.actions}
-          activeDefaultId={review?.effective.actions.defaultActionId ?? null}
+          actions={actions}
+          defaultActionId={defaultActionId}
           isDisabled={isDisabled}
-          onUpdateActions={(updater) =>
-            onUpdateSelectedRepoConfig((repoConfig) => ({
-              ...repoConfig,
-              actions: updater(repoConfig.actions),
-            }))
+          onUpdateActions={updateActions}
+          runnerActions={
+            runnerValues && runnerActions.length > 0 ? (
+              <RunnerActions
+                key={runnerWorkspaceKey(runnerValues.review)}
+                {...runnerValues}
+                actions={runnerActions}
+                defaultActionId={defaultActionId}
+                onDefaultChange={(id) =>
+                  updateActions((current) => setDefaultRepoAction(current, id))
+                }
+              />
+            ) : null
           }
         />
       </div>
@@ -79,12 +127,14 @@ export function RepositoryScriptsSection({
       <RepositoryBeforeWorktreeRemovalScriptSection
         isDisabled={isDisabled}
         beforeWorktreeRemovalHooks={selectedRepoConfig.hooks.beforeWorktreeRemoval}
+        runnerValues={runnerValues}
         onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
       />
 
       <RepositoryWorktreeCopyPathsSection
         isDisabled={isDisabled}
         worktreeCopyPaths={selectedRepoConfig.worktreeCopyPaths}
+        runnerValues={runnerValues}
         onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
       />
     </div>
@@ -94,9 +144,11 @@ export function RepositoryScriptsSection({
 function RepositoryBeforeWorktreeRemovalScriptSection({
   isDisabled,
   beforeWorktreeRemovalHooks,
+  runnerValues,
   onUpdateSelectedRepoConfig,
 }: {
   isDisabled: boolean;
+  runnerValues: RunnerValues | null;
   beforeWorktreeRemovalHooks: string[];
   onUpdateSelectedRepoConfig: UpdateSelectedRepoConfig;
 }): ReactElement {
@@ -126,6 +178,13 @@ function RepositoryBeforeWorktreeRemovalScriptSection({
           }));
         }}
       />
+      {runnerValues && (
+        <RunnerList
+          key={runnerWorkspaceKey(runnerValues.review)}
+          {...runnerValues}
+          name="beforeWorktreeRemoval"
+        />
+      )}
       <SharingHint target={BEFORE_REMOVAL} />
     </div>
   );
@@ -134,9 +193,11 @@ function RepositoryBeforeWorktreeRemovalScriptSection({
 function RepositoryWorktreeCopyPathsSection({
   isDisabled,
   worktreeCopyPaths,
+  runnerValues,
   onUpdateSelectedRepoConfig,
 }: {
   isDisabled: boolean;
+  runnerValues: RunnerValues | null;
   worktreeCopyPaths: string[];
   onUpdateSelectedRepoConfig: UpdateSelectedRepoConfig;
 }): ReactElement {
@@ -173,6 +234,13 @@ function RepositoryWorktreeCopyPathsSection({
           ))}
         </ul>
       ) : null}
+      {runnerValues && (
+        <RunnerList
+          key={runnerWorkspaceKey(runnerValues.review)}
+          {...runnerValues}
+          name="worktreeCopyPaths"
+        />
+      )}
       <SharingHint target={COPY_PATHS} />
     </div>
   );

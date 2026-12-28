@@ -1,5 +1,6 @@
 import { unavailableRunnerId } from "../lib/command-outcome";
 import type { RunnersListResult } from "@openducktor/contracts";
+import { runnerCandidates } from "@openducktor/core";
 import { partialMatchKey, type Query, type QueryClient } from "@tanstack/react-query";
 import { isConnectionControlEvent } from "../recovery/connection-control-events";
 import type { HostConnection } from "./host-connection";
@@ -14,6 +15,13 @@ export const newerRunnerList = (current: RunnersListResult | undefined, next: Ru
   current && current.hostInstanceId === next.hostInstanceId && current.revision >= next.revision
     ? current
     : next;
+
+/** Only these runners supply a checkout. A revoked runner supplies none, also when it was offline. */
+const activeRunnerIds = (list: RunnersListResult) =>
+  runnerCandidates(list.runners)
+    .map(({ runnerId }) => runnerId)
+    .sort()
+    .join();
 
 /** Subscribes once, before the baseline. The connection owns the subscription to its last read. */
 export const createRunnerChanges = (host: HostConnection, client: QueryClient) => {
@@ -66,7 +74,8 @@ export const createRunnerChanges = (host: HostConnection, client: QueryClient) =
         missed ||
         next.bindingsChanged !== false ||
         online.size > 0 ||
-        priorOnline.size > 0;
+        priorOnline.size > 0 ||
+        activeRunnerIds(previous) !== activeRunnerIds(next);
       void client.invalidateQueries({
         predicate: (query) =>
           // The server adds the workflows of an only checkout to the workspace board.

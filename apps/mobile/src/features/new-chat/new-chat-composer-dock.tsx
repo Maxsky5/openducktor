@@ -56,14 +56,14 @@ export function NewChatComposerDock({
   composer,
   availableHeight,
   runtimeKind,
-  isReadOnly,
+  modelDisabled,
   onOpenModelSheet,
   onSend,
 }: {
   composer: NewChatDraftController["composer"];
   availableHeight: number;
   runtimeKind: RuntimeKind | null;
-  isReadOnly: boolean;
+  modelDisabled: boolean;
   onOpenModelSheet: () => void;
   onSend: () => void;
 }): ReactElement {
@@ -113,7 +113,7 @@ export function NewChatComposerDock({
                 speedTone={composer.modelDisplay.speedTone}
                 accessibilityLabel={composer.modelDisplay.accessibilityLabel}
                 accessibilityHint="Opens the model, profile, effort, and speed."
-                disabled={isReadOnly}
+                disabled={modelDisabled}
                 onPress={onOpenModelSheet}
               />
             }

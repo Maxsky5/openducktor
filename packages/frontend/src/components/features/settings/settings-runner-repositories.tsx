@@ -4,6 +4,7 @@ import { ChevronRight, Link2, Settings2 } from "lucide-react";
 import { LinkWorkspaceDialog } from "@/components/features/repository/link-workspace-dialog";
 import { WorkspaceTile } from "@/components/layout/workspace-tile";
 import { Button } from "@/components/ui/button";
+import { PathText } from "@/components/ui/path-text";
 import { RunnerRepositoryDialog } from "./settings-runner-repository-dialog";
 import { useSettingsEditor } from "./use-settings-editor";
 
@@ -33,17 +34,18 @@ export function RunnerRepositories({ runner, settings }: Props) {
           {entries.map(({ workspace, linked, folder }) => {
             const { workspaceName, workspaceId } = workspace;
             return (
-              <li key={workspaceId} className="relative flex min-w-0 items-center gap-3 px-4 py-3">
+              <li
+                key={workspaceId}
+                className="relative flex min-h-[4.125rem] min-w-0 items-center gap-3 px-4 py-3"
+              >
                 <WorkspaceTile workspace={workspace} size="md" className="shrink-0" />
                 <span className="grid min-w-0 flex-1 gap-1">
                   <span className="truncate text-sm font-medium">{workspaceName}</span>
                   {folder ? (
-                    <span
-                      className="truncate @max-[25rem]:hidden text-xs text-muted-foreground [direction:rtl] [text-align:left]"
-                      title={folder.repoPath}
-                    >
-                      <bdi dir="ltr">{folder.repoPath}</bdi>
-                    </span>
+                    <PathText
+                      path={folder.repoPath}
+                      className="text-xs text-muted-foreground @max-[25rem]:hidden"
+                    />
                   ) : linked && online ? (
                     <span className="text-xs text-muted-foreground">Folder unavailable</span>
                   ) : null}

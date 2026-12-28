@@ -3,8 +3,7 @@ import { useCallback, useEffect } from "react";
 import type { ClientConnection } from "../../connection/client-connection";
 import { useClientConnection } from "../../connection/client-connection-react";
 import type { WorkspaceSessionDraft } from "../../drafts/new-workspace-session-draft-store";
-import { useRunners, useRunnerSelection } from "../../queries/runners";
-import { useSelectedCheckout } from "../../workspaces/use-workspace-checkout";
+import { useSessionSubjectRunner } from "../use-session-subject-runner";
 
 function moveDraft(
   store: ClientConnection["drafts"]["newWorkspaceSessions"],
@@ -25,27 +24,28 @@ export function useWorkspaceDraftRunner(
   draft: WorkspaceSessionDraft,
 ) {
   const { drafts, feedback } = useClientConnection();
-  const { data: list } = useRunners();
-  const saved = draft.options.runnerId;
-  // A removed runner cannot start this draft, so the draft moves to the default checkout.
-  const removed = !!saved && !!list && !list.runners.some((row) => row.runnerId === saved);
-  const choice = useRunnerSelection(workspace, null, removed ? null : saved);
-  const checkout = useSelectedCheckout(workspace, choice);
+  const { choice, checkout, target, removed } = useSessionSubjectRunner(workspace, {
+    kind: "draft",
+    draft,
+  });
   const { runnerId, select } = choice;
   const store = drafts.newWorkspaceSessions;
+  const { workspaceId } = workspace;
   useEffect(() => {
     if (removed && runnerId) moveDraft(store, feedback, draft.id, runnerId);
   }, [store, feedback, draft.id, removed, runnerId]);
   useEffect(() => {
     // Pin the checkout when a default becomes part of a saved draft. Viewing an empty draft is transient.
+    // A draft that moved to another workspace can render before its view has that workspace.
     if (
       draft.lifecycle === "retained" &&
+      draft.workspaceId === workspaceId &&
       !draft.options.runnerId &&
       runnerId &&
       store.getDraft(draft.id) === draft
     )
       store.updateOptions(draft.id, { runnerId });
-  }, [store, draft, runnerId]);
+  }, [store, draft, runnerId, workspaceId]);
   const selectRunner = useCallback(
     (id: string) => {
       if (id === draft.options.runnerId || store.isStarting(draft.id)) return;
@@ -58,5 +58,10 @@ export function useWorkspaceDraftRunner(
     },
     [draft.id, draft.options.runnerId, store, feedback, runnerId, select],
   );
-  return { choice, selectRunner, checkout };
+  return {
+    choice,
+    selectRunner,
+    checkout,
+    target,
+  };
 }

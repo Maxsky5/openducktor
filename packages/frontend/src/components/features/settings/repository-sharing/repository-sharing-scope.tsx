@@ -3,6 +3,7 @@ import type { RepoSharedSettingsReview } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useSetSharedRepoTrust } from "@openducktor/frontend-core/queries/shared-repo-files";
 import {
+  Eye,
   type LucideIcon,
   ShieldAlert,
   ShieldCheck,
@@ -18,6 +19,7 @@ import {
 } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { RepositorySharingContext } from "./repository-sharing-context";
 import { TrustReviewDialog } from "./trust-review-dialog";
 import type { SelectedRepositorySharing } from "./use-repository-sharing";
@@ -105,7 +107,7 @@ function TrustBanner({
         description="OpenDucktor does not run them until you review them."
         action={
           <Button type="button" size="sm" variant="warning" disabled={disabled} onClick={onReview}>
-            Review commands
+            <Eye /> Review commands
           </Button>
         }
       />
@@ -126,7 +128,7 @@ function TrustBanner({
         revoke
       ) : (
         <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onReview}>
-          Review and trust
+          <ShieldCheck /> Review and trust
         </Button>
       )}
       {trust.error && (
@@ -227,7 +229,8 @@ export function RepositorySharingScope({
   return (
     <RepositorySharingContext value={context}>
       {banner && <div className="px-4 pt-4">{banner}</div>}
-      {children}
+      {/* The first review adds the banner and the values of the runner, so the section waits for it. */}
+      <div className={cn("space-y-4", sharing?.firstRead && "invisible")}>{children}</div>
       {sharing && review ? (
         <TrustReviewDialog
           open={reviewOpen}

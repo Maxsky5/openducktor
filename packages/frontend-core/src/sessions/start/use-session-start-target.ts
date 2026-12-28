@@ -1,7 +1,7 @@
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { useQueries } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
-import { useHostClient } from "../../connection/client-connection-react";
+import { useEffect, useMemo, useState } from "react";
+import { useClientConnection } from "../../connection/client-connection-react";
 import { repoBranchesQueryOptions } from "../../queries/git";
 import { type RunnerChoice, useRunnerSelection } from "../../queries/runners";
 import { repoConfigQueryOptions, toRepoSettingsInput } from "../../queries/workspace";
@@ -84,6 +84,15 @@ export const useSessionStartTarget = (
     }),
     [selection, requestId],
   );
+  const { host, runnerSelection } = useClientConnection();
+  const launchWorkspaceId = request ? workspace?.workspaceId : undefined;
+  useEffect(() => {
+    if (launchWorkspaceId && choice.runnerId)
+      return runnerSelection.openLaunch({
+        workspaceId: launchWorkspaceId,
+        runnerId: choice.runnerId,
+      });
+  }, [runnerSelection, launchWorkspaceId, choice.runnerId]);
   const { config, branches, switching, runnerId } = useLaunchCheckouts(workspace, request, choice);
   const { ready } = choice;
   const workspaceCheckout = useMemo(
@@ -95,10 +104,9 @@ export const useSessionStartTarget = (
     () => (config?.data ? toRepoSettingsInput(config.data) : null),
     [config?.data],
   );
-  const host = useHostClient();
   const favoriteState = useAgentModelFavorites({
     runnerId,
-    saveAgentModelFavorites: (edit) => host.workspaceUpdateAgentModelFavorites(edit),
+    saveAgentModelFavorites: (edit) => host.client.workspaceUpdateAgentModelFavorites(edit),
   });
   const readError = active ? (config?.error ?? branches?.error) : null;
   const checkoutError = workspace ? (readError?.message ?? null) : "Select a workspace.";

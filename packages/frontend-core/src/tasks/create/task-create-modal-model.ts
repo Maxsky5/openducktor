@@ -8,6 +8,7 @@ import type {
 import type { Dispatch } from "react";
 import { isOutcomeUnknown } from "../../lib/command-outcome";
 import { errorMessage } from "../../lib/errors";
+import type { useTaskFormWorkflow } from "../../queries/use-task-form-workflow";
 import type { ComposerState, EditTaskSection } from "./task-composer-types";
 import { COMPOSER_STATE_FIELDS, type TaskCreateModalError } from "./task-editor-drafts";
 import {
@@ -104,10 +105,12 @@ export const taskEditorFooter = ({
 /** Why the form cannot create or save the task now, or null. */
 export const submitBlocker = (
   taskWorkflow: TaskWorkflow | undefined,
-  workflowError: string | null,
+  read: Pick<ReturnType<typeof useTaskFormWorkflow>, "error" | "selectionError" | "pending">,
   issueType: IssueType,
 ): string | null => {
+  const workflowError = read.error ?? read.selectionError;
   if (workflowError) return workflowError;
+  if (read.pending) return "Wait for the task workflow to load before saving.";
   if (!taskWorkflow?.definition.issueTypes.some(({ id }) => id === issueType))
     return "Select an issue type from the task workflow.";
   return null;

@@ -764,11 +764,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
   const submit = async (): Promise<void> => {
     // A closed form keeps its content during its exit, and it takes no second save.
     if (!open) return;
-    const blocked = submitBlocker(
-      taskWorkflow,
-      workflowRead.error ?? workflowRead.selectionError,
-      composer.issueType,
-    );
+    const blocked = submitBlocker(taskWorkflow, workflowRead, composer.issueType);
     if (blocked !== null) {
       // The footer already shows a workflow problem, and only while it lasts.
       if (blocked !== footer.message) dispatch({ type: "submitBlocked", error: blocked });
@@ -855,7 +851,8 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     dirtyDocuments,
     isSavingDocument,
     isBusy,
-    isFormDisabled: isFormDisabled || workflowRead.pending || workflowRead.error !== null,
+    // A workflow that loads blocks only the save, so the user can go on with the fields.
+    isFormDisabled: isFormDisabled || workflowRead.error !== null,
     isRecoveryBlocked,
     isSaveOrRecoveryLocked,
     isTypeStepVisible,

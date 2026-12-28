@@ -87,11 +87,18 @@ export function DiagnosticsPanelProvider({ children }: PropsWithChildren): React
   const { hasHostBlockingFailure, hasWorkspaceBlockingFailure } = model;
   useEffect(() => {
     if (!hasHostBlockingFailure && !hasWorkspaceBlockingFailure) return;
+    const failure = { hasHostBlockingFailure, workspaceId, hasWorkspaceBlockingFailure };
+    // The open sheet shows the failure already, so it does not open again after the user closes it.
+    if (isOpen) {
+      autoOpenOwner.claim(failure);
+      return;
+    }
     return afterModalDialogs(() => {
-      if (autoOpenOwner.claim({ hasHostBlockingFailure, workspaceId, hasWorkspaceBlockingFailure }))
-        setOpen(true);
+      const opens = autoOpenOwner.claim(failure);
+      if (opens) setOpen(true);
+      return opens;
     });
-  }, [autoOpenOwner, hasHostBlockingFailure, hasWorkspaceBlockingFailure, workspaceId]);
+  }, [autoOpenOwner, hasHostBlockingFailure, hasWorkspaceBlockingFailure, isOpen, workspaceId]);
 
   const openDiagnostics = useCallback(() => setOpen(true), []);
   const value = useMemo(() => ({ model, openDiagnostics }), [model, openDiagnostics]);

@@ -1,5 +1,10 @@
 import { RunnerPicker } from "@/components/features/runners/runner-picker";
-import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { RunnerProblem } from "@/components/features/runners/runner-problem";
+import {
+  type RunnerChoice,
+  runnerNotice,
+  useRunnerSelection,
+} from "@openducktor/frontend-core/queries/runners";
 import {
   type AgentAssetKind,
   type AgentAssetScope,
@@ -81,24 +86,66 @@ function AgentAssetsContent(): ReactElement | null {
   const target = useRunnerSelection();
   return (
     <section className="flex min-h-0 flex-1 flex-col">
-      <RunnerPicker choice={target} className="mx-4 mt-4 max-w-sm" />
       {scope ? (
         <AgentAssetsScopedContent
           key={scope.runnerId}
           scope={scope}
           activeWorkspace={scope.workspace ? activeWorkspace : null}
+          target={target}
         />
-      ) : null}
+      ) : target.isPending ? null : (
+        <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
+          <AgentAssetsHeader target={target} workspaceName={null} />
+          <RunnerProblem
+            owner={target}
+            notice={runnerNotice(target, {
+              title: "Agent assets unavailable",
+              offline: "Reconnect the runner to see its assets.",
+            })}
+            className="m-auto"
+          />
+        </div>
+      )}
     </section>
+  );
+}
+
+/** The page title, with the runner of the assets at the end of its line. */
+function AgentAssetsHeader({
+  target,
+  workspaceName,
+}: {
+  target: RunnerChoice;
+  workspaceName: string | null;
+}): ReactElement {
+  return (
+    <div className="electron-titlebar-safe-area flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-0.5">
+        <h2 className="text-lg font-semibold">Agent assets</h2>
+        <p className="text-sm text-muted-foreground">
+          {workspaceName
+            ? `Skills, subagents, and MCP servers of each runtime, at user level and in ${workspaceName}. Changes apply to new agent sessions.`
+            : "Skills, subagents, and MCP servers of each runtime, at user level. Open a workspace to see its own assets. Changes apply to new agent sessions."}
+        </p>
+      </div>
+      <RunnerPicker
+        choice={target}
+        showReason={false}
+        className="w-56 max-w-full"
+        triggerClassName="w-full"
+      />
+    </div>
   );
 }
 
 function AgentAssetsScopedContent({
   scope,
   activeWorkspace,
+  target,
 }: {
   scope: AgentAssetScope;
   activeWorkspace: ActiveWorkspace | null;
+  target: RunnerChoice;
 }): ReactElement {
   const checkout = useWorkspaceCheckout(activeWorkspace, scope.runnerId);
   const queryClient = useQueryClient();
@@ -247,15 +294,11 @@ function AgentAssetsScopedContent({
           }}
           className="flex min-h-0 flex-1 flex-col gap-4 p-4"
         >
-          <header className="electron-titlebar-safe-area flex flex-col gap-4">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <h2 className="text-lg font-semibold">Agent assets</h2>
-              <p className="text-sm text-muted-foreground">
-                {activeWorkspace
-                  ? `Skills, subagents, and MCP servers of each runtime, at user level and in ${activeWorkspace.workspaceName}. Changes apply to new agent sessions.`
-                  : "Skills, subagents, and MCP servers of each runtime, at user level. Open a workspace to see its own assets. Changes apply to new agent sessions."}
-              </p>
-            </div>
+          <header className="flex flex-col gap-4">
+            <AgentAssetsHeader
+              target={target}
+              workspaceName={activeWorkspace?.workspaceName ?? null}
+            />
             <div className="flex flex-wrap items-center justify-between gap-3">
               <TabsList aria-label="Asset type" variant="segmented">
                 {TABS.map((kind) => (

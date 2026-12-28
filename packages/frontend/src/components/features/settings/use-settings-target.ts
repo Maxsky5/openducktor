@@ -1,12 +1,13 @@
 import type { RunnerWorkspaceRef, WorkspaceRecord } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
-import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { useRunners, useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import { useSelectedCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { useState } from "react";
 import type { SettingsWorkspaceSelectionPolicy } from "./settings-workspace-selection";
 import {
   useSettingsModalSnapshotState,
   useSettingsSnapshotReducer,
+  withoutRunnerEdits,
 } from "./use-settings-modal-snapshot-state";
 
 type SettingsTarget = {
@@ -16,18 +17,48 @@ type SettingsTarget = {
   readFiles: boolean;
 };
 
+/**
+ * The runner of the pending runner edits, and the draft that an earlier opening kept. The server
+ * deletes the settings of a forgotten runner, so the edits of them end too.
+ */
+function useDraftOwner(dispatch: ReturnType<typeof useSettingsSnapshotReducer>[1]) {
+  const { drafts } = useClientConnection();
+  const { data: list } = useRunners();
+  const isForgotten = (id: string | null | undefined): boolean =>
+    !!id && !!list && !list.runners.some((row) => row.runnerId === id);
+  const { retained } = drafts.settings;
+  const [owner, setOwner] = useState(retained?.runnerId ?? null);
+  const forgotten = isForgotten(owner);
+  if (forgotten) {
+    setOwner(null);
+    dispatch({ type: "runnerForgotten" });
+  }
+  return {
+    owner: forgotten ? null : owner,
+    setOwner,
+    /** True for the one render in which the runner of the pending edits left the list. */
+    forgotten,
+    isForgotten,
+    retained:
+      retained && isForgotten(retained.runnerId)
+        ? { ...retained, runnerId: null, draft: withoutRunnerEdits(retained) }
+        : retained,
+  };
+}
+
 /** A file source applies to Settings only. It must not move the next session to another computer. */
 export function useSettingsTarget({ open, workspaces, policy, readFiles }: SettingsTarget) {
-  const { drafts } = useClientConnection();
-  const [owner, setOwner] = useState(drafts.settings.retained?.runnerId ?? null);
   const [source, setSource] = useState<RunnerWorkspaceRef | null>(null);
   const reducer = useSettingsSnapshotReducer();
+  const { owner, setOwner, forgotten, isForgotten, retained } = useDraftOwner(reducer[1]);
   const workspaceId = reducer[0].selectedWorkspaceId ?? policy.workspaceId;
   const repository = readFiles
     ? workspaces.find((row) => row.workspaceId === workspaceId)
     : undefined;
   const selected =
-    source && source.workspaceId === repository?.workspaceId ? source.runnerId : null;
+    source && source.workspaceId === repository?.workspaceId && !isForgotten(source.runnerId)
+      ? source.runnerId
+      : null;
   const machine = useRunnerSelection(owner ? undefined : repository, null, owner ?? selected);
   const { runnerId } = machine;
   // An edit belongs to the settings of its runner. During an outage, a read without the runner has
@@ -36,7 +67,7 @@ export function useSettingsTarget({ open, workspaces, policy, readFiles }: Setti
   const targetRunnerId =
     readable && machine.list?.runners.length !== 1 ? (runnerId ?? undefined) : undefined;
   const snapshotState = useSettingsModalSnapshotState(
-    { open, runnerId, targetRunnerId, workspaceSelectionPolicy: policy },
+    { open, owner, retained, targetRunnerId, workspaceSelectionPolicy: policy },
     reducer,
   );
   const selectedWorkspace =
@@ -53,6 +84,7 @@ export function useSettingsTarget({ open, workspaces, policy, readFiles }: Setti
     select,
     owner,
     setOwner,
+    forgotten,
     snapshotState,
     selectedWorkspace,
     selectedCheckout,

@@ -2,21 +2,9 @@ import { runnerNameSchema } from "@openducktor/contracts";
 import type { DisplayRunner } from "@openducktor/core";
 import {
   type RunnerManagement,
-  runnerReconnectGuide,
   runnerRevocationWarning,
-  runnerStartCommand,
 } from "@openducktor/frontend-core/queries/runner-management";
-import {
-  ChevronDown,
-  Copy,
-  EllipsisVertical,
-  FolderGit2,
-  KeyRound,
-  Pencil,
-  Terminal,
-  Trash2,
-  Unplug,
-} from "lucide-react";
+import { Copy, EllipsisVertical, FolderGit2, KeyRound, Pencil, Trash2, Unplug } from "lucide-react";
 import { useId, useState } from "react";
 import { useSettingsDialogFocus } from "./use-settings-dialog-focus";
 import { useSettingsEditor } from "./use-settings-editor";
@@ -24,13 +12,11 @@ import {
   runnerDetails,
   runnerStatusLabel,
 } from "@openducktor/frontend-core/connection/runner-selection";
-import { RunnerCommand } from "./runner-connection-dialog";
 import { SettingsRunnerFavorites } from "./settings-runner-favorites";
 import type { RunnerRepositorySettings } from "./settings-runner-repositories";
 import { toneBadgeClassName } from "@/lib/task-status-presentation";
 import { Badge } from "@/components/ui/badge";
-import { focusDialogContent } from "@/lib/focus-dialog-content";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ReconnectRunner } from "@/components/features/runners/reconnect-runner";
 import { RunnerIcon } from "@/components/features/runners/runner-owner";
 import { RunnerAvailability } from "@/components/features/runners/runner-picker";
 import { Button } from "@/components/ui/button";
@@ -135,29 +121,6 @@ function RunnerEditDialog({
 
 const runnerActionClassName = "@max-[25rem]:order-1 @max-[25rem]:h-11 @max-[25rem]:w-full";
 
-function ReconnectRunner({ name }: { name: string }) {
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button type="button" size="sm" variant="outline" className={runnerActionClassName}>
-          <Terminal /> Reconnect <ChevronDown className="size-3.5 text-muted-foreground" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        aria-label="Reconnect runner"
-        onOpenAutoFocus={focusDialogContent}
-        className="grid w-[22rem] max-w-[var(--radix-popover-content-available-width)] gap-3 p-4"
-      >
-        <p className="text-sm font-medium break-words">{name} is offline</p>
-        <p className="text-sm text-muted-foreground">{runnerReconnectGuide.running}</p>
-        <p className="text-sm text-muted-foreground">{runnerReconnectGuide.stopped}</p>
-        <RunnerCommand command={runnerStartCommand("npx")} />
-      </PopoverContent>
-    </Popover>
-  );
-}
-
 function RunnerIdentity({ runner }: { runner: DisplayRunner }) {
   const { displayName } = runner;
   return (
@@ -213,7 +176,9 @@ export function SettingsRunnerRow({
         )}
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 @max-[25rem]:contents">
           {repositories && <SettingsRunnerFavorites runner={runner} settings={repositories} />}
-          {kind === "remote" && status === "offline" && <ReconnectRunner name={displayName} />}
+          {kind === "remote" && status === "offline" && (
+            <ReconnectRunner className={runnerActionClassName} />
+          )}
           {status === "revoked" && (
             <>
               <Button

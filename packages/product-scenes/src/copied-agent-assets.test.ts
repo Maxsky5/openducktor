@@ -74,9 +74,7 @@ describe("the Agent assets page copied from the app", () => {
     ])
       expect(shows(text), text).toBe(true);
     expect(labels.LEVEL_LABELS.repository).toBe(ASSETS_TEXT.repository);
-    expect(words).toContain(
-      assetsDescription(WORKSPACE).replace(WORKSPACE, "${activeWorkspace.workspaceName}"),
-    );
+    expect(words).toContain(assetsDescription(WORKSPACE).replace(WORKSPACE, "${workspaceName}"));
   });
 
   test("the form has the words of the app", () => {

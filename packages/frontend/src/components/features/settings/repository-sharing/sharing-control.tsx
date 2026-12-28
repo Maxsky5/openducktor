@@ -65,7 +65,8 @@ export function SharingControl({
   );
 }
 
-function HintAction({
+/** The text button in a line under a setting. */
+export function HintAction({
   disabled,
   onClick,
   children,
@@ -88,9 +89,35 @@ function HintAction({
   );
 }
 
+/** Another value of the setting and the action that uses it in place of the shown value. */
+function OtherValue({
+  label,
+  value,
+  onUse,
+  disabled,
+  className,
+}: {
+  label: string;
+  value: string;
+  /** Null while the value applies. The action stays, so the line keeps its width. */
+  onUse: (() => void) | null;
+  disabled: boolean;
+  className?: string | undefined;
+}): ReactElement {
+  return (
+    <p className={cn("min-w-0 text-xs text-muted-foreground", className)}>
+      {label}: <span className="font-medium text-foreground">{value}</span> ·{" "}
+      <HintAction disabled={disabled || !onUse} onClick={() => onUse?.()}>
+        Use it
+      </HintAction>
+    </p>
+  );
+}
+
 /**
- * One line under the field of a setting, for a repository value that does not apply: the value of
- * a local value, of an untrusted repository, or the cause of a block.
+ * A line under the field of a setting, for each value that the field does not show: the repository
+ * value under a server value, the value of an untrusted repository, the value of the runner that a
+ * server value replaces, or the cause of a block. An edit of the field does not add or remove the line.
  */
 export function SharingHint({
   target,
@@ -103,30 +130,41 @@ export function SharingHint({
 }): ReactElement | null {
   const setting = useSharedSetting(target);
   if (!setting) return null;
+  const kept =
+    setting.keptValue === undefined ? null : (
+      <OtherValue
+        label="Value on this runner"
+        value={sharedValueText(target, setting.keptValue, setting.names)}
+        onUse={setting.followKept}
+        disabled={setting.disabled}
+        className={className}
+      />
+    );
   const value =
     setting.repositoryValue === undefined
       ? null
       : sharedValueText(target, setting.repositoryValue, setting.names);
-  if (setting.status === "local" && setting.followRepository)
-    return (
-      <p className={cn("text-xs text-muted-foreground", className)}>
-        Server override{" "}
-        <HintAction disabled={setting.disabled} onClick={setting.followRepository}>
-          Clear server override
-        </HintAction>
-      </p>
-    );
   if (setting.status === "untrusted" && showUntrusted && value !== null)
     return (
-      <p className={cn("text-xs text-muted-foreground", className)}>
-        Repository value: {value}. Trust the repository to use it.{" "}
-        <HintAction disabled={setting.disabled} onClick={setting.openTrustReview}>
-          Review and trust
-        </HintAction>
-      </p>
+      <>
+        {kept}
+        <p className={cn("text-xs text-muted-foreground", className)}>
+          Repository value: {value}. Trust the repository to use it.{" "}
+          <HintAction disabled={setting.disabled} onClick={setting.openTrustReview}>
+            Review and trust
+          </HintAction>
+        </p>
+      </>
     );
-  if (setting.status === "blocked") {
-    if (setting.review.trust === "commands_changed" && isSharedCommandSetting(target.name))
+  if (kept) return kept;
+  const blocked = setting.status === "blocked";
+  // A server value under a file that OpenDucktor cannot read keeps the cause of the block.
+  if (blocked || (setting.status === "override" && value === null)) {
+    if (
+      blocked &&
+      setting.review.trust === "commands_changed" &&
+      isSharedCommandSetting(target.name)
+    )
       return (
         <p className={cn("text-xs text-destructive-muted", className)}>
           The repository commands changed. Review them to use them.{" "}
@@ -141,15 +179,15 @@ export function SharingHint({
       </p>
     );
   }
-  const { followRepository } = setting;
-  if (setting.status === "override" && value !== null && followRepository)
+  if (setting.status === "override" && value !== null)
     return (
-      <p className={cn("min-w-0 text-xs text-muted-foreground", className)}>
-        Repository value: <span className="font-medium text-foreground">{value}</span> ·{" "}
-        <HintAction disabled={setting.disabled} onClick={followRepository}>
-          Use it
-        </HintAction>
-      </p>
+      <OtherValue
+        label="Repository value"
+        value={value}
+        onUse={setting.followRepository}
+        disabled={setting.disabled}
+        className={className}
+      />
     );
   return null;
 }

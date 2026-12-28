@@ -14,6 +14,7 @@ import {
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { cn } from "@/lib/utils";
 import { useWorkspaceState } from "@/state/app-state-provider";
+import { FooterAction } from "./footer-action";
 import { OpenRepositoryChoices } from "./open-repository-choices";
 import {
   WorkspaceCreationBackAction,
@@ -122,10 +123,12 @@ function useClosedWorkspaceReopen({
 
 function OpenRepositoryModalFooter({
   close,
+  cancel,
   children,
 }: {
   /** Null when the app needs a workspace, so the user cannot close the modal. */
   close: { disabled: boolean; onClose: () => void } | null;
+  cancel?: ReactNode;
   children: ReactNode;
 }): ReactElement {
   return (
@@ -134,18 +137,10 @@ function OpenRepositoryModalFooter({
       role="group"
       aria-label="Repository actions"
     >
-      {close ? (
-        <Button
-          type="button"
-          variant="outline"
-          title="Close"
-          className="@max-sm/actions:w-11"
-          disabled={close.disabled}
-          onClick={close.onClose}
-        >
-          <X data-icon="inline-start" /> <span className="@max-sm/actions:sr-only">Close</span>
-        </Button>
-      ) : null}
+      {cancel ??
+        (close && (
+          <FooterAction icon={X} label="Close" disabled={close.disabled} onClick={close.onClose} />
+        ))}
       <div className="ml-auto flex min-w-0 justify-end gap-2 @max-sm/actions:[&>button]:px-2 @max-xs/actions:[&>button]:text-xs">
         {children}
       </div>
@@ -194,7 +189,7 @@ function OpenRepositoryModalSession({
   });
   const models = useWorkspaceCreationModels({
     checkout: rawCreation.checkout,
-    active: open && showCreationFlow && rawCreation.stage === "models",
+    active: open && showCreationFlow && rawCreation.stage !== "repository",
     saveAgentModelFavorites,
   });
   const creation = useWorkspaceCreationWithRecommendedDefault(rawCreation, models);
@@ -262,7 +257,7 @@ function OpenRepositoryModalSession({
 
         {showCreationFlow ? (
           <WorkspaceCreationStep controller={creation} models={models}>
-            {({ fields, action }) => (
+            {({ fields, action, cancel }) => (
               <>
                 <DialogBody className="min-h-0 overflow-y-auto p-4 sm:px-6 sm:py-5">
                   <div className="grid min-w-0 grid-cols-1 gap-4 sm:gap-5">
@@ -270,19 +265,14 @@ function OpenRepositoryModalSession({
                     {fields}
                   </div>
                 </DialogBody>
-                <OpenRepositoryModalFooter close={closeAction}>
+                <OpenRepositoryModalFooter close={closeAction} cancel={cancel}>
                   {creation.stage === "repository" && hasClosedWorkspaces ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      title="Back"
-                      className="@max-sm/actions:w-11"
+                    <FooterAction
+                      icon={ArrowLeft}
+                      label="Back"
                       disabled={interactionLocked}
                       onClick={() => void backToWorkspaces()}
-                    >
-                      <ArrowLeft data-icon="inline-start" />{" "}
-                      <span className="@max-sm/actions:sr-only">Back</span>
-                    </Button>
+                    />
                   ) : (
                     <WorkspaceCreationBackAction controller={creation} />
                   )}
@@ -293,7 +283,7 @@ function OpenRepositoryModalSession({
           </WorkspaceCreationStep>
         ) : (
           <>
-            <DialogBody className="min-h-0 overflow-y-auto p-4 sm:px-5">
+            <DialogBody className="min-h-0 overflow-y-auto p-4 sm:px-6">
               <OpenRepositoryChoices
                 closedWorkspaces={closedWorkspaces}
                 disabled={interactionLocked}

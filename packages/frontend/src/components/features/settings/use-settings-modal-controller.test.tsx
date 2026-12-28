@@ -285,6 +285,31 @@ describe("useSettingsModalController", () => {
     }
   });
 
+  test("a forgotten runner takes its unsaved secrets with it", async () => {
+    const harness = createHookHarness(true);
+    const list = testRunnersList();
+    const studio = { ...list.runners[0]!, kind: "remote" as const, runnerId: crypto.randomUUID() };
+    const show = (runners: typeof list.runners, revision: number) =>
+      harness.queryClient.setQueryData(runnerQueryKeys.list, { ...list, revision, runners });
+    show([...list.runners, studio], 1);
+    harness.runnerSelection.select(null, studio.runnerId);
+    try {
+      await harness.mount();
+      await harness.waitFor((state) => state.snapshotDraft !== null);
+      await harness.run((state) => state.runtimeProfiles.setSecretValue("codex", "TOKEN", "new"));
+      expect(harness.getLatest()).toMatchObject({ machineDirty: true, hasUnsavedChanges: true });
+
+      await harness.run(() => {
+        show(list.runners, 2);
+      });
+      await harness.waitFor((state) => state.machine.runnerId === TEST_RUNNER_ID);
+      expect(harness.getLatest()).toMatchObject({ machineDirty: false, hasUnsavedChanges: false });
+      expect(harness.getLatest().runtimeProfiles.pendingSecrets).toEqual({});
+    } finally {
+      await harness.unmount();
+    }
+  });
+
   test("an open modal applies cached Autopilot settings and keeps unsaved rule edits", async () => {
     saveSettingsSnapshot = mock(async () => savedSettingsResult());
     const harness = createHookHarness(true);

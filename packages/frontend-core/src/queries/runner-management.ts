@@ -59,7 +59,7 @@ export function runnerRegistration(serverUrl: string, launcher: RunnerLauncher) 
 }
 
 export const runnerRevocationWarning =
-  "Tasks cannot run and session history will be unavailable until you register this runner again with its original data. A connected runner stops with its agents and terminals. A disconnected machine keeps its processes until it next contacts the server.";
+  "Its agents and terminals stop. If it is offline, they stop when it next connects. Its tasks and session history stay unavailable until you reconnect it.";
 
 /** An offline runner can still run. It reconnects by itself, so only a stopped one needs the command. */
 export const runnerReconnectGuide = {

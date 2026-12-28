@@ -221,6 +221,8 @@ describe("OnboardingPage", () => {
           await Promise.resolve();
         });
         await screen.findByRole("heading", { name: "Set up your local coding workspace" });
+        expect(document.body.textContent).toContain("Git repository on this computer");
+        expect(document.body.textContent).not.toContain("your runner");
 
         expect(document.documentElement.classList.contains("onboarding-stage-transition")).toBe(
           false,

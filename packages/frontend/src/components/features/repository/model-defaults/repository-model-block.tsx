@@ -54,6 +54,7 @@ export type RepositoryModelBlockProps = {
   onClear: () => void;
   /** The shared setting of the card. Repository settings show its sharing control. */
   sharedTarget?: SharedSettingTarget;
+  placeholder?: string | undefined;
 };
 
 /** Selects one model of a runtime, its effort, and optionally its profile and speed. */
@@ -74,6 +75,7 @@ export function RepositoryModelBlock({
   onUpdateField,
   onClear,
   sharedTarget,
+  placeholder,
 }: RepositoryModelBlockProps): ReactElement {
   const titleId = useId();
   const runtimeKind = resolveRuntimeKindSelection({
@@ -139,6 +141,7 @@ export function RepositoryModelBlock({
         favoriteState={favoriteState}
         options={pickerOptions}
         isReadOnly={isSaving || isLoadingSettings}
+        placeholder={placeholder}
         onSelect={onSelectModel}
       />
       {sharedTarget ? <SharingHint target={sharedTarget} /> : null}

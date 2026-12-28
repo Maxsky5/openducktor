@@ -1,3 +1,5 @@
+import { runnerNotice } from "@openducktor/frontend-core/queries/runners";
+import { RunnerProblem } from "@/components/features/runners/runner-problem";
 import { SettingsMachine } from "./settings-machine";
 import { SettingsRunnersSection } from "./settings-runners-section";
 import { SettingsKeyboardShortcutsSection } from "./settings-keyboard-shortcuts-section";
@@ -136,7 +138,16 @@ export function SettingsModalContent({
     return (
       <div className="settings-split flex h-full min-w-0 flex-col">
         <SettingsMachine controller={controller} />
-        {controller.machine.ready && (
+        {!controller.machine.ready ? (
+          <RunnerProblem
+            owner={controller.machine}
+            notice={runnerNotice(controller.machine, {
+              title: "Runtimes unavailable",
+              offline: "Reconnect the runner to change its runtimes.",
+            })}
+            className="m-auto p-6"
+          />
+        ) : (
           <AgentRuntimesSection
             agentRuntimes={snapshotDraft?.agentRuntimes ?? null}
             runtimeProfiles={controller.runtimeProfiles}

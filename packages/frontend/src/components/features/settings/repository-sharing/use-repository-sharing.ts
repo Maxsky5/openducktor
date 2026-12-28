@@ -12,6 +12,7 @@ import {
   type SharedSettingValue,
 } from "@openducktor/contracts";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import { runnerKeeps } from "@openducktor/frontend-core/queries/checkout-overrides";
 import { useFolderReview } from "@openducktor/frontend-core/queries/checkout-review";
 import {
   useSharedRepoSettingsWrites,
@@ -24,6 +25,7 @@ import {
   fileAfterEdit,
   followRepository,
   hasOverride,
+  keptValueOf,
   localAfterEdit,
   modelDefaultsForReview,
   machineSetting,
@@ -51,13 +53,17 @@ type SharedSettingState = {
   readonly status: SharingStatus;
   /** The value in the repository, or undefined when the file does not set it. */
   readonly repositoryValue: SharedSettingValue | undefined;
-  /** Copies the local value into the shared file. */
+  /** Copies the local value, or the list that the runner keeps, into the shared file. */
   readonly share: (() => void) | null;
   /** Removes the setting from the shared file. A repository value that applied becomes local. */
   readonly removeFromRepository: (() => void) | null;
   /** Uses the local value. Without one, the local value starts as a copy of the repository value. */
   readonly overrideLocally: (() => void) | null;
   readonly followRepository: (() => void) | null;
+  /** The value that this runner keeps while a saved server value replaces it. */
+  readonly keptValue: SharedSettingValue | undefined;
+  /** Clears the server value, so that the value that this runner keeps applies. Null without one. */
+  readonly followKept: (() => void) | null;
 };
 
 /** The shared files of the selected repository, for its sharing controls and its trust banner. */
@@ -67,6 +73,8 @@ export type SelectedRepositorySharing = {
   readonly workspaceName: string;
   /** The latest review. Undefined until the first read ends. */
   readonly review: RepoSharedSettingsReview | undefined;
+  /** True until the first read ends. A later read shows the last review meanwhile. */
+  readonly firstRead: boolean;
   readonly readError: Error | null;
   readonly retry: () => void;
   /** The sharing of one setting. Null until the review loads. */
@@ -106,6 +114,11 @@ const settingState = (
   const status = sharingStatusOf(source, local, target);
   const repositoryValue = repositoryValueOf(source, target);
   const localValue = sharedSettingConfigValue(local, target);
+  const keptValue =
+    status === "local" || status === "untrusted" ? keptValueOf(source, target) : undefined;
+  // A list that the runner keeps applies while its field is empty, so it is the value to share.
+  const ownValue = Array.isArray(keptValue) && !hasOverride(local, target) ? keptValue : localValue;
+  const clearOverride = () => edit.local((current) => followRepository(current, target));
   const editable = source.file !== null;
   const writeFile = (value: SharedSettingValue | undefined) =>
     edit.file((file) => withSharedSettingFileValue(file, source.workspaceId, target, value));
@@ -114,10 +127,10 @@ const settingState = (
     status,
     repositoryValue,
     share:
-      editable && status === "local" && localValue !== undefined
+      editable && status === "local" && ownValue !== undefined
         ? () => {
-            writeFile(localValue);
-            edit.local((current) => followRepository(current, target));
+            writeFile(ownValue);
+            clearOverride();
           }
         : null,
     removeFromRepository:
@@ -147,10 +160,10 @@ const settingState = (
             ),
           )
       : null,
-    followRepository:
-      status === "override" || (machineSetting(target) && hasOverride(local, target))
-        ? () => edit.local((current) => followRepository(current, target))
-        : null,
+    followRepository: status === "override" ? clearOverride : null,
+    // A kept value that applies shows with the other values of the runner.
+    keptValue: runnerKeeps(source.review, target) ? undefined : keptValue,
+    followKept: keptValue !== undefined && hasOverride(local, target) ? clearOverride : null,
   };
 };
 
@@ -221,6 +234,7 @@ export const useRepositorySharing = ({
     scope,
     workspaceName: local.workspaceName,
     review: data,
+    firstRead: !review.isFetched,
     readError: review.error,
     retry: () => void review.refetch(),
   };

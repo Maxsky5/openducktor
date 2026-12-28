@@ -56,7 +56,6 @@ const isWorkspaceSessionLocation = (value: string): value is WorkspaceSessionLoc
 
 type DraftConfigurationBarProps = {
   optionsModel: WorkspaceSessionDraftOptionsModel;
-  mcpControl?: SessionMcpControlProps | null | undefined;
   disabled: boolean;
 };
 
@@ -266,7 +265,11 @@ function DraftWorktreePicker({ optionsModel, disabled }: DraftConfigurationBarPr
   );
 }
 
-function DraftSessionOptions({ optionsModel, mcpControl, disabled }: DraftConfigurationBarProps) {
+function DraftSessionOptions({
+  optionsModel,
+  mcpControl,
+  disabled,
+}: DraftConfigurationBarProps & { mcpControl: SessionMcpControlProps }) {
   const { branches, effectiveTargetBranch, targetBranchChoices, onSelectTargetBranch } =
     optionsModel;
   return (
@@ -280,7 +283,7 @@ function DraftSessionOptions({ optionsModel, mcpControl, disabled }: DraftConfig
             triggerAriaLabelledBy="draft-target-branch-label"
             value={effectiveTargetBranch ? targetBranchSelectionValue(effectiveTargetBranch) : ""}
             options={targetBranchChoices ?? []}
-            placeholder={branches.isPending ? "Loading…" : "Target branch"}
+            placeholder={branches.isLoading ? "Loading…" : "Target branch"}
             disabled={disabled}
             popoverClassName="w-64"
             triggerClassName={cn(
@@ -295,13 +298,12 @@ function DraftSessionOptions({ optionsModel, mcpControl, disabled }: DraftConfig
       </div>
 
       <DraftRolePicker optionsModel={optionsModel} disabled={disabled} />
-      {mcpControl ? (
-        <SessionMcpControl {...mcpControl} variant="bar" popoverSide="bottom" popoverAlign="end" />
-      ) : null}
+      <SessionMcpControl {...mcpControl} variant="bar" popoverSide="bottom" popoverAlign="end" />
     </div>
   );
 }
 
+/** Every control keeps its place for each runner. An offline runner only disables them. */
 export function DraftConfigurationBar({
   choice,
   onSelectRunner,
@@ -311,7 +313,9 @@ export function DraftConfigurationBar({
 }: DraftConfigurationBarProps & {
   choice: RunnerChoice;
   onSelectRunner: (runnerId: string) => void;
+  mcpControl: SessionMcpControlProps;
 }): ReactElement {
+  const blocked = disabled || !choice.ready;
   return (
     <section
       aria-label="Session options"
@@ -327,16 +331,14 @@ export function DraftConfigurationBar({
             className="max-w-48 @min-[42rem]/session-options:max-w-72"
             triggerClassName={LOCATION_TRIGGER}
           />
-          <DraftLocationPicker optionsModel={optionsModel} disabled={disabled || !choice.ready} />
+          <DraftLocationPicker optionsModel={optionsModel} disabled={blocked} />
         </div>
-        {choice.ready && <DraftWorktreePicker optionsModel={optionsModel} disabled={disabled} />}
-        {choice.ready && (
-          <DraftSessionOptions
-            optionsModel={optionsModel}
-            mcpControl={mcpControl}
-            disabled={disabled}
-          />
-        )}
+        <DraftWorktreePicker optionsModel={optionsModel} disabled={blocked} />
+        <DraftSessionOptions
+          optionsModel={optionsModel}
+          mcpControl={mcpControl}
+          disabled={blocked}
+        />
       </div>
       {choice.ready && (
         <DraftConfigurationFeedback optionsModel={optionsModel} disabled={disabled} />

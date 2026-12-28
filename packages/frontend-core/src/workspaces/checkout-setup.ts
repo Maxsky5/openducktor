@@ -41,10 +41,12 @@ export function providerForUrl(value: string): CloneRepository["provider"] | nul
 
 export const cloneRepositoriesQueryKey = "clone-repositories";
 
+/** The list stays between two openings of a clone form, and a stale one refreshes behind its rows. */
 export const cloneRepositoriesQueryOptions = (input: CloneRepositoryListInput) =>
   queryOptions({
     queryKey: [cloneRepositoriesQueryKey, input],
     queryFn: ({ client }) => connectionHost(client).listCloneRepositories(input),
+    gcTime: 60 * 60_000,
     retry: false,
   });
 

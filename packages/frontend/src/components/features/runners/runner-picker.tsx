@@ -48,7 +48,7 @@ export function RunnerStatus({
       <span className={expanded ? "line-clamp-2 whitespace-normal wrap-anywhere" : "truncate"}>
         {runner.displayName}
       </span>
-      {compact ? (
+      {compact || runner.status === "online" ? (
         <span className="sr-only">{runnerStatusLabel(runner)}</span>
       ) : (
         <RunnerAvailability runner={runner} />

@@ -4,6 +4,8 @@ import {
   type CompiledWorkflowDefinition,
   type WorkspaceRef,
   checkoutForRunner,
+  SHARED_WORKFLOWS_DIRECTORY,
+  SHARED_WORKFLOW_FILE_SUFFIX,
 } from "@openducktor/contracts";
 import { BUILTIN_WORKFLOW_ID } from "@openducktor/workflows";
 import { Effect } from "effect";
@@ -58,6 +60,24 @@ export const readCheckoutWorkflowFiles = (
       });
 
 /**
+ * What stops the workflow files of a checkout that is not trusted. A checkout without workflow
+ * files has no issue, because there is nothing to trust.
+ */
+const untrustedWorkflowIssues = (checkout: OpenedCheckout): Effect.Effect<string[]> =>
+  Effect.gen(function* () {
+    const { listFiles } = yield* Effect.fromResult(checkout);
+    const files = yield* listFiles(SHARED_WORKFLOWS_DIRECTORY, SHARED_WORKFLOW_FILE_SUFFIX);
+    if (files.length === 0) return [];
+    return [
+      "Open Runners and trust the shared files of this repository before you use its workflows.",
+    ];
+  }).pipe(
+    Effect.catchTag("RepositoryFileError", ({ message, nextAction }) =>
+      Effect.succeed([`${message} ${nextAction}`]),
+    ),
+  );
+
+/**
  * Adds the trusted workflow files of each checkout to its workflow choices. A context read and a
  * task create read the current files, so a Git update reaches the next new task. Each read stores
  * changed content as a new version; tasks keep the version that they got.
@@ -66,16 +86,23 @@ export const withRepositoryWorkflows = (
   store: WorkspaceWorkflowStore,
   { settingsConfig, checkouts, repositoryFiles }: RepositoryWorkflowCatalogDependencies,
 ): WorkspaceWorkflowPort => {
-  /** The workflow files of a trusted checkout, or null for a checkout that is not trusted. */
-  const trustedFiles = (scope: WorkspaceRef, runnerId: string) =>
+  /** The checkout of the workspace on a runner and its trust, or null without a checkout there. */
+  const openCheckout = (scope: WorkspaceRef, runnerId: string) =>
     Effect.gen(function* () {
       const { config } = yield* readSavedCheckout({ settingsConfig, runnerId, checkouts }, scope);
       const selected = checkoutForRunner(config);
-      if (!selected || !(yield* readCheckoutTrust(checkouts, config))) return null;
+      if (!selected) return null;
+      return {
+        trusted: (yield* readCheckoutTrust(checkouts, config)) !== null,
+        checkout: yield* repositoryFiles.openCheckout(selected.repoPath).pipe(Effect.result),
+      };
+    });
+  const workflowFiles = (scope: WorkspaceRef, checkout: OpenedCheckout) =>
+    Effect.gen(function* () {
       return yield* readCheckoutWorkflowFiles(
         yield* store.hostWorkflows(),
         repositoryFiles,
-        yield* repositoryFiles.openCheckout(selected.repoPath).pipe(Effect.result),
+        checkout,
         scope.workspaceId,
       );
     });
@@ -86,14 +113,15 @@ export const withRepositoryWorkflows = (
         const runner = yield* CurrentRunner;
         if (!runner) return yield* store.context(scope, []);
         const { runnerId } = runner.authority;
-        const files = yield* trustedFiles(scope, runnerId);
-        if (!files)
+        const opened = yield* openCheckout(scope, runnerId);
+        if (!opened?.trusted) {
+          const repositoryIssues = opened ? yield* untrustedWorkflowIssues(opened.checkout) : [];
           return {
             ...(yield* store.context(scope, [])),
-            repositoryIssues: [
-              "Review and trust the shared files for this checkout in Settings before using repository workflows.",
-            ],
+            ...(repositoryIssues.length && { repositoryIssues }),
           };
+        }
+        const files = yield* workflowFiles(scope, opened.checkout);
         const repositoryIssues = files.reviews.flatMap((file) =>
           file.state === "valid" ? [] : [`${file.problem.message} ${file.problem.nextAction}`],
         );
@@ -131,12 +159,12 @@ export const withRepositoryWorkflows = (
           return yield* unavailable("Choose the trusted runner that supplies this workflow.");
         if (parts.workspaceId !== scope.workspaceId)
           return yield* unavailable("it belongs to another repository.");
-        const files = yield* trustedFiles(scope, source.runnerId);
-        if (!files)
+        const opened = yield* openCheckout(scope, source.runnerId);
+        if (!opened?.trusted)
           return yield* unavailable(
             "this checkout is not trusted. Open Runners and trust its shared files.",
           );
-        const { bundles, reviews } = files;
+        const { bundles, reviews } = yield* workflowFiles(scope, opened.checkout);
         const bundle = bundles.find((candidate) => candidate.workflowId === workflowId);
         if (!bundle) {
           const problems = reviews.flatMap((review) =>

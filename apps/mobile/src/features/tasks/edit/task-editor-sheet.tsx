@@ -379,6 +379,7 @@ function EditorSaveButton({
     documentSection: !isTaskSection,
     title: controller.state.title,
     beforeDetails: controller.mode === "create" && controller.step !== "details",
+    workflowPending: controller.workflowRead.pending,
     destinationError: controller.destinationError !== null,
     documentDirty: controller.isActiveDocumentDirty,
     documentDraft: controller.activeDraft,

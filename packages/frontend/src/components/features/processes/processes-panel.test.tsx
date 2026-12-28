@@ -1,5 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import type {
+  RunnersListResult,
   WorkspaceProcessList,
   WorkspaceProcessStopRequest,
   WorkspaceProcessStopResponse,
@@ -19,6 +20,7 @@ import { ProcessesFloatingWindow, ProcessesRailButton } from "./processes-surfac
 import { TaskServerPortsMenu } from "./task-server-links";
 import {
   TEST_RUNNER_ID,
+  testRunnersList,
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
@@ -104,6 +106,7 @@ const mount = (
     route?: string;
     list?: () => Promise<WorkspaceProcessList>;
     stop?: () => Promise<WorkspaceProcessStopResult>;
+    runners?: () => Promise<RunnersListResult>;
   } = {},
 ) => {
   const workspaceProcessesList = mock(input.list ?? (async () => processes()));
@@ -117,7 +120,12 @@ const mount = (
   );
   const openExternalUrl = mock(async (_runnerId: string, _url: string) => {});
   const connection = createTestClientConnection({
-    client: { workspaceProcessesList, workspaceProcessStop, openExternalUrl },
+    client: {
+      workspaceProcessesList,
+      workspaceProcessStop,
+      openExternalUrl,
+      runnersList: input.runners ?? (async () => testRunnersList()),
+    },
   });
   const view = render(
     <MemoryRouter initialEntries={[input.route ?? "/kanban"]}>
@@ -189,6 +197,28 @@ test("counts the running commands on the rail and lists them in a flyout", async
   expect(within(group).getByRole("button", { name: COMMAND })).toBeTruthy();
   // A checkout without processes does not show.
   expect(within(flyout).queryByRole("region", { name: "Fix logout" })).toBeNull();
+});
+
+test("the rail shows its button before the runner loads, and an early press opens the view", async () => {
+  const runners = Promise.withResolvers<RunnersListResult>();
+  const { view } = mount({ runners: () => runners.promise });
+  const button = view.getByRole("button", { name: "Processes" });
+  expect(button.getAttribute("aria-disabled")).toBe("false");
+  fireEvent.click(button);
+  expect(view.queryByRole("dialog")).toBeNull();
+  await act(async () => runners.resolve(testRunnersList()));
+  const flyout = await view.findByRole("dialog", { name: "Processes" });
+  expect(await within(flyout).findByRole("button", { name: COMMAND })).toBeTruthy();
+});
+
+test("the rail button of an offline runner stays and gives the reason", async () => {
+  const list = testRunnersList();
+  list.runners[0]!.status = "offline";
+  const { view } = mount({ runners: async () => list });
+  const button = await view.findByTitle("Runner offline. Reconnect This computer to continue.");
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(button);
+  expect(button.getAttribute("aria-expanded")).toBe("false");
 });
 
 test("reads the list again when the app window gets the focus back", async () => {
@@ -336,13 +366,14 @@ test("marks a command out of date when the host cannot verify it", async () => {
 });
 
 test("shows a partial read instead of the empty state", async () => {
-  const { view } = mount({
+  const { view, workspaceProcessesList } = mount({
     list: async () => ({
       groups: [],
       issues: [{ message: "OpenDucktor cannot read /work/task-a.", nextAction: "Fix access." }],
     }),
   });
-  await waitFor(() => expect(view.getByRole("button", { name: "Processes" })).toBeTruthy());
+  await waitFor(() => expect(workspaceProcessesList).toHaveBeenCalled());
+  await act(async () => {});
   fireEvent.click(view.getByRole("button", { name: "Processes" }));
   const flyout = await view.findByRole("dialog", { name: "Processes" });
   fireEvent.click(

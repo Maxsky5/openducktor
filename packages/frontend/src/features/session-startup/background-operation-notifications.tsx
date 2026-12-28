@@ -238,6 +238,7 @@ function BackgroundResults({
       returnTarget.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setShowing(next);
+      return true;
     });
   }, [next, showing]);
 

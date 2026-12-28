@@ -1,8 +1,26 @@
 @layer replica {
   :where(.stage) {
-    /* Notice: px-4 pt-4 around the Alert, and the pane has space-y-4. */
+    /* TrustBanner: px-4 pt-4 around the line, and the pane has space-y-4. */
     .trust-notice {
       padding: calc(16 * var(--u)) calc(16 * var(--u)) calc(16 * var(--u));
+    }
+    /* The line: flex items-center gap-2 text-sm, with a size-4 icon. */
+    .trust-line {
+      display: flex;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      font-size: calc(14 * var(--u));
+      line-height: calc(20 * var(--u));
+    }
+    .trust-line > .lucide {
+      flex: none;
+      color: var(--muted-foreground);
+    }
+    .trust-line[data-trust-notice="trusted"] > .lucide {
+      color: var(--success-muted);
+    }
+    .trust-line > .ui-button {
+      margin-left: auto;
     }
     /* Alert: flex items-start gap-3 rounded-lg border p-3 text-sm, with a size-4 icon at mt-0.5. */
     .trust-alert {
@@ -10,35 +28,28 @@
       align-items: flex-start;
       gap: calc(12 * var(--u));
       padding: calc(12 * var(--u));
-      border: calc(1 * var(--u)) solid var(--success-border);
+      border: calc(1 * var(--u)) solid var(--warning-border);
       border-radius: calc(12 * var(--u));
-      background: var(--success-surface);
-      color: var(--success-surface-foreground);
-      font-size: calc(14 * var(--u));
-      line-height: calc(20 * var(--u));
-    }
-    .trust-alert[data-trust-notice="review"] {
-      border-color: var(--warning-border);
       background: var(--warning-surface);
       color: var(--warning-surface-foreground);
+      font-size: calc(14 * var(--u));
+      line-height: calc(20 * var(--u));
     }
     .trust-alert > .lucide {
       flex: none;
       margin-top: calc(2 * var(--u));
     }
-    .trust-alert > div {
+    /* The closed details of the file: text-xs with the marker of the browser. */
+    .trust-file {
       display: flex;
-      flex: 1;
-      flex-direction: column;
-      gap: calc(2 * var(--u));
-      min-width: 0;
+      align-items: center;
+      gap: calc(4 * var(--u));
+      font-size: calc(12 * var(--u));
+      line-height: calc(16 * var(--u));
     }
-    .trust-alert b {
-      font-weight: 500;
-    }
-    .trust-alert > .ui-button {
-      flex: none;
-      align-self: center;
+    .trust-file > .lucide {
+      width: calc(12 * var(--u));
+      height: calc(12 * var(--u));
     }
     /* TrustReviewDialog: DialogContent with max-w-xl overflow-hidden p-0. */
     .trust-overlay {
@@ -110,16 +121,6 @@
     }
     .trust-path > code {
       font-family: var(--mono);
-    }
-    .trust-close {
-      position: absolute;
-      top: calc(24 * var(--u));
-      right: calc(16 * var(--u));
-      display: grid;
-      place-items: center;
-      width: calc(36 * var(--u));
-      height: calc(36 * var(--u));
-      color: var(--muted-foreground);
     }
     /* DialogBody: flex-col gap-3 px-6 pb-6. */
     .trust-body {

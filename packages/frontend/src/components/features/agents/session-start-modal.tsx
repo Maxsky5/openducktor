@@ -5,7 +5,7 @@ import { type AgentSessionStartMode } from "@openducktor/core";
 import { useSessionStartMcpState } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
 import { type ModelPickerValue } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { Layers, Play, LoaderCircle, RefreshCw } from "lucide-react";
-import type { FormEvent, ReactElement } from "react";
+import { type FormEvent, memo, type ReactElement, type ReactNode } from "react";
 import { ModelPicker } from "@/components/features/agents/model-picker";
 import { SessionMcpAccordionField } from "@/components/features/agents/session-mcp/session-mcp-accordion-field";
 import { BranchSelector } from "@/components/features/repository/branch-selector";
@@ -176,6 +176,7 @@ function SessionStartForm({
     onConfirm,
   } = model;
   const isStarting = model.isStarting || model.phase.kind === "progress";
+  const runnerReason = model.runnerChoice?.reason;
   const { mcpServerOverrides, setMcpServerOverrides, mcpTarget } = useSessionStartMcpState(model);
 
   const availability = resolveSessionStartAvailability(model, {
@@ -212,41 +213,52 @@ function SessionStartForm({
           {model.runnerChoice ? (
             <RunnerPicker choice={model.runnerChoice} disabled={isStarting} />
           ) : null}
-          {!model.runnerChoice?.reason ? (
-            <div className="space-y-5" inert={model.runnerChoice?.isPending}>
-              <StartSourceFields
-                model={model}
-                availability={availability}
-                isStarting={isStarting}
-              />
-              <SessionStartModelPickerField model={model} speed={speed} isReuseMode={isReuseMode} />
+          <div
+            className={cn("empty:hidden", runnerReason && "opacity-50")}
+            inert={!!runnerReason || model.runnerChoice?.isPending}
+          >
+            <HeldFields held={!!runnerReason}>
+              {runnerReason ? null : (
+                <div className="space-y-5">
+                  <StartSourceFields
+                    model={model}
+                    availability={availability}
+                    isStarting={isStarting}
+                  />
+                  <SessionStartModelPickerField
+                    model={model}
+                    speed={speed}
+                    isReuseMode={isReuseMode}
+                  />
 
-              {!isReuseMode && model.workspace && model.selectedRuntimeKind && mcpTarget ? (
-                <SessionMcpAccordionField
-                  workspace={model.workspace}
-                  runtimeKind={model.selectedRuntimeKind}
-                  runtimeProfileId={model.selectedModelSelection?.runtimeProfileId}
-                  target={mcpTarget}
-                  overrides={mcpServerOverrides}
-                  onChangeOverrides={setMcpServerOverrides}
-                  disabled={isStarting}
-                  onNavigateAway={() => onOpenChange(false)}
-                />
-              ) : null}
-              {/* One block: each reveal owns the space above it, so a closing field ends flush. */}
-              <div className="flex flex-col">
-                <SessionStartGoalField draft={goalDraft} disabled={isStarting} />
-                <SessionStartKickoffField
-                  draft={kickoffDraft}
-                  disabled={isStarting}
-                  loading={model.isKickoffPromptLoading}
-                  error={model.kickoffPromptError}
-                  onRetry={model.onRetryKickoffPrompt}
-                  className={goalDraft.offered ? "pt-5" : undefined}
-                />
-              </div>
-            </div>
-          ) : null}
+                  {!isReuseMode && model.workspace && model.selectedRuntimeKind && mcpTarget ? (
+                    <SessionMcpAccordionField
+                      workspace={model.workspace}
+                      runtimeKind={model.selectedRuntimeKind}
+                      runtimeProfileId={model.selectedModelSelection?.runtimeProfileId}
+                      target={mcpTarget}
+                      overrides={mcpServerOverrides}
+                      onChangeOverrides={setMcpServerOverrides}
+                      disabled={isStarting}
+                      onNavigateAway={() => onOpenChange(false)}
+                    />
+                  ) : null}
+                  {/* One block: each reveal owns the space above it, so a closing field ends flush. */}
+                  <div className="flex flex-col">
+                    <SessionStartGoalField draft={goalDraft} disabled={isStarting} />
+                    <SessionStartKickoffField
+                      draft={kickoffDraft}
+                      disabled={isStarting}
+                      loading={model.isKickoffPromptLoading}
+                      error={model.kickoffPromptError}
+                      onRetry={model.onRetryKickoffPrompt}
+                      className={goalDraft.offered ? "pt-5" : undefined}
+                    />
+                  </div>
+                </div>
+              )}
+            </HeldFields>
+          </div>
         </fieldset>
       </DialogBody>
 
@@ -267,6 +279,12 @@ function SessionStartForm({
     </form>
   );
 }
+
+/** Keeps the last fields on screen while the runner cannot start work, so the dialog stays still. */
+const HeldFields = memo(
+  ({ children }: { held: boolean; children: ReactNode }) => children,
+  (_, next) => next.held,
+);
 
 function StartSourceFields({
   model,

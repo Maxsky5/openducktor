@@ -22,11 +22,8 @@ function FolderRow({ label, path, children }: PropsWithChildren<{ label: string;
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
       <h4 className="text-sm font-medium">{label}</h4>
-      <span
-        title={path}
-        className="col-span-2 row-start-2 select-text wrap-anywhere text-xs text-muted-foreground sm:col-span-1 sm:truncate sm:[direction:rtl] sm:[text-align:left]"
-      >
-        <bdi dir="ltr">{path}</bdi>
+      <span className="col-span-2 row-start-2 select-text wrap-anywhere text-xs text-muted-foreground sm:col-span-1">
+        {path}
       </span>
       <div className="col-start-2 row-start-1 sm:row-span-2">{children}</div>
     </div>

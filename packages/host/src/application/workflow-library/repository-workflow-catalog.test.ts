@@ -234,6 +234,23 @@ describe("withRepositoryWorkflows", () => {
     expect(error.message).toContain("not trusted");
   });
 
+  test("an untrusted checkout without workflow files has no issue", async () => {
+    trusted = false;
+    await writeFile(path.join(checkout, ".openducktor.json"), '{ "version": 1 }');
+    const context = await run(workflows.context(harness.scope));
+    expect(context.repositoryIssues).toBeUndefined();
+    await rm(path.join(checkout, ".openducktor"), { recursive: true });
+    expect((await run(workflows.context(harness.scope))).repositoryIssues).toBeUndefined();
+  });
+
+  test("an untrusted checkout that the runner cannot open names its problem", async () => {
+    trusted = false;
+    await rm(checkout, { recursive: true });
+    const context = await run(workflows.context(harness.scope));
+    expect(context.repositoryIssues).toHaveLength(1);
+    expect(context.repositoryIssues![0]).not.toContain("trust");
+  });
+
   test("a workflow without a file is not available for a new task", async () => {
     await writeWorkflow("Design flow");
     const missing = await run(

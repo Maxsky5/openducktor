@@ -31,6 +31,7 @@ function useModelPickerProps({
   selection,
   sessionRuntimeKind,
   sessionRuntimeProfileId,
+  blockedReason = null,
   onValueChange,
   onOpenChange,
 }: {
@@ -40,6 +41,8 @@ function useModelPickerProps({
   /** The runtime of an existing session, which the picker cannot change. */
   sessionRuntimeKind: RuntimeKind | undefined;
   sessionRuntimeProfileId?: RuntimeProfileId | undefined;
+  /** Why the model cannot change now, such as an offline runner. */
+  blockedReason?: string | null;
   onValueChange: (value: ModelPickerValue) => void;
   onOpenChange: () => void;
 }) {
@@ -53,7 +56,9 @@ function useModelPickerProps({
       runnerId,
       runtimes,
       value: buildModelPickerValue(selection, sessionRuntimeProfileId),
-      selectionPolicy: buildModelPickerSelectionPolicy(sessionRuntimeKind, sessionRuntimeProfileId),
+      selectionPolicy: blockedReason
+        ? ({ kind: "read_only", reason: blockedReason } as const)
+        : buildModelPickerSelectionPolicy(sessionRuntimeKind, sessionRuntimeProfileId),
       favoriteState,
       onValueChange,
       onOpenChange,
@@ -64,6 +69,7 @@ function useModelPickerProps({
       selection,
       sessionRuntimeKind,
       sessionRuntimeProfileId,
+      blockedReason,
       favoriteState,
       onValueChange,
       onOpenChange,
@@ -74,12 +80,14 @@ function useModelPickerProps({
 /** Attaches host-backed model picker props to an existing create-session model controller. */
 export function useCreateModelPickerProps(
   model: ReturnType<typeof useWorkspaceSessionCreateModel>,
+  blockedReason: string | null = null,
 ) {
   const modelPicker = useModelPickerProps({
     runtimes: model.runtimes,
     runnerId: model.runnerId,
     selection: model.selection,
     sessionRuntimeKind: undefined,
+    blockedReason,
     onValueChange: model.selectModel,
     onOpenChange: model.onCatalogSelectorOpen,
   });

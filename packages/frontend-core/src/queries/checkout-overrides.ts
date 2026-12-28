@@ -4,8 +4,9 @@ import {
   type MachineEdits,
   type RepoSharedSettingsReview,
   type SharedSettingSource,
+  type SharedSettingTarget,
 } from "@openducktor/contracts";
-import { useQueryClient } from "@tanstack/react-query";
+import { type MutationKey, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useHostClient } from "../connection/client-connection-react";
 import { useSingleFlightMutation } from "../lib/use-single-flight";
@@ -49,7 +50,7 @@ export function useCheckoutListOverride(
     canSave: !overridden || draft !== null,
     /** Removes the list that the upgrade kept on this checkout. */
     remove:
-      sourceOf(review, name) === "local" && review.local[name]?.length
+      !overridden && runnerKeeps(review, { name })
         ? () => save({ local: { [name]: { type: "clear" } } }, reset)
         : null,
     save: () => {
@@ -65,7 +66,7 @@ export function useCheckoutListOverride(
 
 function sourceOf(
   review: RepoSharedSettingsReview,
-  name: ListOverride | "actions" | "environment",
+  name: SharedSettingTarget["name"],
   entry?: string,
 ) {
   return review.sources.find(
@@ -111,26 +112,28 @@ export function keptActionEdits(review: RepoSharedSettingsReview, id: string) {
   return { up: swap(shown[place - 1]), down: swap(shown[place + 1]), remove };
 }
 
-const quantity = (count: number, one: string, many: string) =>
-  count === 0 ? [] : [`${count} ${count === 1 ? one : many}`];
+/** The default action when it is an action that the runner keeps or changes, or null. */
+export function runnerDefaultActionId({ effective, local, overrides }: RepoSharedSettingsReview) {
+  const { defaultActionId } = effective.actions;
+  const isDefault = ({ id }: { id: string }) => id === defaultActionId;
+  const ofRunner =
+    overrides.actions?.some(isDefault) || local.actions?.some(({ action }) => isDefault(action));
+  return ofRunner ? defaultActionId : null;
+}
 
-/** The actions, commands, and files that only this checkout has, such as "2 actions, 1 command". */
-export function checkoutOnlyValues(review: RepoSharedSettingsReview) {
-  const { actions, hooks, worktreeCopyPaths } = review.effective;
-  const own = (...setting: [name: ListOverride | "actions", entry?: string]) => {
-    const source = sourceOf(review, ...setting);
-    return source === "local" || source === "runner";
-  };
-  const commands = own("beforeWorktreeRemoval") ? hooks.beforeWorktreeRemoval.length : 0;
-  return [
-    ...quantity(actions.items.filter(({ id }) => own("actions", id)).length, "action", "actions"),
-    ...quantity(commands, "removal command", "removal commands"),
-    ...quantity(
-      own("worktreeCopyPaths") ? worktreeCopyPaths.length : 0,
-      "file to copy",
-      "files to copy",
-    ),
-  ].join(", ");
+/**
+ * True when the value of a setting is one that only this checkout has. A workspace value without an
+ * override can have the source `local` too, so the kept values decide.
+ */
+export function runnerKeeps(review: RepoSharedSettingsReview, target: SharedSettingTarget) {
+  const source = sourceOf(review, target.name, "entry" in target ? target.entry : undefined);
+  if (source !== "local") return source === "runner";
+  if (target.name === "actions")
+    return !!review.local.actions?.some(({ action }) => action.id === target.entry);
+  return (
+    (target.name === "beforeWorktreeRemoval" || target.name === "worktreeCopyPaths") &&
+    !!review.local[target.name]?.length
+  );
 }
 
 type WorkspaceSetting =
@@ -150,11 +153,14 @@ function settingPatch(request: WorkspaceSetting) {
   return { checkout: { ...change, runnerId, expectedRepoPath: repoPath } };
 }
 
-export function useSaveWorkspaceSetting() {
+/** The edits of the values that a runner keeps. They change nothing that another edit reads. */
+export const checkoutValuesMutationKey = [...checkoutMutationKey, "values"] as const;
+
+export function useSaveWorkspaceSetting(mutationKey: MutationKey = checkoutMutationKey) {
   const client = useQueryClient();
   const host = useHostClient();
   return useSingleFlightMutation({
-    mutationKey: checkoutMutationKey,
+    mutationKey,
     mutationFn: async (request: WorkspaceSetting) => {
       const validation = workspaceSettingsPatchSchema.safeParse(settingPatch(request));
       if (!validation.success)

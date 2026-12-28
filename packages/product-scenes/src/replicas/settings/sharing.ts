@@ -43,17 +43,14 @@ export const modelValueText = (value: ModelChoice): string =>
 export const repositoryValueText = (value: ModelChoice): string =>
   `Repository value: ${modelValueText(value)}. Trust the repository to use it.`;
 
-/** The banner over the repository settings, before and after the trust. */
+/** The line over the repository settings, before and after the trust. */
 export const TRUST_NOTICE_TEXT = {
   review: {
-    title: "Review the settings of this repository",
-    description:
-      "This repository has shared settings and commands. OpenDucktor uses them after you trust the repository.",
+    title: "Shared settings and workflows are off",
     action: "Review and trust",
   },
   trusted: {
     title: "Trusted repository",
-    description: "OpenDucktor uses the settings and workflows saved in this repository.",
     action: "Revoke trust",
   },
 } as const;
@@ -64,7 +61,8 @@ export const TRUST_DIALOG_TEXT = {
   description:
     "OpenDucktor then uses the settings and workflows of this repository and can run its commands.",
   settings: "Settings",
-  warning: "Trust only repositories that you know. Commands run on your computer.",
+  settingsFile: "Complete settings file",
+  warning: "Trust only repositories that you know.",
   cancel: "Cancel",
   confirm: "Trust repository",
 } as const;

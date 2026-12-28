@@ -369,7 +369,8 @@ export const useSettingsModalController = ({
     selectedWorkspace,
     selectedCheckout,
   } = target;
-  const checkoutBusy = useIsMutating({ mutationKey: checkoutMutationKey }) > 0;
+  // A save beside an edit of a value that a runner keeps is safe, so that edit does not lock Settings.
+  const checkoutBusy = useIsMutating({ mutationKey: checkoutMutationKey, exact: true }) > 0;
   const favoriteState = useAgentModelFavorites({ runnerId, saveAgentModelFavorites });
   const {
     allRuntimeDefinitions: runtimeDefinitions,
@@ -467,6 +468,10 @@ export const useSettingsModalController = ({
     local: selectedRepoConfig,
     updateLocal: draftActions.updateSelectedRepoConfig,
   });
+  if (target.forgotten) {
+    clearPendingSecrets();
+    sharing.discard();
+  }
   const worktreeCopyPathErrorCount = countCopyPathErrors(snapshotDraft, sharing.view);
   const { dirtySections, machineDirty, hasUnsavedChanges, unavailableTargetError } =
     useSettingsModalDirtyState({

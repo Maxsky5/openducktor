@@ -79,7 +79,7 @@ To use another computer for the same workspace, turn on **Link another runner af
 
 ### Change repository settings
 
-- Use **Settings** > **Repositories** for workspace defaults. If several computers have the same repository, use **Repository files** at the bottom of the repository menu to read branches and shared settings from one computer.
+- Use **Settings** > **Repositories** for workspace defaults. If several computers have the same repository, use **Runner** at the bottom of the repository menu to read branches and shared settings from one computer.
 - Use **Settings** > **Runners** for changes on one computer. Select **Configure** next to the repository to change its actions, worktree settings or environment variables. Use **Reset** to remove a custom value.
 - Use **Scripts** > **Environment variables** in the repository settings for workspace defaults. New terminals, repository actions and worktree removal commands use these values. Keep secrets in runtime profiles.
 - When the built-in runner is the only computer and it is online, the app hides the runner selector.

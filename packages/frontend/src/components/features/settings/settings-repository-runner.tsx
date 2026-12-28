@@ -1,13 +1,24 @@
 import type {
+  RepoAction,
   RepoSharedSettingsReview,
   RunnerSummary,
   WorkspaceRecord,
 } from "@openducktor/contracts";
-import { runnerUnavailable } from "@openducktor/frontend-core/connection/runner-selection";
-import { checkoutOnlyValues } from "@openducktor/frontend-core/queries/checkout-overrides";
-import { Settings2 } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
-import { RunnerRepositoryDialog } from "./settings-runner-repository-dialog";
+import { runnerCaption } from "@openducktor/frontend-core/connection/runner-selection";
+import {
+  type ListOverride,
+  runnerKeeps,
+} from "@openducktor/frontend-core/queries/checkout-overrides";
+import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
+import { useSharedRepoSettingsReview } from "@openducktor/frontend-core/queries/shared-repo-files";
+import { type ReactElement, useContext } from "react";
+import {
+  RepositorySharingContext,
+  useSharedSetting,
+} from "./repository-sharing/repository-sharing-context";
+import { HintAction } from "./repository-sharing/sharing-control";
+import { ActionOverrides, ListField, useCheckoutEdits } from "./settings-checkout-overrides";
+import { RunnerFolders } from "./settings-runner-folders";
 
 export type RepositoryRunner = {
   runner: RunnerSummary;
@@ -15,87 +26,172 @@ export type RepositoryRunner = {
   disabled: boolean;
 };
 
-/** Repository settings that the runner keeps. The button opens them, as Runners does. */
-function RepositoryRunnerRow({
+/** The folders of the repository on the runner. The title of the group tells when it is offline. */
+export function RepositoryRunnerFolders({
   runner,
   workspace,
   disabled,
-  children,
-}: RepositoryRunner & { children: ReactNode }): ReactElement {
-  return (
-    <div className="flex min-w-0 items-center gap-3 rounded-md border border-border bg-well-40 p-3">
-      <div className="grid min-w-0 flex-1 gap-1 text-sm">{children}</div>
-      <RunnerRepositoryDialog
-        runner={runner}
-        workspace={workspace}
-        disabled={disabled || runner.status !== "online"}
-        className="shrink-0"
-      >
-        <Settings2 /> Configure
-      </RunnerRepositoryDialog>
-    </div>
-  );
-}
-
-function FolderPath({ label, path }: { label: string; path: string }): ReactElement {
-  return (
-    <div className="grid min-w-0 gap-x-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:items-baseline">
-      <dt className="font-medium">{label}</dt>
-      <dd
-        title={path}
-        className="truncate text-xs text-muted-foreground [direction:rtl] [text-align:left]"
-      >
-        <bdi dir="ltr">{path}</bdi>
-      </dd>
-    </div>
-  );
-}
-
-export function RepositoryRunnerFolders(props: RepositoryRunner): ReactElement {
-  const { runner, workspace } = props;
+}: RepositoryRunner): ReactElement | null {
   const checkout = workspace.checkouts.find((row) => row.runnerId === runner.runnerId)?.checkout;
-  const missing = runnerUnavailable(runner) ?? "Folder unavailable";
+  const online = runner.status === "online";
+  if (!checkout)
+    return online ? <p className="text-sm text-muted-foreground">Folder unavailable</p> : null;
   return (
-    <RepositoryRunnerRow {...props}>
-      <dl className="grid min-w-0 gap-1.5">
-        <FolderPath label="Repository folder" path={checkout?.repoPath ?? missing} />
-        <FolderPath
-          label="Worktree folder"
-          path={
-            checkout
-              ? (checkout.configuredWorktreeBasePath ??
-                checkout.defaultWorktreeBasePath ??
-                "Default folder")
-              : missing
+    <RunnerFolders
+      key={checkout.repoPath}
+      checkout={{ ...checkout, runnerId: runner.runnerId }}
+      workspaceId={workspace.workspaceId}
+      runnerName={runner.displayName}
+      disabled={disabled || !online}
+    />
+  );
+}
+
+/** The review of the shown checkout. An offline runner keeps the last one that it gave. */
+export function useRepositoryRunnerReview(repositoryRunner: RepositoryRunner | null) {
+  const review = useContext(RepositorySharingContext)?.sharing.review;
+  const scope = repositoryRunner && {
+    workspaceId: repositoryRunner.workspace.workspaceId,
+    runnerId: repositoryRunner.runner.runnerId,
+  };
+  const last = useSharedRepoSettingsReview(scope, false).data;
+  return review ?? last;
+}
+
+/** The runner of the Scripts settings and the review with the values that it keeps. */
+export type RunnerValues = Omit<RepositoryRunner, "workspace"> & {
+  review: RepoSharedSettingsReview;
+};
+
+/** The actions that only the runner has. */
+export const runnerActionsOf = (review: RepoSharedSettingsReview): RepoAction[] =>
+  review.effective.actions.items.filter(({ id }) =>
+    runnerKeeps(review, { name: "actions", entry: id }),
+  );
+
+/** Tells why the values that the runner keeps are locked, or unknown without a review. */
+export function RepositoryRunnerOffline({
+  runner,
+  review,
+}: {
+  runner: RunnerSummary;
+  review: RepoSharedSettingsReview | undefined;
+}): ReactElement | null {
+  const keepsValues =
+    !review ||
+    runnerActionsOf(review).length > 0 ||
+    runnerKeeps(review, { name: "beforeWorktreeRemoval" }) ||
+    runnerKeeps(review, { name: "worktreeCopyPaths" });
+  if (runner.status === "online" || !keepsValues) return null;
+  return <p className="text-sm text-muted-foreground">{runnerCaption(runner)}</p>;
+}
+
+/**
+ * One line over the values that the runner keeps: that the footer of Settings does not save them,
+ * and the name of the runner when the user has more than one.
+ */
+function RunnerValueCaption({
+  runnerName,
+  online,
+  inUse = false,
+  replacedByDraft = null,
+  error,
+}: {
+  /** Undefined for the only runner in use. */
+  runnerName: string | undefined;
+  online: boolean;
+  /** True for a value that applies in place of the field over it. */
+  inUse?: boolean;
+  /** The undo of an unsaved edit of the field over the value, which replaces the value. */
+  replacedByDraft?: { disabled: boolean; undo: () => void } | null;
+  error: string | undefined;
+}): ReactElement {
+  if (error)
+    return (
+      <p role="alert" className="text-xs text-destructive-muted">
+        {error}
+      </p>
+    );
+  const use = inUse && !replacedByDraft;
+  const place = runnerName ? `${use ? "In use on" : "On"} ${runnerName}` : use && "In use";
+  const status = replacedByDraft
+    ? "Save settings replaces this value"
+    : online && "Changes save immediately";
+  return (
+    <p className="text-xs text-muted-foreground">
+      {[place, status].filter(Boolean).join(" · ")}
+      {replacedByDraft && (
+        <>
+          {" · "}
+          <HintAction disabled={replacedByDraft.disabled} onClick={replacedByDraft.undo}>
+            Use it
+          </HintAction>
+        </>
+      )}
+    </p>
+  );
+}
+
+function useRunnerValueEdits({ runner, disabled, review }: RunnerValues) {
+  const online = runner.status === "online";
+  const runnerName = useRunnerIdentity(runner.runnerId) && runner.displayName;
+  const { values, saveError, setDefault } = useCheckoutEdits({
+    review,
+    runnerName,
+    disabled: disabled || !online,
+  });
+  return { values, setDefault, caption: { runnerName, online, error: saveError } };
+}
+
+/** The actions that only the runner has, with the rows of the runner dialog. */
+export function RunnerActions({
+  actions,
+  defaultActionId,
+  onDefaultChange,
+  ...props
+}: RunnerValues & {
+  actions: readonly RepoAction[];
+  defaultActionId: string | null;
+  /** Both lists share one default, so the Settings draft takes it too and cannot save an older one. */
+  onDefaultChange: (actionId: string) => void;
+}): ReactElement {
+  const { values, caption, setDefault } = useRunnerValueEdits(props);
+  return (
+    <ActionOverrides
+      {...values}
+      actions={actions}
+      defaultActionId={defaultActionId}
+      setDefault={(id) => {
+        onDefaultChange(id);
+        setDefault(id);
+      }}
+      caption={<RunnerValueCaption {...caption} />}
+    />
+  );
+}
+
+/** The removal commands or the copied files that the runner keeps, under the field of the list. */
+export function RunnerList({
+  name,
+  ...props
+}: RunnerValues & { name: ListOverride }): ReactElement | null {
+  const { review } = props;
+  const { values, caption } = useRunnerValueEdits(props);
+  const setting = useSharedSetting({ name });
+  if (!runnerKeeps(review, { name })) return null;
+  return (
+    <ListField
+      {...values}
+      name={name}
+      caption={
+        <RunnerValueCaption
+          {...caption}
+          inUse={!review.blocked?.names.includes(name)}
+          replacedByDraft={
+            setting?.followKept ? { disabled: setting.disabled, undo: setting.followKept } : null
           }
         />
-      </dl>
-    </RepositoryRunnerRow>
-  );
-}
-
-function runnerValuesText(
-  { runner }: RepositoryRunner,
-  review: RepoSharedSettingsReview | undefined,
-) {
-  const unavailable = runnerUnavailable(runner);
-  if (unavailable) return unavailable;
-  // The line keeps its height while the review loads.
-  if (!review) return "\u00a0";
-  const values = checkoutOnlyValues(review);
-  return values
-    ? `${values} for this runner only.`
-    : "No actions, removal commands, or files for this runner only.";
-}
-
-export function RepositoryRunnerValues({
-  review,
-  ...props
-}: RepositoryRunner & { review: RepoSharedSettingsReview | undefined }): ReactElement {
-  return (
-    <RepositoryRunnerRow {...props}>
-      <h3 className="truncate font-medium">On {props.runner.displayName}</h3>
-      <p className="text-xs text-muted-foreground">{runnerValuesText(props, review)}</p>
-    </RepositoryRunnerRow>
+      }
+    />
   );
 }

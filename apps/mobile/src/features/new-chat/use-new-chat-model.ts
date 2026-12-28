@@ -47,6 +47,8 @@ type NewChatModelStateInput = {
   runtimeKind: RuntimeKind | null;
   /** The runtimes that a new chat can use. */
   runtimeKinds: readonly RuntimeKind[];
+  /** True until the runner reports its runtimes, so an empty `runtimeKinds` has no meaning yet. */
+  runtimesPending: boolean;
   /** Why the host cannot use the runtime profile, such as a disabled profile. */
   runtimeBlockedReason: string | null;
   /** The model catalog read of the runtime profile, or null when a new chat cannot use it. */
@@ -65,6 +67,7 @@ const newChatModelState = ({
   repoSettings,
   runtimeKind,
   runtimeKinds,
+  runtimesPending,
   runtimeBlockedReason,
   resource,
   selectedModelFound,
@@ -76,7 +79,9 @@ const newChatModelState = ({
   if (!selection && !defaultSelection) return { kind: "no_default" };
   const runtimeLabel = runtimeKind ? RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].label : "runtime";
   if (runtimeKind !== null && !runtimeKinds.includes(runtimeKind)) {
-    return { kind: "runtime_unavailable", runtimeLabel, reason: null };
+    return runtimesPending
+      ? { kind: "loading" }
+      : { kind: "runtime_unavailable", runtimeLabel, reason: null };
   }
   if (!resource && runtimeBlockedReason) {
     return { kind: "runtime_unavailable", runtimeLabel, reason: runtimeBlockedReason };
@@ -144,6 +149,7 @@ function resolveNewChatModelState(
     repoSettings,
     runtimeKind,
     runtimeKinds: model.runtimeKinds,
+    runtimesPending: model.runtimesPending,
     runtimeBlockedReason: model.runtimeBlockedReason,
     resource:
       model.resources.find(

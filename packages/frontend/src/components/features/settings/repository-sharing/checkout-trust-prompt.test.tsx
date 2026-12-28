@@ -6,6 +6,7 @@ import type { SharedRepoSettingsTrustInput } from "@openducktor/contracts";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { testWorkspaceCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { mockDialogExitMotion } from "@/test-utils/dialog-exit-motion";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { settingsReview } from "./repository-sharing-test-harness";
@@ -56,7 +57,7 @@ test("a stale approval requires review of the new commands and can be declined",
     expect(
       await screen.findByRole("dialog", { name: "Do you trust this repository?" }),
     ).toBeDefined();
-    expect(screen.getByText(/Commands run on This computer/)).toBeDefined();
+    expect(screen.queryByText(/Commands run on/)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Review settings and commands" }));
     expect(screen.getByText('MODE="reviewed"')).toBeDefined();
@@ -121,6 +122,44 @@ test("keeps the review in the prompt while it closes", async () => {
   } finally {
     view.unmount();
     restore();
+    await connection.dispose();
+  }
+});
+
+test("waits behind an open sheet, and comes over a launch dialog", async () => {
+  const connection = createTestClientConnection({
+    client: {
+      workspaceGetSharedRepoSettings: async () =>
+        settingsReview({ version: 1, branchPrefix: "team" }, { trust: "untrusted" }),
+    },
+  });
+  connection.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
+  const ui = (sheetOpen: boolean, launching: boolean) => (
+    <QueryProvider connection={connection}>
+      <Sheet open={sheetOpen}>
+        <SheetContent>
+          <SheetTitle>Open sheet</SheetTitle>
+        </SheetContent>
+      </Sheet>
+      <CheckoutTrustPrompt scope={scope} launching={launching} workspaceName="Repo" />
+    </QueryProvider>
+  );
+  const prompt = () => screen.queryByRole("dialog", { name: "Do you trust this repository?" });
+  const view = render(ui(true, false));
+  try {
+    await waitFor(() => expect(connection.queryClient.isFetching()).toBe(0));
+    expect(prompt()).toBeNull();
+    view.rerender(ui(false, false));
+    await waitFor(() => expect(prompt()).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(prompt()).toBeNull());
+    view.unmount();
+
+    const launch = render(ui(true, true));
+    await waitFor(() => expect(prompt()).not.toBeNull());
+    launch.unmount();
+  } finally {
+    view.unmount();
     await connection.dispose();
   }
 });

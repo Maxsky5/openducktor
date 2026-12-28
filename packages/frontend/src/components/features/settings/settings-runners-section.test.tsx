@@ -170,10 +170,8 @@ test("confirms remote revocation, then issues a secret once only for the revoked
       key: "Enter",
     });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Revoke access" }));
-    expect(screen.getByText(/session history will be unavailable/)).toBeDefined();
-    expect(
-      screen.getByText(/A connected runner stops with its agents and terminals/),
-    ).toBeDefined();
+    expect(screen.getByText(/session history stay unavailable/)).toBeDefined();
+    expect(screen.getByText(/Its agents and terminals stop/)).toBeDefined();
     expect(runnerRevoke).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Revoke runner" }));
     await waitFor(() => expect(runnerRevoke).toHaveBeenCalledWith(runnerId));

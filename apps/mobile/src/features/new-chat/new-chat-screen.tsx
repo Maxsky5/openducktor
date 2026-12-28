@@ -342,6 +342,7 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
     useNewChatDraftController(props);
   const { discard } = actions;
   const { isStarting } = startup;
+  const modelDisabled = startup.isReadOnly || !runner.choice.ready;
   const sendNotice = runnerPickerHint(composer.policy.sendBlockedReason);
   const choosingSuggestion = composer.trigger !== null && composer.suggestions.visible;
   const [availableHeight, setAvailableHeight] = useState(0);
@@ -415,7 +416,7 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
               composer={composer}
               availableHeight={availableHeight}
               runtimeKind={model.runtimeKind}
-              isReadOnly={startup.isReadOnly}
+              modelDisabled={modelDisabled}
               onOpenModelSheet={actions.openModelSheet}
               onSend={actions.send}
             />
@@ -429,7 +430,7 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
         onClose={() => ui.setModelSheetOpen(false)}
         model={model}
         repoConfig={optionsModel.repoConfig}
-        disabled={startup.isReadOnly}
+        disabled={modelDisabled}
       />
     </Screen>
   );

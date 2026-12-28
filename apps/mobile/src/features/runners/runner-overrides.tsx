@@ -76,7 +76,7 @@ function OverrideList({
       <SettingsRow
         title={title}
         leading={<SettingsIconTile icon={icon} />}
-        description={list.value ? source : `${source} · ${empty}`}
+        description={list.value ? source : empty}
         detail={
           list.value ? (
             <Text variant="monoSmall" numberOfLines={2}>

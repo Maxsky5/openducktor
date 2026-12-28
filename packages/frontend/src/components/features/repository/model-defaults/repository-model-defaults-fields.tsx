@@ -76,6 +76,7 @@ export type RepositoryModelDefaultsFieldsProps = {
   onClearSelectedRepoAgentDefault: (role: string) => void;
   onUpdateSelectedRepoDefaultModel: (field: RepoAgentDefaultField, value: string) => void;
   onClearSelectedRepoDefaultModel: () => void;
+  defaultModelPlaceholder?: string | undefined;
   /** Shows the naming model card alongside the workspace default model. */
   showNamingModel?: boolean;
 };
@@ -97,6 +98,7 @@ export function RepositoryModelDefaultsFields({
   onClearSelectedRepoAgentDefault,
   onUpdateSelectedRepoDefaultModel,
   onClearSelectedRepoDefaultModel,
+  defaultModelPlaceholder,
   showNamingModel = false,
 }: RepositoryModelDefaultsFieldsProps): ReactElement {
   const roleDefaultsHeadingId = useId();
@@ -167,6 +169,7 @@ export function RepositoryModelDefaultsFields({
           onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
           onUpdateSelectedRepoDefaultModel={onUpdateSelectedRepoDefaultModel}
           onClearSelectedRepoDefaultModel={onClearSelectedRepoDefaultModel}
+          placeholder={defaultModelPlaceholder}
         />
 
         {showNamingModel ? (

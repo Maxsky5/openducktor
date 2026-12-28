@@ -9,6 +9,9 @@ import {
   testWorkspaceRecordCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { QueryProvider } from "@/test-utils/query-provider";
 import type { RepositoryRunner } from "./settings-repository-runner";
 
 type RepoConfigUpdater = (current: SettingsRepoConfig) => SettingsRepoConfig;
@@ -71,8 +74,8 @@ const repoConfig: SettingsRepoConfig = {
 };
 
 describe("RepositoryConfigurationSection", () => {
-  test("shows the folders of the runner and why they are missing", () => {
-    const runner = testRunnersList().runners[0]!;
+  test("shows the folders with their changes, and names an offline runner once", () => {
+    const [runner] = testRunnersList().runners;
     const workspace = createWorkspaceRecordFixture({
       workspaceName: "Atlas",
       checkouts: [
@@ -82,25 +85,37 @@ describe("RepositoryConfigurationSection", () => {
         }),
       ],
     });
-    const section = (repositoryRunner: RepositoryRunner) =>
-      createElement(RepositoryConfigurationSection, {
+    const connection = createTestClientConnection();
+    const show = (repositoryRunner: RepositoryRunner) => {
+      connection.queryClient.setQueryData(runnerQueryKeys.list, {
+        ...testRunnersList(),
+        revision: repositoryRunner.runner.status === "online" ? 0 : 1,
+        runners: [repositoryRunner.runner],
+      });
+      return createElement(RepositoryConfigurationSection, {
         ...sectionElement({}).props,
         repositoryRunner,
       });
-    const view = render(section({ runner, workspace, disabled: false }));
-    const configure = () => screen.getByRole("button", { name: "Configure Atlas" });
+    };
+    const view = render(show({ runner: runner!, workspace, disabled: false }), {
+      wrapper: ({ children }) => createElement(QueryProvider, { connection, children }),
+    });
+    expect(screen.getByRole("heading", { name: "Folders" })).toBeTruthy();
     expect(screen.getByTitle("/repos/atlas")).toBeTruthy();
     expect(screen.getByTitle("/data/worktrees/atlas")).toBeTruthy();
-    expect(configure()).toHaveProperty("disabled", false);
+    expect(screen.getByRole("button", { name: "Change repository folder" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change worktree folder" })).toBeTruthy();
     view.rerender(
-      section({
-        runner: { ...runner, status: "offline", instanceId: null },
-        workspace: { ...workspace, checkouts: [{ runnerId: runner.runnerId, checkout: null }] },
+      show({
+        runner: { ...runner!, status: "offline", instanceId: null },
+        workspace: { ...workspace, checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: null }] },
         disabled: false,
       }),
     );
-    expect(screen.getAllByText(/^Runner offline\./)).toHaveLength(2);
-    expect(configure()).toHaveProperty("disabled", true);
+    expect(
+      screen.getByRole("heading", { name: "Folders on This computer · Offline" }),
+    ).toBeTruthy();
+    expect(screen.getAllByText(/offline/iu)).toHaveLength(1);
     view.unmount();
   });
 

@@ -753,7 +753,7 @@ describe("AppShell", () => {
     await renderAppShellForTest({ closedOnly: true });
 
     expect(screen.getByRole("dialog", { name: "Open a workspace" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Reopen a workspace" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Closed workspaces" })).toBeTruthy();
   });
 
   test("shows the workspace load error and stays on that screen when Retry fails", async () => {
@@ -1176,7 +1176,7 @@ describe("AppShell session navigation", () => {
     expect(details.textContent).toContain("Not listed because they are closed: Archive.");
     expect(details.textContent).toContain("Old is not listed because its removal is incomplete.");
     fireEvent.click(within(details).getByRole("button", { name: "Reopen a workspace" }));
-    expect(await screen.findByRole("heading", { name: "Reopen a workspace" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Closed workspaces" })).toBeTruthy();
   });
 
   test(

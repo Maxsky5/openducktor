@@ -17,7 +17,7 @@ import {
 } from "./repo-actions-draft";
 
 type RepoActionDialogProps = {
-  runnerName?: string;
+  runnerName?: string | undefined;
   disabled?: boolean;
   saving?: boolean;
   saveError?: string | undefined;
@@ -83,7 +83,7 @@ export function RepoActionDialog({
         title={action ? "Edit action" : "Add action"}
         description={
           runnerName
-            ? `This action applies only to ${runnerName}.`
+            ? `Applies only to ${runnerName}.`
             : "Actions are repository commands that you run from the session top bar."
         }
         pending={saving}

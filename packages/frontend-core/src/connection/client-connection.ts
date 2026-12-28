@@ -21,6 +21,7 @@ type ClientDrafts = {
   readonly taskEditors: TaskEditorDrafts;
   readonly settings: {
     retained: {
+      /** The runner of the runtime or shared file edits. Other edits belong to no runner. */
       runnerId?: string | null;
       baseline: SettingsSnapshot;
       draft: SettingsSnapshot;

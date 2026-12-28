@@ -61,7 +61,7 @@ export function useNewChatDraftController({
   const { feedback } = useFeedbackStore();
   const { workspaces } = useMobileWorkspaces();
   const runner = useWorkspaceDraftRunner(workspace, draft);
-  const { choice, checkout } = runner;
+  const { choice, checkout, target } = runner;
   const { favorites } = useModelFavorites(choice.runnerId);
   const gate = useCommandGate();
   const navigation = useNavigation();
@@ -94,7 +94,7 @@ export function useNewChatDraftController({
     visibility: draftFlushVisibility,
   });
   const core = useWorkspaceSessionDraftCore({
-    checkout,
+    target,
     runnerBlockedReason: choice.reason,
     draft,
     composer: draftState.draft,

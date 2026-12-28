@@ -272,6 +272,12 @@ export type UsageSeriesItem = {
 };
 
 /** Formats a usage source label: bare harness label when 1 source of that harness exists, else harness + profile names. */
+/** True for a profile that still has the name of its runtime, which the label already shows. */
+export const isDefaultProfileName = (runtimeKind: RuntimeKind, profileName: string): boolean =>
+  [USAGE_RUNTIME_LABELS[runtimeKind], RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].label].some(
+    (label) => label.toLowerCase() === profileName.trim().toLowerCase(),
+  );
+
 export const formatUsageSourceLabel = (
   source: UsageSource,
   allSources: readonly UsageSource[],
@@ -283,15 +289,9 @@ export const formatUsageSourceLabel = (
   if (countForKind <= 1 || source.runtimeProfileNames.length === 0) {
     return baseLabel;
   }
-  const defaultHarnessLabel = RUNTIME_DESCRIPTORS_BY_KIND[source.runtimeKind].label;
-  const firstProfileName = source.runtimeProfileNames[0]?.trim().toLowerCase();
-  if (
-    source.runtimeProfileNames.length === 1 &&
-    (firstProfileName === baseLabel.trim().toLowerCase() ||
-      firstProfileName === defaultHarnessLabel.trim().toLowerCase())
-  ) {
+  const [firstProfileName, ...others] = source.runtimeProfileNames;
+  if (!others.length && isDefaultProfileName(source.runtimeKind, firstProfileName!))
     return baseLabel;
-  }
   return `${baseLabel} · ${source.runtimeProfileNames.join(", ")}`;
 };
 

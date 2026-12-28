@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   sharedSettingKey,
   type RepoAction,
+  type RepoSharedSettingsReview,
   type SharedRepoSettingsSaveInput,
 } from "@openducktor/contracts";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -45,11 +46,12 @@ const savedFile = (saves: SharedRepoSettingsSaveInput[]) => {
 const renderActions = (
   file: { version: 1; actions?: RepoAction[] },
   local = localConfig({ actions: { items: [own], defaultActionId: "own" } }),
+  review: Partial<RepoSharedSettingsReview> = {},
 ) => {
   const saves: SharedRepoSettingsSaveInput[] = [];
   const state = renderHarness(
     {
-      workspaceGetSharedRepoSettings: async () => settingsReview(file),
+      workspaceGetSharedRepoSettings: async () => settingsReview(file, review),
       workspaceSaveSharedRepoSettings: async (input) => {
         saves.push(input);
         return { path: "/repo/.openducktor.json", revision: "file-2" };
@@ -90,6 +92,8 @@ describe("actions in the repository", () => {
     expect(state.current.local.sharedSettingOverrides).toEqual([
       sharedSettingKey({ name: "actions", entry: "own" }),
     ]);
+    // The server action replaces no other action, so its row shows no other value.
+    expect(screen.queryByRole("button", { name: "Use it" })).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: "Delete Edited" }));
     expect(state.current.local.sharedSettingOverrides).toBeUndefined();
   });
@@ -157,6 +161,57 @@ describe("actions in the repository", () => {
       await screen.findByRole("button", { name: "Install: In repository, not trusted" }),
     ).toBeTruthy();
     expect(screen.queryByText(/Trust the repository to use it/)).toBeNull();
+  });
+
+  test("no action is the default while the default is an action that only the runner has", async () => {
+    const setup = action("setup", "Setup");
+    const review = settingsReview({ version: 1 });
+    const { state } = renderActions(
+      { version: 1 },
+      localConfig({ actions: { items: [lint, own], defaultActionId: null } }),
+      {
+        local: { actions: [{ position: 0, action: setup }], defaultActionId: "setup" },
+        effective: {
+          ...review.effective,
+          actions: { items: [setup, lint, own], defaultActionId: "setup" },
+        },
+      },
+    );
+    expect(await screen.findByRole("button", { name: "Save Lint in repository" })).toBeTruthy();
+    expect(screen.queryByText("Default")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Move Lint down" }));
+    expect(state.current.local.actions.defaultActionId).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Set Lint as default" }));
+    expect(defaultRowName()).toBe("Lint");
+  });
+
+  test("the default that an upgrade kept on the runner can be any repository action", async () => {
+    const items = [install, lint];
+    const review = settingsReview({ version: 1, actions: items });
+    renderActions({ version: 1, actions: items }, localConfig(), {
+      local: { defaultActionId: "lint" },
+      effective: { ...review.effective, actions: { items, defaultActionId: "lint" } },
+    });
+    expect(await screen.findByRole("button", { name: "Set Install as default" })).toBeTruthy();
+    expect(defaultRowName()).toBe("Lint");
+    fireEvent.click(screen.getByRole("button", { name: "Set Install as default" }));
+    expect(defaultRowName()).toBe("Install");
+  });
+
+  test("the first action becomes the default when the user deletes the default action", async () => {
+    const review = settingsReview({ version: 1 });
+    renderActions(
+      { version: 1 },
+      localConfig({ actions: { items: [lint, own], defaultActionId: "own" } }),
+      {
+        effective: {
+          ...review.effective,
+          actions: { items: [lint, own], defaultActionId: "own" },
+        },
+      },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Own" }));
+    expect(defaultRowName()).toBe("Lint");
   });
 
   test("the first action is the default when the local default names no action", async () => {

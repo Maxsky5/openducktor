@@ -1,12 +1,6 @@
-import {
-  effectiveDefaultActionId,
-  type RepoAction,
-  type RepoActions,
-} from "@openducktor/contracts";
+import type { RepoAction, RepoActions } from "@openducktor/contracts";
 import { ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from "lucide-react";
-import type { ReactElement } from "react";
-import { REPO_ACTION_ICONS } from "@/components/features/repository-actions/repo-action-icons";
-import { Badge } from "@/components/ui/badge";
+import type { ReactElement, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { useSettingsEditor } from "./use-settings-editor";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -26,6 +20,7 @@ import {
 } from "./repository-sharing/repository-sharing-context";
 import { SharingControl, SharingHint } from "./repository-sharing/sharing-control";
 import { RepoActionDialog } from "./settings-repo-action-dialog";
+import { RepoActionSummary } from "./settings-repo-action-summary";
 
 const actionTarget = (entry: string) => ({ name: "actions", entry }) as const;
 
@@ -37,33 +32,24 @@ type UpdateRepoActions = (updater: (current: RepoActions) => RepoActions) => voi
 
 type Props = {
   actions: RepoActions;
-  /** The default on the runner. It can be an action that only the runner has. */
-  activeDefaultId: string | null;
+  /** The default action. It can be one of `runnerActions`. */
+  defaultActionId: string | null;
   isDisabled: boolean;
   onUpdateActions: UpdateRepoActions;
-};
-
-/** The listed default action. Null when an action that only the runner has is the default. */
-const listedDefaultId = (
-  { items, defaultActionId }: RepoActions,
-  activeDefaultId: string | null,
-): string | null => {
-  const isListed = (id: string | null) => items.some((action) => action.id === id);
-  if (activeDefaultId !== null && !isListed(defaultActionId) && !isListed(activeDefaultId))
-    return null;
-  return effectiveDefaultActionId(items, defaultActionId);
+  /** The actions that only the runner has, under the list. */
+  runnerActions?: ReactNode;
 };
 
 export function RepoActionsList({
   actions,
-  activeDefaultId,
+  defaultActionId,
   isDisabled,
   onUpdateActions,
+  runnerActions = null,
 }: Props): ReactElement {
   const { editor, show: openEditor, close: closeEditor } = useSettingsEditor<RepoAction | null>();
   const sharingOf = useSharedSettings();
   const hasActions = actions.items.length > 0;
-  const defaultActionId = listedDefaultId(actions, activeDefaultId);
   const rows = actions.items.map((action) => ({
     action,
     sharing: sharingOf(actionTarget(action.id)),
@@ -107,7 +93,7 @@ export function RepoActionsList({
               : null}
           </p>
         </div>
-        {hasActions ? addButton : null}
+        {hasActions || runnerActions ? addButton : null}
       </div>
 
       {hasActions ? (
@@ -135,12 +121,14 @@ export function RepoActionsList({
             })}
           </ul>
         </TooltipProvider>
-      ) : (
+      ) : runnerActions ? null : (
         <div className="flex items-center justify-between gap-3 rounded-md border border-dashed border-border bg-well-40 p-3">
           <p className="text-sm text-muted-foreground">No workspace actions yet.</p>
           {addButton}
         </div>
       )}
+
+      {runnerActions}
 
       {editor ? (
         <RepoActionDialog
@@ -174,35 +162,12 @@ function RepoActionRow({
   onEdit: () => void;
   onUpdateActions: UpdateRepoActions;
 }): ReactElement {
-  const Icon = REPO_ACTION_ICONS[action.icon].icon;
   const target = actionTarget(action.id);
 
   return (
     <li className="grid gap-1 px-3 py-2.5">
       <div className="flex items-center gap-3 @max-md:flex-wrap">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground">
-          <Icon className="size-4" aria-hidden="true" />
-        </span>
-
-        <div className="grid min-w-0 flex-1 gap-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="truncate text-sm font-medium text-foreground">{action.name}</span>
-            {isDefault ? <Badge variant="secondary">Default</Badge> : null}
-            {action.runOnWorktreeCreate ? (
-              <Badge variant="outline" className="font-normal text-muted-foreground">
-                Runs on worktree creation
-              </Badge>
-            ) : null}
-            {action.waitBeforeAgentStart ? (
-              <Badge variant="outline" className="font-normal text-muted-foreground">
-                Agent waits
-              </Badge>
-            ) : null}
-          </div>
-          <code className="truncate font-mono text-xs text-muted-foreground" title={action.command}>
-            {firstCommandLine(action.command)}
-          </code>
-        </div>
+        <RepoActionSummary action={action} isDefault={isDefault} />
 
         <div className="flex shrink-0 items-center gap-1 @max-md:w-full @max-md:justify-end">
           <RowButton
@@ -250,9 +215,4 @@ function RepoActionRow({
       <SharingHint target={target} showUntrusted={false} className="pl-11" />
     </li>
   );
-}
-
-function firstCommandLine(command: string): string {
-  const newlineIndex = command.indexOf("\n");
-  return newlineIndex === -1 ? command : command.slice(0, newlineIndex);
 }

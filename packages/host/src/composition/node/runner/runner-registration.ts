@@ -1,4 +1,4 @@
-import { hostname } from "node:os";
+import { computerName } from "../../../infrastructure/computer-name";
 import { runnerSecretSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
@@ -72,7 +72,7 @@ export const openRunnerRegistration = (
       const registration = {
         runnerId,
         serverId,
-        displayName: hostname().slice(0, 128) || "Remote runner",
+        displayName: computerName("Remote runner"),
         platform: process.platform,
         appVersion,
         journalCursor: yield* createSqliteJournalStore(store).lastCursor(),

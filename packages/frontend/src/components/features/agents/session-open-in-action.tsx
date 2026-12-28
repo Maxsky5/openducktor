@@ -4,6 +4,8 @@ import { OpenInMenu } from "./agent-studio-git-panel/open-in-menu";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useLocalRunner } from "@/lib/use-local-runner";
 
+const LOCAL_FOLDER_ONLY = "Open In works only for a folder on this computer.";
+
 export function SessionOpenInAction({
   runnerId,
   contextMode,
@@ -23,7 +25,7 @@ export function SessionOpenInAction({
   const open = useCallback(
     async (toolId: SystemOpenInToolId) => {
       if (!targetPath) throw new Error("The session working directory is unavailable.");
-      if (!local) throw new Error("Open in requires a local checkout.");
+      if (!local) throw new Error(LOCAL_FOLDER_ONLY);
       await hostClient.systemOpenDirectoryInTool(local, targetPath, toolId);
     },
     [hostClient, local, targetPath],
@@ -33,7 +35,7 @@ export function SessionOpenInAction({
       runnerId={local}
       contextMode={contextMode}
       targetPath={targetPath}
-      disabledReason={local ? disabledReason : "Open in requires a local checkout."}
+      disabledReason={local ? disabledReason : LOCAL_FOLDER_ONLY}
       {...(targetLabel ? { targetLabel } : {})}
       onOpenInTool={open}
     />

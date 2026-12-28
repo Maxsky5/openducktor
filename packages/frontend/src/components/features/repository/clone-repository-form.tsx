@@ -1,6 +1,7 @@
 import type { RunnerSummary } from "@openducktor/contracts";
+import { useRunnerName } from "@openducktor/frontend-core/queries/runners";
 import { CloneRepositoryPicker, RepositoryAddress } from "./clone-repository-picker";
-import { FolderOpen, GitFork, X } from "lucide-react";
+import { FolderOpen, GitFork } from "lucide-react";
 import { type ReactElement, useId, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -11,12 +12,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { FolderPickerDialog } from "./folder-picker-dialog";
 import { type CloneRepositoryController } from "./use-clone-repository";
 
-type CloneRepositoryProps = {
+export function CloneRepositoryFields({
+  runner,
+  controller,
+}: {
   runner: RunnerSummary;
   controller: CloneRepositoryController;
-};
-
-export function CloneRepositoryFields({ runner, controller }: CloneRepositoryProps): ReactElement {
+}): ReactElement {
+  const runnerName = useRunnerName(runner);
   const id = useId();
   const [browse, setBrowse] = useState(false);
   const pickerMounted = useDialogPresence(browse);
@@ -47,9 +50,11 @@ export function CloneRepositoryFields({ runner, controller }: CloneRepositoryPro
           </Button>
         </div>
       </div>
-      <p className="text-xs text-muted-foreground wrap-anywhere">
-        Git uses the credentials on {runner.displayName}.
-      </p>
+      {runnerName && (
+        <p className="text-xs text-muted-foreground wrap-anywhere">
+          Git uses the credentials on {runnerName}.
+        </p>
+      )}
       {controller.error ? (
         <Alert variant="destructive" className="wrap-anywhere">
           {controller.error}
@@ -68,8 +73,8 @@ export function CloneRepositoryFields({ runner, controller }: CloneRepositoryPro
                 <RepositoryAddress controller={controller} />
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  OpenDucktor does not know an HTTPS or SSH address of this repository. Clone it on
-                  the runner, then choose Existing folder.
+                  OpenDucktor does not know an HTTPS or SSH address of this repository. Clone it
+                  yourself, then choose Existing folder.
                 </p>
               )}
             </div>
@@ -85,7 +90,7 @@ export function CloneRepositoryFields({ runner, controller }: CloneRepositoryPro
           onOpenChange={setBrowse}
           title="Choose parent folder"
           runnerId={runner.runnerId}
-          description={`Git creates the new folder on ${runner.displayName}.`}
+          description="Git creates the new folder in this one."
           confirmLabel="Use this folder"
           onConfirm={controller.chooseParent}
         />
@@ -94,34 +99,25 @@ export function CloneRepositoryFields({ runner, controller }: CloneRepositoryPro
   );
 }
 
-export function CloneRepositoryAction({ runner, controller }: CloneRepositoryProps): ReactElement {
-  const { pending, request, locked, submit, cancel, cancelling } = controller;
+/** The button keeps its label and its width while the clone runs, so the footer does not move. */
+export function CloneRepositoryAction({
+  controller,
+}: {
+  controller: CloneRepositoryController;
+}): ReactElement {
+  const { pending, request, locked, submit } = controller;
   return (
-    <>
-      {cancel && (
-        <Button
-          type="button"
-          variant="outline"
-          disabled={cancelling}
-          aria-busy={cancelling}
-          onClick={cancel}
-        >
-          {cancelling ? <Spinner className="size-4" /> : <X aria-hidden />} Cancel clone
-        </Button>
-      )}
-      <Button
-        type="button"
-        className="min-w-0 max-w-full shrink aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-        title={`Clone on ${runner.displayName}`}
-        // A disabled button loses the focus, and Tab then leaves the dialog. A running clone keeps it.
-        disabled={!request || (locked && !pending)}
-        aria-disabled={pending}
-        aria-busy={pending}
-        onClick={() => void submit()}
-      >
-        {pending ? <Spinner className="size-4" /> : <GitFork aria-hidden />}
-        <span className="truncate">{pending ? "Cloning…" : `Clone on ${runner.displayName}`}</span>
-      </Button>
-    </>
+    <Button
+      type="button"
+      className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+      // A disabled button loses the focus, and Tab then leaves the dialog. A running clone keeps it.
+      disabled={!request || (locked && !pending)}
+      aria-disabled={pending}
+      aria-busy={pending}
+      onClick={() => void submit()}
+    >
+      {pending ? <Spinner className="size-4" /> : <GitFork aria-hidden />}
+      Clone
+    </Button>
   );
 }

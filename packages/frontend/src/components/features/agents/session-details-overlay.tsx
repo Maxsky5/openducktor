@@ -19,7 +19,7 @@ import {
   buildContextUsagePresentation,
   type ContextUsageSeverity,
 } from "@openducktor/frontend-core/sessions/composer/context-usage/context-usage-presentation";
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { readableCheckout } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
@@ -125,7 +125,7 @@ const prefetchSessionMcp = (
     }
     return;
   }
-  const workspace: WorkspaceCheckoutRef | null = mcp.workspace;
+  const workspace = readableCheckout(mcp.workspace);
   const runtimeKind: RuntimeKind | null = mcp.runtimeKind;
   const target: SessionMcpOptionsTarget | null = mcp.target;
   if (workspace && runtimeKind && target) {

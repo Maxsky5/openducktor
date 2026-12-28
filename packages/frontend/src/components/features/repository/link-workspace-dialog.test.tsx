@@ -219,7 +219,7 @@ test("clones the configured repository on the chosen runner over HTTPS or SSH", 
   fireEvent.change(await screen.findByLabelText("New destination folder"), {
     target: { value: "/work/atlas" },
   });
-  fireEvent.click(await button("Clone on Studio"));
+  fireEvent.click(await button("Clone"));
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   const clone = { workspaceId: "repo", runnerId: studio.runnerId };
   const source = { kind: "clone", destination: "/work/atlas" };
@@ -227,7 +227,7 @@ test("clones the configured repository on the chosen runner over HTTPS or SSH", 
 
   fireEvent.click(await screen.findByRole("radio", { name: "SSH" }));
   await screen.findByText("git@github.com:acme/atlas.git");
-  fireEvent.click(await button("Clone on Studio"));
+  fireEvent.click(await button("Clone"));
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(2));
   expect(attach).toHaveBeenLastCalledWith({ ...clone, source: { ...source, protocol: "ssh" } });
   await nextTask();
@@ -250,9 +250,15 @@ test("cancels a running clone on its runner and keeps the form", async () => {
   fireEvent.change(await screen.findByLabelText("New destination folder"), {
     target: { value: "/work/atlas" },
   });
-  expect(screen.queryByRole("button", { name: "Cancel clone" })).toBeNull();
-  fireEvent.click(await button("Clone on Studio"));
-  fireEvent.click(await button("Cancel clone"));
+  const footer = () => Array.from(clone.parentElement!.children, ({ textContent }) => textContent);
+  const clone = await button("Clone");
+  expect(footer()).toEqual([" Close", "Clone"]);
+  fireEvent.click(clone);
+  // Cancel takes the place of Close, and the clone button keeps its label, so nothing moves.
+  const cancel = await button("Cancel clone");
+  expect(footer()).toEqual([" Cancel clone", "Clone"]);
+  expect(clone.getAttribute("aria-busy")).toBe("true");
+  fireEvent.click(cancel);
   await waitFor(() => expect(cancelClone).toHaveBeenCalledWith(studio.runnerId, "/work/atlas"));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Cancel clone" })).toBeNull());
   await nextTask();
@@ -260,7 +266,7 @@ test("cancels a running clone on its runner and keeps the form", async () => {
   expect(screen.getByLabelText<HTMLInputElement>("New destination folder").value).toBe(
     "/work/atlas",
   );
-  expect((await button("Clone on Studio")).disabled).toBe(false);
+  expect((await button("Clone")).disabled).toBe(false);
   expect(attach).toHaveBeenCalledTimes(1);
   expect(onClose).not.toHaveBeenCalled();
 });
@@ -279,7 +285,7 @@ test("shows why a cancel failed and lets the clone go on", async () => {
   fireEvent.change(await screen.findByLabelText("New destination folder"), {
     target: { value: "/work/atlas" },
   });
-  fireEvent.click(await button("Clone on Studio"));
+  fireEvent.click(await button("Clone"));
   fireEvent.click(await button("Cancel clone"));
   await screen.findByText("Could not cancel the clone: The runner did not answer.");
   await act(async () => reply.resolve(workspace));
@@ -290,7 +296,7 @@ test("shows why a cancel failed and lets the clone go on", async () => {
 test("opens the Git settings when the workspace has no repository to clone", async () => {
   const { onClose, onConfigureGit } = setup({ runners: [remote("Studio")] });
   fireEvent.click(await screen.findByRole("radio", { name: "Clone" }));
-  fireEvent.click(await button("Set up Git to clone"));
+  fireEvent.click(await button("Set up Git provider"));
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(onConfigureGit).toHaveBeenCalledWith("repo");
 });

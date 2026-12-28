@@ -29,7 +29,7 @@ type RepositoryModelPickerFieldProps = {
   favoriteState: ModelPickerFavoriteState;
   options: ModelPickerOptionsPane;
   isReadOnly: boolean;
-  placeholder?: string;
+  placeholder?: string | undefined;
   onSelect: (value: ModelPickerValue, targetCatalog: AgentModelCatalog) => void;
 };
 

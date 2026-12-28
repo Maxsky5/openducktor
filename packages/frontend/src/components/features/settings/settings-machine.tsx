@@ -1,7 +1,4 @@
-import {
-  runnerPickerHint,
-  runnerUnavailable,
-} from "@openducktor/frontend-core/connection/runner-selection";
+import { runnerUnavailable } from "@openducktor/frontend-core/connection/runner-selection";
 import {
   RunnerPicker,
   RunnerTabs,
@@ -9,13 +6,14 @@ import {
 } from "@/components/features/runners/runner-picker";
 import type { SettingsModalController } from "./use-settings-modal-controller";
 
+/** Chooses the runner whose runtimes the page edits. */
 export function SettingsMachine({ controller }: { controller: SettingsModalController }) {
   const { machine, chooseMachine, machineDirty, isSaving, isCheckingRuntimeExecutables } =
     controller;
   if (!machine.showRunner) return null;
-  const hint = runnerPickerHint(machine.reason);
+  const locked = machineDirty ? "Save or cancel your changes to switch runners." : undefined;
   return (
-    <div className="grid min-w-0 shrink-0 gap-1.5 border-b border-border p-3">
+    <div className="min-w-0 shrink-0 border-b border-border p-3" title={locked}>
       {machine.options.length > 1 ? (
         <RunnerTabs
           choice={machine}
@@ -27,16 +25,9 @@ export function SettingsMachine({ controller }: { controller: SettingsModalContr
       ) : machine.runner ? (
         <RunnerStatus runner={machine.runner} expanded />
       ) : null}
-      {hint && (
-        <p role="status" className="text-xs text-muted-foreground">
-          {hint}
-        </p>
-      )}
-      {machineDirty && machine.options.length > 1 ? (
-        <p className="text-xs text-muted-foreground">
-          Save or cancel your changes to switch runners.
-        </p>
-      ) : null}
+      <p role="status" className="sr-only">
+        {locked}
+      </p>
     </div>
   );
 }
@@ -67,11 +58,11 @@ export function RepositoryFileSource({ controller, disabled }: FileSourceProps) 
   if (!showMenu && !selectedCheckout && !hint) return null;
   return (
     <div className="mt-auto flex min-w-0 flex-wrap items-center gap-1 border-border text-xs text-muted-foreground lg:grid lg:border-t lg:pt-3">
-      <span className="px-2 font-medium">Repository files</span>
+      <span className="px-2 font-medium">Runner</span>
       {showMenu ? (
         <RunnerPicker
           choice={machine}
-          label="Repository files runner"
+          label="Runner"
           disabled={disabled}
           showReason={false}
           onSelect={controller.chooseMachine}

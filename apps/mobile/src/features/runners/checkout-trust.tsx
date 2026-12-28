@@ -3,9 +3,8 @@ import {
   checkoutReviewProblems,
   useCheckoutReviewOnOpen,
 } from "@openducktor/frontend-core/queries/checkout-review";
-import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import { useSetSharedRepoTrust } from "@openducktor/frontend-core/queries/shared-repo-files";
-import { useSelectedCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { useCheckoutToReview } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useState } from "react";
 import { View } from "react-native";
@@ -20,9 +19,7 @@ import { Callout } from "@/ui/callout";
 
 export function CheckoutTrustPrompt() {
   const { selectedWorkspace } = useMobileWorkspaces();
-  const choice = useRunnerSelection(selectedWorkspace);
-  const scope = useSelectedCheckout(selectedWorkspace, choice);
-  const { runner } = choice;
+  const { scope, runner } = useCheckoutToReview(selectedWorkspace);
   return scope && runner ? (
     <ReadOnOpen
       key={JSON.stringify([scope.workspaceId, scope.runnerId, scope.repoPath])}

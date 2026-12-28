@@ -48,6 +48,7 @@ export type WorkspaceCreationModelSurface = {
 
 const NO_PROFILE_IDS: readonly RuntimeProfileId[] = [];
 
+/** The details step already reads the models, so the models step opens with its proposed default. */
 export function useWorkspaceCreationModels({
   checkout,
   active,
