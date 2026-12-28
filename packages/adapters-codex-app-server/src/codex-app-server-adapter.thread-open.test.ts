@@ -109,7 +109,7 @@ describe("CodexAppServerAdapter thread opens and context usage", () => {
       transport.request = async (input, onResponse?: () => void) => {
         if (input.method !== "thread/resume") return request(input);
         expect(input.params.excludeTurns).toBe(true);
-        const result = codexThreadStartResultFixture(threadId, "thread/resume");
+        const result = codexThreadStartResultFixture(threadId, "thread/resume", "inProgress");
         const command = codexCommandExecutionItemFixture({
           id: "command",
           status: "inProgress",

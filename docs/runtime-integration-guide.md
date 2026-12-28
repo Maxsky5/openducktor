@@ -217,6 +217,8 @@ Send an explicit standard value to the runtime, so a native default cannot selec
 |---|---|
 | `messageDelivery.minimumSteeringRuntimeVersion` | Lowest runtime version that supports steering. Use `null` when no version supports it. |
 
+The Codex adapter sends the accepted message ID as `clientUserMessageId` for `turn/start` and `turn/steer`. It reads the same ID from `clientId` in native history. Queue recovery can then match the preceding turn even when two messages have the same text.
+
 A runtime sets `canUpdateTurnSettings` on a live session when it can accept settings during the foreground turn. The host still waits for blocking questions and approvals. Without this capability, it waits for the foreground turn to end.
 
 The Codex adapter sends the selected effort in `thread/start` and requests `features.step_model_switching` in the thread configuration. During a turn it sends model, effort, and speed changes with `turn/settings/update`. If the thread disables this feature, the destination model requires a different Node REPL review, or Codex returns `targetUnavailable`, the adapter shows a notice and keeps the selection for the next turn. The running turn keeps its original settings.

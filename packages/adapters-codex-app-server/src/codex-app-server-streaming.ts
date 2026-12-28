@@ -3,11 +3,7 @@ import type { CodexLiveItemUpdates } from "./codex-live-item-updates";
 import type { CodexAppServerRateLimitSnapshot } from "@openducktor/contracts";
 import { codexTurnUsageLimit, isCodexUsageLimitTurn } from "./codex-usage-limit";
 import type { CodexImageGenerationEnd } from "./codex-image-generation-state";
-import type {
-  AgentImageGenerationPart,
-  CodexAppServerThreadStatus,
-  CodexAppServerTurn,
-} from "@openducktor/contracts";
+import type { AgentImageGenerationPart, CodexAppServerTurn } from "@openducktor/contracts";
 import type {
   AcceptedAgentUserMessage,
   AgentEvent,
@@ -635,9 +631,6 @@ const timestampFromCodexNotification = (notification: CodexNotificationRecord): 
   return notification.receivedAt;
 };
 
-const isCodexIdleThreadStatus = (status: CodexAppServerThreadStatus): boolean =>
-  status.type === "idle" || status.type === "systemError";
-
 const receivedAtMsFromCodexNotification = (receivedAt: string): number => {
   const receivedAtMs = Date.parse(receivedAt);
   if (!Number.isFinite(receivedAtMs)) {
@@ -753,7 +746,8 @@ export const handleCodexPendingNotifications = async (
 
     if (notification.method === "thread/status/changed") {
       {
-        const isIdleStatus = isCodexIdleThreadStatus(notification.params.status);
+        const liveStatus = codexThreadStatusSnapshot(notification.params.status);
+        const isIdleStatus = liveStatus.classification === "idle";
         if (
           activeTurn &&
           isIdleStatus &&
@@ -771,6 +765,7 @@ export const handleCodexPendingNotifications = async (
           (context.isWaitingForGoalTurn(session) ||
             (activeTurn !== undefined && context.continueGoalAfterTurn(session)));
         if (isIdleStatus) {
+          delete session.awaitingResumedTurn;
           context.settleImageGenerations(
             session,
             activeTurn?.turnId
@@ -797,7 +792,6 @@ export const handleCodexPendingNotifications = async (
           activeTurn?.markTurnSettled();
           continue;
         }
-        const liveStatus = codexThreadStatusSnapshot(notification.params.status);
         const hasBufferedFinalAgentMessage = Boolean(
           activeTurn &&
           isIdleStatus &&

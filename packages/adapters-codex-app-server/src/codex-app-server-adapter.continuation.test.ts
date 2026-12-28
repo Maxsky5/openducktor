@@ -56,6 +56,7 @@ const modelCatalogResult = (): CodexAppServerRequestResult => ({
 
 const createContinuationAdapter = ({
   threadStatus,
+  resumeStatus = threadStatus,
   latestTurnStatus,
   cwd = "/repo",
   threadId = "thread-1",
@@ -65,6 +66,7 @@ const createContinuationAdapter = ({
   directoriesMatch = async (left, right) => left === right,
 }: {
   threadStatus: CodexAppServerThreadStatus;
+  resumeStatus?: CodexAppServerThreadStatus;
   latestTurnStatus: "completed" | "failed" | "inProgress" | "interrupted";
   cwd?: string;
   threadId?: string;
@@ -110,7 +112,7 @@ const createContinuationAdapter = ({
               thread: codexThreadFixture({
                 id: threadId,
                 cwd,
-                status: threadStatus,
+                status: resumeStatus,
                 createdAt: 1_778_112_000 + resumeCount,
               }),
             };
@@ -170,6 +172,19 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
       resumeCause: cause,
     });
     expect(methodsOf(calls)).not.toContain("thread/resume");
+    expect(methodsOf(calls)).not.toContain("turn/start");
+  });
+
+  test("refuses a continuation when the resumed thread is already active without visible items", async () => {
+    const { adapter, calls } = createContinuationAdapter({
+      threadStatus: { type: "idle" },
+      resumeStatus: { type: "active", activeFlags: [] },
+      latestTurnStatus: "interrupted",
+    });
+    await expect(adapter.continueInterruptedTurn(continuationInput())).rejects.toMatchObject({
+      nativeOutcome: "not_issued",
+      resumeCause: { name: "AgentSessionTurnActiveError" },
+    });
     expect(methodsOf(calls)).not.toContain("turn/start");
   });
 

@@ -892,12 +892,12 @@ export class CodexRuntimeSessionEvents {
     const { runtimeId, threadId } = session;
     const turn = response.initialTurnsPage?.data[0] ?? response.thread.turns.at(-1);
     const active = response.thread.status.type === "active";
-    if (!active || turn?.status !== "inProgress") {
-      session.awaitingResumedTurn = active;
-      return;
-    }
+    // Hold sends from the response until queued replay can bind the native turn.
+    session.awaitingResumedTurn = active;
+    if (!active || turn?.status !== "inProgress") return;
     const startedAtMs = turn.startedAt === null ? Date.now() : turn.startedAt * 1000;
     const restore = () => {
+      // An earlier turn can complete in the queue before the snapshot is applied.
       session.awaitingResumedTurn = true;
       this.observeTurnStarted(session, turn.id, startedAtMs);
     };
@@ -917,7 +917,6 @@ export class CodexRuntimeSessionEvents {
     this.enqueueLiveUpdate(runtimeId, () => {
       if (!this.isRetainedSession(session)) return;
       restore();
-      this.markSnapshotChanged(runtimeId, threadId);
     });
     for (const item of unfinished) {
       this.enqueueRuntimeStreamEvent(
@@ -953,6 +952,7 @@ export class CodexRuntimeSessionEvents {
     turn.turnId = turnId;
     turn.startedAtMs = startedAtMs;
     if (model) this.modelByTurnKey.set(codexTurnKey(session.threadId, turnId), model);
+    this.markSnapshotChanged(session.runtimeId, session.threadId);
   }
 
   /** Codex reports the goal of every loaded thread, also before its session registers. */

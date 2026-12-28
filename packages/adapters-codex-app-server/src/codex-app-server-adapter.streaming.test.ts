@@ -847,7 +847,14 @@ describe("CodexAppServerAdapter streaming", () => {
       turn: codexTurnFixture({ id: "turn-live", items: [], status: "inProgress" }),
     });
 
-    await expect(send).resolves.toMatchObject({ message: "Start now" });
+    const accepted = await send;
+    expect(accepted.message).toBe("Start now");
+    expect(
+      transports.get("runtime-live")?.calls.findLast((call) => call.method === "turn/start")
+        ?.params,
+    ).toMatchObject({
+      clientUserMessageId: accepted.messageId,
+    });
   });
 
   test("reports an unknown result when turn/start fails without an answer and keeps its echo", async () => {
@@ -968,7 +975,7 @@ describe("CodexAppServerAdapter streaming", () => {
       ]);
 
       // The accepted turn still runs, and the echo named its turn, so a steer targets that turn.
-      await adapter.sendUserMessage(
+      const steered = await adapter.sendUserMessage(
         codexUserMessageInput({
           externalSessionId: "thread/start-runtime-live",
           parts: [{ kind: "text", text: "Also check prod" }],
@@ -981,6 +988,7 @@ describe("CodexAppServerAdapter streaming", () => {
         method: "turn/steer",
         params: {
           threadId: "thread/start-runtime-live",
+          clientUserMessageId: steered.messageId,
           input: toCodexTurnInputList([{ kind: "text", text: "Also check prod" }], []),
           expectedTurnId: "turn-live",
         },
@@ -1934,7 +1942,7 @@ describe("CodexAppServerAdapter streaming", () => {
       }),
     ).resolves.toMatchObject({ classification: "running" });
 
-    await adapter.sendUserMessage(
+    const steered = await adapter.sendUserMessage(
       codexUserMessageInput({
         externalSessionId: "thread/start-runtime-live",
         parts: [{ kind: "text", text: "Steer replacement turn" }],
@@ -1953,6 +1961,7 @@ describe("CodexAppServerAdapter streaming", () => {
       method: "turn/steer",
       params: {
         threadId: "thread/start-runtime-live",
+        clientUserMessageId: steered.messageId,
         input: toCodexTurnInputList([{ kind: "text", text: "Steer replacement turn" }], []),
         expectedTurnId: "turn-new",
       },
@@ -2008,6 +2017,7 @@ describe("CodexAppServerAdapter streaming", () => {
       method: "turn/steer",
       params: {
         threadId: "thread/start-runtime-live",
+        clientUserMessageId: steered.messageId,
         input: toCodexTurnInputList([{ kind: "text", text: "Keep steering" }], []),
         expectedTurnId: "turn-live",
       },
@@ -2045,7 +2055,7 @@ describe("CodexAppServerAdapter streaming", () => {
     await firstSend;
     await flushCodexAdapterWork();
 
-    await adapter.sendUserMessage(
+    const steered = await adapter.sendUserMessage(
       codexUserMessageInput({
         externalSessionId: "thread/start-runtime-live",
         parts: [{ kind: "text", text: "Also inspect failing tests" }],
@@ -2065,6 +2075,7 @@ describe("CodexAppServerAdapter streaming", () => {
       method: "turn/steer",
       params: {
         threadId: "thread/start-runtime-live",
+        clientUserMessageId: steered.messageId,
         input: toCodexTurnInputList([{ kind: "text", text: "Also inspect failing tests" }], []),
         expectedTurnId: "turn-active",
       },

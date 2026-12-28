@@ -217,7 +217,10 @@ export const codexTurnItemsFromThreadRead = (
 export const CODEX_USER_MESSAGE_PREFIX = "codex-user-";
 
 export const codexUserMessageId = (item: Extract<CodexTimedThreadItem, { type: "userMessage" }>) =>
-  item.clientId?.startsWith("odt-handoff-") || item.clientId?.startsWith(CODEX_USER_MESSAGE_PREFIX)
+  item.clientId &&
+  (item.clientId.startsWith("odt-handoff-") ||
+    (item.clientId.startsWith(CODEX_USER_MESSAGE_PREFIX) &&
+      /^\d+-\d+$/.test(item.clientId.slice(CODEX_USER_MESSAGE_PREFIX.length))))
     ? item.clientId
     : item.id;
 

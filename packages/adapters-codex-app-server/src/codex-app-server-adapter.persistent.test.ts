@@ -2,11 +2,12 @@ import { describe, expect, jest, test } from "bun:test";
 import {
   RUNNING_TOOL_UPDATE_INTERVAL_MS,
   codexAppServerRequestParamsSchemas,
+  type AgentSessionLiveSnapshot,
   type CodexAppServerRequestResult,
   parseCodexAppServerRequestResult,
 } from "@openducktor/contracts";
 import { z } from "zod";
-import type { AgentEvent } from "@openducktor/core";
+import { type AgentEvent, AgentSessionTurnActiveError } from "@openducktor/core";
 import {
   codexRpcError,
   codexSessionRef,
@@ -403,6 +404,7 @@ describe("Persistent reasoning", () => {
     const ref = { ...codexStartSessionInput(), externalSessionId: "same-batch" };
     const transcript: AgentEvent[] = [];
     class ResumeTransport extends RecordingTransport {
+      override resumeStatus = { type: "active" as const, activeFlags: [] };
       async request(request: CodexJsonRpcRequest) {
         const response = await super.request(request);
         if (request.method === "thread/resume") {
@@ -462,6 +464,7 @@ describe("Persistent reasoning", () => {
       }
     }
     const transport = new SleepingTransport("runtime-live", false);
+    transport.resumeStatus = { type: "active", activeFlags: [] };
     const faults: string[] = [];
     const { adapter } = createHarness({
       transportFactory: () => transport,
@@ -538,6 +541,90 @@ describe("Persistent reasoning", () => {
     await adapter.releaseRuntime("runtime-live");
   });
 
+  test.each(["idle", "notLoaded"] as const)(
+    "holds new turns until the resumed active thread reports %s",
+    async (type) => {
+      const stream = createRuntimeStreamSubscription();
+      const transport = new RecordingTransport("runtime-live", false);
+      transport.resumeStatus = { type: "active", activeFlags: [] };
+      const { adapter } = createHarness({
+        transportFactory: () => transport,
+        subscribeEvents: stream.subscribeEvents,
+      });
+      const threadId = "resumed";
+      const snapshot = () => adapter.listLiveSessionSnapshots("runtime-live")[0];
+      const send = () =>
+        adapter.sendUserMessage(
+          codexUserMessageInput({
+            externalSessionId: threadId,
+            parts: [{ kind: "text", text: "Next input" }],
+          }),
+        );
+      await adapter.resumeSession({ ...codexStartSessionInput(), externalSessionId: threadId });
+      try {
+        expect(snapshot()).toMatchObject({ activity: "running", runningTurnModel: null });
+        expect(snapshot()?.canUpdateTurnSettings).not.toBe(true);
+        await expect(send()).rejects.toBeInstanceOf(AgentSessionTurnActiveError);
+        expect(transport.calls.some(({ method }) => method === "turn/start")).toBe(false);
+        stream.emitNotification({
+          method: "thread/status/changed",
+          params: { threadId, status: { type } },
+        });
+        await flushCodexAdapterWork();
+        expect(snapshot()?.runningTurnModel).toBeUndefined();
+        await send();
+        expect(transport.calls.filter(({ method }) => method === "turn/start")).toHaveLength(1);
+      } finally {
+        await adapter.releaseRuntime("runtime-live");
+      }
+    },
+  );
+
+  test("publishes the running turn when its first item identifies it and clears it on unload", async () => {
+    const stream = createRuntimeStreamSubscription();
+    const transport = new RecordingTransport("runtime-live", false);
+    transport.resumeStatus = { type: "active", activeFlags: [] };
+    const changes: AgentSessionLiveSnapshot[] = [];
+    const { adapter } = createHarness({
+      transportFactory: () => transport,
+      subscribeEvents: stream.subscribeEvents,
+      onLiveSessionMutation: ({ snapshots }) => {
+        changes.push(...snapshots);
+      },
+    });
+    const threadId = "resumed";
+    try {
+      await adapter.resumeSession({ ...codexStartSessionInput(), externalSessionId: threadId });
+      await flushCodexAdapterWork();
+      changes.length = 0;
+      stream.emitNotification({
+        method: "item/started",
+        params: {
+          threadId,
+          turnId: "running",
+          startedAtMs: 1000,
+          item: { type: "sleep", id: "sleep", durationMs: 60000 },
+        },
+      });
+      await flushCodexAdapterWork();
+      expect(changes.at(-1)).toMatchObject({
+        activity: "running",
+        canUpdateTurnSettings: true,
+        runningTurnModel: null,
+      });
+      stream.emitNotification({
+        method: "thread/status/changed",
+        params: { threadId, status: { type: "notLoaded" } },
+      });
+      await flushCodexAdapterWork();
+      expect(changes.at(-1)?.activity).toBe("idle");
+      expect(changes.at(-1)?.runningTurnModel).toBeUndefined();
+      expect(changes.at(-1)?.canUpdateTurnSettings).not.toBe(true);
+    } finally {
+      await adapter.releaseRuntime("runtime-live");
+    }
+  });
+
   test("binds a resumed turn before it has any items", async () => {
     class WaitingTransport extends RecordingTransport {
       async request(request: CodexJsonRpcRequest) {
@@ -562,6 +649,7 @@ describe("Persistent reasoning", () => {
       }
     }
     const transport = new WaitingTransport("runtime-live", false);
+    transport.resumeStatus = { type: "active", activeFlags: [] };
     const { adapter } = createHarness({ transportFactory: () => transport });
     const ref = { ...codexStartSessionInput(), externalSessionId: "no-items" };
     await adapter.resumeSession(ref);
@@ -667,7 +755,10 @@ describe("Persistent reasoning", () => {
   test("restores unfinished items and steers a sleeping turn by its replayed ID", async () => {
     const stream = createRuntimeStreamSubscription();
     const errors: unknown[] = [];
-    const { adapter, transports } = createHarness({
+    const transport = new RecordingTransport("runtime-live", false);
+    transport.resumeStatus = { type: "active", activeFlags: [] };
+    const { adapter } = createHarness({
+      transportFactory: () => transport,
       subscribeEvents: stream.subscribeEvents,
       onRuntimeEventQueueFailure: ({ error }) => {
         errors.push(error);
@@ -731,7 +822,7 @@ describe("Persistent reasoning", () => {
         delivery: "steer",
       }),
     );
-    expect(transports.get("runtime-live")?.calls.at(-1)).toMatchObject({
+    expect(transport.calls.at(-1)).toMatchObject({
       method: "turn/steer",
       params: { expectedTurnId: "running" },
     });

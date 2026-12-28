@@ -151,10 +151,11 @@ export const startCodexContinuationTurn = async (
   requestedModel?: AgentModelSelection,
 ): Promise<void> => {
   const session = await requireTurnSession(context, externalSessionId);
-  if (runningTurnOf(context.activeTurnsBySessionId, session.threadId)) {
-    throw new Error(
-      `Codex session '${externalSessionId}' already has an active turn and cannot start a continuation.`,
-    );
+  if (
+    session.awaitingResumedTurn ||
+    runningTurnOf(context.activeTurnsBySessionId, session.threadId)
+  ) {
+    throw new AgentSessionTurnActiveError(externalSessionId);
   }
   const { turnStartPromise } = await startNewTurn(
     context,
@@ -208,12 +209,18 @@ const admitCodexMessage = async (
     request;
   const session = await requireTurnSession(context, externalSessionId);
   const runningTurn = runningTurnOf(context.activeTurnsBySessionId, session.threadId);
+  if (delivery === "new_turn" && (runningTurn || session.awaitingResumedTurn)) {
+    throw new AgentSessionTurnActiveError(externalSessionId);
+  }
   if (runningTurn) {
-    if (delivery === "new_turn") {
-      throw new AgentSessionTurnActiveError(externalSessionId);
-    }
     return steerRunningTurn(context, session, runningTurn, input, message, echoProvesAcceptance);
   }
+  if (delivery === "steer" && session.awaitingResumedTurn)
+    throw new AgentSessionMessageRefusedError(
+      new Error(
+        "Codex has not reported the resumed turn ID yet. Wait for the turn to load and retry.",
+      ),
+    );
   if (delivery === "steer") throw new CodexSteerTurnEndedError();
   const { turnStartPromise, echo } = await startNewTurn(
     context,
@@ -293,7 +300,7 @@ const steerRunningTurn = async (
       threadId: runningTurn.session.threadId,
       input,
       expectedTurnId: turnId,
-      ...(context.verbatim && { clientUserMessageId: steeredMessage.messageId }),
+      clientUserMessageId: steeredMessage.messageId,
     });
     context.onSent?.();
     await steered;
@@ -355,10 +362,9 @@ const startNewTurn = async (
     input,
     ...toTransportModelSelection(model),
   };
-  // A delegated turn must keep the ID in the host journal when Codex reloads the rollout.
+  // A turn must keep the ID in the host journal when Codex reloads the rollout.
   if (context.handoff) turnInput.clientUserMessageId = context.handoff.admissionId;
-  else if (context.verbatim && acceptedUserMessage)
-    turnInput.clientUserMessageId = acceptedUserMessage.messageId;
+  else if (acceptedUserMessage) turnInput.clientUserMessageId = acceptedUserMessage.messageId;
   const additionalContext = codexTurnContext(
     session.summary.sessionAssociation,
     context.systemPrompt,

@@ -6,9 +6,26 @@ import {
 } from "./codex-app-server-transcript";
 import { projectCodexCanonicalEvents } from "./codex-canonical-projector";
 import { createCodexEventMapperPipeline } from "./codex-event-mapper-pipeline";
-import { codexTurnFixture } from "./test-fixtures/codex-protocol";
+import { codexTurnFixture, codexUserMessageItemFixture } from "./test-fixtures/codex-protocol";
 
 describe("Codex App Server transcript parsing", () => {
+  test.each([
+    ["codex-user-1797247337087-1", "codex-user-1797247337087-1"],
+    ["odt-handoff-one", "odt-handoff-one"],
+    ["other-client", "native"],
+    [null, "native"],
+  ] as const)(
+    "joins only an OpenDucktor client ID to saved acceptance for %s",
+    (clientId, expected) => {
+      const item = codexUserMessageItemFixture({
+        id: "native",
+        clientId,
+        content: [{ type: "text", text: "hello", text_elements: [] }],
+      });
+      expect(toHistoryMessage(item)?.messageId).toBe(expected);
+    },
+  );
+
   test("a partial answer never takes the final message timing", () => {
     const partial = {
       type: "agentMessage",

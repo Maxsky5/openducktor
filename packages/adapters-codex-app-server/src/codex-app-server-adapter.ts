@@ -146,7 +146,11 @@ import { CodexRuntimeClientResolver } from "./codex-runtime-client-resolver";
 import { CodexRuntimeSessionEvents } from "./codex-runtime-session-events";
 import { CodexSessionEventBus } from "./codex-session-event-bus";
 import { loadCodexSessionHistory, loadCodexToolPartHistory } from "./codex-session-history";
-import { prepareCodexReplyForkChild, resolveCodexReplyForkBoundary } from "./codex-reply-fork";
+import {
+  hasCodexForkInput,
+  prepareCodexReplyForkChild,
+  resolveCodexReplyForkBoundary,
+} from "./codex-reply-fork";
 import {
   assertCodexSessionRef,
   assertRuntimeContextCompatibleWithSession,
@@ -726,7 +730,9 @@ export class CodexAppServerAdapter
       }
       assertRuntimeContextCompatibleWithSession(current, input, "resume session");
       const registered = current.summary.sessionAssociation;
-      const active = runningTurnOf(this.activeTurnsBySessionId, current.threadId) !== null;
+      const active =
+        current.awaitingResumedTurn ||
+        runningTurnOf(this.activeTurnsBySessionId, current.threadId) !== null;
       const delegated = sessionPolicy.sessionScope.subagent;
       if (
         registered.kind !== "unbound" &&
@@ -1154,11 +1160,7 @@ export class CodexAppServerAdapter
         : undefined;
     if (
       input.activeForkMessageId &&
-      !source?.thread.turns.some((turn) =>
-        turn.items.some(
-          (item) => item.type === "userMessage" && item.id === input.activeForkMessageId,
-        ),
-      )
+      (!source || !hasCodexForkInput(source.thread.turns, input.activeForkMessageId))
     )
       throw new Error(
         "Codex has not saved this input. Wait for the turn to finish before forking.",
@@ -1213,11 +1215,7 @@ export class CodexAppServerAdapter
         if (
           thread.status.type !== "idle" ||
           thread.turns.some((turn) => turn.status === "inProgress") ||
-          !thread.turns.some((turn) =>
-            turn.items.some(
-              (item) => item.type === "userMessage" && item.id === input.activeForkMessageId,
-            ),
-          )
+          !hasCodexForkInput(thread.turns, input.activeForkMessageId)
         )
           throw new Error("Codex did not return an idle snapshot containing the selected input.");
       }
@@ -1673,7 +1671,10 @@ export class CodexAppServerAdapter
     if (input.handoff) acceptedUserMessage.messageId = input.handoff.admissionId;
     if (systemInvocation.kind === "manual_session_compaction") {
       // Compaction is its own native operation, so it never joins running work.
-      if (runningTurnOf(this.activeTurnsBySessionId, session.threadId)) {
+      if (
+        session.awaitingResumedTurn ||
+        runningTurnOf(this.activeTurnsBySessionId, session.threadId)
+      ) {
         throw new AgentSessionTurnActiveError(session.threadId);
       }
       await this.runtimeEvents.ensureRuntimeEventSubscription(session.runtimeId);
@@ -2752,10 +2753,8 @@ export class CodexAppServerAdapter
       snapshot.model = session.model;
     }
     const turn = runningTurnOf(this.activeTurnsBySessionId, session.threadId);
-    if (turn) {
-      snapshot.runningTurnModel = turn.model ?? null;
-      snapshot.canUpdateTurnSettings = true;
-    }
+    if (turn || session.awaitingResumedTurn) snapshot.runningTurnModel = turn?.model ?? null;
+    if (turn) snapshot.canUpdateTurnSettings = true;
     const goal = this.runtimeEvents.goals.goal(session.runtimeId, session.threadId);
     if (goal) {
       snapshot.goal = goal;
@@ -3125,6 +3124,7 @@ export class CodexAppServerAdapter
       asyncQuestions: this.asyncQuestions,
       directoriesMatch: this.options.directoriesMatch,
       hasActiveTurn: (externalSessionId: string) =>
+        this.localSessions.get(externalSessionId)?.awaitingResumedTurn === true ||
         runningTurnOf(this.activeTurnsBySessionId, externalSessionId) !== null,
     };
   }
