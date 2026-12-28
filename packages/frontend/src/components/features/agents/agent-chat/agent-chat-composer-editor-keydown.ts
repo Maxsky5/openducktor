@@ -1,5 +1,6 @@
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
 import { isSteerShortcut } from "@/lib/steer-shortcut";
+import { isApplePlatform } from "@/lib/device-platform";
 import type { AgentSkillReference, AgentSlashCommand } from "@openducktor/core";
 import {
   type AgentChatComposerDraft,
@@ -102,8 +103,11 @@ type HandleComposerEditorKeyDownArgs = {
   prediction?: ComposerPredictionKeyboard | null | undefined;
 };
 
+/** On Apple platforms, Control+A is the system key for the start of the paragraph. */
 const isSelectAllShortcut = (event: ComposerKeyboardEvent): boolean => {
-  return (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a";
+  return (
+    (event.metaKey || (event.ctrlKey && !isApplePlatform())) && event.key.toLowerCase() === "a"
+  );
 };
 
 /**

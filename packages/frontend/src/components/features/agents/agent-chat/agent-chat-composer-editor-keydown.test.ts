@@ -1,4 +1,4 @@
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, mock, onTestFinished, spyOn, test } from "bun:test";
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
 import type {
   AgentSkillReference,
@@ -763,6 +763,26 @@ describe("agent-chat-composer-editor-keydown", () => {
     expect(setup.event.preventDefault).toHaveBeenCalledTimes(1);
     expect(setup.clearComposerContents).toHaveBeenCalledTimes(1);
     expect(setup.selection.resolveActiveTextSelection).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { platform: "MacIntel", modifier: "metaKey", selectsAll: true },
+    { platform: "MacIntel", modifier: "ctrlKey", selectsAll: false },
+    { platform: "Win32", modifier: "ctrlKey", selectsAll: true },
+    { platform: "Linux x86_64", modifier: "ctrlKey", selectsAll: true },
+  ])("$modifier+A on $platform selects all: $selectsAll", ({ platform, modifier, selectsAll }) => {
+    Object.defineProperty(globalThis.navigator, "platform", {
+      configurable: true,
+      value: platform,
+    });
+    onTestFinished(() => {
+      Reflect.deleteProperty(globalThis.navigator, "platform");
+    });
+    const setup = createKeyDownTestSetup({ key: "a", [modifier]: true });
+
+    expect(setup.handled()).toBe(selectsAll);
+    expect(setup.selectComposerContents).toHaveBeenCalledTimes(selectsAll ? 1 : 0);
+    expect(setup.event.preventDefault).toHaveBeenCalledTimes(selectsAll ? 1 : 0);
   });
 
   test("applies a recalled draft with caret at the end of its last text segment", () => {
