@@ -382,6 +382,42 @@ describe("resolveSessionViews", () => {
     );
     expect(returnedSameIntent.views[0]).toBe(withIntent.views[0]);
     expect(returnedSameIntent.views[0]?.scope[0]).toBe(secondLocationBinding);
+
+    // Changing only the URL hash updates the view and its location binding; returning with the
+    // same hash preserves both.
+    const hashALocationBinding: SessionViewScope[number] = (children) => children;
+    const withHashA = settle(
+      returnedSameIntent,
+      input({
+        location: { search: plannerSearch, state: sessionless, hash: "#a" },
+        scope: [hashALocationBinding, sharedTail],
+      }),
+    );
+    expect(withHashA.views[0]).not.toBe(returnedSameIntent.views[0]);
+    expect(withHashA.views[0]?.hash).toBe("#a");
+    expect(withHashA.views[0]?.scope[0]).toBe(hashALocationBinding);
+
+    const hashBLocationBinding: SessionViewScope[number] = (children) => children;
+    const withHashB = settle(
+      withHashA,
+      input({
+        location: { search: plannerSearch, state: sessionless, hash: "#b" },
+        scope: [hashBLocationBinding, sharedTail],
+      }),
+    );
+    expect(withHashB.views[0]).not.toBe(withHashA.views[0]);
+    expect(withHashB.views[0]?.hash).toBe("#b");
+    expect(withHashB.views[0]?.scope[0]).toBe(hashBLocationBinding);
+
+    const returnedHashB = settle(
+      withHashB,
+      input({
+        location: { search: plannerSearch, state: sessionless, hash: "#b" },
+        scope: [thirdLocationBinding, sharedTail],
+      }),
+    );
+    expect(returnedHashB.views[0]).toBe(withHashB.views[0]);
+    expect(returnedHashB.views[0]?.scope[0]).toBe(hashBLocationBinding);
   });
 
   test("every result stays the same and no two kept views share a selection", () => {

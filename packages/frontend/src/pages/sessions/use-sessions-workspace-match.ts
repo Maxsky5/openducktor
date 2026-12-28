@@ -48,6 +48,8 @@ export function useSessionsWorkspaceMatch(
   const [retry, setRetry] = useState(0);
   const [failure, setFailure] = useState<{ locationKey: string; message: string } | null>(null);
   const [interruptedAttempt, setInterruptedAttempt] = useState<SwitchAttempt | null>(null);
+  if (!isActive && failure !== null) setFailure(null);
+  if (!isActive && interruptedAttempt !== null) setInterruptedAttempt(null);
 
   const keptAddress = useEffectEvent((workspaceId: string, kind: SessionsPageKind) =>
     keptSessionViewAddress(keptViews, workspaceId, kind),

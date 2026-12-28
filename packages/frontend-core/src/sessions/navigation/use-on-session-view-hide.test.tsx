@@ -1,7 +1,14 @@
 import "../../test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
 import { render } from "@testing-library/react";
-import { type ReactElement, type ReactNode } from "react";
+import {
+  Activity,
+  type ReactElement,
+  type ReactNode,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import {
   SessionViewShownContext,
   SessionViewVisibilityBusContext,
@@ -145,5 +152,108 @@ test("useSessionViewShownReader keeps function identity stable across re-renders
   expect(readers).toHaveLength(2);
   expect(readers[1]).toBe(readers[0]);
   expect(readers[0]!()).toBe(true);
+  view.unmount();
+});
+
+test("Activity hide fires default onHide once on hide without replaying on reveal, while onUnmount: false replays once on reveal", () => {
+  const events: string[] = [];
+
+  function ActivityHost({
+    isActive,
+    children,
+  }: {
+    isActive: boolean;
+    children: ReactNode;
+  }): ReactElement {
+    const isActiveRef = useRef(isActive);
+    const hideVersionRef = useRef(0);
+    const hideListenersRef = useRef(new Set<() => void>());
+    const showListenersRef = useRef(new Set<() => void>());
+    const bus = useMemo<SessionViewVisibilityBus>(
+      () => ({
+        isShown: () => isActiveRef.current,
+        hideVersion: () => hideVersionRef.current,
+        subscribeHide: (listener) => {
+          hideListenersRef.current.add(listener);
+          return () => hideListenersRef.current.delete(listener);
+        },
+        subscribeShow: (listener) => {
+          showListenersRef.current.add(listener);
+          return () => showListenersRef.current.delete(listener);
+        },
+      }),
+      [],
+    );
+    useLayoutEffect(() => {
+      const wasActive = isActiveRef.current;
+      isActiveRef.current = isActive;
+      if (wasActive && !isActive) {
+        hideVersionRef.current += 1;
+        for (const listener of hideListenersRef.current) listener();
+      } else if (!wasActive && isActive) {
+        for (const listener of showListenersRef.current) listener();
+      }
+    }, [isActive]);
+
+    return (
+      <SessionViewVisibilityBusContext value={bus}>
+        <Activity mode={isActive ? "visible" : "hidden"}>{children}</Activity>
+      </SessionViewVisibilityBusContext>
+    );
+  }
+
+  function Subscribers(): ReactElement {
+    useOnSessionViewHide(() => events.push("default"));
+    useOnSessionViewHide(() => events.push("overlay"), { onUnmount: false });
+    return <p>kept activity</p>;
+  }
+
+  const view = render(
+    <ActivityHost isActive>
+      <Subscribers />
+    </ActivityHost>,
+  );
+  expect(events).toEqual([]);
+
+  events.push("--hide");
+  view.rerender(
+    <ActivityHost isActive={false}>
+      <Subscribers />
+    </ActivityHost>,
+  );
+  expect(events).toEqual(["--hide", "default"]);
+
+  events.push("--show");
+  view.rerender(
+    <ActivityHost isActive>
+      <Subscribers />
+    </ActivityHost>,
+  );
+  expect(events).toEqual(["--hide", "default", "--show", "overlay"]);
+
+  events.push("--hide2");
+  view.rerender(
+    <ActivityHost isActive={false}>
+      <Subscribers />
+    </ActivityHost>,
+  );
+  expect(events).toEqual(["--hide", "default", "--show", "overlay", "--hide2", "default"]);
+
+  events.push("--show2");
+  view.rerender(
+    <ActivityHost isActive>
+      <Subscribers />
+    </ActivityHost>,
+  );
+  expect(events).toEqual([
+    "--hide",
+    "default",
+    "--show",
+    "overlay",
+    "--hide2",
+    "default",
+    "--show2",
+    "overlay",
+  ]);
   view.unmount();
 });

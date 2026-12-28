@@ -33,9 +33,15 @@ const closed = createWorkspaceRecordFixture({
   isActive: false,
 });
 
-function Probe({ keptViews }: { keptViews: readonly SessionView[] }): ReactElement {
+function Probe({
+  keptViews,
+  isActive,
+}: {
+  keptViews: readonly SessionView[];
+  isActive: boolean;
+}): ReactElement {
   const location = useLocation();
-  const workspaceMatch = useSessionsWorkspaceMatch(keptViews);
+  const workspaceMatch = useSessionsWorkspaceMatch(keptViews, isActive);
   return (
     <>
       <output aria-label="Address">{`${location.pathname}${location.search}`}</output>
@@ -66,6 +72,7 @@ const renderWorkspaceMatch = ({
 }) => {
   function Harness(): ReactElement {
     const [active, setActive] = useState<WorkspaceRecord>(alpha);
+    const [isActive, setIsActive] = useState(true);
     const navigate = useNavigate();
     // As in the app, a later selection replaces an earlier one that did not apply yet.
     const versionRef = useRef(0);
@@ -103,7 +110,13 @@ const renderWorkspaceMatch = ({
         <button type="button" onClick={() => navigate(1)}>
           Forward
         </button>
-        <Probe keptViews={keptViews} />
+        <button type="button" onClick={() => setIsActive(false)}>
+          Leave Sessions
+        </button>
+        <button type="button" onClick={() => setIsActive(true)}>
+          Return to Sessions
+        </button>
+        <Probe keptViews={keptViews} isActive={isActive} />
       </WorkspaceStateContext.Provider>
     );
   }
@@ -286,4 +299,33 @@ test("Back during a pending switch keeps the earlier workspace and its address",
   });
   await waitFor(() => expect(state()).toBe("ready"));
   expect(address()).toBe("/sessions?workspace=beta&kind=workspace&session=chat-1");
+});
+
+test("clears a prior failure when leaving Sessions so returning to the same location key reports pending", async () => {
+  let attempts = 0;
+  let finishSecondAttempt: (applied: boolean) => void = () => {};
+  renderWorkspaceMatch({
+    initialEntry: "/sessions?workspace=beta&kind=task&task=t-1",
+    selectWorkspace: async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("Host unavailable");
+      return new Promise<boolean>((resolve) => {
+        finishSecondAttempt = resolve;
+      });
+    },
+  });
+
+  await waitFor(() => expect(state()).toBe("failed: Host unavailable"));
+
+  fireEvent.click(screen.getByRole("button", { name: "Leave Sessions" }));
+  expect(state()).toBe("ready");
+
+  fireEvent.click(screen.getByRole("button", { name: "Return to Sessions" }));
+  await waitFor(() => expect(attempts).toBe(2));
+  expect(state()).toBe("pending");
+
+  await act(async () => {
+    finishSecondAttempt(true);
+  });
+  await waitFor(() => expect(state()).toBe("ready"));
 });

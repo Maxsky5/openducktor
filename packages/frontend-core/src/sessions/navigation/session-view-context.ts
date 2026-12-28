@@ -59,6 +59,7 @@ export function useOnSessionViewHide(onHide: () => void, options?: { onUnmount?:
     if (bus !== null) {
       const currentHideVersion = bus.hideVersion?.() ?? 0;
       if (
+        !onUnmount &&
         lastHideVersionRef.current !== null &&
         lastHideVersionRef.current !== currentHideVersion
       ) {

@@ -150,9 +150,10 @@ describe("cite a selection", () => {
     expect(connection.drafts.citations.getState().getPendingCitations(OWNER)).toEqual([]);
   });
 
-  test("closes an open comment box when the enclosing session view hides", async () => {
+  test("hides an open comment box while the session view hides and restores unsaved text on show", async () => {
     let shown = true;
     const hideListeners = new Set<() => void>();
+    const showListeners = new Set<() => void>();
     const bus: SessionViewVisibilityBus = {
       isShown: () => shown,
       hideVersion: () => (shown ? 0 : 1),
@@ -160,7 +161,10 @@ describe("cite a selection", () => {
         hideListeners.add(listener);
         return () => hideListeners.delete(listener);
       },
-      subscribeShow: () => () => {},
+      subscribeShow: (listener) => {
+        showListeners.add(listener);
+        return () => showListeners.delete(listener);
+      },
     };
     render(
       <SessionViewVisibilityBusContext value={bus}>
@@ -170,6 +174,9 @@ describe("cite a selection", () => {
     await select(paragraphText(), 0, 6);
     fireEvent.click(screen.getByTestId("chat-citation-cite-button"));
     expect(screen.getByTestId("chat-citation-comment-box")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Comment" }), {
+      target: { value: "Keep this unsaved draft" },
+    });
 
     act(() => {
       shown = false;
@@ -177,5 +184,22 @@ describe("cite a selection", () => {
     });
     expect(screen.queryByTestId("chat-citation-comment-box")).toBeNull();
     expect(screen.queryByTestId("chat-citation-cite-button")).toBeNull();
+    expect(highlights.has("chat-citation-draft")).toBe(false);
+
+    act(() => {
+      shown = true;
+      for (const listener of showListeners) listener();
+    });
+    expect(screen.getByTestId("chat-citation-comment-box")).toBeTruthy();
+    expect(highlights.get("chat-citation-draft")?.ranges.map(String)).toEqual(["Run it"]);
+    const restoredBox = screen.getByRole("textbox", { name: "Comment" });
+    if (!(restoredBox instanceof HTMLTextAreaElement)) {
+      throw new Error("Expected comment textarea.");
+    }
+    expect(restoredBox.value).toBe("Keep this unsaved draft");
+
+    fireEvent.click(screen.getByTestId("comment-card-save"));
+    const [citation] = connection.drafts.citations.getState().getPendingCitations(OWNER);
+    expect(citation?.comment).toBe("Keep this unsaved draft");
   });
 });

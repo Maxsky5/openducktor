@@ -2,6 +2,7 @@ import { CommandPaletteRegistryContext } from "@/features/command-palette/comman
 import {
   useOnSessionViewHide,
   useSessionViewActive,
+  useSessionViewShownReader,
 } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { useCommandPalettePageCommands } from "@/features/command-palette/command-palette-context";
 import {
@@ -246,6 +247,7 @@ function WorkspaceSessionShortcuts({
   onArchive(): void;
 }): null {
   const active = useSessionViewActive();
+  const isShown = useSessionViewShownReader();
   const readKey = workspaceSessionReadKey(workspace.workspaceId, record);
   const unread = useSessionUnreadKey(readKey);
   const setUnread = useSetSessionUnreadKey();
@@ -308,6 +310,7 @@ function WorkspaceSessionShortcuts({
       : []
     ).map((command) => ({
       ...command,
+      isVisible: isShown,
       icon: Pencil,
       keywords: [command.label],
       target: { kind: "chat", key: record.id },
