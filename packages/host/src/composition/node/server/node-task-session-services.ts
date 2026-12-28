@@ -413,6 +413,7 @@ export const createNodeTaskSessionServices = ({
   });
   const forkWorkflowSession = createTaskWorkflowSessionFork({
     runtimeAdmission,
+    resolveSessionProfileId: live.resolveSessionProfileId,
     commands: agentSessionCommandService,
     sessions: taskSessions,
     stop: live.stopSession,

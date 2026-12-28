@@ -342,8 +342,14 @@ const createReplyForkHarness = (
   const calls: string[] = [];
   const requests: AgentSessionControlForkInput[] = [];
   const records: AgentSessionRecord[] = [];
-  const selectedModel = { ...storedModel!, variant: "current-variant", speed: "fast" };
-  const source = { ...summary, role, selectedModel };
+  const admittedProfiles: string[] = [];
+  const selectedModel = {
+    ...storedModel!,
+    runtimeProfileId: "work",
+    variant: "current-variant",
+    speed: "fast",
+  };
+  const source = { ...summary, role, runtimeProfileId: "work", selectedModel };
   const deps = {
     ...createControlDeps(),
     taskReader: { getTask: () => Effect.succeed(task("closed")) },
@@ -436,9 +442,19 @@ const createReplyForkHarness = (
     calls,
     requests,
     records,
+    admittedProfiles,
     source,
     fork: createTaskWorkflowSessionFork({
-      runtimeAdmission: { admit: (_kind, work) => work },
+      runtimeAdmission: {
+        admit: (profileId, work) => {
+          admittedProfiles.push(profileId);
+          return work;
+        },
+      },
+      resolveSessionProfileId: (ref) =>
+        Effect.succeed(
+          ref.externalSessionId === source.externalSessionId ? source.runtimeProfileId : null,
+        ),
       commands,
       sessions,
       stop: runtime.stopSession,
@@ -448,7 +464,7 @@ const createReplyForkHarness = (
 
 describe("createAgentSessionCommandService", () => {
   test.each(["spec", "planner", "build", "qa"] as const)(
-    "forks a completed reply for %s with current settings and no task transition",
+    "forks a completed reply for %s on the source profile with current settings and no task transition",
     async (role) => {
       const h = createReplyForkHarness(role);
       const result = await Effect.runPromise(
@@ -460,8 +476,10 @@ describe("createAgentSessionCommandService", () => {
           forkPoint: { messageId: "completed-reply" },
         }),
       );
+      expect(h.admittedProfiles).toEqual(["work"]);
       expect(h.calls).toEqual(["native-fork", "save"]);
       expect(h.requests[0]).toMatchObject({
+        runtimeProfileId: "work",
         parentExternalSessionId: "session-1",
         sourceWorkingDirectory: "/repo/worktree",
         workingDirectory: "/repo/worktree",
@@ -474,6 +492,7 @@ describe("createAgentSessionCommandService", () => {
       expect(result.record).toMatchObject({
         externalSessionId: "fork-1",
         role,
+        runtimeProfileId: "work",
         selectedModel: h.source.selectedModel,
       });
       expect(result.runtimeSession.status).toBe("idle");
