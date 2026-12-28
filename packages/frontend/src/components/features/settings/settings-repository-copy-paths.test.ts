@@ -5,6 +5,7 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { getSettingsSaveBlocker } from "./settings-modal-save-policy";
 import { countCopyPathErrors } from "./settings-repository-copy-paths";
+import { createValidation } from "./settings-save-validation.test-support";
 
 describe("copied path validation", () => {
   test("counts the shown field of the selected repository and the drafts of the others", () => {
@@ -24,22 +25,9 @@ describe("copied path validation", () => {
   });
 
   test("an invalid copied path blocks the save with its count", () => {
-    const blocker = getSettingsSaveBlocker({
-      openCodePermissions: [],
-      gitProvider: {
-        hasErrors: false,
-        errorCount: 0,
-        invalidWorkspaceIds: [],
-        selectedWorkspaceId: "repo",
-      },
-      customAgentRoles: { hasErrors: false, errorCount: 0 },
-      worktreeCopyPaths: { errorCount: 1 },
-      prompt: { hasErrors: false, errorCount: 0 },
-      reusablePrompts: { hasErrors: false, errorCount: 0 },
-      runtimeRequest: { isPending: false, error: null },
-      runtimeAvailability: { hasErrors: false, errorCount: 0, invalidKind: null },
-      hasUnacknowledgedCodexDangerousSettings: false,
-    });
+    const blocker = getSettingsSaveBlocker(
+      createValidation({ worktreeCopyPaths: { errorCount: 1 } }),
+    );
     expect(blocker).toEqual({
       reason: "Fix 1 path in Files copied to worktrees before saving.",
       runtimeKind: null,

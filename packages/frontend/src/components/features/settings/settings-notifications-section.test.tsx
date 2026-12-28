@@ -309,12 +309,6 @@ describe("SettingsNotificationsSection", () => {
     render(<NotificationsHarness context={createNotificationContextFixture()} />);
     await screen.findByText("Allow notifications to receive alerts outside the app.");
 
-    const sectionText = document.body.textContent ?? "";
-    expect(sectionText).not.toContain("Status and tests");
-    expect(sectionText.indexOf("Test notifications")).toBeLessThan(
-      sectionText.indexOf("Sound and focus"),
-    );
-
     expect(screen.getAllByRole("switch")).toHaveLength(
       AGENT_NOTIFICATION_KIND_VALUES.length +
         SESSION_NOTIFICATION_KIND_VALUES.length +
@@ -410,7 +404,6 @@ describe("SettingsNotificationsSection", () => {
     );
     const permissionAlert = description.closest("[role='alert']");
     expect(permissionAlert).not.toBeNull();
-    expect(permissionAlert?.className).toContain("bg-warning-surface");
     expect(permissionAlert?.textContent).toContain("System notifications are off");
     const testOsButton = screen.getByRole("button", { name: "Test system notification" });
     expect(testOsButton.hasAttribute("disabled")).toBe(false);
@@ -424,7 +417,6 @@ describe("SettingsNotificationsSection", () => {
     );
     const permissionStatus = enabledDescription.closest("[role='status']");
     expect(permissionStatus).not.toBeNull();
-    expect(permissionStatus?.className).toContain("bg-success-surface");
     expect(permissionStatus?.textContent).toContain("System notifications are on");
     expect(screen.getByRole("button", { name: "Open system settings" })).toBeDefined();
     expect(getCapability).toHaveBeenCalledTimes(2);

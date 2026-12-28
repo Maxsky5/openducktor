@@ -213,7 +213,6 @@ export function useShortcutEditor({
 
   return {
     recording: recorder.recording,
-    preparing: recorder.preparing,
     proposal,
     error,
     /** The command that stays listed when the filter or search changes. */

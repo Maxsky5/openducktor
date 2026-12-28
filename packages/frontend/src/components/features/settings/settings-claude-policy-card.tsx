@@ -20,8 +20,7 @@ import { WorkflowSettingsStatus } from "./workflow-settings-status";
 type Scope = "defaults" | AgentRole;
 type PolicyValue = string | boolean | string[] | undefined;
 
-function valueLabel(value: PolicyValue): string {
-  if (value === undefined) return "Native Claude settings";
+function valueLabel(value: NonNullable<PolicyValue>): string {
   if (Array.isArray(value)) return `${value.length} ${value.length === 1 ? "entry" : "entries"}`;
   if (value === true) return "On";
   if (value === false) return "Off";

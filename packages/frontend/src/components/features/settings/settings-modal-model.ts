@@ -8,23 +8,6 @@ import type {
 } from "@openducktor/frontend-core/lib/repo-agent-defaults";
 import type { RepoAgentDefaultInput } from "@/types/state-slices";
 
-export {
-  ensureDraftAgentDefault,
-  findCatalogModel,
-  resolveRepoAgentDefaultRuntimeKind,
-  selectedModelKeyForRole,
-  toRoleVariantOptions,
-} from "@/components/features/repository/model-defaults/model-defaults-model";
-
-export const isSettingsInteractionDisabled = ({
-  isLoadingSettings,
-  isSaving,
-}: {
-  isLoadingSettings: boolean;
-  isSaving: boolean;
-  isCheckingRuntimeExecutables: boolean;
-}): boolean => isLoadingSettings || isSaving;
-
 export const updateRepoDefaultModel = (
   defaultModel: RepoAgentDefaultDraft | null | undefined,
   field: keyof RepoAgentDefaultInput,

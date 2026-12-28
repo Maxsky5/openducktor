@@ -7,7 +7,6 @@ import { QueryProvider } from "@/test-utils/query-provider";
 import type { HostClient } from "@openducktor/host-client";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { SettingsAppearanceSection } from "./settings-appearance-section";
-import { SETTINGS_SECTIONS } from "./settings-modal-constants";
 
 function Harness({
   listOpenInTools,
@@ -45,7 +44,6 @@ describe("Open In settings", () => {
     render(<Harness listOpenInTools={listOpenInTools} />);
     expect(screen.getByRole("status", { name: "Loading supported apps" })).toBeDefined();
     expect(screen.queryByText("No supported apps found") === null).toBe(true);
-    expect(screen.queryByText("Looking for supported apps…") === null).toBe(true);
     expect(screen.queryByRole("button", { name: "Preferred Open In tool" }) === null).toBe(true);
     await act(async () => discovery.resolve([{ toolId: "finder" }]));
     const trigger = await screen.findByRole("button", { name: "Preferred Open In tool" });
@@ -54,14 +52,13 @@ describe("Open In settings", () => {
     expect(screen.getByRole("status").textContent).toBe("{}");
   });
 
-  test("lists available tools and sets a preference without a clear action", async () => {
+  test("lists available tools and sets a preference", async () => {
     const listOpenInTools: HostClient["systemListOpenInTools"] = async () => [
       { toolId: "finder" },
       { toolId: "zed" },
     ];
     render(<Harness listOpenInTools={listOpenInTools} />);
     expect(screen.getByRole("heading", { name: "Appearance" })).toBeDefined();
-    expect(SETTINGS_SECTIONS.some(({ label }) => label === "System")).toBe(false);
     const trigger = await screen.findByRole<HTMLButtonElement>("button", {
       name: "Preferred Open In tool",
     });
@@ -73,11 +70,9 @@ describe("Open In settings", () => {
     expect(screen.getByRole("status").textContent).toBe("{}");
     await act(async () => fireEvent.click(trigger));
     expect(screen.queryByText("Cursor")).toBeNull();
-    expect(screen.queryByText("First available tool")).toBeNull();
     expect(screen.getByTestId("agent-studio-git-open-in-icon-zed")).toBeDefined();
     await act(async () => fireEvent.click(await screen.findByText("Zed")));
     expect(screen.getByRole("status").textContent).toBe('{"preferredOpenInToolId":"zed"}');
-    expect(screen.queryByRole("button", { name: "Clear preference" }) === null).toBe(true);
   });
 
   test("can save the displayed default as an explicit preference", async () => {

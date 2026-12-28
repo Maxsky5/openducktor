@@ -411,7 +411,6 @@ export function WorkspaceSidebar({
               <DiagnosticsTrigger className="size-9 border-transparent bg-transparent text-sidebar-muted-foreground shadow-none hover:text-sidebar-foreground" />
               <SettingsModal
                 triggerClassName="size-9 border-transparent bg-transparent text-sidebar-muted-foreground shadow-none hover:text-sidebar-foreground"
-                triggerSize="icon"
                 triggerIconOnly
               />
             </div>

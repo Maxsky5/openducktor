@@ -30,12 +30,10 @@ export function RuntimePolicyInfo({ children }: { children: ReactNode }) {
 export function RuntimePolicyDefault({
   label,
   labelId,
-  description = "Used by every role unless that role overrides it.",
   children,
 }: {
   label: string;
   labelId: string;
-  description?: string;
   children: ReactNode;
 }) {
   return (
@@ -44,7 +42,9 @@ export function RuntimePolicyDefault({
         <Label id={labelId} className="text-sm font-medium text-foreground">
           {label}
         </Label>
-        <p className="text-xs text-muted-foreground">{description}</p>
+        <p className="text-xs text-muted-foreground">
+          Used by every role unless that role overrides it.
+        </p>
       </div>
       {children}
     </div>

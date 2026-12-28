@@ -6,8 +6,6 @@ import {
   type SessionNotificationKind,
   notificationKindSettingOf,
   TASK_NOTIFICATION_KIND_VALUES,
-  notificationCueSchema,
-  notificationSoundSchema,
   type NotificationCue,
   type NotificationKind,
   type NotificationKindSetting,
@@ -16,7 +14,7 @@ import {
 } from "@openducktor/contracts";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { Bell, BellRing } from "lucide-react";
-import { memo, useCallback, useMemo, type ReactElement } from "react";
+import { memo, useMemo, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
@@ -201,7 +199,7 @@ function NotificationKindRow({
           value={selectedSound}
           options={createNotificationSoundOptions(settings.globalCue)}
           disabled={disabled || !kindSettings.enabled}
-          onValueChange={(sound) => updateKind({ sound: notificationSoundSchema.parse(sound) })}
+          onValueChange={(sound) => updateKind({ sound })}
           onPreview={onPreview}
         />
       </div>
@@ -359,18 +357,12 @@ export function SettingsNotificationsSection({
     requestPermission,
     status: testStatus,
     testNotification,
-    previewCue: previewNotificationCue,
+    previewCue,
   } = useNotificationTestControls(notifications);
   const isOsTestDisabled = capability?.supported === false;
   const actionsDisabled = disabled || isOpeningSettings || isTesting || isRequestingPermission;
   const deliveryFailure = notificationRuntime.deliveryFailure;
   const osDenied = deliveryFailure?.channel === "os" && deliveryFailure.osStatus === "denied";
-  const previewCue = useCallback(
-    (cue: NotificationCue): void => {
-      void previewNotificationCue(cue);
-    },
-    [previewNotificationCue],
-  );
 
   return (
     <div className="grid gap-6 p-4">
@@ -451,11 +443,8 @@ export function SettingsNotificationsSection({
               value={resolveNotificationCuePickerValue(notifications.globalCue)}
               options={notificationCueOptions}
               disabled={disabled}
-              onValueChange={(value) =>
-                onUpdateNotifications((current) => ({
-                  ...current,
-                  globalCue: notificationCueSchema.parse(value),
-                }))
+              onValueChange={(globalCue) =>
+                onUpdateNotifications((current) => ({ ...current, globalCue }))
               }
               onPreview={previewCue}
             />

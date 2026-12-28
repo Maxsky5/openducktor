@@ -1,5 +1,5 @@
 import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow-settings";
-import type { OpenCodePermissionRule, OpenCodeRuntimeConfig } from "@openducktor/contracts";
+import type { OpenCodeRuntimeConfig } from "@openducktor/contracts";
 import { useId, useState, type ReactElement } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,8 +12,6 @@ import {
   RuntimePolicyRoleOverrides,
 } from "./settings-runtime-policy-layout";
 import { WorkflowSettingsStatus } from "./workflow-settings-status";
-
-const EMPTY_RULES: OpenCodePermissionRule[] = [];
 
 type OpenCodePermissionsSettingsProps = {
   config: OpenCodeRuntimeConfig;
@@ -63,7 +61,7 @@ export function OpenCodePermissionsSettings({
             <PermissionRole
               key={role}
               label={label}
-              rules={config.roleOverrides[role]?.rules ?? EMPTY_RULES}
+              rules={config.roleOverrides[role]?.rules ?? []}
               disabled={disabled}
               onChange={(rules) =>
                 onUpdate((current) => {

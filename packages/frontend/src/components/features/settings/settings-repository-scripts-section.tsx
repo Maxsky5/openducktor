@@ -69,19 +69,10 @@ export function RepositoryScriptsSection({
 }: RepositoryScriptsSectionProps): ReactElement {
   const review = useRepositoryRunnerReview(repositoryRunner);
   const actionsRef = useRef<HTMLDivElement>(null);
-  const handledFocusRequestRef = useRef<SettingsContentFocusRequest | null>(null);
 
   useEffect(() => {
-    if (
-      focusRequest?.kind !== "repository-actions" ||
-      focusRequest === handledFocusRequestRef.current ||
-      !actionsRef.current
-    ) {
-      return;
-    }
-
+    if (focusRequest?.kind !== "repository-actions" || !actionsRef.current) return;
     actionsRef.current.scrollIntoView({ block: "start" });
-    handledFocusRequestRef.current = focusRequest;
     onFocusRequestHandled?.(focusRequest);
   }, [focusRequest, onFocusRequestHandled]);
 

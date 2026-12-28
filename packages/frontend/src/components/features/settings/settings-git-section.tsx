@@ -1,5 +1,4 @@
 import {
-  type GitMergeMethod,
   type GlobalGitConfig,
   REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
   sessionPullRequestMergeActionSchema,
@@ -9,21 +8,13 @@ import {
   GLOBAL_SESSION_PULL_REQUEST_MERGE_ACTION_LABEL,
   SESSION_PULL_REQUEST_MERGE_ACTION_OPTIONS,
 } from "@openducktor/frontend-core/sessions/pull-requests/session-pull-request-merge-action";
+import { TASK_APPROVAL_MERGE_METHOD_OPTIONS } from "@openducktor/frontend-core/tasks/approval/task-approval-copy";
 import type { ReactElement } from "react";
 import { Combobox } from "@/components/ui/combobox";
-import {
-  type SettingsSegmentedOption,
-  SettingsSegmentedOptionRow,
-} from "./settings-segmented-option-row";
+import { SettingsSegmentedOptionRow } from "./settings-segmented-option-row";
 import { SettingsSwitchRow } from "./settings-switch-row";
 
 const SESSION_MERGE_ACTION_LABEL_ID = "settings-session-pull-request-merge-action-label";
-
-const MERGE_METHOD_OPTIONS: readonly SettingsSegmentedOption<GitMergeMethod>[] = [
-  { value: "merge_commit", label: "Merge commit" },
-  { value: "squash", label: "Squash" },
-  { value: "rebase", label: "Rebase" },
-];
 
 type SettingsGitSectionProps = {
   git: GlobalGitConfig;
@@ -52,7 +43,7 @@ export function SettingsGitSection({
         title="Default merge method"
         description="Choose how a direct merge adds the task changes to the target branch."
         value={git.defaultMergeMethod}
-        options={MERGE_METHOD_OPTIONS}
+        options={TASK_APPROVAL_MERGE_METHOD_OPTIONS}
         disabled={disabled}
         onValueChange={(defaultMergeMethod) =>
           onUpdateGit((current) => ({ ...current, defaultMergeMethod }))
@@ -88,12 +79,9 @@ export function SettingsGitSection({
             disabled={disabled}
             triggerAriaLabelledBy={SESSION_MERGE_ACTION_LABEL_ID}
             onValueChange={(value) => {
-              const parsed = sessionPullRequestMergeActionSchema.safeParse(value);
-              if (!parsed.success) return;
-              onUpdateGit((current) => ({
-                ...current,
-                sessionPullRequestMergeAction: parsed.data,
-              }));
+              const sessionPullRequestMergeAction =
+                sessionPullRequestMergeActionSchema.parse(value);
+              onUpdateGit((current) => ({ ...current, sessionPullRequestMergeAction }));
             }}
           />
         </div>

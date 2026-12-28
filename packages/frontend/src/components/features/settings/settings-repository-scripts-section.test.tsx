@@ -1,26 +1,14 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { RepoAction, SettingsRepoConfig } from "@openducktor/contracts";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement, useState } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { SettingsContentFocusRequest } from "./settings-deep-link";
 import { RepositoryScriptsSection } from "./settings-repository-scripts-section";
+import { createRepoSettingsConfigFixture } from "@/test-utils/shared-test-fixtures";
 
 const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): SettingsRepoConfig => ({
-  workspaceId: "repo",
-  workspaceName: "Repo",
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
+  ...createRepoSettingsConfigFixture("repo", "/repo"),
   ...overrides,
 });
 

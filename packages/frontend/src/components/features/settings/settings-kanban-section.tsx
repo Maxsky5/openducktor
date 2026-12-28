@@ -62,10 +62,6 @@ export function SettingsKanbanSection({
             value={kanban.doneVisibleDays}
             disabled={disabled}
             onChange={(event) => {
-              if (disabled) {
-                return;
-              }
-
               const parsed = Number.parseInt(event.currentTarget.value, 10);
               onUpdateKanban((current) => ({
                 ...current,
@@ -87,9 +83,6 @@ export function SettingsKanbanSection({
             searchPlaceholder="Search display modes…"
             emptyText="No display mode found."
             onValueChange={(value) => {
-              if (disabled) {
-                return;
-              }
               if (!isKanbanEmptyColumnDisplay(value)) {
                 console.error(`Unsupported Kanban empty-column display mode: ${value}`);
                 return;

@@ -14,7 +14,6 @@ import { cn } from "@/lib/utils";
 import { sortRuntimeProfiles } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { AntigravityPolicySettings } from "./settings-antigravity-policy";
 import { ClaudePolicySection } from "./settings-claude-policy-section";
-import { codexConfigWithDefaults } from "./settings-codex-policy-fields";
 import { CodexSettings } from "./settings-codex-policy-section";
 import { OpenCodePermissionsSettings } from "./settings-opencode-permissions";
 import {
@@ -33,7 +32,6 @@ type RuntimeKindSidebarProps = {
   selectedKind: RuntimeKind;
   selectedProfileId: RuntimeProfileId | undefined;
   selectedKindLabel: string;
-  agentRuntimes: AgentRuntimes;
   effectiveProfiles: RuntimeProfileSettings[];
   validationByProfileId: Readonly<Record<RuntimeProfileId, RuntimeProfileValidation>>;
   supportsRuntimeProfiles: boolean;
@@ -138,7 +136,6 @@ export function RuntimeKindSidebar({
   selectedKind,
   selectedProfileId,
   selectedKindLabel,
-  agentRuntimes,
   effectiveProfiles,
   validationByProfileId,
   supportsRuntimeProfiles,
@@ -262,11 +259,7 @@ export function RuntimeKindSidebar({
             className="w-full max-lg:size-9 max-lg:p-0"
             title={`Add ${selectedKindLabel} profile`}
             disabled={disabled}
-            onClick={() =>
-              onAddProfile(
-                createDraftRuntimeProfile(selectedKind, effectiveProfiles, agentRuntimes),
-              )
-            }
+            onClick={() => onAddProfile(createDraftRuntimeProfile(selectedKind, effectiveProfiles))}
           >
             <Plus data-icon="inline-start" className="size-3.5" />
             <span className="max-lg:sr-only">Add {selectedKindLabel} profile</span>
@@ -319,7 +312,7 @@ export function RuntimePolicyPanel({
     case "codex":
       return (
         <CodexSettings
-          config={codexConfigWithDefaults(agentRuntimes.codex)}
+          config={agentRuntimes.codex}
           disabled={disabled}
           requiresDangerAcknowledgement={requiresCodexDangerAcknowledgement}
           isDangerAcknowledged={isCodexDangerAcknowledged}
@@ -327,7 +320,7 @@ export function RuntimePolicyPanel({
           onUpdate={(updater) =>
             onUpdateAgentRuntimes((current) => ({
               ...current,
-              codex: updater(codexConfigWithDefaults(current.codex)),
+              codex: updater(current.codex),
             }))
           }
         />

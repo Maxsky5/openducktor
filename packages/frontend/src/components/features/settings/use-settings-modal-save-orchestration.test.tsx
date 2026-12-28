@@ -13,7 +13,6 @@ import {
   createRepoSettingsConfigFixture,
   createSettingsSnapshotFixture,
 } from "@/test-utils/shared-test-fixtures";
-import type { SettingsSaveValidation } from "./settings-modal-save-policy";
 import { type DirtySections, EMPTY_DIRTY_SECTIONS } from "./use-settings-modal-dirty-state";
 import { useSettingsModalSaveOrchestration } from "./use-settings-modal-save-orchestration";
 import {
@@ -22,6 +21,7 @@ import {
 } from "@/components/features/runtimes/runtime-impact-review";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createValidation } from "./settings-save-validation.test-support";
 
 type HookArgs = Parameters<typeof useSettingsModalSaveOrchestration>[0];
 
@@ -41,26 +41,6 @@ const createSnapshot = (): SettingsSnapshot =>
       repo: createRepoSettingsConfigFixture("repo", "/repo"),
     },
   });
-
-const createValidation = (
-  overrides: Partial<SettingsSaveValidation> = {},
-): SettingsSaveValidation => ({
-  openCodePermissions: [],
-  gitProvider: {
-    hasErrors: false,
-    errorCount: 0,
-    invalidWorkspaceIds: [],
-    selectedWorkspaceId: null,
-  },
-  prompt: { hasErrors: false, errorCount: 0 },
-  customAgentRoles: { hasErrors: false, errorCount: 0 },
-  worktreeCopyPaths: { errorCount: 0 },
-  reusablePrompts: { hasErrors: false, errorCount: 0 },
-  runtimeRequest: { isPending: false, error: null },
-  runtimeAvailability: { hasErrors: false, errorCount: 0, invalidKind: null },
-  hasUnacknowledgedCodexDangerousSettings: false,
-  ...overrides,
-});
 
 const createArgs = (
   overrides: Partial<HookArgs> = {},

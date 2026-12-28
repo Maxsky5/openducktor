@@ -52,7 +52,7 @@ type ShortcutInput = Modifiers & {
 };
 /** The compiled bindings of one device. The test reads them only through the app. */
 type Compiled = { problems: ReadonlyMap<string, { message: string }> };
-type RowEditor = { state: "recording"; preparing: boolean; held: readonly string[]; ignored: null };
+type RowEditor = { state: "recording"; held: readonly string[]; ignored: null };
 /** The props of SettingsShortcutRow that the test gives. Its actions never run. */
 type RowProps = {
   entry: Command;
@@ -343,7 +343,7 @@ describe("the keyboard shortcuts copied from the app", () => {
           ),
         );
       const recording = (held: readonly string[]): Partial<RowProps> => ({
-        editor: { state: "recording", preparing: false, held, ignored: null },
+        editor: { state: "recording", held, ignored: null },
       });
       const steps = STEP_KEYS[platform];
       expect(render({})).toBe(`${row.label} ${ROW_TEXT.when} ${row.when} ${ROW_TEXT.addKeys}`);

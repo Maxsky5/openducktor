@@ -296,10 +296,7 @@ export function RuntimeProfileEnvironmentEditor({
     setSecretValues,
     setActiveIncompleteEnvironmentRow: onActiveEnvironmentRowChange,
   } = runtimeProfiles;
-  const { pairRows, appendKey, removeKeyAt } = useStableRowKeys(
-    profile.environment.length,
-    `${baseId}-env`,
-  );
+  const { pairRows, removeKeyAt } = useStableRowKeys(profile.environment.length, `${baseId}-env`);
   const [focusIndex, setFocusIndex] = useState<number | null>(null);
   const clearFocusIndex = useCallback(() => setFocusIndex(null), []);
   useEffect(() => () => onActiveEnvironmentRowChange(null), [onActiveEnvironmentRowChange]);
@@ -310,7 +307,6 @@ export function RuntimeProfileEnvironmentEditor({
 
   const handleAddEntry = (secret: boolean): void => {
     const nextIndex = profile.environment.length;
-    appendKey();
     setFocusIndex(nextIndex);
     onActiveEnvironmentRowChange({ profileId: profile.id, index: nextIndex });
     onUpdateEnvironment((current) => [

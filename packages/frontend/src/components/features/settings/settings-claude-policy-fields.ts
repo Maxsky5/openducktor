@@ -6,9 +6,18 @@ export type ClaudePolicyField = {
   help: string;
   list?: boolean;
 };
-export const CLAUDE_POLICY_GROUPS: { title: string; fields: ClaudePolicyField[] }[] = [
+export type ClaudePolicyGroup = {
+  title: string;
+  description: string;
+  guidance?: string;
+  fields: ClaudePolicyField[];
+};
+export const CLAUDE_POLICY_GROUPS: ClaudePolicyGroup[] = [
   {
-    title: "Approval behavior",
+    title: "Approval mode",
+    description: "Permission prompts and automatic approvals.",
+    guidance:
+      "Changes apply only to new and forked sessions. Resumed and imported sessions use native Claude settings.",
     fields: [
       {
         path: "permissionMode",
@@ -18,13 +27,20 @@ export const CLAUDE_POLICY_GROUPS: { title: string; fields: ClaudePolicyField[] 
     ],
   },
   {
-    title: "Command sandbox",
+    title: "Bash sandbox",
+    description: "Command isolation for Bash and its child processes.",
     fields: [
       {
         path: "sandbox.enabled",
         label: "Bash sandbox",
         help: "Isolate Bash and its child processes. If enabled isolation is unavailable, the command or launch fails. This does not isolate every file tool, web tool, MCP server, or subagent.",
       },
+    ],
+  },
+  {
+    title: "Command options",
+    description: "Automatic approval, outside-sandbox requests, and excluded commands.",
+    fields: [
       {
         path: "sandbox.autoAllowBashIfSandboxed",
         label: "Approve sandboxed commands automatically",
@@ -45,6 +61,10 @@ export const CLAUDE_POLICY_GROUPS: { title: string; fields: ClaudePolicyField[] 
   },
   {
     title: "Permission rules",
+    description:
+      "Allow, Ask, and Deny rules for tools, commands, files, domains, MCP, and subagents.",
+    guidance:
+      "Spec, Planner, and QA keep read-only tool and worktree limits. All roles and subagents keep their workflow-tool limits.",
     fields: (["allow", "ask", "deny"] as const).map((action) => ({
       path: `permissions.${action}` as const,
       label: `${action[0]!.toUpperCase()}${action.slice(1)} rules`,
@@ -54,6 +74,7 @@ export const CLAUDE_POLICY_GROUPS: { title: string; fields: ClaudePolicyField[] 
   },
   {
     title: "Sandbox file access",
+    description: "Additional paths and read or write restrictions for sandboxed commands.",
     fields: [
       {
         path: "sandbox.filesystem.allowWrite",
@@ -83,6 +104,7 @@ export const CLAUDE_POLICY_GROUPS: { title: string; fields: ClaudePolicyField[] 
   },
   {
     title: "Sandbox network access",
+    description: "Domains, local ports, and Unix sockets for sandboxed commands.",
     fields: [
       {
         path: "sandbox.network.allowedDomains",

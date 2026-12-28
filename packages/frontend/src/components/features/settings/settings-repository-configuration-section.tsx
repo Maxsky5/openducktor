@@ -19,7 +19,7 @@ import { WorkspaceTileFields } from "./settings-workspace-tile-fields";
 const BRANCH_PREFIX = { name: "branchPrefix" } as const;
 const TARGET_BRANCH = { name: "defaultTargetBranch" } as const;
 type RepositoryConfigurationSectionProps = {
-  selectedRepoConfig: SettingsRepoConfig | null;
+  selectedRepoConfig: SettingsRepoConfig;
   /** The live workspace: its repository image shows in place of the tile letters. */
   selectedWorkspace: Pick<WorkspaceRecord, "iconDataUrl"> | null;
   /** The runner that keeps the folders. Null for a repository without a linked runner. */
@@ -51,13 +51,6 @@ export function RepositoryConfigurationSection({
 }: RepositoryConfigurationSectionProps): ReactElement {
   const { isLoadingSettings, isSaving, isLoadingSelectedRepoBranches } = loadingState;
   const isDisabled = isLoadingSettings || isSaving;
-  if (!selectedRepoConfig) {
-    return (
-      <div className="rounded-md border border-warning-border bg-warning-surface p-3 text-sm text-warning-surface-foreground">
-        Select a repository to edit repository settings.
-      </div>
-    );
-  }
 
   const iconDataUrl = selectedWorkspace?.iconDataUrl ?? null;
   return (

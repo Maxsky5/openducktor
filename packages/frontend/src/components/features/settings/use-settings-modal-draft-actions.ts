@@ -14,7 +14,8 @@ import {
 import { useMemo } from "react";
 import type { RepoAgentDefaultInput } from "@/types/state-slices";
 import { applyRepoAgentDefaultField } from "@/components/features/repository/model-defaults/model-defaults-model";
-import { ensureDraftAgentDefault, updateRepoDefaultModel } from "./settings-modal-model";
+import { ensureDraftAgentDefault } from "@/components/features/repository/model-defaults/model-defaults-model";
+import { updateRepoDefaultModel } from "./settings-modal-model";
 import type { PromptSettingsLayersUpdater } from "./settings-prompt-layers";
 import {
   ensureRuntimeProfiles,

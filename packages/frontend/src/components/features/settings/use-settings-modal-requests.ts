@@ -3,7 +3,6 @@ import type { SettingsDeepLink } from "./settings-deep-link";
 
 export type SettingsModalOpenRequest = {
   deepLink?: SettingsDeepLink;
-  onOpenChange?: (open: boolean) => void;
 };
 
 type ActiveSettingsRequest = SettingsModalOpenRequest & { id: number; trigger: HTMLElement | null };
@@ -33,16 +32,12 @@ export const useSettingsModalRequests = () => {
     };
     activeRequestRef.current = nextRequest;
     setActiveRequest(nextRequest);
-    request.onOpenChange?.(true);
   }, []);
 
-  const handleOpenChange = useCallback((open: boolean): void => {
-    if (open) return;
-    const request = activeRequestRef.current;
+  const closeSettings = useCallback((): void => {
     activeRequestRef.current = null;
     setActiveRequest(null);
-    request?.onOpenChange?.(false);
   }, []);
 
-  return { activeRequest, openSettings, handleOpenChange };
+  return { activeRequest, openSettings, closeSettings };
 };

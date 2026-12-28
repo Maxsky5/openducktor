@@ -70,11 +70,7 @@ export function SettingsSidebar({
             className="shrink-0 justify-between px-3 sm:w-full"
             disabled={disabled}
             onClick={() => onChange(entry.id)}
-            title={
-              sectionErrorCount > 0
-                ? `${sectionErrorCount} settings error${sectionErrorCount > 1 ? "s" : ""}`
-                : undefined
-            }
+            title={sectionErrorCount > 0 ? plural(sectionErrorCount, "settings error") : undefined}
           >
             <span className="inline-flex min-w-0 items-center gap-2">
               {/* The error dot sits on the icon, so it does not take the width of the label. */}
@@ -129,13 +125,6 @@ export function RepositorySidebar({
     workspaces.length === 1 && workspaces[0]?.workspaceId === selectedWorkspaceId
       ? workspaces[0]
       : null;
-  const repoErrorCountByWorkspaceId: Record<string, number> = {};
-  for (const workspace of workspaces) {
-    const errorCount = repoPromptErrorCountByWorkspaceId[workspace.workspaceId] ?? 0;
-    if (errorCount > 0) {
-      repoErrorCountByWorkspaceId[workspace.workspaceId] = errorCount;
-    }
-  }
   const sections = REPOSITORY_SECTIONS.map(({ id, label }) => ({
     id,
     label,
@@ -164,7 +153,7 @@ export function RepositorySidebar({
           variant="inline"
           className="h-9 w-full shrink-0 justify-between px-2 text-sm font-medium"
           disabled={disabled || workspaces.length === 0}
-          errorCountByWorkspaceId={repoErrorCountByWorkspaceId}
+          errorCountByWorkspaceId={repoPromptErrorCountByWorkspaceId}
           onValueChange={onSelectWorkspaceId}
         />
       )}

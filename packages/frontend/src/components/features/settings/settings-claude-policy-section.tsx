@@ -10,54 +10,17 @@ import { cn } from "@/lib/utils";
 import { readClaudePolicyField } from "./settings-claude-policy";
 import { ClaudePolicyCard } from "./settings-claude-policy-card";
 import { ClaudeToolAvailabilitySettings } from "./settings-claude-tool-availability";
-import { CLAUDE_POLICY_GROUPS, type ClaudePolicyField } from "./settings-claude-policy-fields";
+import { CLAUDE_POLICY_GROUPS, type ClaudePolicyGroup } from "./settings-claude-policy-fields";
 import type { z } from "zod";
 
-const approvalField = CLAUDE_POLICY_GROUPS[0]!.fields[0]!;
-const commandFields = CLAUDE_POLICY_GROUPS[1]!.fields;
-const policyGroups = [
-  {
-    title: "Approval mode",
-    description: "Permission prompts and automatic approvals.",
-    fields: [approvalField],
-    guidance:
-      "Changes apply only to new and forked sessions. Resumed and imported sessions use native Claude settings.",
-  },
-  {
-    title: "Bash sandbox",
-    description: "Command isolation for Bash and its child processes.",
-    fields: [commandFields[0]!],
-  },
-  {
-    title: "Command options",
-    description: "Automatic approval, outside-sandbox requests, and excluded commands.",
-    fields: commandFields.slice(1),
-  },
-  {
-    ...CLAUDE_POLICY_GROUPS[2]!,
-    description:
-      "Allow, Ask, and Deny rules for tools, commands, files, domains, MCP, and subagents.",
-    guidance:
-      "Spec, Planner, and QA keep read-only tool and worktree limits. All roles and subagents keep their workflow-tool limits.",
-  },
-  {
-    ...CLAUDE_POLICY_GROUPS[3]!,
-    description: "Additional paths and read or write restrictions for sandboxed commands.",
-  },
-  {
-    ...CLAUDE_POLICY_GROUPS[4]!,
-    description: "Domains, local ports, and Unix sockets for sandboxed commands.",
-  },
-];
-
-function ClaudePolicyGroup({
+function ClaudePolicyGroupCard({
   group,
   config,
   disabled,
   errors,
   onChange,
 }: {
-  group: { title: string; description: string; fields: ClaudePolicyField[]; guidance?: string };
+  group: ClaudePolicyGroup;
   config: ClaudeRuntimeConfig;
   disabled: boolean;
   errors: z.ZodIssue[];
@@ -173,13 +136,7 @@ export function ClaudePolicySection({
           </Button>
         </CollapsibleTrigger>
         <CollapsibleContent className="border-t border-border p-4">
-          {toolsOpen && (
-            <ClaudeToolAvailabilitySettings
-              config={config}
-              disabled={disabled}
-              onChange={onChange}
-            />
-          )}
+          <ClaudeToolAvailabilitySettings config={config} disabled={disabled} onChange={onChange} />
         </CollapsibleContent>
       </Collapsible>
       {requiresAcknowledgement && (
@@ -204,8 +161,8 @@ export function ClaudePolicySection({
           </div>
         </div>
       )}
-      {policyGroups.map((group) => (
-        <ClaudePolicyGroup
+      {CLAUDE_POLICY_GROUPS.map((group) => (
+        <ClaudePolicyGroupCard
           key={group.title}
           group={group}
           config={config}

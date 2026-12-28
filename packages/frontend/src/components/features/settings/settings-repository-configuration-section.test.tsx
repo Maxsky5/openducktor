@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { checkoutBinding, type GitBranch, type SettingsRepoConfig } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
@@ -18,24 +18,8 @@ type RepoConfigUpdater = (current: SettingsRepoConfig) => SettingsRepoConfig;
 
 const renderSection = (overrides: Partial<SettingsRepoConfig> = {}) => {
   const updaters: RepoConfigUpdater[] = [];
-  const rendered = render(
-    createElement(RepositoryConfigurationSection, {
-      selectedRepoConfig: { ...repoConfig, ...overrides },
-      selectedWorkspace: null,
-      selectedRepoBranches: [] satisfies GitBranch[],
-      selectedRepoBranchesError: null,
-      loadingState: {
-        isLoadingSettings: false,
-        isSaving: false,
-        isLoadingSelectedRepoBranches: false,
-      },
-      onRetrySelectedRepoBranchesLoad: () => {},
-      onUpdateSelectedRepoConfig: (updater: RepoConfigUpdater) => {
-        updaters.push(updater);
-      },
-    }),
-  );
-  return { rendered, updaters };
+  render(sectionElement(overrides, (updater) => updaters.push(updater)));
+  return updaters;
 };
 
 const sectionElement = (
@@ -120,273 +104,192 @@ describe("RepositoryConfigurationSection", () => {
   });
 
   test("keeps repository identity and branch fields without rendering script controls", () => {
-    const updaters: Array<(current: SettingsRepoConfig) => SettingsRepoConfig> = [];
-    const onUpdateSelectedRepoConfig = mock(
-      (updater: (current: SettingsRepoConfig) => SettingsRepoConfig) => {
-        updaters.push(updater);
-      },
-    );
-    const rendered = render(
-      createElement(RepositoryConfigurationSection, {
-        selectedRepoConfig: repoConfig,
-        selectedWorkspace: null,
-        selectedRepoBranches: [] satisfies GitBranch[],
-        selectedRepoBranchesError: null,
-        loadingState: {
-          isLoadingSettings: false,
-          isSaving: false,
-          isLoadingSelectedRepoBranches: false,
-        },
-        onRetrySelectedRepoBranchesLoad: () => {},
-        onUpdateSelectedRepoConfig,
-      }),
-    );
+    const updaters = renderSection();
+    const workspaceNameInput = screen.getByLabelText("Name");
+    fireEvent.change(workspaceNameInput, {
+      target: { value: "Renamed Repo" },
+    });
 
-    try {
-      const workspaceNameInput = screen.getByLabelText("Name");
-      fireEvent.change(workspaceNameInput, {
-        target: { value: "Renamed Repo" },
-      });
-
-      expect(updaters[0]?.(repoConfig).workspaceName).toBe("Renamed Repo");
-      expect(screen.getByLabelText("Branch prefix")).toBeTruthy();
-      expect(
-        screen.queryByText("Before worktree removal script (one command per line)"),
-      ).toBeNull();
-      expect(screen.queryByText("Actions")).toBeNull();
-      expect(screen.queryByText("Files copied to worktrees (one path per line)")).toBeNull();
-    } finally {
-      rendered.unmount();
-    }
+    expect(updaters[0]?.(repoConfig).workspaceName).toBe("Renamed Repo");
+    expect(screen.getByLabelText("Branch prefix")).toBeTruthy();
+    expect(screen.queryByText("Before worktree removal script (one command per line)")).toBeNull();
+    expect(screen.queryByText("Actions")).toBeNull();
+    expect(screen.queryByText("Files copied to worktrees (one path per line)")).toBeNull();
   });
 
   test("groups workspace identity and branch defaults", () => {
-    const { rendered } = renderSection();
-
-    try {
-      expect(
-        screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent),
-      ).toEqual(["Workspace", "Branches"]);
-      const workspaceGroup = within(screen.getByRole("region", { name: "Workspace" }));
-      expect(workspaceGroup.getByLabelText("Tile letters")).toBeTruthy();
-      expect(workspaceGroup.getByLabelText("ID")).toBeTruthy();
-    } finally {
-      rendered.unmount();
-    }
+    renderSection();
+    expect(
+      screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent),
+    ).toEqual(["Workspace", "Branches"]);
+    const workspaceGroup = within(screen.getByRole("region", { name: "Workspace" }));
+    expect(workspaceGroup.getByLabelText("Tile letters")).toBeTruthy();
+    expect(workspaceGroup.getByLabelText("ID")).toBeTruthy();
   });
 
   test("writes typed tile letters and shows the initials as the placeholder", () => {
-    const { rendered, updaters } = renderSection();
+    const updaters = renderSection();
 
-    try {
-      const lettersInput = screen.getByLabelText("Tile letters");
-      expect(lettersInput.getAttribute("placeholder")).toBe("RE");
-      expect(lettersInput.getAttribute("maxlength")).toBe("3");
+    const lettersInput = screen.getByLabelText("Tile letters");
+    expect(lettersInput.getAttribute("placeholder")).toBe("RE");
+    expect(lettersInput.getAttribute("maxlength")).toBe("3");
 
-      fireEvent.change(lettersInput, { target: { value: "iOS" } });
+    fireEvent.change(lettersInput, { target: { value: "iOS" } });
 
-      expect(updaters[0]?.(repoConfig).abbreviation).toBe("iOS");
-    } finally {
-      rendered.unmount();
-    }
+    expect(updaters[0]?.(repoConfig).abbreviation).toBe("iOS");
   });
 
   test("tells the user that the repository image shows in place of the letters", () => {
-    const rendered = render(sectionElement({}, () => {}, "data:image/png;base64,AAAA"));
+    render(sectionElement({}, () => {}, "data:image/png;base64,AAAA"));
 
-    try {
-      expect(screen.getByText("The repository image shows in place of the letters.")).toBeTruthy();
-    } finally {
-      rendered.unmount();
-    }
+    expect(screen.getByText("The repository image shows in place of the letters.")).toBeTruthy();
   });
 
   test("shows the workspace ID read-only with a copy button", () => {
-    const { rendered } = renderSection();
+    renderSection();
 
-    try {
-      const idInput = screen.getByLabelText<HTMLInputElement>("ID");
-      expect(idInput.value).toBe("repo");
-      expect(idInput.readOnly).toBe(true);
-      expect(screen.getByRole("button", { name: "Copy workspace ID" })).toBeTruthy();
-    } finally {
-      rendered.unmount();
-    }
+    const idInput = screen.getByLabelText<HTMLInputElement>("ID");
+    expect(idInput.value).toBe("repo");
+    expect(idInput.readOnly).toBe(true);
+    expect(screen.getByRole("button", { name: "Copy workspace ID" })).toBeTruthy();
   });
 
   test("previews the tile with the typed letters and the picked color", () => {
-    const rendered = render(sectionElement({ abbreviation: "iOS", tileColor: "#3b82f6" }));
+    render(sectionElement({ abbreviation: "iOS", tileColor: "#3b82f6" }));
 
-    try {
-      const preview = screen.getAllByText("iOS")[0]?.closest("span[style]");
-      expect(preview?.getAttribute("style")).toContain("background-color: #3b82f6");
-    } finally {
-      rendered.unmount();
-    }
+    const preview = screen.getAllByText("iOS")[0]?.closest("span[style]");
+    expect(preview?.getAttribute("style")).toContain("background-color: #3b82f6");
   });
 
   describe("tile color", () => {
-    const openColors = () => {
-      fireEvent.click(screen.getByRole("button", { name: /^Tile color/ }));
+    /** Opens the popover and waits until it has its place. */
+    const openColors = async () => {
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: /^Tile color/ })));
       return within(screen.getByRole("radiogroup", { name: "Tile color" }));
     };
 
     test("names the picked color on the field and to screen readers", () => {
       const rendered = render(sectionElement({ tileColor: "#3b82f6" }));
 
-      try {
-        expect(screen.getByRole("button", { name: "Tile color Blue" })).toBeTruthy();
-        rendered.rerender(sectionElement({ tileColor: "#0f766e" }));
-        expect(screen.getByRole("button", { name: "Tile color #0f766e" })).toBeTruthy();
-        rendered.rerender(sectionElement({}));
-        expect(screen.getByRole("button", { name: "Tile color No color" })).toBeTruthy();
-      } finally {
-        rendered.unmount();
-      }
+      expect(screen.getByRole("button", { name: "Tile color Blue" })).toBeTruthy();
+      rendered.rerender(sectionElement({ tileColor: "#0f766e" }));
+      expect(screen.getByRole("button", { name: "Tile color #0f766e" })).toBeTruthy();
+      rendered.rerender(sectionElement({}));
+      expect(screen.getByRole("button", { name: "Tile color No color" })).toBeTruthy();
     });
 
     test("offers No color and the palette, and closes after a pick", async () => {
-      const { rendered, updaters } = renderSection();
+      const updaters = renderSection();
 
-      try {
-        const colors = openColors();
-        expect(
-          colors
-            .getAllByRole("radio")
-            .map((radio) => radio.getAttribute("aria-label") ?? radio.textContent?.trim()),
-        ).toEqual([
-          "No color",
-          "Red",
-          "Orange",
-          "Amber",
-          "Green",
-          "Teal",
-          "Sky",
-          "Blue",
-          "Violet",
-          "Fuchsia",
-          "Slate",
-        ]);
-        expect(colors.getByRole("radio", { name: "No color" }).getAttribute("aria-checked")).toBe(
-          "true",
-        );
+      const colors = await openColors();
+      expect(
+        colors
+          .getAllByRole("radio")
+          .map((radio) => radio.getAttribute("aria-label") ?? radio.textContent?.trim()),
+      ).toEqual([
+        "No color",
+        "Red",
+        "Orange",
+        "Amber",
+        "Green",
+        "Teal",
+        "Sky",
+        "Blue",
+        "Violet",
+        "Fuchsia",
+        "Slate",
+      ]);
+      expect(colors.getByRole("radio", { name: "No color" }).getAttribute("aria-checked")).toBe(
+        "true",
+      );
 
-        fireEvent.click(colors.getByRole("radio", { name: "Blue" }));
+      fireEvent.click(colors.getByRole("radio", { name: "Blue" }));
 
-        expect(updaters[0]?.(repoConfig).tileColor).toBe("#3b82f6");
-        await waitFor(() =>
-          expect(screen.queryByRole("radiogroup", { name: "Tile color" })).toBeNull(),
-        );
-      } finally {
-        rendered.unmount();
-      }
+      expect(updaters[0]?.(repoConfig).tileColor).toBe("#3b82f6");
+      await waitFor(() =>
+        expect(screen.queryByRole("radiogroup", { name: "Tile color" })).toBeNull(),
+      );
     });
 
-    test("clears the color when the user picks No color", () => {
-      const { rendered, updaters } = renderSection({ tileColor: "#3b82f6" });
+    test("clears the color when the user picks No color", async () => {
+      const updaters = renderSection({ tileColor: "#3b82f6" });
 
-      try {
-        fireEvent.click(openColors().getByRole("radio", { name: "No color" }));
-        expect(updaters[0]?.({ ...repoConfig, tileColor: "#3b82f6" }).tileColor).toBeUndefined();
-      } finally {
-        rendered.unmount();
-      }
+      fireEvent.click((await openColors()).getByRole("radio", { name: "No color" }));
+      expect(updaters[0]?.({ ...repoConfig, tileColor: "#3b82f6" }).tileColor).toBeUndefined();
     });
 
-    test("applies a full hex value at once, and marks a short one only after the field loses focus", () => {
-      const { rendered, updaters } = renderSection();
+    test("applies a full hex value at once, and marks a short one only after the field loses focus", async () => {
+      const updaters = renderSection();
 
-      try {
-        openColors();
-        const hexInput = screen.getByLabelText<HTMLInputElement>("Hex color");
-        fireEvent.change(hexInput, { target: { value: "F08C00" } });
-        expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#f08c00");
+      await openColors();
+      const hexInput = screen.getByLabelText<HTMLInputElement>("Hex color");
+      fireEvent.change(hexInput, { target: { value: "F08C00" } });
+      expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#f08c00");
 
-        const updateCount = updaters.length;
-        fireEvent.change(hexInput, { target: { value: "f0x" } });
-        expect(hexInput.getAttribute("aria-invalid")).toBe("true");
-        expect(screen.getByText("Type 6 hex digits, such as #f08c00.")).toBeTruthy();
+      const updateCount = updaters.length;
+      fireEvent.change(hexInput, { target: { value: "f0x" } });
+      expect(hexInput.getAttribute("aria-invalid")).toBe("true");
+      expect(screen.getByText("Type 6 hex digits, such as #f08c00.")).toBeTruthy();
 
-        fireEvent.change(hexInput, { target: { value: "#f0" } });
-        expect(hexInput.getAttribute("aria-invalid")).toBe("false");
-        fireEvent.blur(hexInput);
-        expect(hexInput.getAttribute("aria-invalid")).toBe("true");
-        expect(updaters).toHaveLength(updateCount);
-      } finally {
-        rendered.unmount();
-      }
+      fireEvent.change(hexInput, { target: { value: "#f0" } });
+      expect(hexInput.getAttribute("aria-invalid")).toBe("false");
+      fireEvent.blur(hexInput);
+      expect(hexInput.getAttribute("aria-invalid")).toBe("true");
+      expect(updaters).toHaveLength(updateCount);
     });
 
-    test("applies the color of the system picker and shows it in the hex field", () => {
+    test("applies the color of the system picker and shows it in the hex field", async () => {
       const updaters: RepoConfigUpdater[] = [];
       const rendered = render(sectionElement({}, (updater) => updaters.push(updater)));
 
-      try {
-        openColors();
-        fireEvent.change(screen.getByLabelText("Pick a custom color"), {
-          target: { value: "#0f766e" },
-        });
-        expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#0f766e");
+      await openColors();
+      fireEvent.change(screen.getByLabelText("Pick a custom color"), {
+        target: { value: "#0f766e" },
+      });
+      expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#0f766e");
 
-        rendered.rerender(
-          sectionElement({ tileColor: "#0f766e" }, (updater) => updaters.push(updater)),
-        );
-        expect(screen.getByLabelText<HTMLInputElement>("Hex color").value).toBe("#0f766e");
-      } finally {
-        rendered.unmount();
-      }
+      rendered.rerender(
+        sectionElement({ tileColor: "#0f766e" }, (updater) => updaters.push(updater)),
+      );
+      expect(screen.getByLabelText<HTMLInputElement>("Hex color").value).toBe("#0f766e");
     });
 
-    test("keeps a typed hex value that names a palette color", () => {
+    test("keeps a typed hex value that names a palette color", async () => {
       const updaters: RepoConfigUpdater[] = [];
       const onUpdate = (updater: RepoConfigUpdater) => updaters.push(updater);
       const rendered = render(sectionElement({ tileColor: "#0f766e" }, onUpdate));
 
-      try {
-        openColors();
-        const hexInput = screen.getByLabelText<HTMLInputElement>("Hex color");
-        fireEvent.change(hexInput, { target: { value: "#3b82f6" } });
-        expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#3b82f6");
+      await openColors();
+      const hexInput = screen.getByLabelText<HTMLInputElement>("Hex color");
+      fireEvent.change(hexInput, { target: { value: "#3b82f6" } });
+      expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#3b82f6");
 
-        rendered.rerender(sectionElement({ tileColor: "#3b82f6" }, onUpdate));
-        expect(hexInput.value).toBe("#3b82f6");
-      } finally {
-        rendered.unmount();
-      }
+      rendered.rerender(sectionElement({ tileColor: "#3b82f6" }, onUpdate));
+      expect(hexInput.value).toBe("#3b82f6");
     });
 
     test("closes when the user picks the color that is already checked", async () => {
-      const rendered = render(sectionElement({ tileColor: "#3b82f6" }));
+      render(sectionElement({ tileColor: "#3b82f6" }));
 
-      try {
-        fireEvent.click(openColors().getByRole("radio", { name: "Blue" }));
-        await waitFor(() =>
-          expect(screen.queryByRole("radiogroup", { name: "Tile color" }) === null).toBe(true),
-        );
-      } finally {
-        rendered.unmount();
-      }
+      fireEvent.click((await openColors()).getByRole("radio", { name: "Blue" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("radiogroup", { name: "Tile color" }) === null).toBe(true),
+      );
     });
 
     test("previews colors with the arrow keys and keeps the popover open", async () => {
       const updaters: RepoConfigUpdater[] = [];
-      const rendered = render(
-        sectionElement({ tileColor: "#ef4444" }, (updater) => updaters.push(updater)),
-      );
+      render(sectionElement({ tileColor: "#ef4444" }, (updater) => updaters.push(updater)));
 
-      try {
-        const red = openColors().getByRole("radio", { name: "Red" });
-        act(() => red.focus());
-        fireEvent.keyDown(red, { key: "ArrowRight" });
-        const orange = screen.getByRole("radio", { name: "Orange" });
-        await waitFor(() => expect(document.activeElement === orange).toBe(true));
-        fireEvent.keyUp(orange, { key: "ArrowRight" });
+      const red = (await openColors()).getByRole("radio", { name: "Red" });
+      act(() => red.focus());
+      fireEvent.keyDown(red, { key: "ArrowRight" });
+      const orange = screen.getByRole("radio", { name: "Orange" });
+      await waitFor(() => expect(document.activeElement === orange).toBe(true));
+      fireEvent.keyUp(orange, { key: "ArrowRight" });
 
-        expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#f97316");
-        expect(screen.queryByRole("radiogroup", { name: "Tile color" }) === null).toBe(false);
-      } finally {
-        rendered.unmount();
-      }
+      expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#f97316");
+      expect(screen.queryByRole("radiogroup", { name: "Tile color" }) === null).toBe(false);
     });
   });
 });

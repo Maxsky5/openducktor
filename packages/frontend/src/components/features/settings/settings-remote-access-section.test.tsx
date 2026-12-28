@@ -14,6 +14,13 @@ const configuration: RemoteAccessConfiguration = {
   listenPort: 14328,
   publicEndpoint: "http://192.168.1.9:14328",
 };
+const disabledState: RemoteAccessState = {
+  status: "disabled",
+  configuration: null,
+  pairing: null,
+  clients: [],
+  connectedClients: 0,
+};
 const bridge = (initial: RemoteAccessState): RemoteAccessBridge => ({
   readState: async () => initial,
   readNetworks: async () => [{ name: "en0", address: "192.168.1.9" }],
@@ -27,13 +34,7 @@ const bridge = (initial: RemoteAccessState): RemoteAccessBridge => ({
   revokeClient: async () => initial,
   startPairing: async () => initial,
   stopPairing: async () => initial,
-  disable: async () => ({
-    status: "disabled",
-    configuration: null,
-    pairing: null,
-    clients: [],
-    connectedClients: 0,
-  }),
+  disable: async () => disabledState,
   subscribeState: async () => () => {},
 });
 const show = (operator: RemoteAccessBridge) =>
@@ -46,13 +47,7 @@ const show = (operator: RemoteAccessBridge) =>
   );
 
 test("enables a detected network on the default port without typing it, and stops sharing", async () => {
-  const operator = bridge({
-    status: "disabled",
-    configuration: null,
-    pairing: null,
-    clients: [],
-    connectedClients: 0,
-  });
+  const operator = bridge(disabledState);
   const enable = mock(operator.enable);
   const disable = mock(operator.disable);
   operator.enable = enable;
@@ -82,13 +77,7 @@ test("enables a detected network on the default port without typing it, and stop
 });
 
 test("requires a choice when the computer has more than one network", async () => {
-  const operator = bridge({
-    status: "disabled",
-    configuration: null,
-    pairing: null,
-    clients: [],
-    connectedClients: 0,
-  });
+  const operator = bridge(disabledState);
   operator.readNetworks = async () => [
     { name: "en0", address: "192.168.1.9" },
     { name: "vpn", address: "100.64.0.1" },
@@ -125,11 +114,8 @@ test.each(["65536", ""])("keeps Advanced settings and rejects invalid port %s", 
   show(operator);
   fireEvent.click(await screen.findByRole("button", { name: "Change" }));
   fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
-  const port = await screen.findByLabelText("Port");
-  if (!(port instanceof HTMLInputElement)) throw new Error("Port must be an input.");
-  const proxy = screen.getByLabelText("Public host address");
-  if (!(proxy instanceof HTMLInputElement))
-    throw new Error("Public host address must be an input.");
+  const port = await screen.findByLabelText<HTMLInputElement>("Port");
+  const proxy = screen.getByLabelText<HTMLInputElement>("Public host address");
   expect(port.value).toBe("14328");
   expect(proxy.value).toBe(manual.publicEndpoint);
   fireEvent.change(port, { target: { value } });
@@ -143,13 +129,7 @@ test.each(["65536", ""])("keeps Advanced settings and rejects invalid port %s", 
 });
 
 test("enables a public host address on the default port", async () => {
-  const operator = bridge({
-    status: "disabled",
-    configuration: null,
-    pairing: null,
-    clients: [],
-    connectedClients: 0,
-  });
+  const operator = bridge(disabledState);
   const enable = mock(operator.enable);
   operator.enable = enable;
   show(operator);
@@ -184,9 +164,7 @@ test.each([
   fireEvent.click(await screen.findByRole("button", { name: "Change" }));
   expect(screen.queryByLabelText("Public host address") === null).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
-  const proxy = screen.getByLabelText("Public host address");
-  if (!(proxy instanceof HTMLInputElement))
-    throw new Error("Public host address must be an input.");
+  const proxy = screen.getByLabelText<HTMLInputElement>("Public host address");
   expect(proxy.value).toBe("");
   expect(screen.getByLabelText<HTMLInputElement>("Port").value).toBe("51541");
 });
@@ -243,13 +221,7 @@ test("offers another port when the saved port is in use", async () => {
 });
 
 test("shows network read failures and listener failures with a next action", async () => {
-  const operator = bridge({
-    status: "disabled",
-    configuration: null,
-    pairing: null,
-    clients: [],
-    connectedClients: 0,
-  });
+  const operator = bridge(disabledState);
   operator.readNetworks = async () => {
     throw new Error("Could not read networks. Check the network connection.");
   };

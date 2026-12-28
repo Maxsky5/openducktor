@@ -17,7 +17,7 @@ import {
   connectionHost,
   connectionOf,
 } from "@openducktor/frontend-core/connection/client-connection";
-import type { AzureDevOpsConnectionInput, HostClient } from "@openducktor/host-client";
+import type { AzureDevOpsConnectionInput } from "@openducktor/host-client";
 
 type UseAzureDevOpsConnectionControllerInput = {
   workspaceId: string;
@@ -111,77 +111,6 @@ const useAzureDevOpsConnectionUpdates = ({
   ]);
   return updatesReady;
 };
-
-type ConnectionActionDependencies = {
-  host: HostClient;
-  activeAttemptIdRef: RefObject<string | null>;
-  canManageConnection: boolean;
-  configurationFingerprint: string | null;
-  connectionInput: AzureDevOpsConnectionInput | null;
-  connectionState: AzureDevOpsConnectionState;
-  httpConsentSaved: boolean;
-  pat: string;
-  runMutation: <Result>(
-    operation: () => Promise<Result>,
-    onResult?: (result: Result) => void,
-  ) => void;
-  setConnectionState: (state: AzureDevOpsConnectionState) => void;
-  setPat: (pat: string) => void;
-  updatesReady: boolean;
-};
-
-const createConnectionActions = ({
-  host,
-  activeAttemptIdRef,
-  canManageConnection,
-  configurationFingerprint,
-  connectionInput,
-  connectionState,
-  httpConsentSaved,
-  pat,
-  runMutation,
-  setConnectionState,
-  setPat,
-  updatesReady,
-}: ConnectionActionDependencies) => ({
-  disconnect() {
-    if (!canManageConnection || !connectionInput) return;
-    runMutation(
-      () => host.workspaceDisconnectAzureDevOps(connectionInput),
-      () => {
-        activeAttemptIdRef.current = null;
-      },
-    );
-  },
-  startSignIn() {
-    if (!canManageConnection || !connectionInput || !updatesReady) return;
-    runMutation(
-      () => host.workspaceStartAzureDevOpsSignIn(connectionInput),
-      (deviceCode) => {
-        if (configurationFingerprint) activeAttemptIdRef.current = deviceCode.attemptId;
-      },
-    );
-  },
-  cancelSignIn() {
-    if (!canManageConnection || connectionState.status !== "pending") return;
-    runMutation(
-      () => host.workspaceCancelAzureDevOpsSignIn(connectionState.deviceCode.attemptId),
-      () => {
-        activeAttemptIdRef.current = null;
-      },
-    );
-  },
-  savePat() {
-    if (!canManageConnection || !connectionInput || !httpConsentSaved) return;
-    runMutation(
-      () => host.workspaceReplaceAzureDevOpsPat({ ...connectionInput, pat }),
-      (state) => {
-        setConnectionState(state);
-        setPat("");
-      },
-    );
-  },
-});
 
 export const useAzureDevOpsConnectionController = ({
   workspaceId,
@@ -279,6 +208,7 @@ export const useAzureDevOpsConnectionController = ({
     })();
   };
 
+  const host = connectionHost(queryClient);
   return {
     actionError,
     canManageConnection,
@@ -291,21 +221,43 @@ export const useAzureDevOpsConnectionController = ({
       void connectionQuery.refetch();
     },
     setPat,
-    ...createConnectionActions({
-      host: connectionHost(queryClient),
-      activeAttemptIdRef,
-      canManageConnection,
-      configurationFingerprint,
-      connectionInput,
-      connectionState,
-      httpConsentSaved,
-      pat,
-      runMutation,
-      setConnectionState: (state) =>
-        queryClient.setQueryData(connectionKey(configurationFingerprint, targetRunnerId), state),
-      setPat,
-      updatesReady,
-    }),
+    disconnect() {
+      if (!canManageConnection || !connectionInput) return;
+      runMutation(
+        () => host.workspaceDisconnectAzureDevOps(connectionInput),
+        () => {
+          activeAttemptIdRef.current = null;
+        },
+      );
+    },
+    startSignIn() {
+      if (!canManageConnection || !connectionInput || !updatesReady) return;
+      runMutation(
+        () => host.workspaceStartAzureDevOpsSignIn(connectionInput),
+        (deviceCode) => {
+          activeAttemptIdRef.current = deviceCode.attemptId;
+        },
+      );
+    },
+    cancelSignIn() {
+      if (!canManageConnection || connectionState.status !== "pending") return;
+      runMutation(
+        () => host.workspaceCancelAzureDevOpsSignIn(connectionState.deviceCode.attemptId),
+        () => {
+          activeAttemptIdRef.current = null;
+        },
+      );
+    },
+    savePat() {
+      if (!canManageConnection || !connectionInput || !httpConsentSaved) return;
+      runMutation(
+        () => host.workspaceReplaceAzureDevOpsPat({ ...connectionInput, pat }),
+        (state) => {
+          queryClient.setQueryData(connectionKey(configurationFingerprint, targetRunnerId), state);
+          setPat("");
+        },
+      );
+    },
     updatesReady,
   };
 };

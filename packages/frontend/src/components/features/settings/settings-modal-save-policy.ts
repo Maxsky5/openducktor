@@ -3,6 +3,7 @@ import {
   type RuntimeKind,
   type SettingsSnapshot,
 } from "@openducktor/contracts";
+import { plural } from "@openducktor/frontend-core/lib/plural";
 import type { DirtySections } from "./use-settings-modal-dirty-state";
 
 const DIRTY_SECTION_KEYS = [
@@ -23,26 +24,8 @@ const DIRTY_SECTION_KEYS = [
 export const hasAnyDirtySections = (dirtySections: DirtySections): boolean =>
   DIRTY_SECTION_KEYS.some((section) => Boolean(dirtySections[section]));
 
-export const buildPromptValidationSaveError = (totalErrorCount: number): string => {
-  const suffix = totalErrorCount > 1 ? "s" : "";
-  return `Fix ${totalErrorCount} prompt placeholder error${suffix} before saving.`;
-};
-
 export const buildCopyPathSaveError = (count: number): string =>
-  `Fix ${count} path${count > 1 ? "s" : ""} in Files copied to worktrees before saving.`;
-
-export const buildReusablePromptValidationSaveError = (totalErrorCount: number): string => {
-  const suffix = totalErrorCount > 1 ? "s" : "";
-  return `Fix ${totalErrorCount} reusable prompt field error${suffix} before saving.`;
-};
-
-export const buildRuntimeAvailabilitySaveError = (totalErrorCount: number): string => {
-  const suffix = totalErrorCount > 1 ? "s" : "";
-  return `Fix ${totalErrorCount} runtime executable error${suffix} before saving.`;
-};
-
-export const buildCodexDangerousSettingsSaveError = (): string =>
-  "Confirm the Codex safety acknowledgement before saving.";
+  `Fix ${plural(count, "path")} in Files copied to worktrees before saving.`;
 
 export const validateGitProviderDrafts = (
   snapshotDraft: SettingsSnapshot | null,
@@ -131,24 +114,22 @@ export const getSettingsSaveBlocker = (
       )
       .join(", ");
     return saveBlocker(
-      `Fix ${count} Git provider field error${count > 1 ? "s" : ""}${workspaceSummary ? ` in ${workspaceSummary}` : ""} before saving.`,
+      `Fix ${plural(count, "Git provider field error")}${workspaceSummary ? ` in ${workspaceSummary}` : ""} before saving.`,
     );
   }
   if (validation.customAgentRoles.hasErrors) {
     const count = validation.customAgentRoles.errorCount;
-    return saveBlocker(
-      `Fix ${count} custom role field error${count > 1 ? "s" : ""} before saving.`,
-    );
+    return saveBlocker(`Fix ${plural(count, "custom role field error")} before saving.`);
   }
   const copyPathErrorCount = validation.worktreeCopyPaths.errorCount;
   if (copyPathErrorCount > 0) return saveBlocker(buildCopyPathSaveError(copyPathErrorCount));
   if (validation.prompt.hasErrors) {
-    return saveBlocker(buildPromptValidationSaveError(validation.prompt.errorCount));
+    const count = validation.prompt.errorCount;
+    return saveBlocker(`Fix ${plural(count, "prompt placeholder error")} before saving.`);
   }
   if (validation.reusablePrompts.hasErrors) {
-    return saveBlocker(
-      buildReusablePromptValidationSaveError(validation.reusablePrompts.errorCount),
-    );
+    const count = validation.reusablePrompts.errorCount;
+    return saveBlocker(`Fix ${plural(count, "reusable prompt field error")} before saving.`);
   }
   if (validation.runtimeRequest.error) {
     return saveBlocker(`Runtime configuration check failed: ${validation.runtimeRequest.error}`);
@@ -163,9 +144,10 @@ export const getSettingsSaveBlocker = (
     );
   }
   if (validation.runtimeAvailability.hasErrors) {
+    const { errorCount, invalidKind } = validation.runtimeAvailability;
     return saveBlocker(
-      buildRuntimeAvailabilitySaveError(validation.runtimeAvailability.errorCount),
-      validation.runtimeAvailability.invalidKind,
+      `Fix ${plural(errorCount, "runtime executable error")} before saving.`,
+      invalidKind,
     );
   }
   if (validation.claude?.error)
@@ -173,7 +155,7 @@ export const getSettingsSaveBlocker = (
   if (validation.claude?.unacknowledged)
     return saveBlocker("Confirm the Claude safety acknowledgement before saving.", "claude");
   if (validation.hasUnacknowledgedCodexDangerousSettings) {
-    return saveBlocker(buildCodexDangerousSettingsSaveError());
+    return saveBlocker("Confirm the Codex safety acknowledgement before saving.");
   }
   return null;
 };

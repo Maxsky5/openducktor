@@ -1,4 +1,4 @@
-import { expect, mock, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { act, render, renderHook } from "@testing-library/react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useSettingsModalRequests } from "./use-settings-modal-requests";
@@ -24,31 +24,21 @@ test("Settings returns to the Run details button when the shortcut closes its po
   }
 });
 
-test("keeps the active editor and pairs only its open and close callbacks", () => {
-  const first = mock((_open: boolean) => {});
-  const second = mock((_open: boolean) => {});
+test("a second open request keeps the open editor until it closes", () => {
   const hook = renderHook(useSettingsModalRequests);
   act(() => {
     hook.result.current.openSettings({
-      onOpenChange: first,
       deepLink: { kind: "repository-actions", workspaceId: "repo" },
     });
-    hook.result.current.openSettings({
-      onOpenChange: second,
-      deepLink: { kind: "global", section: "notifications" },
-    });
+    hook.result.current.openSettings({ deepLink: { kind: "global", section: "notifications" } });
   });
   const editor = hook.result.current.activeRequest;
-  act(() => hook.result.current.openSettings({ onOpenChange: second }));
+  expect(editor?.deepLink).toEqual({ kind: "repository-actions", workspaceId: "repo" });
+  act(() => hook.result.current.openSettings());
   expect(hook.result.current.activeRequest).toBe(editor);
-  expect(second).not.toHaveBeenCalled();
-  act(() => {
-    hook.result.current.handleOpenChange(false);
-    hook.result.current.handleOpenChange(false);
-  });
-  expect(first.mock.calls).toEqual([[true], [false]]);
-  act(() => hook.result.current.openSettings({ onOpenChange: second }));
+  act(() => hook.result.current.closeSettings());
+  expect(hook.result.current.activeRequest).toBeNull();
+  act(() => hook.result.current.openSettings());
   expect(hook.result.current.activeRequest?.id).not.toBe(editor?.id);
-  expect(second).toHaveBeenCalledWith(true);
   hook.unmount();
 });

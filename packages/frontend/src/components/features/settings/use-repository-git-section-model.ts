@@ -7,6 +7,7 @@ import {
   type SettingsRepoConfig,
 } from "@openducktor/contracts";
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import type { GithubGitProviderFormModel } from "./github-git-provider-form";
 
 const isGithubRepository = (
   repository: GitProviderRepository,
@@ -14,7 +15,7 @@ const isGithubRepository = (
 
 type UseRepositoryGitSectionModelArgs = {
   selectedWorkspaceId: string | null;
-  selectedRepoConfig: SettingsRepoConfig | null;
+  selectedRepoConfig: SettingsRepoConfig;
   providerState: GitProviderState;
   disabled: boolean;
   onDetectGithubRepository: () => Promise<GitProviderRepository | null>;
@@ -71,8 +72,6 @@ type RepositoryGitSectionAction =
     }
   | {
       type: "detection_invalidated";
-      clearMessage: boolean;
-      keepManualConfigOpen: boolean;
     }
   | {
       type: "detection_missing";
@@ -90,41 +89,14 @@ type RepositoryGitSectionAction =
       type: "manual_toggled";
     };
 
-type UseRepositoryGitSectionModelResult = {
-  cliStatusLabel: string;
-  cliStatus: GithubCliStatus;
-  detectionMessage: string | null;
-  githubEnabled: boolean;
-  githubHost: string;
-  githubReadinessLabel: string;
-  githubReadinessMessage: string;
-  githubReady: boolean;
-  githubControlsDisabled: boolean;
-  providerDescription: string;
-  providerLabel: string;
-  configuredProviderId: string | undefined;
-  hasConfiguredNonGithubProvider: boolean;
-  isDetecting: boolean;
-  isManualConfigOpen: boolean;
-  providerStatusLabel: string;
-  repositoryDraft: GithubRepositoryDraft;
-  repositorySlug: string | null;
-  usesDefaultGithubHost: boolean;
-  handleDetectFromOrigin: () => void;
-  handleGithubEnabledChange: (checked: boolean) => void;
-  handleRemoveConfiguredProvider: () => void;
-  handleRepositoryDraftFieldChange: (field: keyof GithubRepositoryDraft, value: string) => void;
-  handleToggleManualEdit: () => void;
-};
-
 const EMPTY_GITHUB_CONFIG = {
   enabled: false,
   autoDetected: false,
   repository: undefined,
 } as const;
 
-const hasNonGithubProvider = (repoConfig: SettingsRepoConfig | null): boolean => {
-  const provider = repoConfig?.git.provider;
+const hasNonGithubProvider = (repoConfig: SettingsRepoConfig): boolean => {
+  const provider = repoConfig.git.provider;
   return provider !== undefined && provider.id !== GITHUB_PROVIDER_DESCRIPTOR.id;
 };
 
@@ -219,35 +191,29 @@ const repositoryGitSectionReducer = (
       };
     }
     case "detection_failed": {
-      const nextState: RepositoryGitSectionState = {
+      return {
         ...state,
         detectionMessage: action.reason,
         isDetecting: false,
+        isManualConfigOpen: action.manual || state.isManualConfigOpen,
       };
-      if (action.manual) {
-        nextState.isManualConfigOpen = true;
-      }
-      return nextState;
     }
     case "detection_invalidated": {
       return {
         ...state,
-        detectionMessage: action.clearMessage ? null : state.detectionMessage,
+        detectionMessage: null,
         isDetecting: false,
-        isManualConfigOpen: action.keepManualConfigOpen ? true : state.isManualConfigOpen,
+        isManualConfigOpen: true,
       };
     }
     case "detection_missing": {
-      const nextState: RepositoryGitSectionState = {
+      return {
         ...state,
         detectionMessage:
           "No GitHub origin was detected for this repository. You can still configure it manually.",
         isDetecting: false,
+        isManualConfigOpen: action.manual || state.isManualConfigOpen,
       };
-      if (action.manual) {
-        nextState.isManualConfigOpen = true;
-      }
-      return nextState;
     }
     case "detection_started": {
       return {
@@ -282,9 +248,9 @@ const getGithubView = ({
 }: {
   disabled: boolean;
   providerState: GitProviderState;
-  selectedRepoConfig: SettingsRepoConfig | null;
+  selectedRepoConfig: SettingsRepoConfig;
 }) => {
-  const configuredProvider = selectedRepoConfig?.git.provider;
+  const configuredProvider = selectedRepoConfig.git.provider;
   const github =
     configuredProvider?.id === GITHUB_PROVIDER_DESCRIPTOR.id
       ? {
@@ -392,7 +358,6 @@ const getGithubView = ({
     providerDescription,
     providerLabel,
     repositorySlug,
-    usesDefaultGithubHost,
   };
 };
 
@@ -403,17 +368,7 @@ export function useRepositoryGitSectionModel({
   providerState,
   selectedRepoConfig,
   selectedWorkspaceId,
-}: UseRepositoryGitSectionModelArgs): UseRepositoryGitSectionModelResult {
-  const initialProvider = selectedRepoConfig?.git.provider;
-  const initialGithubRepository =
-    initialProvider?.id === GITHUB_PROVIDER_DESCRIPTOR.id &&
-    initialProvider.repository &&
-    isGithubRepository(initialProvider.repository)
-      ? initialProvider.repository
-      : undefined;
-  const initialHasRepositoryCoordinates = Boolean(
-    initialGithubRepository?.host && initialGithubRepository.owner && initialGithubRepository.name,
-  );
+}: UseRepositoryGitSectionModelArgs): GithubGitProviderFormModel {
   const attemptedAutoDetectByWorkspaceRef = useRef<Set<string> | null>(null);
   if (attemptedAutoDetectByWorkspaceRef.current === null) {
     attemptedAutoDetectByWorkspaceRef.current = new Set();
@@ -421,18 +376,7 @@ export function useRepositoryGitSectionModel({
   const attemptedAutoDetectByWorkspace = attemptedAutoDetectByWorkspaceRef.current;
   const activeDetectionSequenceRef = useRef(0);
   const activeWorkspaceIdRef = useRef<string | null>(selectedWorkspaceId);
-  const activeProviderIdRef = useRef(selectedRepoConfig?.git.provider?.id);
-  const [sectionState, dispatchSectionState] = useReducer(
-    repositoryGitSectionReducer,
-    {
-      hasRepositoryCoordinates: initialHasRepositoryCoordinates,
-      providerId: selectedRepoConfig?.git.provider?.id,
-      repository: initialGithubRepository,
-      workspaceId: selectedWorkspaceId,
-    },
-    createRepositoryGitSectionState,
-  );
-
+  const activeProviderIdRef = useRef(selectedRepoConfig.git.provider?.id);
   const {
     cliStatus,
     cliStatusLabel,
@@ -450,7 +394,6 @@ export function useRepositoryGitSectionModel({
     providerDescription,
     providerLabel,
     repositorySlug,
-    usesDefaultGithubHost,
   } = getGithubView({ disabled, providerState, selectedRepoConfig });
   const repositorySectionContext = useMemo<RepositoryGitSectionContext>(
     () => ({
@@ -460,6 +403,11 @@ export function useRepositoryGitSectionModel({
       workspaceId: selectedWorkspaceId,
     }),
     [configuredProviderId, github.repository, hasRepositoryCoordinates, selectedWorkspaceId],
+  );
+  const [sectionState, dispatchSectionState] = useReducer(
+    repositoryGitSectionReducer,
+    repositorySectionContext,
+    createRepositoryGitSectionState,
   );
   const currentSectionState = isStateForContext(sectionState, repositorySectionContext)
     ? sectionState
@@ -475,57 +423,21 @@ export function useRepositoryGitSectionModel({
 
   const commitGithubRepositoryDraft = useCallback(
     (nextDraft: GithubRepositoryDraft): void => {
-      const trimmedDraft = trimRepositoryDraft(nextDraft);
-
       onUpdateSelectedRepoConfig((repoConfig) =>
-        updateGithubProviderConfig(repoConfig, {
-          repository:
-            trimmedDraft.host && trimmedDraft.owner && trimmedDraft.name ? trimmedDraft : undefined,
-        }),
+        updateGithubProviderConfig(repoConfig, { repository: toRepositoryFromDraft(nextDraft) }),
       );
     },
     [onUpdateSelectedRepoConfig],
   );
 
-  const commitRepositoryDraft = useCallback(
-    (nextDraft: GithubRepositoryDraft): void => {
-      dispatchSectionState({
-        type: "draft_committed",
-        draft: nextDraft,
-      });
-      commitGithubRepositoryDraft(nextDraft);
-    },
-    [commitGithubRepositoryDraft],
-  );
+  const handleGithubEnabledChange = (checked: boolean): void =>
+    onUpdateSelectedRepoConfig((repoConfig) =>
+      updateGithubProviderConfig(repoConfig, { enabled: checked }),
+    );
 
-  const invalidateActiveDetection = useCallback(
-    (options: { clearMessage?: boolean; keepManualConfigOpen?: boolean } = {}): void => {
-      activeDetectionSequenceRef.current += 1;
-      dispatchSectionState({
-        type: "detection_invalidated",
-        clearMessage: options.clearMessage === true,
-        keepManualConfigOpen: options.keepManualConfigOpen === true,
-      });
-    },
-    [],
-  );
-
-  const handleGithubEnabledChange = useCallback(
-    (checked: boolean): void => {
-      onUpdateSelectedRepoConfig((repoConfig) =>
-        updateGithubProviderConfig(repoConfig, { enabled: checked }),
-      );
-    },
-    [onUpdateSelectedRepoConfig],
-  );
-
-  const handleRemoveConfiguredProvider = useCallback((): void => {
-    if (!hasConfiguredNonGithubProvider || configuredProviderId === undefined) {
-      return;
-    }
-
+  const handleRemoveConfiguredProvider = (): void => {
+    if (!hasConfiguredNonGithubProvider || configuredProviderId === undefined) return;
     const providerId = configuredProviderId;
-    invalidateActiveDetection({ clearMessage: true });
     onUpdateSelectedRepoConfig((repoConfig) => {
       if (repoConfig.git.provider?.id !== providerId) {
         return repoConfig;
@@ -533,37 +445,25 @@ export function useRepositoryGitSectionModel({
       const { provider: _provider, ...git } = repoConfig.git;
       return { ...repoConfig, git };
     });
-  }, [
-    configuredProviderId,
-    hasConfiguredNonGithubProvider,
-    invalidateActiveDetection,
-    onUpdateSelectedRepoConfig,
-  ]);
+  };
 
-  const handleRepositoryDraftFieldChange = useCallback(
-    (field: keyof GithubRepositoryDraft, value: string): void => {
-      if (isDetecting) {
-        invalidateActiveDetection({ clearMessage: true, keepManualConfigOpen: true });
-      }
-      const nextDraft = {
-        ...repositoryDraft,
-        [field]: value,
-      };
-      commitRepositoryDraft(nextDraft);
-    },
-    [commitRepositoryDraft, invalidateActiveDetection, isDetecting, repositoryDraft],
-  );
+  const handleRepositoryDraftFieldChange = (
+    field: keyof GithubRepositoryDraft,
+    value: string,
+  ): void => {
+    if (isDetecting) {
+      // The edit wins over the detection that still runs.
+      activeDetectionSequenceRef.current += 1;
+      dispatchSectionState({ type: "detection_invalidated" });
+    }
+    const nextDraft = { ...repositoryDraft, [field]: value };
+    dispatchSectionState({ type: "draft_committed", draft: nextDraft });
+    commitGithubRepositoryDraft(nextDraft);
+  };
 
   const runDetection = useCallback(
     async (manual: boolean): Promise<void> => {
-      if (
-        !selectedRepoConfig ||
-        configuredProviderId !== GITHUB_PROVIDER_DESCRIPTOR.id ||
-        hasConfiguredNonGithubProvider ||
-        isDetecting
-      ) {
-        return;
-      }
+      if (configuredProviderId !== GITHUB_PROVIDER_DESCRIPTOR.id || isDetecting) return;
 
       const detectionSequence = activeDetectionSequenceRef.current + 1;
       const detectionProviderId = configuredProviderId;
@@ -607,11 +507,9 @@ export function useRepositoryGitSectionModel({
     [
       commitGithubRepositoryDraft,
       configuredProviderId,
-      hasConfiguredNonGithubProvider,
       isDetecting,
       onDetectGithubRepository,
       repositorySectionContext,
-      selectedRepoConfig,
       selectedWorkspaceId,
     ],
   );
@@ -619,10 +517,8 @@ export function useRepositoryGitSectionModel({
   useEffect(() => {
     if (
       !selectedWorkspaceId ||
-      !selectedRepoConfig ||
       disabled ||
       configuredProviderId !== GITHUB_PROVIDER_DESCRIPTOR.id ||
-      hasConfiguredNonGithubProvider ||
       hasRepositoryCoordinates ||
       isDetecting
     ) {
@@ -638,11 +534,9 @@ export function useRepositoryGitSectionModel({
     attemptedAutoDetectByWorkspace,
     configuredProviderId,
     disabled,
-    hasConfiguredNonGithubProvider,
     hasRepositoryCoordinates,
     isDetecting,
     runDetection,
-    selectedRepoConfig,
     selectedWorkspaceId,
   ]);
 
@@ -665,7 +559,6 @@ export function useRepositoryGitSectionModel({
     providerLabel,
     repositoryDraft,
     repositorySlug,
-    usesDefaultGithubHost,
     handleDetectFromOrigin: () => {
       void runDetection(true);
     },

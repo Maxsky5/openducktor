@@ -1,8 +1,5 @@
-import { modelEffortOptions } from "@openducktor/frontend-core/sessions/model-selection/model-selection-options";
 import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
-import { type AgentModelCatalog, STANDARD_SPEED } from "@openducktor/core";
-import { catalogModelOptionValue } from "@openducktor/frontend-core/sessions/model-selection/catalog-select-options";
-import type { ComboboxOption } from "@/components/ui/combobox";
+import { STANDARD_SPEED } from "@openducktor/core";
 import {
   repositoryWorkflowListing,
   type RepositoryWorkflowFiles,
@@ -23,10 +20,6 @@ import type {
 export type ModelDefaultsPresentation = "settings" | "creation";
 
 export type RepoDefaultRole = keyof RepoSettingsInput["agentDefaults"];
-export type RepoAgentDefaultsInput = Partial<
-  Record<RepoDefaultRole, RepoAgentDefaultDraft | null | undefined>
->;
-
 export type RepoAgentDefaultField =
   | "runtimeKind"
   | "runtimeProfileId"
@@ -77,40 +70,6 @@ export const applyRepoAgentDefaultField = <T extends RepoAgentDefaultDraft>(
   }
   return { ...current, [field]: value };
 };
-
-export const selectedModelKey = (value: { providerId: string; modelId: string } | null): string => {
-  if (!value?.providerId || !value.modelId) return "";
-  return `${value.providerId}/${value.modelId}`;
-};
-
-export const selectedModelKeyForRole = (
-  agentDefaults: RepoAgentDefaultsInput,
-  role: RepoDefaultRole,
-): string => selectedModelKey(agentDefaults[role] ?? null);
-
-export const findCatalogModel = (
-  catalog: AgentModelCatalog | null,
-  modelKey: string,
-): AgentModelCatalog["models"][number] | null =>
-  catalog?.models.find(
-    (entry) => entry.id === modelKey || catalogModelOptionValue(entry) === modelKey,
-  ) ?? null;
-
-export const toVariantOptionsForModelKey = (
-  catalog: AgentModelCatalog | null,
-  modelKey: string,
-): ComboboxOption[] => {
-  const model = findCatalogModel(catalog, modelKey);
-  if (!model) return [];
-  return modelEffortOptions(model);
-};
-
-export const toRoleVariantOptions = (
-  catalog: AgentModelCatalog | null,
-  agentDefaults: RepoAgentDefaultsInput,
-  role: RepoDefaultRole,
-): ComboboxOption[] =>
-  toVariantOptionsForModelKey(catalog, selectedModelKeyForRole(agentDefaults, role));
 
 export const resolveRepoAgentDefaultRuntimeKind = ({
   selectedRepoConfig,

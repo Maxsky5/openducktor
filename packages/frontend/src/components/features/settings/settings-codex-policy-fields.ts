@@ -2,11 +2,9 @@ import {
   CODEX_APPROVAL_POLICY_VALUES,
   CODEX_APPROVALS_REVIEWER_VALUES,
   CODEX_SANDBOX_MODE_VALUES,
-  DEFAULT_CODEX_RUNTIME_POLICY,
   resolveCodexEffectivePolicy,
   type AgentRoleDefinition,
   type CodexPolicyFields,
-  type CodexRoleOverride,
   type CodexRuntimeConfig,
 } from "@openducktor/contracts";
 import type { WorkflowSettingsData } from "@openducktor/frontend-core/queries/workflow-settings";
@@ -85,30 +83,6 @@ const CODEX_POLICY_VALUES_BY_FIELD: CodexPolicyValuesByField = {
 export const defaultValuesForField = <Field extends CodexPolicyField>(
   field: Field,
 ): readonly CodexPolicyFields[Field][] => CODEX_POLICY_VALUES_BY_FIELD[field];
-
-export const codexConfigWithDefaults = (config: CodexRuntimeConfig): CodexRuntimeConfig => ({
-  enabled: config.enabled,
-  executablePath: config.executablePath,
-  defaults: { ...DEFAULT_CODEX_RUNTIME_POLICY, ...config.defaults },
-  roleOverrides: config.roleOverrides ?? {},
-});
-
-export const removeUndefinedFields = (override: CodexRoleOverride): Partial<CodexPolicyFields> => {
-  const fields: Partial<CodexPolicyFields> = {};
-  if (override.sandboxMode !== undefined) {
-    fields.sandboxMode = override.sandboxMode;
-  }
-  if (override.approvalPolicy !== undefined) {
-    fields.approvalPolicy = override.approvalPolicy;
-  }
-  if (override.approvalsReviewer !== undefined) {
-    fields.approvalsReviewer = override.approvalsReviewer;
-  }
-  if (override.commandNetworkAccess !== undefined) {
-    fields.commandNetworkAccess = override.commandNetworkAccess;
-  }
-  return fields;
-};
 
 export const policyValueDisplay = (value: string | boolean): PolicyValueDisplay => {
   const key = String(value);

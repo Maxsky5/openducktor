@@ -3,7 +3,6 @@ import type { RepositorySectionId, SettingsSectionId } from "./settings-modal-co
 import type { SettingsWorkspaceSelectionPolicy } from "./settings-workspace-selection";
 
 export type SettingsDeepLink =
-  | { kind: "custom-agent-roles" }
   | {
       kind: "repository-configuration" | "repository-actions" | "repository-git";
       workspaceId: string | null;
@@ -40,6 +39,15 @@ export type SettingsDeepLinkResolution =
   | GlobalSettingsDeepLinkResolution
   | RepositorySettingsDeepLinkResolution;
 
+const repositoryDestination = (
+  workspaceId: string | null,
+  repositorySection: RepositorySectionId,
+): RepositorySettingsDeepLinkResolution => ({
+  scope: "repository",
+  navigation: { section: "repositories", repositorySection },
+  workspaceSelectionPolicy: { kind: "required", workspaceId },
+});
+
 export const resolveSettingsDeepLink = (deepLink: SettingsDeepLink): SettingsDeepLinkResolution => {
   switch (deepLink.kind) {
     case "global":
@@ -47,8 +55,6 @@ export const resolveSettingsDeepLink = (deepLink: SettingsDeepLink): SettingsDee
         scope: "global",
         navigation: { section: deepLink.section },
       };
-    case "custom-agent-roles":
-      return { scope: "global", navigation: { section: "custom-agent-roles" } };
     case "runtime":
       return {
         scope: "global",
@@ -56,43 +62,13 @@ export const resolveSettingsDeepLink = (deepLink: SettingsDeepLink): SettingsDee
         contentFocus: { kind: "runtime-executable", runtimeKind: deepLink.runtimeKind },
       };
     case "repository-configuration":
-      return {
-        scope: "repository",
-        navigation: {
-          section: "repositories",
-          repositorySection: "configuration",
-        },
-        workspaceSelectionPolicy: {
-          kind: "required",
-          workspaceId: deepLink.workspaceId,
-        },
-      };
+      return repositoryDestination(deepLink.workspaceId, "configuration");
     case "repository-git":
-      return {
-        scope: "repository",
-        navigation: {
-          section: "repositories",
-          repositorySection: "git",
-        },
-        workspaceSelectionPolicy: {
-          kind: "required",
-          workspaceId: deepLink.workspaceId,
-        },
-      };
+      return repositoryDestination(deepLink.workspaceId, "git");
     case "repository-actions":
       return {
-        scope: "repository",
-        navigation: {
-          section: "repositories",
-          repositorySection: "scripts",
-        },
-        workspaceSelectionPolicy: {
-          kind: "required",
-          workspaceId: deepLink.workspaceId,
-        },
-        contentFocus: {
-          kind: "repository-actions",
-        },
+        ...repositoryDestination(deepLink.workspaceId, "scripts"),
+        contentFocus: { kind: "repository-actions" },
       };
   }
 };

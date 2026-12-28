@@ -77,14 +77,6 @@ export type RuntimeProfileValidationResult = {
   readonly firstInvalidKind: RuntimeKind | null;
 };
 
-export const EMPTY_RUNTIME_PROFILE_VALIDATION_RESULT: RuntimeProfileValidationResult =
-  Object.freeze({
-    byProfileId: Object.freeze({}),
-    errors: Object.freeze([]),
-    totalErrorCount: 0,
-    firstInvalidKind: null,
-  });
-
 export type ActiveRuntimeProfileEnvironmentRow = {
   readonly profileId: RuntimeProfileId;
   readonly index: number;
@@ -181,12 +173,11 @@ const nextUniqueProfileName = (
 export const createDraftRuntimeProfile = (
   kind: RuntimeKind,
   existingProfiles: readonly RuntimeProfileSettings[],
-  agentRuntimes: AgentRuntimes,
 ): RuntimeProfileSettings => {
-  const defaultProfile = existingProfiles.find((profile) =>
+  // The draft always has the default profile of each runtime.
+  const { executablePath } = existingProfiles.find((profile) =>
     isDefaultRuntimeProfileId(kind, profile.id),
-  );
-  const executablePath = defaultProfile?.executablePath ?? agentRuntimes[kind].executablePath;
+  )!;
   const sequence = nextDraftProfileSequence;
   nextDraftProfileSequence += 1;
   return {
@@ -322,12 +313,10 @@ const validateProfileEnvironment = ({
     .filter(({ entry }) => !isBlankEnvironmentVariable(entry));
 
   for (const { entry, index } of indexedNonBlank) {
-    if (!entry.secret && entry.name.trim().length === 0 && entry.value.length > 0) {
-      if (deferRowIndex !== index) {
-        environmentRowErrorsByIndex[index] = "Enter a variable name.";
-        environmentRowInvalidFieldByIndex[index] = "name";
-        errors.push("Enter a variable name.");
-      }
+    if (entry.name.trim().length === 0 && deferRowIndex !== index) {
+      environmentRowErrorsByIndex[index] = "Enter a variable name.";
+      environmentRowInvalidFieldByIndex[index] = "name";
+      errors.push("Enter a variable name.");
     }
   }
 

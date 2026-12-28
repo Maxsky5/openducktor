@@ -42,20 +42,18 @@ export function ClaudeListEditor({
   onChange: (value: string[]) => void;
 }) {
   const rowId = useId();
-  const nextRow = useRef(value?.length ?? 0);
+  const nextRow = useRef(value.length);
   const [rows, setRows] = useState(() =>
-    (value ?? []).map((entry, index) => ({ id: `${rowId}-${index}`, target: ruleTarget(entry) })),
+    value.map((entry, index) => ({ id: `${rowId}-${index}`, target: ruleTarget(entry) })),
   );
   const [target, setTarget] = useState("tools");
   const invalidIndexSet = new Set(invalidIndices);
   const selectedTarget = TARGETS.find((entry) => entry.value === target)!;
+  const example = target === "agents" && action !== "deny" ? "Agent" : selectedTarget.example;
   const groups = rules ? TARGETS : [{ value: "tools", label, example: "" }];
   const addEntry = () => {
     setRows([...rows, { id: `${rowId}-${nextRow.current++}`, target }]);
-    onChange([
-      ...(value ?? []),
-      rules ? (target === "agents" && action !== "deny" ? "Agent" : selectedTarget.example) : "",
-    ]);
+    onChange([...value, rules ? example : ""]);
   };
   return (
     <div className="flex flex-col gap-2">
@@ -125,9 +123,8 @@ export function ClaudeListEditor({
       </div>
       {rules && (
         <p className="text-xs text-muted-foreground">
-          Example:{" "}
-          <code>{target === "agents" && action !== "deny" ? "Agent" : selectedTarget.example}</code>
-          .{target === "agents" && " Named subagents require a Deny rule."}
+          Example: <code>{example}</code>.
+          {target === "agents" && " Named subagents require a Deny rule."}
         </p>
       )}
     </div>

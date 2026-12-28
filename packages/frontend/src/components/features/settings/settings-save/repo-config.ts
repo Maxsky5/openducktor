@@ -8,19 +8,14 @@ import { normalizeTargetBranch } from "@openducktor/frontend-core/lib/target-bra
 import { dropBlankLines } from "@/state/read-models/settings-read-model";
 import { preparePromptAppendsForSave, preparePromptOverridesForSave } from "./prompt-layers";
 
-const trimmedNonEmpty = (value: string): string | null => {
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-};
-
 export const prepareRepoConfigForSave = (repo: SettingsRepoConfig): SettingsRepoConfig => {
   // Keep every field that needs no normalization, such as `git` and `actions`.
   // The action dialog trims and checks each action, so the draft holds only valid actions.
   return {
     ...repo,
     workspaceName: repo.workspaceName.trim(),
-    abbreviation: trimmedNonEmpty(repo.abbreviation ?? "") ?? undefined,
-    tileColor: trimmedNonEmpty(repo.tileColor ?? "") ?? undefined,
+    abbreviation: repo.abbreviation?.trim() || undefined,
+    tileColor: repo.tileColor?.trim() || undefined,
     ...prepareModelDefaultsForSave(repo),
     ...(repo.namingModel && { namingModel: normalizeNamingModelForSave(repo.namingModel) }),
     checkouts: repo.checkouts.map(({ runnerId, checkout }) => ({
@@ -28,10 +23,10 @@ export const prepareRepoConfigForSave = (repo: SettingsRepoConfig): SettingsRepo
       checkout: checkout && {
         ...checkout,
         repoPath: checkout.repoPath.trim(),
-        worktreeBasePath: trimmedNonEmpty(checkout.worktreeBasePath ?? "") ?? undefined,
+        worktreeBasePath: checkout.worktreeBasePath?.trim() || undefined,
       },
     })),
-    branchPrefix: trimmedNonEmpty(repo.branchPrefix) ?? DEFAULT_BRANCH_PREFIX,
+    branchPrefix: repo.branchPrefix.trim() || DEFAULT_BRANCH_PREFIX,
     defaultTargetBranch: normalizeTargetBranch(repo.defaultTargetBranch),
     hooks: { beforeWorktreeRemoval: dropBlankLines(repo.hooks.beforeWorktreeRemoval) },
     worktreeCopyPaths: dropBlankLines(repo.worktreeCopyPaths),

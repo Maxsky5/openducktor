@@ -13,6 +13,9 @@ const saveState = {
 };
 
 const validationSummary = {
+  worktreeCopyPathErrorCount: 0,
+  runtimeProfileErrorCount: 0,
+  claudeSettingsError: null,
   openCodePermissionErrorCount: 0,
   promptPlaceholderErrorCount: 0,
   promptPlaceholderErrorPlace: null,
@@ -115,9 +118,8 @@ describe("SettingsModalFooter", () => {
       const renderer = renderFooter({
         location: { section: "runtimes", repositorySection: "configuration" },
         validationSummary: {
-          openCodePermissionErrorCount: 0,
+          ...validationSummary,
           promptPlaceholderErrorCount: 1,
-          promptPlaceholderErrorPlace: null,
           customAgentRoleFieldErrorCount: 2,
           reusablePromptFieldErrorCount: 3,
           runtimeAvailabilityErrorCount: 4,

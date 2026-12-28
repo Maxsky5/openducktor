@@ -184,10 +184,7 @@ function CustomColorFields({
             title="Pick a custom color"
             className="absolute inset-0 size-full cursor-pointer opacity-0"
             value={customColor ?? CUSTOM_START_COLOR}
-            onChange={(event) => {
-              const color = hexOfDraft(event.currentTarget.value);
-              if (color) onChangeTileColor(color);
-            }}
+            onChange={(event) => onChangeTileColor(event.currentTarget.value)}
           />
         </span>
         <HexField pickedColor={pickedColor} onChangeTileColor={onChangeTileColor} />
@@ -204,7 +201,6 @@ type WorkspaceTileColorPickerProps = {
   abbreviation: string | null;
   isDisabled: boolean;
   "aria-labelledby": string;
-  "aria-describedby"?: string;
   onChangeTileColor: (nextTileColor: string | null) => void;
 };
 
@@ -218,7 +214,6 @@ export function WorkspaceTileColorPicker({
   abbreviation,
   isDisabled,
   "aria-labelledby": ariaLabelledBy,
-  "aria-describedby": ariaDescribedBy,
   onChangeTileColor,
 }: WorkspaceTileColorPickerProps): ReactElement {
   const valueId = useId();
@@ -236,11 +231,7 @@ export function WorkspaceTileColorPicker({
     // returns the focus to the field.
     <Popover modal open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
-        <SelectFieldTrigger
-          disabled={isDisabled}
-          aria-labelledby={`${ariaLabelledBy} ${valueId}`}
-          aria-describedby={ariaDescribedBy}
-        >
+        <SelectFieldTrigger disabled={isDisabled} aria-labelledby={`${ariaLabelledBy} ${valueId}`}>
           <span className="flex min-w-0 items-center gap-2">
             <WorkspaceTile size="xs" workspace={{ ...tile, tileColor: pickedColor }} />
             <span id={valueId} className="truncate">

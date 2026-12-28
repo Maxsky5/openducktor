@@ -35,16 +35,10 @@ const countPromptErrors = (errors: ReusablePromptValidationMap[string] | undefin
 const resolveSelectedPrompt = (
   reusablePrompts: ReusablePrompt[],
   selectedReusablePromptId: string | null,
-): ReusablePrompt | null => {
-  if (reusablePrompts.length === 0) {
-    return null;
-  }
-  return (
-    reusablePrompts.find((prompt) => prompt.id === selectedReusablePromptId) ??
-    reusablePrompts[0] ??
-    null
-  );
-};
+): ReusablePrompt | null =>
+  reusablePrompts.find((prompt) => prompt.id === selectedReusablePromptId) ??
+  reusablePrompts[0] ??
+  null;
 
 export function SettingsReusablePromptsSection({
   reusablePrompts,
@@ -213,7 +207,7 @@ function ReusablePromptEditorCard({
             disabled={disabled}
             placeholder="review"
             aria-invalid={errors.name ? true : undefined}
-            onChange={(event) => updateReusablePromptName(event.target.value)}
+            onChange={(event) => onUpdateReusablePromptField(prompt.id, "name", event.target.value)}
           />
           {errors.name ? (
             <p className="text-xs text-destructive">{errors.name}</p>
@@ -232,7 +226,9 @@ function ReusablePromptEditorCard({
             value={prompt.description}
             disabled={disabled}
             placeholder="Explain what this prompt does"
-            onChange={(event) => updateReusablePromptDescription(event.target.value)}
+            onChange={(event) =>
+              onUpdateReusablePromptField(prompt.id, "description", event.target.value)
+            }
           />
           <p className="text-xs text-muted-foreground">
             Shown in the slash-command menu to help identify the prompt.
@@ -249,7 +245,9 @@ function ReusablePromptEditorCard({
           rows={12}
           placeholder={`Write markdown prompt content. Use ${REUSABLE_PROMPT_ARGUMENTS_PLACEHOLDER} to insert command text.`}
           aria-invalid={errors.content ? true : undefined}
-          onChange={(event) => updateReusablePromptContent(event.target.value)}
+          onChange={(event) =>
+            onUpdateReusablePromptField(prompt.id, "content", event.target.value)
+          }
         />
         {errors.content ? (
           <p className="text-xs text-destructive">{errors.content}</p>
@@ -262,16 +260,4 @@ function ReusablePromptEditorCard({
       </div>
     </SettingsListEditorCard>
   );
-
-  function updateReusablePromptName(value: string): void {
-    onUpdateReusablePromptField(prompt.id, "name", value);
-  }
-
-  function updateReusablePromptDescription(value: string): void {
-    onUpdateReusablePromptField(prompt.id, "description", value);
-  }
-
-  function updateReusablePromptContent(value: string): void {
-    onUpdateReusablePromptField(prompt.id, "content", value);
-  }
 }
