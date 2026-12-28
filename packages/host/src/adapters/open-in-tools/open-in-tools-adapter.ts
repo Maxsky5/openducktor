@@ -173,7 +173,7 @@ export const createOpenInToolsAdapter = ({
         args,
       };
       const result = yield* systemCommands
-        .runCommandAllowFailure(resolvedCommand, args, { cwd })
+        .runCommandAllowFailure(resolvedCommand, args, { cwd, staysOpen: true })
         .pipe(
           Effect.mapError(
             (error) =>
@@ -190,7 +190,7 @@ export const createOpenInToolsAdapter = ({
           new HostOperationError({
             operation: "openInTools.openInTool",
             message: `Failed to open ${targetPath} in ${metadata.label}. Command ${command} exited unsuccessfully.`,
-            details: { ...details, stderr: result.stderr },
+            details: { ...details, exitCode: result.exitCode },
           }),
         );
       }
@@ -425,7 +425,9 @@ export const createOpenInToolsAdapter = ({
           catch: (cause) => toHostOperationError(cause, "openInTools.buildOpenExternalUrlCommand"),
         });
         const result = yield* systemCommands
-          .runCommandAllowFailure(command.program, command.args)
+          .runCommandAllowFailure(command.program, command.args, {
+            staysOpen: platform === "linux",
+          })
           .pipe(
             Effect.mapError((cause) =>
               toHostOperationError(cause, "openInTools.openExternalUrl", {

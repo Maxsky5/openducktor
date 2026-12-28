@@ -21,6 +21,8 @@ import type {
 } from "../../ports/system-command-port";
 
 const DEFAULT_COMMAND_TIMEOUT_MS = 10_000;
+/** The time in which an app that cannot start reports its failure. */
+const DEFAULT_APP_START_MS = 2_000;
 const COMMAND_STOP_TIMEOUT_MS = 500;
 
 export type CreateSystemCommandRunnerInput = {
@@ -61,6 +63,9 @@ export const createSystemCommandRunner = ({
     options = {},
   ) =>
     Effect.gen(function* () {
+      const staysOpen = options.staysOpen === true;
+      const timeoutMs =
+        options.timeoutMs ?? (staysOpen ? DEFAULT_APP_START_MS : DEFAULT_COMMAND_TIMEOUT_MS);
       const commandEnv = normalizeProcessEnvironment({ ...readEnv(), ...options.env }, platform);
       const resolvedCommand = yield* resolveCommandPath(
         command,
@@ -101,7 +106,9 @@ export const createSystemCommandRunner = ({
             child = spawn(launch.command, launch.args, {
               cwd: options.cwd,
               env: launch.env,
-              stdio: ["ignore", "pipe", "pipe"],
+              stdio: staysOpen ? "ignore" : ["ignore", "pipe", "pipe"],
+              // A signal to the process group of the host must not close the app.
+              detached: staysOpen && platform !== "win32",
               windowsHide: launch.windowsHide,
               windowsVerbatimArguments: launch.windowsVerbatimArguments,
             });
@@ -131,20 +138,24 @@ export const createSystemCommandRunner = ({
             resume(effect);
           };
           const timeout = setTimeout(() => {
+            if (staysOpen) {
+              finish(Effect.succeed({ ok: true, exitCode: null, stdout: "", stderr: "" }));
+              return;
+            }
             finish(
               Effect.fail(
                 new HostOperationError({
                   operation: "systemCommand.runCommandAllowFailure",
-                  message: `Timed out running ${command} after ${options.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS}ms`,
+                  message: `Timed out running ${command} after ${timeoutMs}ms`,
                   details: {
                     command,
                     args,
-                    timeoutMs: options.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
+                    timeoutMs,
                   },
                 }),
               ),
             );
-          }, options.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS);
+          }, timeoutMs);
           const onStdout = (chunk: Buffer) => {
             if (settled) return;
             stdoutBytes += chunk.length;
@@ -192,6 +203,14 @@ export const createSystemCommandRunner = ({
           child.stderr?.on("data", onStderr);
           child.on("error", onError);
           child.on("close", onClose);
+          if (staysOpen) {
+            cleanup = Effect.sync(() => {
+              settled = true;
+              clearTimeout(timeout);
+              child.unref();
+            });
+            return;
+          }
           cleanup = Effect.gen(function* () {
             settled = true;
             clearTimeout(timeout);
