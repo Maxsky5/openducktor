@@ -130,7 +130,6 @@ function IsolatedHtmlFrame({
       release();
     };
     const timeout = setTimeout(fail, 5_000);
-    frame.title = "Artifact HTML preview";
     frame.sandbox.add("allow-scripts");
     frame.referrerPolicy = "no-referrer";
     frame.className = "block h-full w-full border-0 bg-white";

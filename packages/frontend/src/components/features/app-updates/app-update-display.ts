@@ -1,8 +1,8 @@
 import {
   type AppUpdateError,
+  type AppUpdateOperation,
   type AppUpdateState,
   canDownloadAppUpdate,
-  canInstallAppUpdate,
 } from "@openducktor/contracts";
 
 type AppUpdateBadgeVariant = "default" | "secondary" | "outline" | "success" | "warning" | "danger";
@@ -27,45 +27,23 @@ const getAppUpdateDisabledReason = (state: AppUpdateState): string | undefined =
 export const getAppUpdateError = (state: AppUpdateState): AppUpdateError | undefined =>
   "error" in state ? state.error : undefined;
 
-export const getAppUpdateProgressPercent = (state: AppUpdateState): number | undefined =>
-  "progressPercent" in state ? state.progressPercent : undefined;
-
 export const isMenuUpdateCheckState = (state: AppUpdateState): boolean =>
   "checkInitiator" in state && state.checkInitiator === "menu";
 
-export const isActionableUpdateError = (state: AppUpdateState): boolean => {
-  const error = getAppUpdateError(state);
-  if (state.status !== "error" || !error) {
-    return false;
-  }
-  return canDownloadAppUpdate(state) || error.operation === "install";
-};
-
-export const canDownloadUpdate = canDownloadAppUpdate;
-
-export const canInstallUpdate = canInstallAppUpdate;
+export const isActionableUpdateError = (state: AppUpdateState): boolean =>
+  state.status === "error" && (canDownloadAppUpdate(state) || state.error.operation === "install");
 
 export const requiresManualAppUpdate = (state: AppUpdateState): boolean =>
   state.status === "downloaded" &&
   state.installRetryDisabled === true &&
   state.error?.code === "incompatible_app_signature";
 
-const getErrorStatusDescription = (state: AppUpdateState): string => {
-  const operation = state.status === "error" ? state.error.operation : undefined;
-  if (operation === "initialize") {
-    return "OpenDucktor could not initialize the updater.";
-  }
-  if (operation === "check") {
-    return "OpenDucktor could not complete the update check.";
-  }
-  if (operation === "download") {
-    return "OpenDucktor could not download the update.";
-  }
-  if (operation === "install") {
-    return "OpenDucktor could not start the update install.";
-  }
-  return "OpenDucktor could not complete the update action.";
-};
+const ERROR_STATUS_DESCRIPTIONS = {
+  initialize: "OpenDucktor could not initialize the updater.",
+  check: "OpenDucktor could not complete the update check.",
+  download: "OpenDucktor could not download the update.",
+  install: "OpenDucktor could not start the update install.",
+} satisfies Record<AppUpdateOperation, string>;
 
 export const getAppUpdateStatusDisplay = (state: AppUpdateState): AppUpdateStatusDisplay => {
   if (state.status === "disabled") {
@@ -86,7 +64,7 @@ export const getAppUpdateStatusDisplay = (state: AppUpdateState): AppUpdateStatu
     return {
       badgeVariant: "outline",
       label: "Updates unavailable",
-      description: state.disabledReason ?? "Updates are unavailable in this runtime.",
+      description: state.disabledReason,
     };
   }
   if (state.status === "checking") {
@@ -145,7 +123,7 @@ export const getAppUpdateStatusDisplay = (state: AppUpdateState): AppUpdateStatu
     return {
       badgeVariant: "danger",
       label: "Update error",
-      description: getErrorStatusDescription(state),
+      description: ERROR_STATUS_DESCRIPTIONS[state.error.operation],
     };
   }
   return {

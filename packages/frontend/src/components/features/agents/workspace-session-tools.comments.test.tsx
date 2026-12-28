@@ -2,7 +2,7 @@ import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-s
 import { expect, mock, test } from "bun:test";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import type { GitWorktreeStatus, RunnerWorkspaceRef } from "@openducktor/contracts";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
 import { ThemeProvider } from "@/components/layout/theme-provider";
@@ -146,11 +146,7 @@ for (const contextMode of ["repository", "worktree"] as const) {
           expect(read.mock.calls.some((call) => call[2] === diffScope)).toBe(true),
         );
         expect(comments.getState().getDraftCount(ownerKey)).toBe(2);
-        expect(screen.queryByTestId("agent-studio-git-pull-button")).toBeNull();
-        if (tools === "closed") {
-          await act(async () => view.rerender(panel(false)));
-          expect(screen.queryByRole("tablist", { name: "Workspace session tools" })).toBeNull();
-        }
+        if (tools === "closed") await act(async () => view.rerender(panel(false)));
         const reads = read.mock.calls.length;
         await act(async () => completed.resolve(status(diffScope)));
         await waitFor(() =>

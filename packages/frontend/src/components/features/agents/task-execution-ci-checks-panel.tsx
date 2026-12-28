@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { memo } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
+  INACTIVE_PULL_REQUEST_REVIEW_INPUT,
   type PullRequestReviewContextQueryInput,
   pullRequestReviewContextQueryOptions,
 } from "@openducktor/frontend-core/queries/pull-request-review";
@@ -19,11 +20,6 @@ export type TaskExecutionCiChecksPanelModel = {
   unavailableReason?: string | null;
 };
 
-const INACTIVE_QUERY_INPUT: PullRequestReviewContextQueryInput = {
-  workspaceId: "__inactive__",
-  taskId: "__inactive__",
-};
-
 export const TaskExecutionCiChecksPanel = memo(function TaskExecutionCiChecksPanel({
   model,
 }: {
@@ -31,7 +27,7 @@ export const TaskExecutionCiChecksPanel = memo(function TaskExecutionCiChecksPan
 }): ReactElement {
   const queryInput = model.queryInput;
   const reviewQuery = useQuery({
-    ...pullRequestReviewContextQueryOptions(queryInput ?? INACTIVE_QUERY_INPUT),
+    ...pullRequestReviewContextQueryOptions(queryInput ?? INACTIVE_PULL_REQUEST_REVIEW_INPUT),
     enabled: model.isActive && queryInput !== null,
   });
 
@@ -98,7 +94,7 @@ export const TaskExecutionCiChecksPanel = memo(function TaskExecutionCiChecksPan
   return (
     <TaskExecutionCiLoaded
       context={reviewQuery.data}
-      refreshState={reviewQuery.isFetching ? "refreshing" : "idle"}
+      isRefreshing={reviewQuery.isFetching}
       onRefresh={() => {
         void reviewQuery.refetch();
       }}

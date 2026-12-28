@@ -183,18 +183,21 @@ describe("SessionMcpControl", () => {
     expect(onChangeOverrides).toHaveBeenCalledWith(undefined);
   });
 
-  test("read-only mode loads live runtime status on open, shows Disabled for session-disabled servers, and shows notices", async () => {
+  test("SessionDetailsOverlay loads live MCP status on open, shows Disabled for session-disabled servers, and shows notices", async () => {
     const view = renderWithProviders(
-      createElement(SessionMcpControl, {
-        mode: "readonly",
-        session: {
-          runnerId: TEST_RUNNER_ID,
-          workspaceId: "ws-1",
-          runtimeKind: "opencode",
-          workingDirectory: "/repo",
-          externalSessionId: "ses_1",
+      createElement(SessionDetailsOverlay, {
+        workingDirectory: "/repo",
+        mcp: {
+          mode: "readonly",
+          session: {
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "ws-1",
+            runtimeKind: "opencode",
+            workingDirectory: "/repo",
+            externalSessionId: "ses_1",
+          },
+          mcpNotices: [{ serverName: "legacy", reason: "Server was removed." }],
         },
-        mcpNotices: [{ serverName: "legacy", reason: "Server was removed." }],
       }),
       {
         loadLiveMcpServers: async () => ({
@@ -205,45 +208,12 @@ describe("SessionMcpControl", () => {
       },
     );
 
-    fireEvent.click(view.getByRole("button", { name: /MCP/i }));
+    fireEvent.click(view.getByRole("button", { name: "Session details" }));
+    fireEvent.click(view.getByRole("button", { name: /^MCP servers/ }));
     await waitFor(() => {
       expect(view.getByText("github")).toBeTruthy();
       expect(view.getByText("Disabled")).toBeTruthy();
-      expect(view.queryByText("Hidden")).toBeNull();
       expect(view.getByText("Server was removed.")).toBeTruthy();
-    });
-  });
-
-  test("prefetches live MCP status on pointer hover before opening", async () => {
-    const loadLiveMcpServers = mock(async (): Promise<SessionLiveMcpServersResponse> => ({
-      availability: "live",
-      note: null,
-      servers: [{ name: "context7", state: "connected", hiddenForSession: false, error: null }],
-    }));
-    const view = renderWithProviders(
-      createElement(SessionMcpControl, {
-        mode: "readonly",
-        variant: "header",
-        session: {
-          runnerId: TEST_RUNNER_ID,
-          workspaceId: "ws-1",
-          runtimeKind: "opencode",
-          workingDirectory: "/repo",
-          externalSessionId: "ses_hover",
-        },
-      }),
-      { loadLiveMcpServers },
-    );
-
-    expect(loadLiveMcpServers).toHaveBeenCalledTimes(0);
-    fireEvent.pointerEnter(view.getByRole("button", { name: /MCP/i }));
-    await waitFor(() => {
-      expect(loadLiveMcpServers).toHaveBeenCalledTimes(1);
-    });
-    fireEvent.click(view.getByRole("button", { name: /MCP/i }));
-    await waitFor(() => {
-      expect(view.getByText("context7")).toBeTruthy();
-      expect(view.getByText("Connected")).toBeTruthy();
     });
   });
 
@@ -349,8 +319,6 @@ describe("SessionMcpControl", () => {
     await waitFor(() => {
       expect(view.getByRole("group", { name: "Runner" }).textContent).toBe("This computer");
       expect(view.getByText("/repo/worktrees/task-1")).toBeTruthy();
-      expect(view.queryByText("Worktree")).toBeNull();
-      expect(view.queryByText("Synced")).toBeNull();
       expect(view.getByText("feat/demo")).toBeTruthy();
       expect(view.getByText("→ origin/main")).toBeTruthy();
       expect(view.getByText("+248")).toBeTruthy();

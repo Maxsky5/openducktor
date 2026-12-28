@@ -136,7 +136,6 @@ describe("Kanban card session shortcuts", () => {
       view.rerender(
         <Card
           {...props}
-          hasActiveSession
           activeSessionRole="build"
           taskActivityState="waiting_input"
           taskSessions={[{ ...next, activityState: "waiting_input" }]}
@@ -155,7 +154,6 @@ describe("Kanban card session shortcuts", () => {
       view.rerender(
         <Card
           {...props}
-          hasActiveSession
           activeSessionRole="build"
           taskActivityState="active"
           taskSessions={[next, confirmed]}
@@ -254,7 +252,6 @@ describe("Kanban card session shortcuts", () => {
       ...cardProps(),
       task: openTask,
       historicalSessions: [],
-      hasActiveSession: true,
       activeSessionRole: "writer",
       taskActivityState: "active" as const,
       taskSessions: [runningWriter],
@@ -332,7 +329,6 @@ describe("Kanban card session shortcuts", () => {
 
   test("omits only the exact main session and updates selection when live start times change", () => {
     const props = cardProps();
-    props.hasActiveSession = true;
     props.activeSessionRole = "build";
     props.taskActivityState = "active";
     const older = {
@@ -395,7 +391,6 @@ describe("Kanban card session shortcuts", () => {
         <Card
           {...props}
           taskCardView="compact"
-          hasActiveSession
           activeSessionRole="build"
           taskActivityState="active"
           taskSessions={[{ ...session("build"), activityState: "starting" }]}

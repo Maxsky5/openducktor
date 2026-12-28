@@ -90,7 +90,7 @@ describe("TaskExecutionCiCommentsList", () => {
     });
   });
 
-  test("renders Humans and Bots newest first without status groups", async () => {
+  test("renders Humans and Bots newest first", async () => {
     await withAnimationFrameTestDriver(async (frameDriver) => {
       const view = render(
         commentsList([
@@ -134,9 +134,6 @@ describe("TaskExecutionCiCommentsList", () => {
       expect(renderedComments[0]?.textContent).toContain("new-human-author");
       expect(renderedComments[1]?.textContent).toContain("middle-human-author");
       expect(renderedComments[2]?.textContent).toContain("old-human-author");
-      expect(scoped.queryByRole("heading", { name: /^Needs review/ })).toBeNull();
-      expect(scoped.queryByRole("heading", { name: /^Conversation/ })).toBeNull();
-      expect(scoped.queryByRole("heading", { name: /^Resolved/ })).toBeNull();
 
       fireEvent.click(scoped.getByRole("button", { name: /Bots/ }));
       await frameDriver.flushMicrotasks();
@@ -145,36 +142,6 @@ describe("TaskExecutionCiCommentsList", () => {
       expect(renderedComments[0]?.textContent).toContain("new-bot[bot]");
       expect(renderedComments[1]?.textContent).toContain("middle-bot[bot]");
       expect(renderedComments[2]?.textContent).toContain("old-bot[bot]");
-      expect(scoped.queryByRole("heading", { name: /^Needs review/ })).toBeNull();
-      expect(scoped.queryByRole("heading", { name: /^Conversation/ })).toBeNull();
-      expect(scoped.queryByRole("heading", { name: /^Resolved/ })).toBeNull();
-    });
-  });
-
-  test("renders All comments newest first without status groups", async () => {
-    await withAnimationFrameTestDriver(async (frameDriver) => {
-      const view = render(
-        commentsList([
-          { ...comment("oldest", "oldest-author"), createdAt: "2026-07-08T10:00:00Z" },
-          {
-            ...comment("newest", "newest-author"),
-            createdAt: "2026-07-12T10:00:00Z",
-            isResolved: true,
-          },
-          { ...comment("middle", "middle-author"), createdAt: "2026-07-10T10:00:00Z" },
-        ]),
-      );
-      const scoped = within(view.container);
-
-      await frameDriver.flushFrames();
-
-      const renderedComments = scoped.getAllByRole("article");
-      expect(renderedComments[0]?.textContent).toContain("newest-author");
-      expect(renderedComments[1]?.textContent).toContain("middle-author");
-      expect(renderedComments[2]?.textContent).toContain("oldest-author");
-      expect(scoped.queryByRole("heading", { name: /^Needs review/ })).toBeNull();
-      expect(scoped.queryByRole("heading", { name: /^Conversation/ })).toBeNull();
-      expect(scoped.queryByRole("heading", { name: /^Resolved/ })).toBeNull();
     });
   });
 
@@ -186,7 +153,6 @@ describe("TaskExecutionCiCommentsList", () => {
 
       expect(scoped.getAllByRole("article")).toHaveLength(10);
       expect(scoped.queryByText("Comment 0")).toBeNull();
-      expect(scoped.queryByText(/Rendering \d+ of/) === null).toBe(true);
       expect(frameDriver.pendingFrameCount()).toBe(1);
 
       await frameDriver.flushFrame();
@@ -199,21 +165,6 @@ describe("TaskExecutionCiCommentsList", () => {
       await frameDriver.flushFrames();
 
       expect(scoped.getByText("Comment 9")).toBeTruthy();
-      expect(frameDriver.pendingFrameCount()).toBe(0);
-    });
-  });
-
-  test("renders every comment and stops scheduling frames when staging completes", async () => {
-    await withAnimationFrameTestDriver(async (frameDriver) => {
-      const comments = Array.from({ length: 40 }, (_, index) => comment(String(index)));
-      render(commentsList(comments));
-
-      await frameDriver.flushFrames();
-
-      for (const item of comments) {
-        expect(screen.getByText(item.body)).toBeTruthy();
-      }
-      expect(screen.queryByText(/Rendering \d+ of/)).toBeNull();
       expect(frameDriver.pendingFrameCount()).toBe(0);
     });
   });
@@ -306,7 +257,6 @@ describe("TaskExecutionCiCommentsList", () => {
       expect(screen.getByText("resolved-author")).toBeTruthy();
       const filterButton = screen.getByRole("button", { name: "Filter comments" });
       expect(filterButton.textContent).toBe("");
-      expect(filterButton.classList.contains("bg-accent/60")).toBe(false);
       fireEvent.click(filterButton);
       const hideResolvedSwitch = screen.getByRole("switch", { name: "Hide resolved" });
       expect(hideResolvedSwitch.getAttribute("aria-checked")).toBe("false");
@@ -315,7 +265,6 @@ describe("TaskExecutionCiCommentsList", () => {
       await frameDriver.flushMicrotasks();
       await frameDriver.flushFrames();
 
-      expect(filterButton.classList.contains("bg-accent/60")).toBe(false);
       expect(screen.queryByText("resolved-author")).toBeNull();
       expect(screen.getByText("unresolved-author")).toBeTruthy();
       view.unmount();

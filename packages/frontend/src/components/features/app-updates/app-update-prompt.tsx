@@ -1,24 +1,23 @@
-import type { AppUpdateState } from "@openducktor/contracts";
+import {
+  type AppUpdateState,
+  canDownloadAppUpdate,
+  canInstallAppUpdate,
+} from "@openducktor/contracts";
 import { CircleAlert, Download, ExternalLink, RefreshCw, RotateCw, X } from "lucide-react";
 import type { MouseEvent, ReactElement } from "react";
 import { useState } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { reserveToasterInset } from "@/components/ui/toaster-inset";
-import { errorMessage as readErrorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useOpenExternalUrl } from "@/lib/open-external-url";
+import { useOpenExternalUrlOrToast } from "@/lib/open-external-url";
 import { cn } from "@/lib/utils";
 import {
   type AppUpdateStateController,
   useAppUpdateState,
 } from "@/state/app-updates/use-app-update-state";
 import {
-  canDownloadUpdate,
-  canInstallUpdate,
   getAppUpdateAvailableVersion,
   getAppUpdateError,
-  getAppUpdateProgressPercent,
   getAppUpdatePromptKey,
   getAppUpdateStatusDisplay,
   isActionableUpdateError,
@@ -28,23 +27,13 @@ import {
 import { AppUpdateProgress } from "./app-update-progress";
 
 const promptStatuses = new Set(["available", "downloading", "downloaded"]);
-const userCheckStatuses = new Set(["checking", "upToDate", "disabled", "error"]);
 const RELEASES_URL = "https://github.com/Maxsky5/openducktor/releases";
-
-function useOpenReleaseUrl() {
-  const openExternalUrl = useOpenExternalUrl();
-  return (url: string, failureMessage: string): void => {
-    void openExternalUrl(url).catch((cause) => {
-      toast.error(failureMessage, { description: readErrorMessage(cause) });
-    });
-  };
-}
 
 const releaseNotesUrl = (version: string): string =>
   `${RELEASES_URL}/tag/v${encodeURIComponent(version)}`;
 
 function ReleaseNotesLink({ version }: { version: string }): ReactElement {
-  const openReleaseUrl = useOpenReleaseUrl();
+  const openReleaseUrl = useOpenExternalUrlOrToast();
   const url = releaseNotesUrl(version);
   const openLink = (event: MouseEvent<HTMLAnchorElement>): void => {
     event.preventDefault();
@@ -128,7 +117,7 @@ function AppUpdateActions({
   onDownload: () => void;
   onInstall: () => void;
 }): ReactElement {
-  const openReleaseUrl = useOpenReleaseUrl();
+  const openReleaseUrl = useOpenExternalUrlOrToast();
   // A blocked install retry offers the release page instead.
   const recoveryVersion =
     state.status === "downloaded" && state.installRetryDisabled === true
@@ -136,7 +125,7 @@ function AppUpdateActions({
       : undefined;
   return (
     <div className="grid gap-2">
-      {canDownloadUpdate(state) && (
+      {canDownloadAppUpdate(state) && (
         <Button
           type="button"
           size="sm"
@@ -149,7 +138,7 @@ function AppUpdateActions({
           Download Update
         </Button>
       )}
-      {canInstallUpdate(state) && (
+      {canInstallAppUpdate(state) && (
         <Button
           type="button"
           size="sm"
@@ -194,50 +183,40 @@ const shouldShowAppUpdatePrompt = (
   if (promptStatuses.has(state.status) || isActionableUpdateError(state)) {
     return true;
   }
-  const isUserCheck =
+  return (
     isMenuUpdateCheckState(state) ||
-    (hasReceivedStateEvent && "checkInitiator" in state && state.checkInitiator === "settings");
-  return isUserCheck && userCheckStatuses.has(state.status);
+    (hasReceivedStateEvent && "checkInitiator" in state && state.checkInitiator === "settings")
+  );
 };
 
 /** Derives what the prompt shows from the update state and the last command result. */
 const getAppUpdatePromptView = (
   state: AppUpdateState,
-  controller: Pick<AppUpdateStateController, "actionInFlight" | "commandError">,
+  commandError: AppUpdateStateController["commandError"],
 ) => {
   const display = getAppUpdateStatusDisplay(state);
-  const installRequested = state.status === "downloaded" && state.installRequested === true;
-  const isBusy =
-    controller.actionInFlight !== null || state.status === "checking" || installRequested;
-  const showProgress = state.status === "downloading";
-  const progressPercent = Math.round(getAppUpdateProgressPercent(state) ?? 0);
   const availableVersion = getAppUpdateAvailableVersion(state);
   const error = getAppUpdateError(state);
   const manualUpdateRequired = requiresManualAppUpdate(state);
   const errorMessage = manualUpdateRequired
     ? error?.message
-    : (controller.commandError?.message ?? error?.message);
+    : (commandError?.message ?? error?.message);
   const releaseNotesVersion = promptStatuses.has(state.status) ? availableVersion : undefined;
-  const showDescription = state.status !== "available" && display.description !== undefined;
   const visibleVersionText = `Current ${state.currentVersion}${
     availableVersion ? ` · New ${availableVersion}` : ""
   }`;
   const liveRegionText = joinLiveRegionParts([
     display.label,
-    showDescription ? display.description : undefined,
+    display.description,
     visibleVersionText,
     errorMessage,
   ]);
   return {
     display,
-    isBusy,
-    showProgress,
-    progressPercent,
     availableVersion,
     manualUpdateRequired,
     errorMessage,
     releaseNotesVersion,
-    showDescription,
     liveRegionText,
   };
 };
@@ -261,16 +240,12 @@ export function AppUpdatePrompt(): ReactElement | null {
 
   const {
     display,
-    isBusy,
-    showProgress,
-    progressPercent,
     availableVersion,
     manualUpdateRequired,
     errorMessage,
     releaseNotesVersion,
-    showDescription,
     liveRegionText,
-  } = getAppUpdatePromptView(state, controller);
+  } = getAppUpdatePromptView(state, controller.commandError);
 
   return (
     <div
@@ -297,7 +272,7 @@ export function AppUpdatePrompt(): ReactElement | null {
                 ? `${state.currentVersion} → ${availableVersion}`
                 : state.currentVersion}
             </p>
-            {showDescription && (
+            {display.description && (
               <p className="mt-1 text-sm leading-5 text-muted-foreground">{display.description}</p>
             )}
           </div>
@@ -316,7 +291,9 @@ export function AppUpdatePrompt(): ReactElement | null {
         </CardHeader>
         <CardContent className="flex flex-col gap-3 px-4 pt-3 pb-4">
           {releaseNotesVersion && <ReleaseNotesLink version={releaseNotesVersion} />}
-          {showProgress && <AppUpdateProgress percent={progressPercent} />}
+          {state.status === "downloading" && (
+            <AppUpdateProgress percent={Math.round(state.progressPercent)} />
+          )}
           {errorMessage && (
             <AppUpdateErrorPanel
               message={errorMessage}
@@ -325,7 +302,7 @@ export function AppUpdatePrompt(): ReactElement | null {
           )}
           <AppUpdateActions
             state={state}
-            isBusy={isBusy}
+            isBusy={controller.actionInFlight !== null}
             manualUpdateRequired={manualUpdateRequired}
             onDownload={() => {
               void controller.download();

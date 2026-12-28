@@ -1,10 +1,6 @@
 import type { ChatLinkedFile } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import { taskExecutionSelectedFileKey } from "@/components/features/agents/task-execution-file-explorer-model";
 import type { FileTabRegistry } from "@/features/file-tabs/file-tab-registry";
-import type {
-  FileEditorStore,
-  TaskExecutionFilePreviewLeavePolicy,
-} from "@/components/features/agents/file-preview/file-editor-state";
 
 const savedText = (file: ChatLinkedFile) => ({
   kind: "text" as const,
@@ -79,29 +75,4 @@ export const endFileTabSave = (
         }
       : { type: "save_failed", ...save, failure: { code: "io_failure", message: "Save failed." } },
   );
-};
-
-/**
- * Brings an editor state to a leave policy, as edits and saves do: "defer" starts a save,
- * "confirm" gives it unsaved edits, and "allow" drops them. A running save ends after the edit.
- */
-export const setLeavePolicy = (
-  store: FileEditorStore,
-  policy: TaskExecutionFilePreviewLeavePolicy,
-): void => {
-  if (policy === "defer") {
-    store.dispatch({ type: "save_started" });
-    return;
-  }
-  const wasSaving = store.get().isSaving;
-  const isDirty = policy === "confirm";
-  store.dispatch({ type: "edit", isDirty, contents: isDirty ? "draft" : "saved" });
-  if (wasSaving) {
-    store.dispatch({
-      type: "save_failed",
-      sessionId: "",
-      baselineRevision: "",
-      failure: { code: null, message: "Save failed." },
-    });
-  }
 };

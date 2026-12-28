@@ -84,7 +84,6 @@ export type SessionStartModalModel = {
   goalMode?: SessionStartGoalMode | undefined;
   title: string;
   confirmLabel: string;
-  cancelLabel?: string;
   selectedModelSelection: AgentModelSelection | null;
   /** Uncoerced initial fresh-session speed from explicit launch intent or saved repo/role defaults. */
   initialFreshSpeed?: string | undefined;

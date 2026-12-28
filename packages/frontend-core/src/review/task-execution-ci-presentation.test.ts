@@ -43,6 +43,7 @@ describe("check presentation", () => {
     const pending: PullRequestReviewCheck = { ...completedCheck(null), status: "in_progress" };
     const passing = [completedCheck("success", "unit"), completedCheck("success", "lint")];
 
+    expect(checkLabel(pending)).toBe("in progress");
     expect(checksSummaryLabel([pending, { ...pending, name: "test" }])).toBe("2 pending");
     expect(checksSummaryLabel(passing)).toBe("2 passing");
     expect(checksSummaryLabel([completedCheck("failure"), completedCheck("failure", "unit")])).toBe(
@@ -52,19 +53,28 @@ describe("check presentation", () => {
 });
 
 describe("isBotCommentAuthor", () => {
-  test("finds GitLab project, group, and service account bot users", () => {
+  test("finds automation authors of GitHub and GitLab", () => {
     for (const author of [
       "project_278964_bot_7f3a9c1e2b4d",
       "group_42_bot_0a1b2c3d",
       "service_account_review",
       "service_account_group_42_reviewer",
+      "codex",
+      "github-actions[bot]",
+      "gemini-code-assist",
     ]) {
       expect(isBotCommentAuthor(author)).toBe(true);
     }
   });
 
-  test("keeps human GitLab users", () => {
-    for (const author of ["project_lead", "group_42_admin", "jane.doe", "service-desk-team"]) {
+  test("keeps human users", () => {
+    for (const author of [
+      "project_lead",
+      "group_42_admin",
+      "jane.doe",
+      "service-desk-team",
+      "reviewer",
+    ]) {
       expect(isBotCommentAuthor(author)).toBe(false);
     }
   });

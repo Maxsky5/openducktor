@@ -5,7 +5,7 @@ import {
   KANBAN_LANE_HEADER_HEIGHT_CLASS,
 } from "@/components/features/kanban/kanban-layout";
 import { columnWorkflowsText } from "@/components/features/kanban/kanban-column-workflows";
-import { laneTheme } from "@/components/features/kanban/kanban-theme";
+import { laneTheme } from "@/lib/task-status-presentation";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 

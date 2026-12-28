@@ -36,32 +36,23 @@ export function resolveVirtualViewportWindow({
   viewportTop,
   viewportHeight,
 }: ResolveVirtualViewportWindowArgs) {
-  const safeViewportHeight = Math.max(0, viewportHeight);
   const viewportStart = viewportTop - laneTop;
-  return {
-    viewportStart,
-    viewportEnd: viewportStart + safeViewportHeight,
-  } satisfies { viewportStart: number; viewportEnd: number };
+  return { viewportStart, viewportEnd: viewportStart + viewportHeight };
 }
 
 export function buildVirtualColumnLayout(itemHeights: number[], gapPx: number) {
-  const safeGapPx = Math.max(0, gapPx);
   const itemOffsets: number[] = [];
   let nextOffset = 0;
 
   for (let index = 0; index < itemHeights.length; index += 1) {
     itemOffsets.push(nextOffset);
-    const safeHeight = Math.max(0, itemHeights[index] ?? 0);
-    nextOffset += safeHeight;
+    nextOffset += itemHeights[index] ?? 0;
     if (index < itemHeights.length - 1) {
-      nextOffset += safeGapPx;
+      nextOffset += gapPx;
     }
   }
 
-  return { itemOffsets, totalHeight: nextOffset } satisfies {
-    itemOffsets: number[];
-    totalHeight: number;
-  };
+  return { itemOffsets, totalHeight: nextOffset };
 }
 
 export function findVirtualWindowRange({
@@ -75,15 +66,12 @@ export function findVirtualWindowRange({
     return EMPTY_RANGE;
   }
 
-  const minViewport = Math.min(viewportStart, viewportEnd);
-  const maxViewport = Math.max(viewportStart, viewportEnd);
-
-  if (maxViewport < 0 || minViewport > totalHeight) {
+  if (viewportEnd < 0 || viewportStart > totalHeight) {
     return EMPTY_RANGE;
   }
 
-  const start = Math.max(0, minViewport);
-  const end = Math.max(0, maxViewport);
+  const start = Math.max(0, viewportStart);
+  const end = Math.max(0, viewportEnd);
   const firstIndex = findFirstIndexWithEndAfterStart(itemOffsets, itemHeights, start);
   const lastIndex = findLastIndexWithStartBeforeEnd(itemOffsets, end);
 
@@ -100,7 +88,7 @@ export function getVirtualWindowEdgeOffsets({
   itemHeights,
   totalHeight,
 }: VirtualWindowEdgeOffsetsArgs): VirtualWindowEdgeOffsets {
-  if (range.endIndex < range.startIndex || itemHeights.length === 0) {
+  if (range.endIndex < range.startIndex) {
     return { topSpacerHeight: 0, bottomSpacerHeight: totalHeight };
   }
 

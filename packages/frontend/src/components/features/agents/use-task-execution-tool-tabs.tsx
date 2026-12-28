@@ -1,4 +1,8 @@
 import { useMemo } from "react";
+import {
+  TaskArtifactsView,
+  type TaskArtifactsViewProps,
+} from "@/components/features/task-artifacts/task-artifacts";
 import { PANEL_TAB_KIND_RULES, type ToolTabViews } from "@/features/session-panels";
 import { AgentStudioGitPanel } from "./agent-studio-git-panel/agent-studio-git-panel";
 import type { AgentStudioGitPanelModel } from "./agent-studio-git-panel/types";
@@ -11,15 +15,11 @@ import {
   useTaskExecutionCiTabIndicator,
 } from "./task-execution-ci-tab-indicator";
 import { ciTabAriaLabel } from "./task-execution-ci-tab-indicator-model";
-import {
-  TaskExecutionDocumentPanel,
-  type TaskExecutionDocumentPanelModel,
-} from "./task-execution-document-panel";
 import type { TaskExecutionFileExplorerPanelModel } from "./task-execution-file-explorer-model";
 import { TaskExecutionFileExplorerPanel } from "./task-execution-file-explorer-panel";
 
 export type TaskExecutionToolsModel = {
-  documentModel: TaskExecutionDocumentPanelModel | null;
+  documentModel: TaskArtifactsViewProps | null;
   gitModel: AgentStudioGitPanelModel;
   fileExplorerModel: TaskExecutionFileExplorerPanelModel;
   ciChecksModel: TaskExecutionCiChecksPanelModel | null;
@@ -31,7 +31,7 @@ export function useTaskExecutionToolTabs(model: TaskExecutionToolsModel): ToolTa
   const { documentModel, gitModel, fileExplorerModel, ciChecksModel } = model;
   const documentTab = useMemo(
     () => ({
-      content: documentModel ? <TaskExecutionDocumentPanel model={documentModel} /> : null,
+      content: documentModel ? <TaskArtifactsView {...documentModel} /> : null,
     }),
     [documentModel],
   );

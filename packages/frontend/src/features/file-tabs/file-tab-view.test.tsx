@@ -117,7 +117,6 @@ test("a preview tab that shows another file edits the state of that file", () =>
     rendered.rerender(ui(other));
 
     expect(previews.at(-1)?.store).toBe(registry.editor(OWNER, other).store);
-    expect(previews.at(-1)?.preservePreviousSnapshot).toBe(true);
   } finally {
     rendered.unmount();
   }

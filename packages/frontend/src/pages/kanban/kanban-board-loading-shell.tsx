@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { KANBAN_LANE_WIDTH_CLASS } from "@/components/features/kanban/kanban-layout";
-import { LOADING_LANE_THEME } from "@/components/features/kanban/kanban-theme";
+import { LOADING_LANE_THEME } from "@/lib/task-status-presentation";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 

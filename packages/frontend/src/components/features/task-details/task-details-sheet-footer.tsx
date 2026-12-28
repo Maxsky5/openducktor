@@ -106,12 +106,9 @@ export function TaskDetailsSheetFooter(props: TaskDetailsSheetFooterProps): Reac
             {...(activeSessionRole ? { activeSessionRole } : {})}
             {...(historicalSessionRoles ? { historicalSessionRoles } : {})}
             onAction={onWorkflowAction}
-            menuAlign="end"
             className="min-w-[240px] justify-end"
             primaryClassName="font-semibold"
-            emptyLabel="No available workflow action"
-            hideWhenEmpty
-            {...(extraMenuActions.length > 0 ? { extraMenuActions } : {})}
+            extraMenuActions={extraMenuActions}
           />
         ) : null}
       </SheetFooter>

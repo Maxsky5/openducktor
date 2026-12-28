@@ -330,3 +330,55 @@ export function setupAgentStudioGitPanelTests(): void {
     globalThis.localStorage.removeItem(FILE_LIST_VIEW_MODE_STORAGE_KEY);
   });
 }
+
+const emptyDiffScopeState: DiffScopeState = {
+  branch: "feature/task-12",
+  localChanges: null,
+  fileDiffs: [],
+  fileStatuses: [],
+  uncommittedFileCount: 0,
+  commitsAheadBehind: null,
+  upstreamAheadBehind: null,
+  upstreamStatus: "tracking",
+  error: null,
+  hashVersion: 1,
+  statusHash: "0123456789abcdef",
+  diffHash: "fedcba9876543210",
+};
+
+/** A Git panel of a task worktree without changes. */
+export const cleanGitPanelModel: AgentStudioGitPanelModel = {
+  dismissActionError: () => {},
+  subjectKey: "task-12",
+  contextMode: "worktree",
+  branch: "feature/task-12",
+  worktreePath: "/tmp/worktree/task-12",
+  targetBranch: "origin/main",
+  scopeStatesByScope: {
+    target: { ...emptyDiffScopeState },
+    uncommitted: { ...emptyDiffScopeState },
+  },
+  loadedScopesByScope: {
+    target: true,
+    uncommitted: true,
+  },
+  commitsAheadBehind: null,
+  upstreamAheadBehind: null,
+  upstreamStatus: "tracking",
+  fileStatuses: [],
+  hashVersion: 1,
+  statusHash: "0123456789abcdef",
+  diffHash: "fedcba9876543210",
+  uncommittedFileCount: 0,
+  isLoading: false,
+  refresh: async () => {},
+  isCommitting: false,
+  isPushing: false,
+  isRebasing: false,
+  commitError: null,
+  pushError: null,
+  rebaseError: null,
+  commit: async () => true,
+  pushBranch: async () => {},
+  rebaseOntoTarget: async () => {},
+};

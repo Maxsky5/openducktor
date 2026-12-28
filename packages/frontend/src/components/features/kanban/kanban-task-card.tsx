@@ -17,11 +17,9 @@ import type {
   KanbanTaskActivityState,
   KanbanTaskSession,
 } from "@openducktor/frontend-core/tasks/board/kanban-task-activity";
-import {
-  IssueTypeBadge,
-  PriorityBadge,
-  ReviewRejectedBadge,
-} from "@/components/features/kanban/kanban-task-badges";
+import { IssueTypeBadge } from "@/components/features/kanban/issue-type-badge";
+import { PriorityBadge } from "@/components/features/kanban/priority-badge";
+import { ReviewRejectedBadge } from "@/components/features/kanban/review-rejected-badge";
 import { resolveTaskLabelOverflow } from "@/components/features/kanban/kanban-task-label-overflow";
 import {
   getTaskFooter,
@@ -35,7 +33,6 @@ import {
   type LeadingTaskAction,
   TaskWorkflowActionGroup,
 } from "@/components/features/kanban/task-workflow-action-group";
-import { coreTaskActionShortcutId } from "@/features/shortcuts/catalogue";
 import { PullRequestLink } from "@/components/features/pull-request-link";
 import { TaskSourceIssueLink } from "@/components/features/task-source-issue-link";
 import { TaskIdBadge } from "@/components/features/tasks/task-id-badge";
@@ -50,6 +47,7 @@ import {
   AGENT_SESSION_BACKGROUND_TEXT_CLASS,
 } from "@/lib/agent-session-background-styles";
 import { toDisplayTaskLabels } from "@openducktor/frontend-core/tasks/presentation/task-labels";
+import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 import { cn } from "@/lib/utils";
 import { getPriorityStyle, taskIssueTypeStyle } from "./kanban-task-badge-model";
 import { coreTaskActionIcon, coreTaskActionPrimaryVariant } from "./task-action-ui";
@@ -63,8 +61,7 @@ type CardProps = {
   taskCardView?: KanbanTaskCardView;
   taskSessions?: KanbanTaskSession[] | undefined;
   historicalSessions?: AgentSessionRecord[] | undefined;
-  hasActiveSession?: boolean;
-  activeSessionRole?: AgentRole;
+  activeSessionRole?: AgentRole | undefined;
   taskActivityState: KanbanTaskActivityState;
   pendingState?: WorkflowPendingState | undefined;
   onOpenDetails: (taskId: string) => void;
@@ -79,7 +76,6 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
   taskCardView = "normal",
   taskSessions = [],
   historicalSessions = [],
-  hasActiveSession,
   activeSessionRole,
   taskActivityState,
   pendingState,
@@ -87,8 +83,7 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
   mergedTarget,
   autoCloseFailure,
 }: CardProps): ReactElement {
-  const cardTone =
-    (hasActiveSession ?? true) ? kanbanCardSessionTone(taskActivityState, taskSessions) : null;
+  const cardTone = kanbanCardSessionTone(taskActivityState, taskSessions);
   const cardActivityClassName = cardTone ? CARD_ACTIVITY_CLASSES[cardTone] : undefined;
   const isCompact = taskCardView === "compact";
 
@@ -146,20 +141,17 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
   );
 }, sameProps);
 
-const sameStrings = (left: string[], right: string[]): boolean => {
-  if (left === right) {
-    return true;
-  }
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
-    if (left[index] !== right[index]) {
-      return false;
-    }
-  }
-  return true;
-};
+const sameItemsBy = <Item,>(
+  left: readonly Item[],
+  right: readonly Item[],
+  isSame: (left: Item, right: Item) => boolean,
+): boolean =>
+  left === right ||
+  (left.length === right.length &&
+    left.every((item, index) => {
+      const other = right[index];
+      return other !== undefined && isSame(item, other);
+    }));
 
 /** Cards show artifact presence and verdicts, not artifact times. */
 const sameArtifactStates = (
@@ -189,93 +181,42 @@ const sameTask = (left: TaskCard, right: TaskCard): boolean =>
   left.workflow.revision === right.workflow.revision &&
   left.taskWorkflow === right.taskWorkflow &&
   left.sharedState === right.sharedState &&
-  left.workflowSteps.length === right.workflowSteps.length &&
-  left.workflowSteps.every((step, index) => {
-    const other = right.workflowSteps[index];
-    return (
-      other?.id === step.id &&
+  sameItemsBy(
+    left.workflowSteps,
+    right.workflowSteps,
+    (step, other) =>
+      other.id === step.id &&
       other.available === step.available &&
       other.completed === step.completed &&
-      other.required === step.required
-    );
-  }) &&
+      other.required === step.required,
+  ) &&
   sameArtifactStates(left.artifactSummary, right.artifactSummary) &&
   left.sourceIssue === right.sourceIssue &&
   left.priority === right.priority &&
-  sameStrings(left.labels, right.labels) &&
+  sameItems(left.labels, right.labels) &&
   left.pullRequest?.number === right.pullRequest?.number &&
   left.pullRequest?.url === right.pullRequest?.url &&
   left.pullRequest?.state === right.pullRequest?.state &&
-  sameStrings(left.availableActions, right.availableActions);
+  sameItems(left.availableActions, right.availableActions);
 
-const sameHistory = (
-  left: AgentSessionRecord[] | undefined,
-  right: AgentSessionRecord[] | undefined,
-): boolean => {
-  const leftSessions = left ?? [];
-  const rightSessions = right ?? [];
-  if (leftSessions.length !== rightSessions.length) {
-    return false;
-  }
+const sameHistory = (left: AgentSessionRecord, right: AgentSessionRecord): boolean =>
+  agentSessionIdentityKey(left) === agentSessionIdentityKey(right) &&
+  left.role === right.role &&
+  left.startedAt === right.startedAt;
 
-  for (let index = 0; index < leftSessions.length; index += 1) {
-    const leftSession = leftSessions[index];
-    const rightSession = rightSessions[index];
-    if (!leftSession || !rightSession) {
-      return false;
-    }
-
-    if (
-      agentSessionIdentityKey(leftSession) !== agentSessionIdentityKey(rightSession) ||
-      leftSession.role !== rightSession.role ||
-      leftSession.startedAt !== rightSession.startedAt
-    ) {
-      return false;
-    }
-  }
-
-  return true;
-};
-
-const sameTaskSessions = (
-  left: KanbanTaskSession[] | undefined,
-  right: KanbanTaskSession[] | undefined,
-): boolean => {
-  if (left === right) {
-    return true;
-  }
-  if (!left || !right) {
-    return left === right;
-  }
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
-    const leftSession = left[index];
-    const rightSession = right[index];
-    if (!leftSession || !rightSession) {
-      return false;
-    }
-    if (
-      agentSessionIdentityKey(leftSession) !== agentSessionIdentityKey(rightSession) ||
-      leftSession.role !== rightSession.role ||
-      leftSession.startedAt !== rightSession.startedAt ||
-      leftSession.activityState !== rightSession.activityState ||
-      leftSession.waitingOnBackground !== rightSession.waitingOnBackground ||
-      leftSession.statusUnavailableReason !== rightSession.statusUnavailableReason
-    ) {
-      return false;
-    }
-  }
-  return true;
-};
+const sameTaskSession = (left: KanbanTaskSession, right: KanbanTaskSession): boolean =>
+  agentSessionIdentityKey(left) === agentSessionIdentityKey(right) &&
+  left.role === right.role &&
+  left.startedAt === right.startedAt &&
+  left.activityState === right.activityState &&
+  left.waitingOnBackground === right.waitingOnBackground &&
+  left.statusUnavailableReason === right.statusUnavailableReason;
 
 function sameProps(previous: CardProps, next: CardProps): boolean {
   return (
     sameTask(previous.task, next.task) &&
-    sameTaskSessions(previous.taskSessions, next.taskSessions) &&
-    sameHistory(previous.historicalSessions, next.historicalSessions) &&
-    previous.hasActiveSession === next.hasActiveSession &&
+    sameItemsBy(previous.taskSessions ?? [], next.taskSessions ?? [], sameTaskSession) &&
+    sameItemsBy(previous.historicalSessions ?? [], next.historicalSessions ?? [], sameHistory) &&
     previous.activeSessionRole === next.activeSessionRole &&
     previous.taskActivityState === next.taskActivityState &&
     previous.taskCardView === next.taskCardView &&
@@ -691,9 +632,7 @@ const taskLeadingAction = ({
   const { leadingCoreAction, leadingActiveSession, primarySessionState: sessionTone } = footer;
   if (leadingCoreAction) {
     return {
-      title: leadingCoreAction.label,
       variant: coreTaskActionPrimaryVariant(leadingCoreAction),
-      shortcutId: coreTaskActionShortcutId(leadingCoreAction.id),
       content: (
         <>
           {coreTaskActionIcon(leadingCoreAction)}
@@ -705,7 +644,6 @@ const taskLeadingAction = ({
   }
   if (!leadingActiveSession) return undefined;
   return {
-    title: `Open ${workflowRoleLabel(task.taskWorkflow, leadingActiveSession.role)}`,
     variant: "boardSecondary",
     content: (
       <SessionChipContent
@@ -781,12 +719,8 @@ function TaskActions({
         task={task}
         actions={footer.actions}
         disabledActions={footer.disabledActions}
-        hideWhenEmpty
         onAction={runAction}
         leadingAction={leadingAction}
-        size="sm"
-        expandPrimary
-        compactMenuTrigger
         className={taskActionsGroupClassName(compact)}
         surface="board"
         primaryClassName={taskActionsPrimaryClassName({

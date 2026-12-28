@@ -33,14 +33,12 @@ export type AppUpdateStateController = {
   download(): Promise<AppUpdateCommandResult | null>;
   hasReceivedStateEvent: boolean;
   install(): Promise<AppUpdateCommandResult | null>;
-  isLoadingInitialState: boolean;
   state: AppUpdateState | null;
 };
 
 export function useAppUpdateState(): AppUpdateStateController {
   const { appUpdates } = useShellPlatform();
   const [state, setState] = useState<AppUpdateState | null>(null);
-  const [isLoadingInitialState, setIsLoadingInitialState] = useState(true);
   const [actionInFlight, setActionInFlight] = useState<AppUpdateAction | null>(null);
   const [commandError, setCommandError] = useState<AppUpdateCommandError | null>(null);
   const [hasReceivedStateEvent, setHasReceivedStateEvent] = useState(false);
@@ -72,10 +70,6 @@ export function useAppUpdateState(): AppUpdateStateController {
       } catch (cause) {
         if (!disposed) {
           setState(unavailableState(errorMessage(cause), "initialize"));
-        }
-      } finally {
-        if (!disposed) {
-          setIsLoadingInitialState(false);
         }
       }
     };
@@ -117,7 +111,6 @@ export function useAppUpdateState(): AppUpdateStateController {
     download: () => runAction("download", () => appUpdates.download()),
     hasReceivedStateEvent,
     install: () => runAction("install", () => appUpdates.install()),
-    isLoadingInitialState,
     state,
   };
 }

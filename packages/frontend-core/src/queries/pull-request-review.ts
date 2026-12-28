@@ -10,6 +10,12 @@ export type PullRequestReviewContextQueryInput = WorkspaceRef & {
   pullRequest?: Pick<PullRequest, "providerId" | "number">;
 };
 
+/** The input of a disabled review read. No read writes data under its key. */
+export const INACTIVE_PULL_REQUEST_REVIEW_INPUT: PullRequestReviewContextQueryInput = {
+  workspaceId: "__inactive__",
+  taskId: "__inactive__",
+};
+
 const PULL_REQUEST_REVIEW_STALE_TIME_MS = 30_000;
 const EMPTY_VALUE = "__none__";
 const PULL_REQUEST_REVIEW_QUERY_VERSION = "v6";

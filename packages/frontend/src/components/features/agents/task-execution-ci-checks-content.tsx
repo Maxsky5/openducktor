@@ -10,16 +10,15 @@ import { TaskExecutionCiCommentsList } from "./task-execution-ci-comments-list";
 import { checksSummaryLabel } from "@openducktor/frontend-core/review/task-execution-ci-presentation";
 
 type LoadedPullRequestReviewContext = Extract<PullRequestReviewContext, { status: "loaded" }>;
-type RefreshState = "idle" | "refreshing";
 
 export function TaskExecutionCiLoaded({
   context,
   onRefresh,
-  refreshState,
+  isRefreshing,
 }: {
   context: LoadedPullRequestReviewContext;
   onRefresh: () => void;
-  refreshState: RefreshState;
+  isRefreshing: boolean;
 }): ReactElement {
   const openExternalUrl = useOpenExternalUrl();
   const openPullRequestUrl = (url: string): void => {
@@ -29,7 +28,6 @@ export function TaskExecutionCiLoaded({
       });
     });
   };
-  const isRefreshing = refreshState === "refreshing";
   const checkSummary = checksSummaryLabel(context.checks);
   const openPullRequestLink = (event: MouseEvent<HTMLAnchorElement>): void => {
     event.preventDefault();

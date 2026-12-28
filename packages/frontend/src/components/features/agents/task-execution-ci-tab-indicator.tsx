@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { cn } from "@/lib/utils";
 import {
+  INACTIVE_PULL_REQUEST_REVIEW_INPUT,
   type PullRequestReviewContextQueryInput,
   pullRequestReviewContextQueryOptions,
 } from "@openducktor/frontend-core/queries/pull-request-review";
@@ -11,11 +12,6 @@ import {
   formatOpenThreadCount,
   type TaskExecutionCiTabIndicator,
 } from "./task-execution-ci-tab-indicator-model";
-
-const inactiveCiReviewQueryInput = {
-  workspaceId: "__inactive__",
-  repoPath: "__inactive_ci_header__",
-};
 
 const ciCheckStatusDotClassName = {
   failure: "bg-rose-500",
@@ -27,7 +23,7 @@ export const useTaskExecutionCiTabIndicator = (
   queryInput: PullRequestReviewContextQueryInput | null | undefined,
 ): TaskExecutionCiTabIndicator | null => {
   const ciReviewQuery = useQuery({
-    ...pullRequestReviewContextQueryOptions(queryInput ?? inactiveCiReviewQueryInput),
+    ...pullRequestReviewContextQueryOptions(queryInput ?? INACTIVE_PULL_REQUEST_REVIEW_INPUT),
     enabled: false,
   });
 

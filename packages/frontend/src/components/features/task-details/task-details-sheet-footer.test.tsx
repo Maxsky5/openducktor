@@ -19,7 +19,6 @@ describe("TaskDetailsSheetFooter", () => {
     );
 
     expect(screen.queryByText("More")).toBeNull();
-    expect(screen.queryByText("No available workflow action")).toBeNull();
 
     unmount();
   });

@@ -219,7 +219,7 @@ The command palette is in `packages/frontend/src/features/command-palette`. `Wor
 
 - Use `bg-green-*` for success, `bg-sky-*` for information, `bg-amber-*` for a warning, and `bg-rose-*` for an error.
 - Do not use emerald for success. Emerald looks teal on a light page and mint on a dark page, and the success tokens are green. Emerald stays a color that a user can pick, such as a workflow kind color.
-- Use the accent colors in `kanban-theme.ts` for Kanban lane themes.
+- Use the accent colors in `lib/task-status-presentation.ts` for Kanban lane themes.
 - Use hardcoded colors for small badges and tags that have semantic meaning.
 - Prefer a light background such as `bg-sky-50` and dark text such as `text-sky-700`.
 - Add dark-theme classes for each hardcoded color.

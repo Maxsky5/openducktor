@@ -33,7 +33,6 @@ const renderGroup = ({
           secondaryActions: secondary,
           allActions: primary ? [primary, ...secondary] : secondary,
         },
-        size: "sm",
         surface,
         leadingAction,
         menuClassName,
@@ -85,7 +84,6 @@ describe("TaskWorkflowActionGroup on a board card", () => {
       primary: null,
       surface: "board",
       leadingAction: {
-        title: "Open Diagnoser",
         content: "Diagnoser Running",
         variant: "boardSecondary",
         onSelect: noop,
@@ -93,7 +91,6 @@ describe("TaskWorkflowActionGroup on a board card", () => {
       menuClassName: "bg-attention [--split-divider:var(--attention-divider)]",
     });
 
-    expect(primary).toContain("border");
     expect(primary).toContain("rounded-r-none");
     expect(menu).toContain("bg-attention");
     expect(menu).toContain("rounded-l-none");
@@ -105,7 +102,6 @@ describe("TaskWorkflowActionGroup on a board card", () => {
       primary: null,
       surface: "board",
       leadingAction: {
-        title: "Close Task",
         content: "Close Task",
         variant: "warning",
         onSelect: noop,
@@ -135,20 +131,5 @@ describe("TaskWorkflowActionGroup in the task details", () => {
     expect(primary).not.toContain("rounded-r-none");
     expect(menu).toContain("h-9 shadow-sm");
     expect(menu).not.toContain("board-action");
-  });
-
-  test("keeps the menu apart from a leading session chip", () => {
-    const { primary, menu } = renderGroup({
-      primary: null,
-      surface: "details",
-      leadingAction: {
-        title: "Open Builder",
-        content: "Builder Running",
-        variant: "boardSecondary",
-        onSelect: noop,
-      },
-    });
-    expect(primary).not.toContain("rounded-r-none");
-    expect(menu).not.toContain("rounded-l-none");
   });
 });

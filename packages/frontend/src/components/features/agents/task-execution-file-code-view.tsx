@@ -17,11 +17,8 @@ import {
   type TaskExecutionEditorOptions,
 } from "./task-execution-file-preview-pierre";
 
-/**
- * Tells whether an editor that opens takes keyboard focus. A view without focus requests gives it
- * to the code editor and not to the Markdown editor.
- */
-export type TakeFocusOnOpen = (editor: "code" | "markdown") => boolean;
+/** Tells whether an editor that opens takes keyboard focus. */
+export type TakeFocusOnOpen = () => boolean;
 
 export type CodeViewFile = {
   id: string;
@@ -84,7 +81,7 @@ export function TaskExecutionFileCodeView({
     const editorOptions: TaskExecutionEditorOptions = {
       onAttach(attachedEditor) {
         editorRef.current = attachedEditor;
-        if (takeFocusOnOpen("code")) {
+        if (takeFocusOnOpen()) {
           attachedEditor.focus({ lineNumber: "first-visible", preventScroll: true });
         }
       },

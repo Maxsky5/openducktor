@@ -9,10 +9,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   createHostRuntimeStatusContextValue,
   createObservedCheckFixture,
+  createWorkspaceRecordFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { buildDiagnosticsPanelModel } from "@openducktor/frontend-core/diagnostics/diagnostics-panel-model";
 import { DiagnosticsPanelSections } from "./diagnostics-panel-sections";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type ModelInput = Parameters<typeof buildDiagnosticsPanelModel>[0];
 
@@ -67,25 +68,13 @@ describe("DiagnosticsPanelSections", () => {
   });
 
   test("labels the workspace group with the workspace name and path", () => {
-    const html = renderSections({
-      workspaceId: "workspace-a",
-      workspaceName: "Repo A",
-      abbreviation: null,
-      tileColor: null,
-      isActive: true,
-      checkouts: [
-        {
-          runnerId: TEST_RUNNER_ID,
-          checkout: {
-            repoPath: "/repo-a",
-            hasConfig: true,
-            configuredWorktreeBasePath: null,
-            defaultWorktreeBasePath: null,
-            effectiveWorktreeBasePath: "/worktrees",
-          },
-        },
-      ],
-    });
+    const html = renderSections(
+      createWorkspaceRecordFixture({
+        workspaceId: "workspace-a",
+        workspaceName: "Repo A",
+        checkouts: testWorkspaceRecordCheckouts("/repo-a"),
+      }),
+    );
 
     expect(html).toContain("Repo A");
     expect(html).toContain("/repo-a");

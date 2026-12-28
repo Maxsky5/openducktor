@@ -130,23 +130,17 @@ export function SessionMcpQueryState({
 export function SessionMcpPopoverShell({
   open,
   onOpenChange,
-  popoverSide = "bottom",
-  popoverAlign = "end",
   trigger,
   summary,
   headerAction,
-  banner,
   note,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  popoverSide?: "top" | "bottom";
-  popoverAlign?: "start" | "end";
   trigger: ReactElement;
   summary?: string | null | undefined;
   headerAction?: ReactNode;
-  banner?: ReactNode;
   note?: string | null | undefined;
   children: ReactNode;
 }): ReactElement {
@@ -154,8 +148,8 @@ export function SessionMcpPopoverShell({
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
-        align={popoverAlign}
-        side={popoverSide}
+        align="end"
+        side="bottom"
         sideOffset={6}
         data-testid="session-mcp-popover"
         className="w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border bg-popover p-0 shadow-lg"
@@ -174,7 +168,6 @@ export function SessionMcpPopoverShell({
           </div>
           {headerAction}
         </div>
-        {banner}
         {note ? (
           <p className="border-b border-border/70 bg-muted/35 px-3.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
             {note}

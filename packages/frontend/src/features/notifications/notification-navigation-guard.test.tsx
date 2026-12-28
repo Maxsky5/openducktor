@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
-import type { NotificationNavigationTarget, WorkspaceRecord } from "@openducktor/contracts";
+import type { NotificationNavigationTarget } from "@openducktor/contracts";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -11,10 +11,11 @@ import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/wor
 import { DirtyFileTabs } from "@/test-utils/dirty-file-tabs";
 import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import { NotificationContext } from "@/state/notifications/notification-context";
-import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import {
   createWireTaskCardFixture,
   createNotificationContextFixture,
+  createWorkspaceRecordFixture,
+  createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { NotificationNavigationRegistrar } from "./notification-navigation";
 import {
@@ -31,45 +32,17 @@ const renderRegistrar = (
   const openWorkspaceDialog = mock((_request: WorkspaceDialogRequest) => {});
   let navigateToNotification: ((target: NotificationNavigationTarget) => Promise<void>) | undefined;
 
-  const workspace = {
+  const workspace = createWorkspaceRecordFixture({
     workspaceId: "second",
     workspaceName: "Second",
-    abbreviation: null,
-    tileColor: null,
-    iconDataUrl: undefined,
     isActive: false,
     checkouts: testWorkspaceRecordCheckouts("/second"),
-  } satisfies WorkspaceRecord;
-  const workspaceState = {
+  });
+  const workspaceState = createWorkspaceStateFixture({
     activeWorkspace: null,
     workspaces: [workspace],
-    branches: [],
-    activeBranch: null,
-    isSwitchingWorkspace: false,
-    closedWorkspaces: [],
-    incompleteRemovals: [],
-    closeWorkspace: async () => {},
-    removeWorkspace: async () => {},
-    reopenWorkspace: async () => {},
-    resolveWorkspacePath: async () => ({ kind: "new" as const }),
-    isLoadingBranches: false,
-    isSwitchingBranch: false,
-    branchSyncDegraded: false,
-    commitWorkspaceProviderSetup: async () => {
-      throw new Error("Not used");
-    },
     selectWorkspace,
-    reorderWorkspaces: async () => {},
-    switchBranch: async () => {},
-    saveSettingsSnapshot: async () => ({
-      type: "saved" as const,
-      shared: "saved" as const,
-      preferences: "saved" as const,
-      workspaces: [],
-      runtimeApplications: [],
-      refreshError: null,
-    }),
-  } satisfies WorkspaceStateContextValue;
+  });
   const notificationContext = createNotificationContextFixture({
     registerNavigator: (navigator) => {
       navigateToNotification = navigator;

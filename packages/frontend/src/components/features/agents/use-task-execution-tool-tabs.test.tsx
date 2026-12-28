@@ -1,34 +1,28 @@
 import { WorkflowTestProvider } from "@/test-utils/workflow-provider";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import type {
-  PullRequest,
-  PullRequestReviewContext,
-  WorkspaceFileTree,
-} from "@openducktor/contracts";
-import { useQueryClient } from "@tanstack/react-query";
+import type { PullRequestReviewContext, WorkspaceFileTree } from "@openducktor/contracts";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import { createElement, type PropsWithChildren, type ReactElement, useState } from "react";
+import { createElement, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import type { TaskArtifactsViewProps } from "@/components/features/task-artifacts/task-artifacts";
-import type { DiffScopeState } from "@openducktor/frontend-core/git/contracts";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { QueryProvider } from "@/test-utils/query-provider";
 import { filesystemQueryKeys } from "@openducktor/frontend-core/queries/filesystem";
 import { pullRequestReviewQueryKeys } from "@openducktor/frontend-core/queries/pull-request-review";
-import type { AgentStudioGitPanelModel } from "./agent-studio-git-panel";
+import { cleanGitPanelModel } from "./agent-studio-git-panel.test-support";
 import { SessionPanel, type ToolTabKind } from "@/features/session-panels";
 import { createSessionPanelFixture } from "@/test-utils/session-panel-fixtures";
-import type { TaskExecutionToolsModel } from "./use-task-execution-tool-tabs";
+import {
+  type TaskExecutionToolsModel,
+  useTaskExecutionToolTabs,
+} from "./use-task-execution-tool-tabs";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type TaskRightPanelModel = TaskExecutionToolsModel & {
   tabs: ToolTabKind[];
   activeTabId: ToolTabKind;
 };
-
-let useTaskExecutionToolTabs: (typeof import("./use-task-execution-tool-tabs"))["useTaskExecutionToolTabs"];
 
 /** The right panel as the task page renders it, with the task tool tabs. */
 function TaskRightPanel({ model }: { model: TaskRightPanelModel }) {
@@ -44,18 +38,14 @@ function TaskRightPanel({ model }: { model: TaskRightPanelModel }) {
   );
 }
 let fileTreeSelectedPaths: string[] = [];
-let deselectedFileTreePaths: string[] = [];
-let selectedOnlyFileTreePaths: string[] = [];
 let fileTreeSubscriber: (() => void) | null = null;
 
 const actualPierreTrees = await import("@pierre/trees");
 const actualPierreTreesReact = await import("@pierre/trees/react");
 let moduleSpies: Array<{ mockRestore: () => void }> = [];
 
-beforeEach(async () => {
+beforeEach(() => {
   fileTreeSelectedPaths = [];
-  deselectedFileTreePaths = [];
-  selectedOnlyFileTreePaths = [];
   fileTreeSubscriber = null;
 
   moduleSpies = [
@@ -78,14 +68,9 @@ beforeEach(async () => {
           const item = originalGetItem(path);
           if (!item) return null;
           item.deselect = () => {
-            deselectedFileTreePaths.push(path);
             fileTreeSelectedPaths = fileTreeSelectedPaths.filter(
               (selectedPath) => selectedPath !== path,
             );
-          };
-          item.select = () => {
-            selectedOnlyFileTreePaths.push(path);
-            fileTreeSelectedPaths = [path];
           };
           return item;
         };
@@ -94,8 +79,6 @@ beforeEach(async () => {
       return { model };
     }),
   ];
-
-  ({ useTaskExecutionToolTabs } = await import("./use-task-execution-tool-tabs"));
 });
 
 afterEach(() => {
@@ -106,80 +89,34 @@ afterEach(() => {
   moduleSpies = [];
 });
 
-const emptyDiffScopeState: DiffScopeState = {
-  branch: "feature/task-12",
-  localChanges: null,
-  fileDiffs: [],
-  fileStatuses: [],
-  uncommittedFileCount: 0,
-  commitsAheadBehind: null,
-  upstreamAheadBehind: null,
-  upstreamStatus: "tracking",
-  error: null,
-  hashVersion: 1,
-  statusHash: "0123456789abcdef",
-  diffHash: "fedcba9876543210",
-};
-
-const diffModel: AgentStudioGitPanelModel = {
-  dismissActionError: () => {},
-  subjectKey: "task-12",
-  contextMode: "worktree",
-  branch: "feature/task-12",
-  worktreePath: "/tmp/worktree/task-12",
-  targetBranch: "origin/main",
-  scopeStatesByScope: {
-    target: { ...emptyDiffScopeState },
-    uncommitted: { ...emptyDiffScopeState },
-  },
-  loadedScopesByScope: {
-    target: true,
-    uncommitted: true,
-  },
-  commitsAheadBehind: null,
-  upstreamAheadBehind: null,
-  upstreamStatus: "tracking",
-  fileStatuses: [],
-  hashVersion: 1,
-  statusHash: "0123456789abcdef",
-  diffHash: "fedcba9876543210",
-  uncommittedFileCount: 0,
-  isLoading: false,
-  refresh: async () => {},
-  isCommitting: false,
-  isPushing: false,
-  isRebasing: false,
-  commitError: null,
-  pushError: null,
-  rebaseError: null,
-  commit: async () => true,
-  pushBranch: async () => {},
-  rebaseOntoTarget: async () => {},
-};
-
-const linkedPullRequest = {
-  providerId: "github",
-  number: 110,
-  url: "https://github.com/openai/openducktor/pull/110",
-  state: "open",
-  createdAt: "2026-03-12T12:24:09Z",
-  updatedAt: "2026-03-12T12:24:09Z",
-  lastSyncedAt: undefined,
-  mergedAt: undefined,
-  closedAt: undefined,
-} satisfies PullRequest;
-
 const ciQueryInput = {
   workspaceId: "workspace-1",
   taskId: "task-12",
   workingDirectory: "/tmp/worktree/task-12",
 };
 
+type LoadedCiChecks = Extract<PullRequestReviewContext, { status: "loaded" }>["checks"];
+
+const ciCheck = (
+  name: string,
+  status: LoadedCiChecks[number]["status"],
+  conclusion: LoadedCiChecks[number]["conclusion"],
+): LoadedCiChecks[number] => ({
+  name,
+  workflow: "CI",
+  status,
+  conclusion,
+  url: null,
+  details: null,
+  startedAt: null,
+  completedAt: null,
+});
+
 const createLoadedCiContext = ({
   checks,
   openThreadCount,
 }: {
-  checks: Extract<PullRequestReviewContext, { status: "loaded" }>["checks"];
+  checks: LoadedCiChecks;
   openThreadCount: number;
 }): PullRequestReviewContext => ({
   status: "loaded",
@@ -209,7 +146,7 @@ const basePanelModel = {
     selection: { kind: "collection" },
     onSelectionChange: () => {},
   } satisfies TaskArtifactsViewProps,
-  gitModel: diffModel,
+  gitModel: cleanGitPanelModel,
   fileExplorerModel: {
     runnerId: null,
     rootPath: null,
@@ -233,19 +170,43 @@ const renderPanel = (model: TaskRightPanelModel): string =>
     ),
   );
 
-function SeedQueryData({
-  children,
-  queryKey,
-  data,
-}: PropsWithChildren<{ queryKey: readonly unknown[]; data: unknown }>) {
-  const queryClient = useQueryClient();
-  if (queryClient.getQueryData(queryKey) === undefined) {
-    queryClient.setQueryData(queryKey, data);
-  }
-  return children;
-}
-
-const renderAsync = (element: ReactElement) => act(async () => render(element));
+/** Opens the Files tab with a loaded tree of the requested folder. */
+const renderFilesTab = async (
+  requestedRoot: string,
+  fileTree: WorkspaceFileTree,
+  onOpenFile: TaskRightPanelModel["fileExplorerModel"]["onOpenFile"],
+): Promise<void> => {
+  const connection = createTestClientConnection();
+  connection.queryClient.setQueryData(
+    filesystemQueryKeys.tree(TEST_RUNNER_ID, requestedRoot, "origin/main"),
+    fileTree,
+  );
+  const model: TaskRightPanelModel = {
+    ...basePanelModel,
+    tabs: ["diffs", "files"],
+    activeTabId: "files",
+    documentModel: null,
+    fileExplorerModel: {
+      runnerId: TEST_RUNNER_ID,
+      rootPath: requestedRoot,
+      targetBranch: "origin/main",
+      unavailableReason: null,
+      isActive: true,
+      onOpenFile,
+    },
+    ciChecksModel: null,
+  };
+  await act(async () =>
+    render(
+      <ClientConnectionProvider connection={connection}>
+        <ThemeProvider>
+          <TaskRightPanel model={model} />
+        </ThemeProvider>
+      </ClientConnectionProvider>,
+    ),
+  );
+  await waitFor(() => expect(fileTreeSubscriber).not.toBeNull());
+};
 
 const renderPanelWithCiData = (context: PullRequestReviewContext): string => {
   const connection = createTestClientConnection();
@@ -283,71 +244,26 @@ describe("useTaskExecutionToolTabs", () => {
     expect(html).toContain("Task artifacts");
   });
 
-  test("leaves the pull request link to the session top bar", () => {
-    const html = renderPanel({
-      ...basePanelModel,
-      gitModel: {
-        ...diffModel,
-        pullRequest: linkedPullRequest,
-      },
-    });
-
-    expect(html).not.toContain("PR #110");
-  });
-
   test("renders cached CI status dot colors in the tab header", () => {
     const cases = [
       {
         expectedClassName: "bg-green-500",
         context: createLoadedCiContext({
-          checks: [
-            {
-              name: "build",
-              workflow: "CI",
-              status: "completed",
-              conclusion: "success",
-              url: null,
-              details: null,
-              startedAt: null,
-              completedAt: null,
-            },
-          ],
+          checks: [ciCheck("build", "completed", "success")],
           openThreadCount: 0,
         }),
       },
       {
         expectedClassName: "bg-sky-500",
         context: createLoadedCiContext({
-          checks: [
-            {
-              name: "test",
-              workflow: "CI",
-              status: "in_progress",
-              conclusion: null,
-              url: null,
-              details: null,
-              startedAt: null,
-              completedAt: null,
-            },
-          ],
+          checks: [ciCheck("test", "in_progress", null)],
           openThreadCount: 0,
         }),
       },
       {
         expectedClassName: "bg-rose-500",
         context: createLoadedCiContext({
-          checks: [
-            {
-              name: "lint",
-              workflow: "CI",
-              status: "completed",
-              conclusion: "failure",
-              url: null,
-              details: null,
-              startedAt: null,
-              completedAt: null,
-            },
-          ],
+          checks: [ciCheck("lint", "completed", "failure")],
           openThreadCount: 0,
         }),
       },
@@ -364,18 +280,7 @@ describe("useTaskExecutionToolTabs", () => {
   test("renders the open review-thread counter only when threads are open", () => {
     const htmlWithOpenThreads = renderPanelWithCiData(
       createLoadedCiContext({
-        checks: [
-          {
-            name: "lint",
-            workflow: "CI",
-            status: "completed",
-            conclusion: "failure",
-            url: null,
-            details: null,
-            startedAt: null,
-            completedAt: null,
-          },
-        ],
+        checks: [ciCheck("lint", "completed", "failure")],
         openThreadCount: 2,
       }),
     );
@@ -390,18 +295,7 @@ describe("useTaskExecutionToolTabs", () => {
 
     const htmlWithoutOpenThreads = renderPanelWithCiData(
       createLoadedCiContext({
-        checks: [
-          {
-            name: "build",
-            workflow: "CI",
-            status: "completed",
-            conclusion: "success",
-            url: null,
-            details: null,
-            startedAt: null,
-            completedAt: null,
-          },
-        ],
+        checks: [ciCheck("build", "completed", "success")],
         openThreadCount: 0,
       }),
     );
@@ -463,40 +357,7 @@ describe("useTaskExecutionToolTabs", () => {
         },
       ],
     };
-    const connection = createTestClientConnection();
-    const queryClient = connection.queryClient;
-    queryClient.setQueryData(
-      filesystemQueryKeys.tree(TEST_RUNNER_ID, requestedRoot, "origin/main"),
-      fileTree,
-    );
-    await renderAsync(
-      createElement(
-        ClientConnectionProvider,
-        { connection },
-        createElement(
-          ThemeProvider,
-          null,
-          createElement(TaskRightPanel, {
-            model: {
-              ...basePanelModel,
-              tabs: ["diffs", "files"],
-              activeTabId: "files",
-              documentModel: null,
-              fileExplorerModel: {
-                runnerId: TEST_RUNNER_ID,
-                rootPath: requestedRoot,
-                targetBranch: "origin/main",
-                unavailableReason: null,
-                isActive: true,
-                onOpenFile,
-              },
-            },
-          }),
-        ),
-      ),
-    );
-
-    await waitFor(() => expect(fileTreeSubscriber).not.toBeNull());
+    await renderFilesTab(requestedRoot, fileTree, onOpenFile);
     fileTreeSelectedPaths = ["src/index.ts"];
     act(() => fileTreeSubscriber?.());
 
@@ -513,42 +374,7 @@ describe("useTaskExecutionToolTabs", () => {
       rootPath,
       entries: [{ kind: "file", path: "src/first.ts", size: 24, mtimeMs: 1, gitStatus: null }],
     };
-    await renderAsync(
-      createElement(
-        QueryProvider,
-        null,
-        createElement(
-          SeedQueryData,
-          {
-            queryKey: filesystemQueryKeys.tree(TEST_RUNNER_ID, rootPath, "origin/main"),
-            data: fileTree,
-          },
-          createElement(
-            ThemeProvider,
-            null,
-            createElement(TaskRightPanel, {
-              model: {
-                ...basePanelModel,
-                tabs: ["diffs", "files"],
-                activeTabId: "files",
-                documentModel: null,
-                fileExplorerModel: {
-                  runnerId: TEST_RUNNER_ID,
-                  rootPath,
-                  targetBranch: "origin/main",
-                  unavailableReason: null,
-                  isActive: true,
-                  onOpenFile,
-                },
-                ciChecksModel: null,
-              },
-            }),
-          ),
-        ),
-      ),
-    );
-
-    await waitFor(() => expect(fileTreeSubscriber).not.toBeNull());
+    await renderFilesTab(rootPath, fileTree, onOpenFile);
     for (let click = 0; click < 2; click += 1) {
       fileTreeSelectedPaths = ["src/first.ts"];
       act(() => fileTreeSubscriber?.());

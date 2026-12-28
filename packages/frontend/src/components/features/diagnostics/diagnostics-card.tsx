@@ -47,30 +47,17 @@ export function DiagnosticsGroup({
 }
 
 type DiagnosticsCardProps = {
-  title?: ReactNode;
+  title: ReactNode;
   children: ReactNode;
-  className?: string;
 };
 
 /** A bordered card. Its children are rows that the card separates with dividers. */
-export function DiagnosticsCard({
-  title,
-  children,
-  className,
-}: DiagnosticsCardProps): ReactElement {
+export function DiagnosticsCard({ title, children }: DiagnosticsCardProps): ReactElement {
   return (
-    <div
-      className={cn(
-        "overflow-hidden rounded-xl border border-border bg-card shadow-xs",
-        "divide-y divide-border",
-        className,
-      )}
-    >
-      {title ? (
-        <div className="bg-well-40 px-4 py-2.5">
-          <div className="min-w-0 text-sm font-medium text-foreground">{title}</div>
-        </div>
-      ) : null}
+    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-xs divide-y divide-border">
+      <div className="bg-well-40 px-4 py-2.5">
+        <div className="min-w-0 text-sm font-medium text-foreground">{title}</div>
+      </div>
       {children}
     </div>
   );

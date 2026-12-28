@@ -225,8 +225,7 @@ const fileEditorReducer = (state: FileEditorState, action: FileEditorAction): Fi
 
 /**
  * The state of the editor of one file. A file tab keeps it outside its views, so every view of the
- * tab, and a save that ends after its view left, change one state. A view without a tab, such as
- * the transcript dialog, keeps its own store.
+ * tab, and a save that ends after its view left, change one state.
  */
 export type FileEditorStore = {
   get: () => FileEditorState;

@@ -81,7 +81,6 @@ export function useWorkspaceSessionTools({
     comparison,
     readsRepo,
     diffData,
-    unavailableReason,
     resolvedTarget: markerTarget,
     applyLocalChanges,
     refresh,
@@ -168,9 +167,7 @@ export function useWorkspaceSessionTools({
           contextMode={contextMode}
           repositoryBranchControl={repositoryBranchControl}
           branchReady={branchReady}
-          resolvedTarget={markerTarget}
           control={control}
-          unavailableReason={unavailableReason}
           workingDirectory={workingDirectory}
           manualRefresh={manualRefresh}
           onSelectFile={onSelectFile}
@@ -187,10 +184,8 @@ export function useWorkspaceSessionTools({
       diffData,
       folderUnavailableReason,
       manualRefresh,
-      markerTarget,
       onSelectFile,
       repositoryBranchControl,
-      unavailableReason,
       workingDirectory,
     ],
   );

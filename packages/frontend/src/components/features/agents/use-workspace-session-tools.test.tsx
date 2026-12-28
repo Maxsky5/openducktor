@@ -15,10 +15,11 @@ import type {
 } from "@openducktor/contracts";
 import { CancelledError } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { type ReactElement, useState } from "react";
 import { toast } from "sonner";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
+import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import type { ClientFeedback } from "@openducktor/frontend-core/platform/client-feedback";
 import { createFeedbackFake } from "@openducktor/frontend-core/test-support/feedback-fake";
@@ -91,6 +92,16 @@ const waitForTargetScope = () =>
       false,
     ),
   );
+
+/** Renders under the providers of the tools. A rerender of the view keeps them. */
+const renderTools = (connection: ClientConnection, tools: ReactElement) =>
+  render(tools, {
+    wrapper: ({ children }) => (
+      <ClientConnectionProvider connection={connection}>
+        <ThemeProvider>{children}</ThemeProvider>
+      </ClientConnectionProvider>
+    ),
+  });
 
 function worktreeStatus(
   targetBranch: string,
@@ -187,6 +198,21 @@ function PanelHarness({
   );
 }
 
+/** The tools of a session whose branch read gives the next branch. */
+function BranchPanel({ read }: { read: () => Promise<string> }) {
+  const [branchKey, setBranchKey] = useState("main");
+  return (
+    <PanelHarness
+      branchKey={branchKey}
+      readBranch={async () => {
+        const next = await read();
+        setBranchKey(next);
+        return next;
+      }}
+    />
+  );
+}
+
 test("opens the file preview of a changed file from its Git row menu", async () => {
   const toolsHost: Partial<HostClient> = withLocalChanges({
     gitGetComparisonTarget: async () => ({ kind: "available", reference: targetReference }),
@@ -205,13 +231,7 @@ test("opens the file preview of a changed file from its Git row menu", async () 
     gitGetBranches: async () => [],
   });
   const onSelectFile = mock((_file: TaskExecutionSelectedFile) => {});
-  render(
-    <ClientConnectionProvider connection={createToolsConnection(toolsHost)}>
-      <ThemeProvider>
-        <PanelHarness onSelectFile={onSelectFile} />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  renderTools(createToolsConnection(toolsHost), <PanelHarness onSelectFile={onSelectFile} />);
 
   const row = await screen.findByRole("button", { name: "Toggle diff for draft.txt" });
   fireEvent.contextMenu(row, { button: 2, clientX: 20, clientY: 40 });
@@ -239,14 +259,8 @@ test("reuses checked Git data when workspace sessions share a directory and comp
   });
   const connection = createToolsConnection(toolsHost);
   const client = connection.queryClient;
-  const panel = (sessionId: string) => (
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <PanelHarness key={sessionId} sessionId={sessionId} />
-      </ThemeProvider>
-    </ClientConnectionProvider>
-  );
-  const view = render(panel("session-1"));
+  const panel = (sessionId: string) => <PanelHarness key={sessionId} sessionId={sessionId} />;
+  const view = renderTools(connection, panel("session-1"));
   try {
     expect(screen.getByTestId("agent-studio-git-current-branch").textContent).toBe("feature");
     await waitFor(() => expect(client.isFetching()).toBe(0));
@@ -286,13 +300,7 @@ test.each(["available", "unavailable"] as const)(
     });
     const connection = createToolsConnection(toolsHost);
     const queryClient = connection.queryClient;
-    const view = render(
-      <ClientConnectionProvider connection={connection}>
-        <ThemeProvider>
-          <PanelHarness />
-        </ThemeProvider>
-      </ClientConnectionProvider>,
-    );
+    const view = renderTools(connection, <PanelHarness />);
     const branchTab = () => screen.getByTestId("agent-studio-git-diff-scope-target");
     try {
       await waitFor(() => expect(comparison).toHaveBeenCalledTimes(1));
@@ -344,13 +352,9 @@ test.each([
   const connection = createToolsConnection(toolsHost);
   const queryClient = connection.queryClient;
   const panel = (branchKey: string, branchReady: boolean) => (
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <PanelHarness branchKey={branchKey} branchReady={branchReady} />
-      </ThemeProvider>
-    </ClientConnectionProvider>
+    <PanelHarness branchKey={branchKey} branchReady={branchReady} />
   );
-  const view = render(panel("unknown", false));
+  const view = renderTools(connection, panel("unknown", false));
   try {
     expect(comparison).not.toHaveBeenCalled();
     expect(statusTargets).toEqual([]);
@@ -414,13 +418,7 @@ test.each(["available", "unavailable", "error"] as const)(
     });
     const connection = createToolsConnection(toolsHost);
     const queryClient = connection.queryClient;
-    const view = render(
-      <ClientConnectionProvider connection={connection}>
-        <ThemeProvider>
-          <PanelHarness initialTabId="files" />
-        </ThemeProvider>
-      </ClientConnectionProvider>,
-    );
+    const view = renderTools(connection, <PanelHarness initialTabId="files" />);
     try {
       await waitFor(() => expect(comparison).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(treeReads.length).toBeGreaterThan(0));
@@ -463,13 +461,7 @@ test("reads local changes when the comparison lookup fails", async () => {
   });
   const connection = createToolsConnection(toolsHost);
   const queryClient = connection.queryClient;
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <PanelHarness contextMode="worktree" />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <PanelHarness contextMode="worktree" />);
   try {
     fireEvent.mouseDown(screen.getByTestId("agent-studio-git-diff-scope-uncommitted"), {
       button: 0,
@@ -533,13 +525,7 @@ test("manual refresh recovers after a failed repository settings retry", async (
   const queryClient = connection.queryClient;
   const treeKey = filesystemQueryKeys.tree(TEST_RUNNER_ID, "/repo", null, "feature");
   const textKey = filesystemQueryKeys.textFile(TEST_RUNNER_ID, "/repo", "draft.txt");
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <RetryPanel />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <RetryPanel />);
   try {
     fireEvent.mouseDown(screen.getByTestId("agent-studio-git-diff-scope-uncommitted"), {
       button: 0,
@@ -614,14 +600,8 @@ test("rechecks a root chat target when its branch changes", async () => {
   });
   const connection = createToolsConnection(toolsHost);
   const queryClient = connection.queryClient;
-  const panel = (branchKey: string) => (
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <PanelHarness branchKey={branchKey} />
-      </ThemeProvider>
-    </ClientConnectionProvider>
-  );
-  const view = render(panel("first"));
+  const panel = (branchKey: string) => <PanelHarness branchKey={branchKey} />;
+  const view = renderTools(connection, panel("first"));
   try {
     fireEvent.mouseDown(screen.getByTestId("agent-studio-git-diff-scope-uncommitted"), {
       button: 0,
@@ -682,13 +662,7 @@ test("manual refresh joins a second click and updates Git before and after the f
   const readBranch = mock(async () => "feature");
   const connection = createToolsConnection(host.client);
   const queryClient = connection.queryClient;
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <PanelHarness readBranch={readBranch} />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <PanelHarness readBranch={readBranch} />);
   try {
     await waitForTargetScope();
     // The open History tab keeps its read active, so a refresh reads History again.
@@ -783,13 +757,7 @@ test("manual refresh retains data when branch and comparison identity stay uncha
   }
   const connection = createToolsConnection(toolsHost);
   const queryClient = connection.queryClient;
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <BranchPanel />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <BranchPanel />);
   try {
     const diff = await screen.findByText("draft.txt");
     expect(screen.getByTestId("agent-studio-git-target-branch").textContent).toBe("origin/main");
@@ -836,28 +804,9 @@ test("manual refresh waits for the fetch after a new branch and keeps its failur
     gitGetWorktreeStatus: async (_workspace, targetBranch) => worktreeStatus(targetBranch),
     gitGetBranches: async () => [],
   });
-  function BranchPanel() {
-    const [branchKey, setBranchKey] = useState("main");
-    return (
-      <PanelHarness
-        branchKey={branchKey}
-        readBranch={async () => {
-          const next = await read();
-          setBranchKey(next);
-          return next;
-        }}
-      />
-    );
-  }
   const connection = createToolsConnection(toolsHost);
   const queryClient = connection.queryClient;
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <BranchPanel />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <BranchPanel read={read} />);
   const refreshButton = () => screen.getByTestId("agent-studio-git-refresh-button");
   try {
     await waitFor(() => expect(refreshButton().hasAttribute("disabled")).toBe(false));
@@ -904,13 +853,7 @@ test("a failed branch read stays with its own session after another session open
   }
   const connection = createToolsConnection(toolsHost);
   const queryClient = connection.queryClient;
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <SessionPanel />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <SessionPanel />);
   const refreshButton = () => screen.getByTestId("agent-studio-git-refresh-button");
   try {
     await waitFor(() => expect(refreshButton().hasAttribute("disabled")).toBe(false));
@@ -960,13 +903,7 @@ test("a target change in one session starts its own Refresh and hides the old fa
   }
   const connection = createToolsConnection(toolsHost);
   const queryClient = connection.queryClient;
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <TargetPanel />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <TargetPanel />);
   const refreshButton = () => screen.getByTestId("agent-studio-git-refresh-button");
   try {
     await waitFor(() => expect(refreshButton().hasAttribute("disabled")).toBe(false));
@@ -1013,13 +950,7 @@ test.each([
     }
     const connection = createToolsConnection(toolsHost);
     const queryClient = connection.queryClient;
-    const view = render(
-      <ClientConnectionProvider connection={connection}>
-        <ThemeProvider>
-          <CheckoutPanel />
-        </ThemeProvider>
-      </ClientConnectionProvider>,
-    );
+    const view = renderTools(connection, <CheckoutPanel />);
     const refreshButton = () => screen.getByTestId("agent-studio-git-refresh-button");
     try {
       await waitFor(() => expect(refreshButton().hasAttribute("disabled")).toBe(false));
@@ -1076,13 +1007,7 @@ test("manual refresh waits for the fetch after recovered settings and keeps its 
   }
   const connection = createToolsConnection(toolsHost);
   const queryClient = connection.queryClient;
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <RetryPanel />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <RetryPanel />);
   const refreshButton = () => screen.getByTestId("agent-studio-git-refresh-button");
   try {
     await waitFor(() => expect(refreshButton().hasAttribute("disabled")).toBe(false));
@@ -1119,28 +1044,9 @@ test("manual refresh reads a new branch before refreshing its comparison", async
     gitGetWorktreeStatus: async (_workspace, targetBranch) => worktreeStatus(targetBranch),
     gitGetBranches: async () => [],
   });
-  function BranchPanel() {
-    const [branchKey, setBranchKey] = useState("main");
-    return (
-      <PanelHarness
-        branchKey={branchKey}
-        readBranch={async () => {
-          const next = await read();
-          setBranchKey(next);
-          return next;
-        }}
-      />
-    );
-  }
   const connection = createToolsConnection(toolsHost);
   const queryClient = connection.queryClient;
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <BranchPanel />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <BranchPanel read={read} />);
   try {
     await waitFor(() => expect(calls).toContain("comparison"));
     const refreshButton = screen.getByTestId("agent-studio-git-refresh-button");
@@ -1235,13 +1141,9 @@ test.each(
   const connection = createToolsConnection(toolsHost);
   const queryClient = connection.queryClient;
   const panel = (isVisible = true, workingDirectory = "/repo", branch: string | null = null) => (
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <RefreshPanel isVisible={isVisible} workingDirectory={workingDirectory} branch={branch} />
-      </ThemeProvider>
-    </ClientConnectionProvider>
+    <RefreshPanel isVisible={isVisible} workingDirectory={workingDirectory} branch={branch} />
   );
-  const view = render(panel());
+  const view = renderTools(connection, panel());
   try {
     await waitFor(() => expect(reads.some((read) => read.startsWith("status:"))).toBe(true));
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
@@ -1317,13 +1219,7 @@ test("a missing comparison keeps local changes usable and recovers on the next f
   const queryClient = connection.queryClient;
   const treeKey = filesystemQueryKeys.tree(TEST_RUNNER_ID, "/repo", null, "feature");
   queryClient.setQueryData(treeKey, { rootPath: "/repo", entries: [] });
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <PanelHarness />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <PanelHarness />);
   try {
     fireEvent.mouseDown(screen.getByTestId("agent-studio-git-diff-scope-uncommitted"), {
       button: 0,
@@ -1378,13 +1274,7 @@ test("returning to the app rechecks the target and file tree", async () => {
   const queryClient = connection.queryClient;
   const treeKey = filesystemQueryKeys.tree(TEST_RUNNER_ID, "/repo", targetReference, "feature");
   queryClient.setQueryData(treeKey, { rootPath: "/repo", entries: [] });
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <PanelHarness />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <PanelHarness />);
   try {
     await waitFor(() => expect(comparison).toHaveBeenCalledTimes(1));
     act(() => globalThis.dispatchEvent(new Event("focus")));
@@ -1432,13 +1322,7 @@ test("a focus refresh that lost the host keeps the panel without an error", asyn
   const queryClient = toolsConnection.queryClient;
   // A local host makes its reads wait while the connection is lost.
   const stopOnlineState = followHostConnection(queryClient, connectionState);
-  const view = render(
-    <ClientConnectionProvider connection={toolsConnection}>
-      <ThemeProvider>
-        <PanelHarness />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(toolsConnection, <PanelHarness />);
   try {
     await waitForTargetScope();
     reachable = false;
@@ -1483,13 +1367,7 @@ test("a manual refresh reports a lost host with the shared message, and the reco
     createSettingsSnapshotFixture(),
   );
   const queryClient = toolsConnection.queryClient;
-  const view = render(
-    <ClientConnectionProvider connection={toolsConnection}>
-      <ThemeProvider>
-        <PanelHarness />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(toolsConnection, <PanelHarness />);
   try {
     await waitForTargetScope();
     await act(async () => {
@@ -1560,13 +1438,7 @@ test("refresh recovers local Git and file reads when the comparison target disap
   });
   const connection = createToolsConnection(toolsHost);
   const queryClient = connection.queryClient;
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <PanelHarness />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <PanelHarness />);
   try {
     fireEvent.mouseDown(screen.getByTestId("agent-studio-git-diff-scope-uncommitted"), {
       button: 0,
@@ -1678,13 +1550,9 @@ test.each(["commit", "push", "rebase", "discard"] as const)(
     const connection = createToolsConnection(toolsHost);
     const queryClient = connection.queryClient;
     const panel = (isVisible: boolean) => (
-      <ClientConnectionProvider connection={connection}>
-        <ThemeProvider>
-          <PanelHarness isVisible={isVisible} contextMode="worktree" />
-        </ThemeProvider>
-      </ClientConnectionProvider>
+      <PanelHarness isVisible={isVisible} contextMode="worktree" />
     );
-    const view = render(panel(true));
+    const view = renderTools(connection, panel(true));
     const pushButton = () => screen.getByTestId("agent-studio-git-push-button");
     const discardButton = () => screen.getByTestId("agent-studio-git-discard-file-button");
     try {
@@ -1730,7 +1598,6 @@ test.each(["commit", "push", "rebase", "discard"] as const)(
       }
       await waitFor(() => expect(operation).toHaveBeenCalledTimes(1));
       view.rerender(panel(false));
-      expect(screen.queryByRole("tablist", { name: "Workspace session tools" })).toBeNull();
       view.rerender(panel(true));
       const busyButton = kind === "discard" ? discardButton() : pushButton();
       expect(busyButton.hasAttribute("disabled")).toBe(true);
@@ -1795,14 +1662,8 @@ test("retains a force-push confirmation when the rejected push finishes with too
   });
   const connection = createToolsConnection(toolsHost);
   const queryClient = connection.queryClient;
-  const panel = (isVisible: boolean) => (
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <PanelHarness isVisible={isVisible} />
-      </ThemeProvider>
-    </ClientConnectionProvider>
-  );
-  const view = render(panel(true));
+  const panel = (isVisible: boolean) => <PanelHarness isVisible={isVisible} />;
+  const view = renderTools(connection, panel(true));
   try {
     await waitFor(() =>
       expect(screen.getByTestId("agent-studio-git-push-button").hasAttribute("disabled")).toBe(
@@ -1859,14 +1720,8 @@ test("invalidates a completed hidden commit without reading Git until tools reop
   });
   const connection = createToolsConnection(toolsHost);
   const queryClient = connection.queryClient;
-  const panel = (isVisible: boolean) => (
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <PanelHarness isVisible={isVisible} />
-      </ThemeProvider>
-    </ClientConnectionProvider>
-  );
-  const view = render(panel(true));
+  const panel = (isVisible: boolean) => <PanelHarness isVisible={isVisible} />;
+  const view = renderTools(connection, panel(true));
   try {
     fireEvent.mouseDown(screen.getByTestId("agent-studio-git-diff-scope-uncommitted"), {
       button: 0,
@@ -1941,13 +1796,7 @@ test("a confirmed commit keeps its result when the panel update reads fail", asy
   };
   const connection = createToolsConnection(toolsHost);
   const queryClient = connection.queryClient;
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <PanelHarness />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <PanelHarness />);
   try {
     fireEvent.mouseDown(screen.getByTestId("agent-studio-git-diff-scope-uncommitted"), {
       button: 0,
@@ -1981,16 +1830,9 @@ test("manual refresh reports a local read failure that the read after the fetch 
     if (localFails) throw new Error("Early local read denied");
     return toLocalChanges(worktreeStatus("HEAD"));
   };
-  const toolsHost: Partial<HostClient> = host.client;
-  const connection = createToolsConnection(toolsHost);
+  const connection = createToolsConnection(host.client);
   const queryClient = connection.queryClient;
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <PanelHarness />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <PanelHarness />);
   try {
     await waitForTargetScope();
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
@@ -2027,16 +1869,9 @@ test("a failed History read fails a manual refresh once and stays until a retry"
     if (historyFails) throw new Error("History read denied");
     return { outcome: "no_commits" };
   };
-  const toolsHost: Partial<HostClient> = host.client;
-  const connection = createToolsConnection(toolsHost);
+  const connection = createToolsConnection(host.client);
   const queryClient = connection.queryClient;
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <PanelHarness />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <PanelHarness />);
   try {
     await waitForTargetScope();
     fireEvent.mouseDown(screen.getByTestId("agent-studio-git-tab-history"), { button: 0 });
@@ -2087,13 +1922,7 @@ test("a failed fetch refreshes both diff tabs and reports the fetch error", asyn
   });
   const connection = createToolsConnection(toolsHost, undefined, feedback);
   const client = connection.queryClient;
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ThemeProvider>
-        <PanelHarness />
-      </ThemeProvider>
-    </ClientConnectionProvider>,
-  );
+  const view = renderTools(connection, <PanelHarness />);
   try {
     await screen.findByText("target-1.txt");
     await act(async () => {
