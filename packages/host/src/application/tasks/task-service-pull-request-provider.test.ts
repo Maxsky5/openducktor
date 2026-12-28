@@ -9,6 +9,7 @@ import {
 import { requireShared } from "../workspaces/shared-repo-settings-reads";
 import { SHARED_SETTING_NAMES } from "@openducktor/contracts";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
+import { runWithTestClock } from "../../test-support/test-clock";
 import { BUILTIN_TASK_ASSIGNMENT } from "./task-workflows";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { describe, expect, mock, test } from "bun:test";
@@ -21,6 +22,7 @@ import {
 } from "../../adapters/sqlite/sqlite-host-settings-store";
 import { tasks } from "../../adapters/sqlite/sqlite-host-database-schema";
 import { createSqliteTaskStoreHarness } from "../../adapters/sqlite/sqlite-task-store-test-support";
+import { HostOperationError } from "../../effect/host-errors";
 import { GitProviderCapabilityError } from "../../ports/git-provider-errors";
 import type {
   GitProviderPort,
@@ -781,5 +783,169 @@ describe("automatic task pull request links", () => {
 
     expect(listOpen).not.toHaveBeenCalled();
     expect(readWorkspace).not.toHaveBeenCalled();
+  });
+});
+
+describe("linked pull request reads of the task sync", () => {
+  const linked = (number: number, overrides: Partial<PullRequest> = {}): PullRequest => ({
+    ...linkedPullRequest("gitea"),
+    number,
+    url: `https://gitea.example.com/pr/${number}`,
+    ...overrides,
+  });
+  const provided = (record: PullRequest): ProviderPullRequest => ({
+    record,
+    sourceBranch: `odt/${record.number}`,
+    targetBranch: "main",
+  });
+  const draft = (record: PullRequest) => provided({ ...record, state: "draft" });
+  const links = (count: number) => Array.from({ length: count }, (_, index) => linked(index + 1));
+  const createSync = (
+    all: PullRequest[],
+    refresh: PullRequestProviderPort["refresh"],
+    beforeWrite: Effect.Effect<void> = Effect.void,
+  ) => {
+    const writes: string[] = [];
+    const started: number[] = [];
+    const running = { now: 0, most: 0 };
+    const provider = createProvider(
+      giteaDescriptor,
+      createPullRequestPort("gitea", {
+        refresh: (input) =>
+          Effect.suspend(() => {
+            started.push(input.linkedPullRequest.number);
+            running.now += 1;
+            running.most = Math.max(running.most, running.now);
+            return refresh(input);
+          }).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                running.now -= 1;
+              }),
+            ),
+          ),
+      }),
+    );
+    const service = createTaskService({
+      gitProviderResolver: Effect.runSync(createGitProviderResolver([provider])),
+      taskStore: {
+        listPullRequestSyncCandidates: () =>
+          Effect.succeed(
+            all.map((pullRequest, index) => ({
+              id: `task-${index + 1}`,
+              status: "human_review",
+              pullRequest,
+              removeWorktreeOnClose: null,
+            })),
+          ),
+        setPullRequest: ({ taskId }) =>
+          beforeWrite.pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                writes.push(taskId);
+                return true;
+              }),
+            ),
+          ),
+      },
+      workspaceSettingsService,
+    });
+    const run = () =>
+      runWithTestClock(Effect.result(runTaskPullRequestSync(service, { workspaceId: "repo" })));
+    return { started, running, writes, run };
+  };
+
+  test("reads at most three links at the same time and writes in the order of the tasks", async () => {
+    const all = links(14);
+    const sync = createSync(all, ({ linkedPullRequest: record }) =>
+      // A later read of a group ends first.
+      Effect.sleep(3 * (14 - record.number)).pipe(Effect.as(draft(record))),
+    );
+
+    expect(await sync.run()).toMatchObject({ _tag: "Success" });
+    expect(sync.running.most).toBe(3);
+    expect(sync.writes).toEqual(all.map((_, index) => `task-${index + 1}`));
+  });
+
+  test("starts no read far ahead of a slow write", async () => {
+    const startedAtWrite: number[] = [];
+    const sync = createSync(
+      links(14),
+      ({ linkedPullRequest: record }) => Effect.succeed(draft(record)),
+      Effect.sleep(2).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            startedAtWrite.push(sync.started.length);
+          }),
+        ),
+      ),
+    );
+
+    expect(await sync.run()).toMatchObject({ _tag: "Success" });
+    // The first read runs alone. Then up to two reads are ahead of the task that the sync writes.
+    expect(startedAtWrite.slice(0, 3)).toEqual([1, 4, 5]);
+  });
+
+  test("a failed read waits for the earlier tasks, then stops the sync and the other reads", async () => {
+    const offline = new HostOperationError({ operation: "gh", message: "No network." });
+    const sync = createSync(links(20), ({ linkedPullRequest: record }) => {
+      if (record.number === 3) return Effect.fail(offline);
+      if (record.number > 3) return Effect.never;
+      return Effect.sleep(5).pipe(Effect.as(draft(record)));
+    });
+
+    expect(await sync.run()).toMatchObject({
+      _tag: "Failure",
+      failure: { changes: { taskIds: ["task-1", "task-2"] }, failure: offline },
+    });
+    expect(sync.writes).toEqual(["task-1", "task-2"]);
+    // Task 3 is the last one that starts reads, up to two links after it.
+    expect(sync.started.length).toBeLessThanOrEqual(5);
+    expect(sync.running.now).toBe(0);
+  });
+
+  test("the first failure in task order wins, not the first in time", async () => {
+    const slow = new HostOperationError({ operation: "gh", message: "First task." });
+    const fast = new HostOperationError({ operation: "gh", message: "Second task." });
+    const sync = createSync(links(2), ({ linkedPullRequest: record }) =>
+      record.number === 1
+        ? Effect.sleep(5).pipe(Effect.andThen(Effect.fail(slow)))
+        : Effect.fail(fast),
+    );
+
+    expect(await sync.run()).toMatchObject({ _tag: "Failure", failure: slow });
+  });
+
+  test("a link of another provider sends no request and stops the sync at its task", async () => {
+    const sync = createSync(
+      [linked(1), linked(2, { providerId: "github" }), linked(3)],
+      ({ linkedPullRequest: record }) => Effect.succeed(draft(record)),
+    );
+
+    expect(await sync.run()).toMatchObject({
+      _tag: "Failure",
+      failure: { failure: { field: "pullRequest.providerId" } },
+    });
+    expect(sync.writes).toEqual(["task-1"]);
+    expect(sync.started).not.toContain(2);
+  });
+
+  test("the end of the sync does not wait until a read has stopped", async () => {
+    const stopped = Promise.withResolvers<void>();
+    const sync = createSync(links(4), ({ linkedPullRequest: record }) => {
+      if (record.number === 1) return Effect.succeed(draft(record));
+      if (record.number === 2)
+        return Effect.sleep(5).pipe(
+          Effect.andThen(
+            Effect.fail(new HostOperationError({ operation: "gh", message: "Not found." })),
+          ),
+        );
+      // A command that ignores the stop signal.
+      return Effect.never.pipe(Effect.onInterrupt(() => Effect.promise(() => stopped.promise)));
+    });
+
+    expect(await sync.run()).toMatchObject({ _tag: "Failure" });
+    expect(sync.running.now).toBe(2);
+    stopped.resolve();
   });
 });

@@ -1,6 +1,5 @@
 import { pullRequestRecordsMatch } from "../../pull-requests/pull-request-records";
 import { Effect } from "effect";
-import { requirePullRequestProviderMatch } from "../../pull-requests/pull-request-provider-match";
 import {
   requireDependencies,
   requireMergedTaskCleanupDependencies,
@@ -20,6 +19,7 @@ import type {
 } from "../task-service";
 import { openWorkspacePullRequestPass } from "../../pull-requests/workspace-pull-request-pass";
 import { createTaskPullRequestLinks } from "./link-task-pull-requests";
+import { readLinkedPullRequests } from "./read-linked-pull-requests";
 
 export const createTaskPullRequestSyncUseCases = ({
   gitPort,
@@ -46,28 +46,17 @@ export const createTaskPullRequestSyncUseCases = ({
     const changedTaskIds = new Set<string>();
     const sync: Effect.Effect<TaskPullRequestSyncResult, TaskServiceError> = Effect.gen(
       function* () {
-        const { workspaceId, repoSettings, repoConfig, pullRequests, providerId } = pass;
+        const { workspaceId, repoSettings, repoConfig } = pass;
 
         const tasks = yield* taskStore.listPullRequestSyncCandidates({ workspaceId });
         const closureFailures: AutoCloseFailure[] = [];
-        for (const task of tasks) {
+        const readLink = readLinkedPullRequests(
+          pass,
+          tasks.map((task) => task.pullRequest),
+        );
+        for (const [index, task] of tasks.entries()) {
           const pullRequest = task.pullRequest;
-          if (!pullRequest) {
-            continue;
-          }
-
-          yield* requirePullRequestProviderMatch({
-            configuredProviderId: providerId,
-            linkedProviderId: pullRequest.providerId,
-          });
-          const updated = yield* pullRequests.refresh({
-            repoConfig,
-            linkedPullRequest: pullRequest,
-          });
-          yield* requirePullRequestProviderMatch({
-            configuredProviderId: providerId,
-            linkedProviderId: updated.record.providerId,
-          });
+          const updated = yield* readLink(index);
 
           // Sync candidates exclude closed tasks.
           if (updated.record.state === "merged") {
@@ -129,7 +118,7 @@ export const createTaskPullRequestSyncUseCases = ({
           autoCloseFailures: closureFailures,
         };
       },
-    );
+    ).pipe(Effect.scoped);
     return Effect.gen(function* () {
       const result = yield* Effect.result(sync);
       if (result._tag === "Success") {
