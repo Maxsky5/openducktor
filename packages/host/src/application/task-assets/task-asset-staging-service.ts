@@ -3,6 +3,7 @@ import {
   type TaskAssetDiscardStagedInput,
   type TaskAssetStageInput,
   type TaskAssetStageResult,
+  type TaskAssetMediaType,
   taskAssetMediaTypeSchema,
   taskAssetStageInputSchema,
 } from "@openducktor/contracts";
@@ -25,35 +26,51 @@ export type TaskAssetStagingService = {
   shutdownCleanup(): Effect.Effect<void, TaskAssetError>;
 };
 
-const hasCompleteImageEnvelope = (bytes: Uint8Array, mediaType: string): boolean => {
-  if (mediaType === "image/png") {
-    return (
-      bytes.length >= 20 &&
-      bytes.slice(-12, -8).every((byte) => byte === 0) &&
-      bytes.slice(-8, -4).every((byte, index) => byte === [0x49, 0x45, 0x4e, 0x44][index])
-    );
+const PNG_END_CHUNK = Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
+const JPEG_END_MARKER = Buffer.from([0xff, 0xd9]);
+
+const hasJpegEnd = (bytes: Buffer): boolean => {
+  // Skip the segments before the image data, because an EXIF thumbnail has its own end marker.
+  let offset = 2;
+  while (offset + 4 <= bytes.length && bytes[offset] === 0xff && bytes[offset + 1] !== 0xda) {
+    // A marker can have more than one 0xff before it.
+    offset += bytes[offset + 1] === 0xff ? 1 : 2 + bytes.readUInt16BE(offset + 2);
   }
-  if (mediaType === "image/jpeg") {
-    return (
-      bytes.length >= 4 &&
-      bytes[0] === 0xff &&
-      bytes[1] === 0xd8 &&
-      bytes.at(-2) === 0xff &&
-      bytes.at(-1) === 0xd9
-    );
-  }
-  if (mediaType === "image/gif") {
-    return bytes.length >= 14 && bytes.at(-1) === 0x3b;
-  }
-  if (mediaType === "image/webp") {
-    return (
-      bytes.length >= 12 &&
-      bytes.slice(0, 4).every((byte, index) => byte === [0x52, 0x49, 0x46, 0x46][index]) &&
-      bytes.slice(8, 12).every((byte, index) => byte === [0x57, 0x45, 0x42, 0x50][index]) &&
-      new DataView(bytes.buffer, bytes.byteOffset + 4, 4).getUint32(0, true) + 8 === bytes.length
-    );
+  return bytes.includes(JPEG_END_MARKER, offset);
+};
+
+const hasGifEnd = (bytes: Buffer): boolean => {
+  const colorTableBytes = (flags = 0) => (flags & 0x80 ? 3 * 2 ** ((flags & 7) + 1) : 0);
+  let offset = 13 + colorTableBytes(bytes[10]);
+  while (offset < bytes.length) {
+    const block = bytes[offset];
+    if (block === 0x3b) return true;
+    if (block === 0x21) offset += 2;
+    else if (block === 0x2c) offset += 11 + colorTableBytes(bytes[offset + 9]);
+    else {
+      // GIF87a tells a decoder to ignore other bytes between blocks.
+      offset += 1;
+      continue;
+    }
+    // Data sub-blocks follow. Each one starts with its length, and an empty one ends the list.
+    for (let length = bytes[offset]; length; length = bytes[offset]) offset += 1 + length;
+    offset += 1;
   }
   return false;
+};
+
+/** Decoders ignore data after the end of an image, and some cameras write data there. */
+const hasImageEnd = (bytes: Buffer, mediaType: TaskAssetMediaType): boolean => {
+  switch (mediaType) {
+    case "image/png":
+      return bytes.includes(PNG_END_CHUNK);
+    case "image/jpeg":
+      return hasJpegEnd(bytes);
+    case "image/gif":
+      return hasGifEnd(bytes);
+    case "image/webp":
+      return bytes.length >= 12 && bytes.readUInt32LE(4) + 8 <= bytes.length;
+  }
 };
 
 const sanitizeOriginalName = (originalName: string): string => {
@@ -133,7 +150,7 @@ export const createTaskAssetStagingService = (
             `The declared media type ${parsed.data.declaredMediaType} does not match the verified ${verifiedMediaType.data} content.`,
           );
         }
-        if (!hasCompleteImageEnvelope(bytes, verifiedMediaType.data)) {
+        if (!hasImageEnd(bytes, verifiedMediaType.data)) {
           return yield* taskAssetValidationError("The uploaded image is truncated or malformed.");
         }
 
