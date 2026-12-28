@@ -19,4 +19,10 @@ describe("TerminalTitleParser", () => {
       "~/projects/openducktor",
     );
   });
+
+  test.each(["✳ Claude Code", "vim Москва.md"])("keeps the symbols of the title %s", (title) => {
+    const parser = createTerminalTitleParser();
+
+    expect(parser.consume(encode(`\u001b]0;${title}\u0007`))).toBe(title);
+  });
 });

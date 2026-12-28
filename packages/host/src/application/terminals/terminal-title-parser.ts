@@ -4,7 +4,6 @@ const ESCAPE = 0x1b;
 const OSC = 0x5d;
 const BELL = 0x07;
 const STRING_TERMINATOR = 0x5c;
-const C1_STRING_TERMINATOR = 0x9c;
 
 type ParserState =
   | "ground"
@@ -71,7 +70,7 @@ export const createTerminalTitleParser = (): TerminalTitleParser => {
           continue;
         }
         if (state === "osc_title") {
-          if (byte === BELL || byte === C1_STRING_TERMINATOR) {
+          if (byte === BELL) {
             latestTitle = finishTitle() ?? latestTitle;
           } else if (byte === ESCAPE) {
             state = "osc_title_escape";
@@ -91,7 +90,7 @@ export const createTerminalTitleParser = (): TerminalTitleParser => {
           continue;
         }
         if (state === "osc_discard") {
-          if (byte === BELL || byte === C1_STRING_TERMINATOR) state = "ground";
+          if (byte === BELL) state = "ground";
           else if (byte === ESCAPE) state = "osc_discard_escape";
           continue;
         }
