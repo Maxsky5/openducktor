@@ -475,6 +475,7 @@ export type AgentChatComposerEditorCatalog = {
   slashCommands: AgentSlashCommand[];
   slashCommandsError: string | null;
   isSlashCommandsLoading: boolean;
+  isMcpPromptsLoading: boolean;
   skills: AgentSkillReference[];
   skillsError: string | null;
   isSkillsLoading: boolean;
@@ -782,6 +783,7 @@ function ComposerEditorBody({
     slashCommands,
     slashCommandsError,
     isSlashCommandsLoading,
+    isMcpPromptsLoading,
     skills,
     skillsError,
     isSkillsLoading,
@@ -813,6 +815,8 @@ function ComposerEditorBody({
     referenceMenuItems,
     showSlashMenu,
     showSkillMenu,
+    slashMenuKey,
+    skillMenuKey,
     activeReferenceIndex,
     showReferenceMenu,
     filesOnly,
@@ -940,8 +944,10 @@ function ComposerEditorBody({
           listboxId={slashListboxId}
           commands={filteredSlashCommands}
           activeIndex={activeSlashIndex}
+          menuKey={slashMenuKey}
           slashCommandsError={slashCommandsError}
           isSlashCommandsLoading={isSlashCommandsLoading}
+          isMcpPromptsLoading={isMcpPromptsLoading}
           onRetry={retryWhenErrored(slashCommandsError, retrySlashCommands)}
           onSelectCommand={selectSlashCommand}
         />
@@ -963,8 +969,10 @@ function ComposerEditorBody({
           listboxId={skillListboxId}
           skills={filteredSkills}
           activeIndex={activeSkillIndex}
+          menuKey={skillMenuKey}
           skillsError={skillsError}
           isSkillsLoading={isSkillsLoading}
+          isMcpPromptsLoading={isMcpPromptsLoading}
           onRetry={retryWhenErrored(skillsError, retrySkills)}
           onSelectSkill={selectSkillReference}
         />

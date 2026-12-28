@@ -169,6 +169,7 @@ describe("useAgentChatSurfaceModel", () => {
       slashCommands: [],
       slashCommandsError: null,
       isSlashCommandsLoading: false,
+      isMcpPromptsLoading: false,
       retrySlashCommands: null,
       skillCatalog: null,
       skills: [],

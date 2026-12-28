@@ -9,6 +9,7 @@ import {
   retryRuntimeCatalog,
   resolveRuntimeCatalogSurface,
 } from "../../../queries/runtime-catalog";
+import { isMcpPromptReadRunning } from "../../../queries/use-runtime-catalog-query";
 import type { ChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
 import { useChatComposerRuntimeCatalogQuery } from "./use-chat-composer-runtime-catalog-query";
 
@@ -70,5 +71,9 @@ export const useChatComposerCatalogSurface = <Catalog>({
   );
 
   // A chat composer reads these values, so they keep their identity while they hold.
-  return useMemo(() => ({ catalog, error, isLoading, retry }), [catalog, error, isLoading, retry]);
+  const isMcpPromptsLoading = isMcpPromptReadRunning(catalogQuery);
+  return useMemo(
+    () => ({ catalog, error, isLoading, isMcpPromptsLoading, retry }),
+    [isMcpPromptsLoading, catalog, error, isLoading, retry],
+  );
 };

@@ -1,3 +1,4 @@
+import { runtimeCatalogQueryKeys } from "../../../queries/runtime-catalog";
 import "../../../test-support/dom-environment";
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { specPlanBuildPromptKey } from "@openducktor/workflows/test-support";
@@ -3747,6 +3748,44 @@ describe("useRepoSessionReadModel", () => {
           "/repo/worktree",
         ],
       });
+    } finally {
+      await state.harness.unmount();
+    }
+  });
+
+  test("shows a partial catalog in the folder and profile that read it now", async () => {
+    const state = createState((emit) => {
+      emit(createLiveSnapshotEnvelope({ sessions: [snapshot()] }));
+    });
+    const scope = {
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
+      runtimeKind: "claude" as const,
+      runtimeProfileId: "work",
+      workingDirectory: "/repo/worktree",
+    };
+    const queryKey = runtimeCatalogQueryKeys.catalog(scope);
+    const read = Promise.withResolvers<object>();
+    const catalog = { skills: { status: "available" as const, catalog: { skills: [] } } };
+
+    try {
+      await state.harness.mount();
+      await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
+      const complete = state.queryClient.fetchQuery({ queryKey, queryFn: () => read.promise });
+      await state.harness.run(async () => {
+        state.emit({
+          type: "runtime_catalog_partial",
+          scope,
+          catalog,
+        } satisfies AgentSessionLiveEnvelope);
+      });
+      expect(state.queryClient.getQueryData<object>(queryKey)).toEqual({
+        ...catalog,
+        mcpPromptsPending: true,
+      });
+      read.resolve(catalog);
+      await complete;
+      expect(state.queryClient.getQueryData<object>(queryKey)).toEqual(catalog);
     } finally {
       await state.harness.unmount();
     }

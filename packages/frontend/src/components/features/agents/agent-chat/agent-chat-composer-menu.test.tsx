@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
 import { AgentChatComposerSlashMenu } from "./agent-chat-composer-slash-menu";
 
@@ -21,6 +21,7 @@ test("keeps keyboard navigation visible and preserves manual scrolling on unrela
       activeIndex={activeIndex}
       slashCommandsError={slashCommandsError}
       isSlashCommandsLoading={false}
+      menuKey="/"
       onRetry={null}
       onSelectCommand={() => {}}
     />
@@ -67,5 +68,44 @@ test("keeps keyboard navigation visible and preserves manual scrolling on unrela
       .filter((row) => row.getAttribute("aria-selected") === "true");
     expect(selected).toHaveLength(1);
     expect(selected[0]?.id).toBe(`navigation-listbox-option-${index}`);
+  }
+});
+
+test("late rows of an open menu do not change its height", () => {
+  const height = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const rows = this.querySelectorAll('[role="option"]').length;
+    return new DOMRect(0, 0, 100, Number.parseFloat(this.style.height) || rows * 40);
+  });
+  const command = (id: string) => ({ id, trigger: id, title: id, hints: [] });
+  const menu = (ids: string[], isMcpPromptsLoading: boolean, menuKey = "/") => (
+    <AgentChatComposerSlashMenu
+      listboxId="slash"
+      commands={ids.map(command)}
+      activeIndex={0}
+      slashCommandsError={null}
+      isSlashCommandsLoading={isMcpPromptsLoading}
+      isMcpPromptsLoading={isMcpPromptsLoading}
+      menuKey={menuKey}
+      onRetry={null}
+      onSelectCommand={() => {}}
+    />
+  );
+  try {
+    const { rerender } = render(menu(["one"], true));
+    const list = screen.getByRole("listbox");
+    expect(screen.getByRole("status").textContent).toBe("Loading MCP prompts");
+    expect(list.style.height).toBe("");
+    rerender(menu(["one", "docs:ask"], false));
+    expect(list.style.height).toBe("40px");
+    // A click in the same query, or a catalog refresh, gives a new array.
+    rerender(menu(["one", "docs:ask"], false));
+    expect(list.style.height).toBe("40px");
+    // Another query shows other rows with the normal height.
+    rerender(menu(["docs:ask"], false, "/docs"));
+    expect(list.style.height).toBe("");
+  } finally {
+    height.mockRestore();
   }
 });

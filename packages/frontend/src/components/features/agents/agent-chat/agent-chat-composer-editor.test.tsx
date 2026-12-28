@@ -280,6 +280,7 @@ const EditorHarness = ({
           slashCommands,
           slashCommandsError,
           isSlashCommandsLoading: false,
+          isMcpPromptsLoading: false,
           searchFiles,
           pullRequestSource,
           sessionMentionScope,

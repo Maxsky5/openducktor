@@ -37,6 +37,7 @@ const modelCatalog: Omit<AgentChatComposerEditorCatalog, "sessionMentionScope"> 
   slashCommands: [],
   slashCommandsError: null,
   isSlashCommandsLoading: false,
+  isMcpPromptsLoading: false,
   skills: [],
   skillsError: null,
   isSkillsLoading: false,

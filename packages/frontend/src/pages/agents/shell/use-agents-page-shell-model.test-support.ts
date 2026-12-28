@@ -76,6 +76,7 @@ export const createAgentChatModelFixture = (): AgentChatModel => {
       slashCommands: [],
       slashCommandsError: null,
       isSlashCommandsLoading: false,
+      isMcpPromptsLoading: false,
       skillCatalog: null,
       skills: [],
       skillsError: null,

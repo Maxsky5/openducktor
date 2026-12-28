@@ -20,7 +20,7 @@ export const useChatComposerSkills = ({
   supportsSkillReferences,
   loadRuntimeCatalog,
 }: UseChatComposerSkillsArgs) => {
-  const { catalog, error, isLoading, retry } = useChatComposerCatalogSurface({
+  const { catalog, error, isLoading, isMcpPromptsLoading, retry } = useChatComposerCatalogSurface({
     promptInputRuntime,
     supports: supportsSkillReferences,
     loadRuntimeCatalog,
@@ -33,10 +33,10 @@ export const useChatComposerSkills = ({
       skillCatalog: catalog,
       skills: catalog.skills,
       skillsError: error,
-      isSkillsLoading: isLoading,
+      isSkillsLoading: isLoading || isMcpPromptsLoading,
       retrySkills: retry,
     }),
-    [catalog, error, isLoading, retry],
+    [catalog, error, isLoading, isMcpPromptsLoading, retry],
   ) satisfies {
     skillCatalog: AgentSkillCatalog;
     skills: AgentSkillCatalog["skills"];

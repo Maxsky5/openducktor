@@ -10,6 +10,7 @@ import {
   type PreparedOpencodeSessionRuntime,
 } from "@openducktor/adapters-opencode-sdk";
 import {
+  type AgentSessionLiveEnvelope,
   type AgentSessionLiveSnapshot,
   type AgentSessionHistoryMessage,
   type RuntimeInstanceSummary,
@@ -54,6 +55,11 @@ const harness = async (
     worktreeBasePath?: string | undefined;
     canonicalizePath?: FilesystemPort["canonicalize"];
     catalog?: AgentModelCatalog;
+    loadRuntimeCatalog?: AgentRuntimeQueryAdapterPort["loadRuntimeCatalog"];
+    publishLive?: Parameters<typeof createAgentRuntimeQueryService>[0]["publishLive"];
+    readModelPreferences?: Parameters<
+      typeof createAgentRuntimeQueryService
+    >[0]["readModelPreferences"];
     isAcceptedHandoffMember?: Parameters<
       typeof createAgentRuntimeQueryService
     >[0]["isAcceptedHandoffMember"];
@@ -106,18 +112,20 @@ const harness = async (
           ...unexpectedRuntimeQueries,
           resolveSessionParent: (ref) =>
             Effect.succeed(ref.externalSessionId === "cold-child" ? "root" : null),
-          loadRuntimeCatalog: (input) =>
-            Effect.promise(async () => {
-              await beforeModels();
-              calls.push(input);
-              profileCalls.push(input);
-              return {
-                models: {
-                  status: "available" as const,
-                  catalog: options.catalog ?? { models: [], defaultModelsByProvider: {} },
-                },
-              };
-            }),
+          loadRuntimeCatalog:
+            options.loadRuntimeCatalog ??
+            ((input) =>
+              Effect.promise(async () => {
+                await beforeModels();
+                calls.push(input);
+                profileCalls.push(input);
+                return {
+                  models: {
+                    status: "available" as const,
+                    catalog: options.catalog ?? { models: [], defaultModelsByProvider: {} },
+                  },
+                };
+              })),
           loadSessionHistory:
             options.loadSessionHistory ??
             ((input) =>
@@ -159,6 +167,8 @@ const harness = async (
             Effect.succeed(options.savedSessionProfiles![externalSessionId] ?? null)
         : undefined,
     }),
+    ...(options.publishLive && { publishLive: options.publishLive }),
+    ...(options.readModelPreferences && { readModelPreferences: options.readModelPreferences }),
     sessionTurns: createMemoryAgentSessionTurnStore().store,
     isAcceptedHandoffMember: options.isAcceptedHandoffMember,
     isStagedHandoffMember: options.isStagedHandoffMember,
@@ -251,6 +261,46 @@ const harness = async (
     },
   };
 };
+
+test("sends the partial Claude catalog of a read to the clients, without the disabled models", async () => {
+  const model = (id: string) => ({
+    id,
+    providerId: "claude",
+    providerName: "Claude",
+    modelId: id,
+    modelName: id,
+    variants: [],
+  });
+  const models = {
+    status: "available" as const,
+    catalog: { models: [model("opus"), model("haiku")], defaultModelsByProvider: {} },
+  };
+  const sent: AgentSessionLiveEnvelope[] = [];
+  const h = await harness("claude", {
+    publishLive: (envelope) => sent.push(envelope),
+    readModelPreferences: (_, id) =>
+      Effect.succeed({ name: id, disabledModels: [{ providerId: "claude", modelIds: ["haiku"] }] }),
+    loadRuntimeCatalog: ({ onPartialCatalog }) =>
+      Effect.promise(async () => {
+        onPartialCatalog?.({ models });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        return { models };
+      }),
+  });
+  const read = { ...workspace, runtimeKind: "claude" as const, workingDirectory: repoPath };
+  const complete = await Effect.runPromise(h.service.loadRuntimeCatalog(read));
+
+  expect(complete.models).toMatchObject({ catalog: { models: [{ id: "opus" }] } });
+  expect(sent).toEqual([
+    {
+      type: "runtime_catalog_partial",
+      scope: { ...read, runtimeProfileId: "claude" },
+      catalog: { models: complete.models! },
+    },
+  ]);
+  await Effect.runPromise(h.service.loadRuntimeCatalog({ ...read, forSubagent: true }));
+  expect(sent).toHaveLength(1);
+});
 
 test("a fresh workflow session reads its catalog before native session ownership exists", async () => {
   const h = await harness("codex", {
@@ -349,7 +399,9 @@ test("opencode resolves the registered host adapter for a workspace", async () =
       catalog: { models: [], defaultModelsByProvider: {} },
     },
   });
-  expect(h.calls).toEqual([{ ...workspace, runtimeKind: "opencode", workingDirectory: repoPath }]);
+  expect(h.calls).toMatchObject([
+    { ...workspace, runtimeKind: "opencode", workingDirectory: repoPath },
+  ]);
 });
 
 for (const directory of [repoPath, `${repoPath}/nested`, workingDirectory, "/legacy/repo/task"]) {

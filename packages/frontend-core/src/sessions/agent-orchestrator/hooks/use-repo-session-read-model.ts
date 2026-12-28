@@ -37,7 +37,11 @@ import {
 import { workspaceSessionListQueryOptions } from "../../../queries/workspace-sessions";
 import { agentSessionHistoryQueryKeys } from "../../../queries/agent-session-history";
 import { getSessionHistoryFreshnessTracker } from "../../../queries/agent-session-history-freshness-tracker";
-import { runtimeCatalogQueryKeys } from "../../../queries/runtime-catalog";
+import {
+  invalidateReportedRuntimeCatalog,
+  runtimeCatalogQueryKeys,
+  showPartialRuntimeCatalog,
+} from "../../../queries/runtime-catalog";
 import { invalidateAgentAssetReadsOfRuntime } from "../../../agent-assets/agent-asset-queries";
 import type { AgentSessionIdentity } from "../../../types/agent-orchestrator";
 import {
@@ -1139,13 +1143,15 @@ export const useRepoSessionReadModel = ({
         );
         return;
       }
+      if (envelope.type === "runtime_catalog_partial") {
+        showPartialRuntimeCatalog(queryClient, envelope.scope, envelope.catalog);
+        return;
+      }
       if (envelope.type === "slash_command_catalog_updated") {
         // Claude derives skills from the same command list, so re-read the whole catalog.
         runOrchestratorSideEffect(
           "agent-session-live-invalidate-slash-command-catalog",
-          queryClient.invalidateQueries({
-            queryKey: runtimeCatalogQueryKeys.runtimeCatalogScope(envelope.scope),
-          }),
+          invalidateReportedRuntimeCatalog(queryClient, envelope.scope),
           {
             tags: {
               workspaceId: envelope.scope.workspaceId,

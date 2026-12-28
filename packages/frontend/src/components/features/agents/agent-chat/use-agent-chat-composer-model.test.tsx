@@ -52,6 +52,7 @@ const buildComposerConfig = (
   slashCommands: [],
   slashCommandsError: null,
   isSlashCommandsLoading: false,
+  isMcpPromptsLoading: false,
   skillCatalog: null,
   skills: [],
   skillsError: null,

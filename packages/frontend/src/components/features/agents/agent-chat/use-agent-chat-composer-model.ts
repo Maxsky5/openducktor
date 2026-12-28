@@ -75,6 +75,7 @@ export type AgentChatComposerConfig = {
   slashCommands: AgentChatComposerModel["slashCommands"];
   slashCommandsError: string | null;
   isSlashCommandsLoading: boolean;
+  isMcpPromptsLoading: boolean;
   retrySlashCommands: (() => void) | null;
   skillCatalog: AgentChatComposerModel["skillCatalog"];
   skills: AgentChatComposerModel["skills"];
@@ -164,6 +165,7 @@ export function useAgentChatComposerModel({
       slashCommands: composer.slashCommands,
       slashCommandsError: composer.slashCommandsError,
       isSlashCommandsLoading: composer.isSlashCommandsLoading,
+      isMcpPromptsLoading: composer.isMcpPromptsLoading,
       retrySlashCommands: composer.retrySlashCommands,
       skillCatalog: composer.skillCatalog,
       skills: composer.skills,

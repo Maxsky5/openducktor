@@ -252,6 +252,7 @@ const createHookArgs = (overrides: HookArgsOverrides = {}): HookArgs => {
     slashCommands: [],
     slashCommandsError: null,
     isSlashCommandsLoading: false,
+    isMcpPromptsLoading: false,
     skillCatalog: null,
     skills: DEFAULT_SKILLS,
     skillsError: null,

@@ -1,11 +1,16 @@
 import {
+  type AgentRuntimeCatalog,
+  type AgentSessionLiveEnvelope,
   defaultRuntimeProfileId,
+  resolveRuntimeProfileId,
   type RepoRuntimeRef,
   type RuntimeDescriptor,
   type RuntimeInstanceSummary,
   type RuntimeProfileId,
 } from "@openducktor/contracts";
+import type { AgentRuntimeCatalogRead } from "@openducktor/core";
 import { Effect } from "effect";
+import { toCatalogResponse } from "../../runtimes/agent-runtime-catalog-response";
 import {
   applyModelPreferences,
   type ReadModelPreferences,
@@ -36,6 +41,8 @@ import { requireSessionScope, type QueryInput } from "../../runtimes/runtime-que
 /** The parts of a runner that its runtime query reads use. */
 export type RuntimeQueryReadDependencies = {
   readModelPreferences: ReadModelPreferences;
+  /** Sends a live event of this runner to the clients. */
+  publishLive: (envelope: AgentSessionLiveEnvelope) => void;
   checkouts: Pick<WorkspaceCheckoutsPort, "read">;
   checkoutReads: Pick<MachineCheckoutReadPort, "resolveRepository" | "requireRuntimeDirectory">;
   worktreeGates: Pick<WorktreeGates, "runWorktreeRead">;
@@ -168,18 +175,48 @@ export const createRuntimeQueryReads = (
   return {
     loadRuntimeCatalog: (input) =>
       read("loadRuntimeCatalog", input, DIRECT, (queries, runtime) =>
-        queries
-          .loadRuntimeCatalog(input, runtime.descriptor.label)
-          .pipe(
-            Effect.flatMap((native) =>
-              applyModelPreferences(
-                dependencies.readModelPreferences,
-                "loadRuntimeCatalog",
-                input,
-                native,
+        Effect.gen(function* () {
+          const applyPreferences = (native: AgentRuntimeCatalog) =>
+            applyModelPreferences(
+              dependencies.readModelPreferences,
+              "loadRuntimeCatalog",
+              input,
+              native,
+            );
+          const runFork = Effect.runForkWith(yield* Effect.context<never>());
+          const onPartialCatalog = (partial: AgentRuntimeCatalogRead) => {
+            runFork(
+              applyPreferences(toCatalogResponse(partial, runtime)).pipe(
+                Effect.map((catalog) =>
+                  dependencies.publishLive({
+                    type: "runtime_catalog_partial",
+                    scope: {
+                      runnerId: input.runnerId,
+                      workspaceId: input.workspaceId,
+                      runtimeKind: input.runtimeKind,
+                      runtimeProfileId: resolveRuntimeProfileId(
+                        input.runtimeKind,
+                        input.runtimeProfileId,
+                      ),
+                      workingDirectory: input.workingDirectory,
+                    },
+                    catalog,
+                  }),
+                ),
+                // The complete read applies the same preferences and reports their failure.
+                Effect.ignore,
               ),
-            ),
-          ),
+            );
+          };
+          const native = yield* queries.loadRuntimeCatalog(
+            // Only a Claude read starts MCP servers and can answer before they connect.
+            input.runtimeKind === "claude" && !input.forSubagent
+              ? { ...input, onPartialCatalog }
+              : input,
+            runtime.descriptor.label,
+          );
+          return yield* applyPreferences(native);
+        }),
       ),
     searchFiles: (input) =>
       read("searchFiles", input, DIRECT, (queries) => queries.searchFiles(input)),

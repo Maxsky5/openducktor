@@ -22,6 +22,7 @@ export type LocalRuntimeQueryServiceDependencies = Omit<
   "reads" | "settingsConfig"
 > &
   Pick<RuntimeQueryReadDependencies, "adapters" | "runtimeRegistry" | "worktreeGates"> &
+  Partial<Pick<RuntimeQueryReadDependencies, "publishLive" | "readModelPreferences">> &
   Pick<RuntimeQueryReadDependencies["managedWorktrees"], "worktreeFiles"> & {
     /** The saved workspace of the server, with the checkout that the runner keeps. */
     repoConfig: RepoConfig;
@@ -43,6 +44,8 @@ export const createLocalRuntimeQueryService = ({
   gitPort,
   filesystem,
   paths: machinePaths,
+  publishLive = () => {},
+  readModelPreferences = (_, id) => Effect.succeed({ name: id }),
   ...server
 }: LocalRuntimeQueryServiceDependencies) => {
   const { checkout, ...saved } = repoConfig;
@@ -65,7 +68,8 @@ export const createLocalRuntimeQueryService = ({
     ...server,
     settingsConfig: { readRepoConfig: () => Effect.succeed(saved) },
     reads: createRuntimeQueryReads({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
+      publishLive,
+      readModelPreferences,
       checkouts,
       checkoutReads: createCheckoutReads({
         git: createGitPortTestDouble(gitPort),

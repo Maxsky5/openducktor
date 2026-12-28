@@ -41,6 +41,13 @@ export function useRuntimeCatalogQuery({
   });
 }
 
+/** True while the shown catalog misses only the prompts of MCP servers that still connect. */
+export const isMcpPromptReadRunning = ({
+  data,
+  isFetching,
+}: Pick<UseQueryResult<CachedRuntimeCatalog, Error>, "data" | "isFetching">): boolean =>
+  isFetching && data?.mcpPromptsPending === true;
+
 /** Refreshes a stale catalog in the background. It skips a runtime profile that is not ready. */
 export function useRefreshStaleRuntimeCatalog(
   loadRuntimeCatalog: RuntimeCatalogLoader,

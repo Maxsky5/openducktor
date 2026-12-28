@@ -57,6 +57,7 @@ describe("suggestionRowsForEnter", () => {
       },
     })),
     isLoading: false,
+    loadsLateRows: false,
     error: null,
     retry: null,
     notice: null,

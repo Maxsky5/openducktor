@@ -165,6 +165,7 @@ const createBaseArgs = (): BuildArgs => {
       slashCommands: [],
       slashCommandsError: null,
       isSlashCommandsLoading: false,
+      isMcpPromptsLoading: false,
       skillCatalog: { skills: [] },
       skills: [],
       skillsError: null,

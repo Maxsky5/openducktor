@@ -1,4 +1,5 @@
 import { runnerWorkspaceRefSchema, workspaceIdSchema } from "./workspace-id-schemas";
+import { agentRuntimeCatalogSchema } from "./runtime-catalog-schemas";
 import { runnerIdSchema } from "./runner-id-schemas";
 import { liveSubagentRunSchema, subagentLinkSchema } from "./managed-subagent-schemas";
 import { sideChatSchema } from "./side-chat-schemas";
@@ -370,6 +371,20 @@ export const agentSessionLiveEnvelopeSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("catalog_invalidated"),
       scope: agentSessionLiveScopeSchema,
+    })
+    .strict(),
+  z
+    .object({
+      /**
+       * The catalog of a folder that a client reads now, without the prompts of the MCP servers that
+       * still connect. The answer of the read brings the complete catalog.
+       */
+      type: z.literal("runtime_catalog_partial"),
+      scope: agentSessionLiveScopeSchema.extend({
+        workingDirectory: nonEmptyStringSchema,
+        runtimeProfileId: runtimeProfileIdSchema,
+      }),
+      catalog: agentRuntimeCatalogSchema,
     })
     .strict(),
   z
