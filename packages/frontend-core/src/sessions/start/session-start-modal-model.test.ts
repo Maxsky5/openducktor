@@ -178,6 +178,16 @@ describe("session start blocked reason", () => {
     );
   });
 
+  test.each(["fresh", "reuse"] as const)(
+    "blocks a %s start while the runtime is not ready",
+    (selectedStartMode) => {
+      const runtimeBlockedReason = "OpenCode runtime is starting. Wait until it is ready.";
+      expect(blockedReasonOf({ selectedStartMode, runtimeBlockedReason })).toBe(
+        runtimeBlockedReason,
+      );
+    },
+  );
+
   test("asks for a model, except in reuse mode", () => {
     expect(blockedReasonOf({ selectedModelSelection: null })).toBe("Choose a model to start.");
     expect(blockedReasonOf({ isSelectionCatalogLoading: true })).toBe("Loading the models…");

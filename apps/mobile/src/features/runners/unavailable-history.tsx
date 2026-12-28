@@ -80,6 +80,18 @@ function SavedChat({ row }: { row: SideChatRow }) {
   );
 }
 
+function SavedChats({ rows }: { rows: readonly SideChatRow[] }) {
+  if (!rows.length) return null;
+  return (
+    <>
+      <Text variant="headline">Side chats</Text>
+      {rows.map((row) => (
+        <SavedChat key={row.sideChat.id} row={row} />
+      ))}
+    </>
+  );
+}
+
 export function UnavailableHistory({
   target,
   title,
@@ -135,10 +147,7 @@ export function UnavailableHistory({
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: end }]}>
         <RunnerProblem runner={runner.runner} title={notice.title} message={notice.message} />
         <SavedDraft identity={identity} taskId={taskId} />
-        {chats.all.length ? <Text variant="headline">Side chats</Text> : null}
-        {chats.all.map((row) => (
-          <SavedChat key={row.sideChat.id} row={row} />
-        ))}
+        <SavedChats rows={chats.all} />
       </ScrollView>
     </Screen>
   );

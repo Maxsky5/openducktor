@@ -40,4 +40,10 @@ export type RunnerSettingsReadPort = {
 export type ServerRunnerSettingsReadPort = RunnerSettingsReadPort & {
   /** Joins the bindings of one workspace, or the full settings inventory. */
   readInventory(workspaceId?: string): Effect.Effect<RunnerInventory, SettingsConfigError>;
+  /**
+   * The inventory that a client shows. A runner that answers late does not hold it: the client gets
+   * the last report of that runner, and reads again when the answer differs. Decide nothing that
+   * the user cannot undo on it.
+   */
+  viewInventory(workspaceId?: string): Effect.Effect<RunnerInventory, SettingsConfigError>;
 };

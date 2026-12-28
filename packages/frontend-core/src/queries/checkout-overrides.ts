@@ -2,6 +2,7 @@ import {
   workspaceSettingsPatchSchema,
   type WorkspaceCheckoutPatch,
   type MachineEdits,
+  type RepoAction,
   type RepoSharedSettingsReview,
   type SharedSettingSource,
   type SharedSettingTarget,
@@ -135,6 +136,12 @@ export function runnerKeeps(review: RepoSharedSettingsReview, target: SharedSett
     !!review.local[target.name]?.length
   );
 }
+
+/** The actions that only this checkout has. */
+export const runnerActionsOf = (review: RepoSharedSettingsReview): RepoAction[] =>
+  review.effective.actions.items.filter(({ id }) =>
+    runnerKeeps(review, { name: "actions", entry: id }),
+  );
 
 type WorkspaceSetting =
   | { scope: WorkspaceCheckoutRef; overrides: MachineEdits }

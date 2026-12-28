@@ -45,21 +45,32 @@ export const createRunnerChanges = (host: HostConnection, client: QueryClient) =
           .map((row) => [row.runnerId, row.instanceId]),
       );
       const online = new Set<unknown>();
+      const unavailable = new Set<unknown>();
       for (const runner of next.runners) {
-        if (runner.status !== "online") continue;
+        if (runner.status !== "online") {
+          unavailable.add(runner.runnerId);
+          continue;
+        }
         if (priorOnline.get(runner.runnerId) !== runner.instanceId) online.add(runner.runnerId);
         priorOnline.delete(runner.runnerId);
       }
       // Recovery can read a machine before it reconnects. Inactive Git views reuse their
       // previous result on mount, and diagnostics would report that old error as a new failure.
-      // A reset starts no read, so an open view reads again and keeps its data until then.
+      // An open view reads again and keeps its data until then. A closed one starts no read here,
+      // and keeps its last data too, such as the models of the runner.
       const reconnected = new Set<Query>();
       if (online.size) {
         for (const query of client.getQueryCache().getAll()) {
           const id = unavailableRunnerId(query.state.error);
           if (!id || !online.has(id)) continue;
-          if (query.isActive()) reconnected.add(query);
-          else query.reset();
+          if (!query.isActive()) {
+            if (query.state.data === undefined) {
+              query.reset();
+              continue;
+            }
+            query.setState({ status: "success", error: null });
+          }
+          reconnected.add(query);
         }
       }
       client.setQueryData(runnerQueryKeys.list, next);
@@ -78,8 +89,10 @@ export const createRunnerChanges = (host: HostConnection, client: QueryClient) =
         activeRunnerIds(previous) !== activeRunnerIds(next);
       void client.invalidateQueries({
         predicate: (query) =>
+          // A read of an unavailable runner can only fail. It reads again when the runner returns.
           // The server adds the workflows of an only checkout to the workspace board.
           (readsChanged &&
+            !query.queryKey.some((key) => unavailable.has(key)) &&
             (query.queryKey[0] === workspaceQueryKeys.all[0] ||
               partialMatchKey(query.queryKey, workflowQueryKeys.workspaces))) ||
           reconnected.has(query) ||

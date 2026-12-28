@@ -7,9 +7,10 @@ import type {
 import { runnerCaption } from "@openducktor/frontend-core/connection/runner-selection";
 import {
   type ListOverride,
+  runnerActionsOf,
   runnerKeeps,
 } from "@openducktor/frontend-core/queries/checkout-overrides";
-import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
+import { useRunnerName } from "@openducktor/frontend-core/queries/runners";
 import { useSharedRepoSettingsReview } from "@openducktor/frontend-core/queries/shared-repo-files";
 import { type ReactElement, useContext } from "react";
 import {
@@ -41,7 +42,6 @@ export function RepositoryRunnerFolders({
       key={checkout.repoPath}
       checkout={{ ...checkout, runnerId: runner.runnerId }}
       workspaceId={workspace.workspaceId}
-      runnerName={runner.displayName}
       disabled={disabled || !online}
     />
   );
@@ -62,12 +62,6 @@ export function useRepositoryRunnerReview(repositoryRunner: RepositoryRunner | n
 export type RunnerValues = Omit<RepositoryRunner, "workspace"> & {
   review: RepoSharedSettingsReview;
 };
-
-/** The actions that only the runner has. */
-export const runnerActionsOf = (review: RepoSharedSettingsReview): RepoAction[] =>
-  review.effective.actions.items.filter(({ id }) =>
-    runnerKeeps(review, { name: "actions", entry: id }),
-  );
 
 /** Tells why the values that the runner keeps are locked, or unknown without a review. */
 export function RepositoryRunnerOffline({
@@ -134,7 +128,7 @@ function RunnerValueCaption({
 
 function useRunnerValueEdits({ runner, disabled, review }: RunnerValues) {
   const online = runner.status === "online";
-  const runnerName = useRunnerIdentity(runner.runnerId) && runner.displayName;
+  const runnerName = useRunnerName(runner);
   const { values, saveError, setDefault } = useCheckoutEdits({
     review,
     runnerName,

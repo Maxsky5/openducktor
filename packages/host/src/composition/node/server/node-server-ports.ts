@@ -4,6 +4,7 @@ import { shareRunnerReads } from "../../../application/runners/share-runner-read
 import {
   readOnlineFolders,
   readRunnerInventory,
+  viewRunnerInventory,
 } from "../../../application/workspaces/runner-settings-reads";
 import { Effect } from "effect";
 import { withGlobalConfigCommit } from "../../../adapters/config/config-commit";
@@ -12,7 +13,7 @@ import {
   type ServerRunnerPorts,
 } from "../../../adapters/runner-link/server-side/remote-runner-ports";
 import { withRepositoryWorkflows } from "../../../application/workflow-library/repository-workflow-catalog";
-import { toHostOperationError } from "../../../effect/host-errors";
+import { toHostOperationError, type HostError } from "../../../effect/host-errors";
 import { createRoutedRunnerCalls } from "../../../interface/runner-link/server/routed-runner";
 import {
   createRunnerRegistry,
@@ -55,14 +56,18 @@ export const createNodeServerPorts = (
       notify: (runnerId) => peers.notify({ type: "registration", runnerId }),
     });
     const calls = createServerRunnerPorts(createRoutedRunnerCalls(runners.registry));
+    const sharedSettings = {
+      ...calls.runnerSettings,
+      readValues: shareRunnerReads(calls.runnerSettings.readValues()),
+    };
     const runner = {
       ...calls,
       runnerSettings: {
         ...calls.runnerSettings,
-        readInventory: readRunnerInventory(runners.registry, {
-          ...calls.runnerSettings,
-          readValues: shareRunnerReads(calls.runnerSettings.readValues()),
-        }),
+        readInventory: readRunnerInventory(runners.registry, sharedSettings),
+        viewInventory: viewRunnerInventory(runners.registry, sharedSettings, () =>
+          runners.publishBindings(),
+        ),
       },
     };
     // A saved setting is durable before the runner applies it, so a failed push does not fail
@@ -83,23 +88,26 @@ export const createNodeServerPorts = (
           ),
         ),
     };
+    const reportPush = (error: HostError) =>
+      input.onBackgroundFailure(toHostOperationError(error, "runnerSettings.apply"));
     const settingsConfig = withGlobalConfigCommit(observeBinding, (committed) =>
       runners.registry.list().pipe(
         Effect.flatMap(({ runners: rows }) =>
           Effect.forEach(
             rows.filter((row) => row.status === "online"),
-            ({ runnerId }) =>
-              observeOnlineRunner(
+            ({ runnerId, kind }) => {
+              const push = observeOnlineRunner(
                 runners.registry,
                 { runnerId },
                 runner.runnerSettings.applyRunnerSettings(committed),
-              ),
+              ).pipe(Effect.catch(reportPush));
+              // A save does not wait for another computer. A runner gets the settings at each connection.
+              return kind === "embedded" ? push : Effect.asVoid(Effect.forkDetach(push));
+            },
             { concurrency: "unbounded", discard: true },
           ),
         ),
-        Effect.catch((error) =>
-          input.onBackgroundFailure(toHostOperationError(error, "runnerSettings.apply")),
-        ),
+        Effect.catch(reportPush),
       ),
     );
     const ports: NodeServerPorts = {

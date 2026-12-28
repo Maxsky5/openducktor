@@ -31,6 +31,8 @@ import {
   effectiveTaskTargetBranch,
   targetBranchSelectionValueOrEmpty,
 } from "../../lib/target-branch";
+import { runtimeReadinessTargetForRuntime } from "../../lib/runtime-readiness";
+import { useRuntimeReadiness } from "../../lib/use-runtime-readiness";
 import { useRuntimeAvailabilityContext } from "../../app-state/app-state-contexts";
 import { useHostRuntimeProfiles } from "../session-contexts";
 import type { RepoSettingsInput } from "../../types/session-slices";
@@ -68,6 +70,8 @@ type UseSessionStartModalStateResult = {
   supportsVariants: boolean;
   catalogError: string | null;
   disabledModelReason: string | null;
+  /** Why the selected runtime is not ready for a start, or null. */
+  runtimeBlockedReason: string | null;
   isCatalogLoading: boolean;
   runtimeDefinitionsError: string | null;
   isRuntimeDefinitionsLoading: boolean;
@@ -260,6 +264,12 @@ export function useSessionStartModalState({
     runtimeDefinitions: availableRuntimeDefinitions,
     selectedStartMode: selectedStartModeForRuntime,
     workspaceCheckout,
+  });
+  // The last known models show before their runtime is ready again, so they do not prove a start.
+  const readiness = useRuntimeReadiness({
+    hasWorkspace: workspaceCheckout !== null,
+    runnerId: workspaceCheckout?.runnerId,
+    runtimeTarget: runtimeReadinessTargetForRuntime(selectedRuntimeKind, selectedRuntimeProfileId),
   });
   const handleSetReuseRequestedProfileId = useCallback(
     (profileId: RuntimeProfileId | null): void => {
@@ -494,6 +504,8 @@ export function useSessionStartModalState({
       selectedRuntimeDescriptor?.capabilities.optionalSurfaces.supportsVariants ?? false,
     catalogError,
     disabledModelReason,
+    runtimeBlockedReason:
+      selectedRuntimeKind && readiness.state !== "ready" ? readiness.message : null,
     isCatalogLoading,
     runtimeDefinitionsError,
     isRuntimeDefinitionsLoading: isLoadingRuntimeDefinitions,

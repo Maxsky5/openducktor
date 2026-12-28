@@ -569,6 +569,34 @@ describe("use-repo-settings-operations", () => {
     },
   );
 
+  test("a save does not wait for the snapshot of another runner that hangs", async () => {
+    const before = settingsBeforeSave();
+    const after = { ...before, theme: "dark" as const };
+    const reads: (string | undefined)[] = [];
+    const run = mountSettingsSave(before, after, {
+      workspaceGetSettingsSnapshot: async (id) => {
+        reads.push(id);
+        if (id && id !== TEST_RUNNER_ID) return new Promise(() => {});
+        return after;
+      },
+    });
+    const stops = [run.server, run.otherRunner].map((queryKey) =>
+      new QueryObserver(run.queryClient, {
+        ...settingsSnapshotQueryOptions(queryKey === run.server ? null : queryKey.at(-1)),
+        staleTime: Infinity,
+      }).subscribe(() => {}),
+    );
+    try {
+      await run.save();
+      // The shell shows the saved settings when the save ends. The other runner reads on.
+      expect(run.queryClient.getQueryData(run.server)).toEqual(after);
+      expect(reads).toEqual([TEST_RUNNER_ID, undefined, run.otherRunner.at(-1)]);
+    } finally {
+      for (const stop of stops) stop();
+      await run.cleanup();
+    }
+  });
+
   test("saving a repository action refreshes mounted config and keeps provider data", async () => {
     const before = settingsBeforeSave();
     const after = structuredClone(before);

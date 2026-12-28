@@ -27,10 +27,10 @@ type EnvironmentTarget =
       /** Changes the Settings draft. Save settings writes it. */
       onUpdate: (updater: (current: Record<string, string>) => Record<string, string>) => void;
     }
-  | { runnerName: string; review: RepoSharedSettingsReview };
+  | { runnerName: string | undefined; review: RepoSharedSettingsReview };
 
 type VariableDialogProps = {
-  runnerName: string | undefined;
+  description: string;
   disabled: boolean;
   saving: boolean;
   error: string | undefined;
@@ -56,11 +56,18 @@ function variableError(name: string, value: string, duplicate: boolean) {
   );
 }
 
+const variableScope = (target: EnvironmentProps["target"]): string => {
+  if (!("review" in target)) return "Repository default. Do not enter secrets.";
+  return target.runnerName
+    ? `Applies only to ${target.runnerName}. Do not enter secrets.`
+    : "Do not enter secrets.";
+};
+
 function VariableDialog({
   open,
   name,
   values,
-  runnerName,
+  description,
   disabled,
   saving,
   error,
@@ -88,11 +95,7 @@ function VariableDialog({
     >
       <SettingsDialogForm
         title={name ? "Edit variable" : "Add variable"}
-        description={
-          runnerName
-            ? `Applies only to ${runnerName}. Do not enter secrets.`
-            : "Repository default. Do not enter secrets."
-        }
+        description={description}
         onCloseAutoFocus={onCloseAutoFocus}
         pending={saving}
         disabled={disabled}
@@ -171,7 +174,7 @@ function EnvironmentFields({ target, disabled: locked, unavailable }: Environmen
   const { reset, isPending: saving } = mutation;
   const disabled = locked || saving;
   const error = mutation.error ? checkoutSetupError(mutation.error) : undefined;
-  const runnerName = "runnerName" in target ? target.runnerName : undefined;
+  const isRunnerValue = "review" in target;
   const values = "review" in target ? target.review.effective.environment : target.environment;
   const overrides =
     "review" in target ? (target.review.overrides.environment ?? {}) : target.environment;
@@ -199,7 +202,7 @@ function EnvironmentFields({ target, disabled: locked, unavailable }: Environmen
     <fieldset disabled={disabled} className="grid min-w-0 gap-3">
       <legend className="sr-only">{label}</legend>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {runnerName ? (
+        {isRunnerValue ? (
           <h4 className="text-sm font-medium">{label}</h4>
         ) : (
           <p className="min-w-48 flex-1 text-xs leading-relaxed text-muted-foreground">
@@ -241,7 +244,8 @@ function EnvironmentFields({ target, disabled: locked, unavailable }: Environmen
                       aria-label={`Clear ${variable} in ${label}`}
                       onClick={() => onSave({ [variable]: { type: "clear" } }, reset)}
                     >
-                      {runnerName ? <RotateCcw /> : <Trash2 />} {runnerName ? "Reset" : "Remove"}
+                      {isRunnerValue ? <RotateCcw /> : <Trash2 />}{" "}
+                      {isRunnerValue ? "Reset" : "Remove"}
                     </Button>
                   )}
                   <Button
@@ -268,7 +272,7 @@ function EnvironmentFields({ target, disabled: locked, unavailable }: Environmen
         <VariableDialog
           key={editor.key}
           onCloseAutoFocus={onCloseAutoFocus}
-          runnerName={runnerName}
+          description={variableScope(target)}
           values={values}
           disabled={disabled}
           saving={saving}

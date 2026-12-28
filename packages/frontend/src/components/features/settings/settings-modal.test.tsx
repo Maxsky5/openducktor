@@ -42,7 +42,8 @@ import {
 import { FeatureTourDialogHost } from "@/features/feature-tour/feature-tour-dialog-host";
 import { ShortcutPreferencesProvider } from "@/features/shortcuts/shortcut-preferences-provider";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
-import { preloadSettingsDialog, SettingsModal, SettingsModalProvider } from "./settings-modal";
+import { preloadSettingsDialog } from "./settings-dialog-loader";
+import { SettingsModal, SettingsModalProvider } from "./settings-modal";
 import { ensureRuntimeProfiles } from "./settings-runtime-profiles-model";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import {

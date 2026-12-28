@@ -144,9 +144,8 @@ export const createRunnerSettingsTestDouble = (
 /** The server settings reads over one test runner, which holds every binding that it reports. */
 export const withTestInventory = <Settings extends RunnerSettingsReadPort>(
   settings: Settings,
-): Settings & ServerRunnerSettingsReadPort => ({
-  ...settings,
-  readInventory: () =>
+): Settings & ServerRunnerSettingsReadPort => {
+  const readInventory = () =>
     settings.readValues().pipe(
       Effect.map((values) => {
         const { runnerId } = values;
@@ -156,8 +155,9 @@ export const withTestInventory = <Settings extends RunnerSettingsReadPort>(
         }));
         return inventoryOf(bindings, [values], runnerId);
       }),
-    ),
-});
+    );
+  return { ...settings, readInventory, viewInventory: readInventory };
+};
 
 /** An empty in-memory runner store of the test runner. */
 export const createRunnerStoreTestPorts = (

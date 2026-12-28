@@ -21,11 +21,12 @@ import {
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { KeptPageOutlet } from "@/components/layout/kept-page-outlet";
 import type { OpenRepositoryModalView } from "@/components/features/repository/open-repository-modal";
-import { preloadSettingsDialog } from "@/components/features/settings/settings-modal";
+import { preloadLinkWorkspaceDialog } from "@/components/features/repository/link-workspace-dialog-loader";
+import { preloadSettingsDialog } from "@/components/features/settings/settings-dialog-loader";
 import { AgentChatTranscriptCacheProvider } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-cache-provider";
 import { WorkspaceSidebar } from "@/components/layout/sidebar";
 import { UsageWithoutWorkspace } from "@/components/layout/usage-without-workspace";
-import { preloadLinkWorkspaceDialog, WorkspaceRail } from "@/components/layout/workspace-rail";
+import { WorkspaceRail } from "@/components/layout/workspace-rail";
 import { useWorkspacePreviewTransitionGuard } from "@/components/layout/workspace-preview-transition-guard";
 import { SessionMenuProvider } from "@/components/layout/sidebar/session-menu-provider";
 import { Button } from "@/components/ui/button";

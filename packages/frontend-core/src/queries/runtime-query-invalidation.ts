@@ -28,8 +28,8 @@ const RUNTIME_KIND_MATCHERS: ReadonlyArray<(key: QueryKey, runtimeKind: RuntimeK
 
 /**
  * Discards the models that a settings change can exclude, before a new read. A runtime that
- * restarts keeps its live models: they name the model of each open session until the new runtime
- * answers. Preview reads do not call the live runtime.
+ * restarts, or stops with its runner, keeps its live models: they name the model of each session
+ * until the new runtime answers. Preview reads do not call the live runtime.
  */
 export function resetProfileModelCatalogs(
   queryClient: QueryClient,
@@ -37,7 +37,9 @@ export function resetProfileModelCatalogs(
   entry: RuntimeProfileEntry,
   settingsChanged: boolean,
 ) {
-  const isDisabled = entry.removed || !entry.status || entry.status.state === "disabled";
+  // A runner that shuts down also gives its runtimes the state `disabled`. Only `enabled` tells
+  // what the user chose.
+  const isDisabled = entry.removed || !entry.status?.enabled;
   const predicate = (query: Query) =>
     runtimeCatalogQueryKeys.matchesModelCatalog(query.queryKey, runnerId, entry.id) &&
     (isDisabled ||

@@ -23,10 +23,8 @@ import {
 } from "react";
 import { MemoryRouter } from "react-router";
 import * as appUpdates from "@/components/features/app-updates/app-update-prompt";
-import {
-  preloadSettingsDialog,
-  useSettingsModal,
-} from "@/components/features/settings/settings-modal";
+import { preloadSettingsDialog } from "@/components/features/settings/settings-dialog-loader";
+import { useSettingsModal } from "@/components/features/settings/settings-modal";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
 import * as diffWorkers from "@/contexts/DiffWorkerProvider";

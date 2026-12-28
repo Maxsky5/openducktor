@@ -11,7 +11,7 @@ import { isRepositoryWorkflow } from "../presentation/workflow-version-label";
 import { issueTypeChoices, issueTypeChoicesOf } from "./task-composer-options";
 import type { ComposerStep, TaskWorkflowSummary } from "./task-composer-types";
 import type { TaskCreateModalAction, TaskCreateModalState } from "./task-create-modal-state";
-import { useTaskWorkflowCheckouts } from "./use-task-workflow-checkouts";
+import { useTaskWorkflowCheckouts, type WorkflowCheckout } from "./use-task-workflow-checkouts";
 
 const NO_WORKFLOWS: readonly CatalogWorkflow[] = [];
 
@@ -94,6 +94,59 @@ export type WorkflowSourceChoice = {
   /** The longest workflow list among the choices, so the form keeps its size after a choice. */
   readonly longestList: number;
   readonly select: (runnerId: string | null) => void;
+};
+
+/** The question for a checkout in the workflow step, or null while the form does not ask it. */
+const workflowSourceChoice = ({
+  step,
+  checkouts,
+  chosenId,
+  asks,
+  issueType,
+  issues,
+  longestList,
+  select,
+}: {
+  step: ComposerStep;
+  checkouts: readonly WorkflowCheckout[];
+  chosenId: string | null;
+  /** True while a checkout can add a workflow for the type. */
+  asks: boolean;
+  issueType: IssueType | null;
+  /** What is wrong with some workflow files of the checkout that the form reads. */
+  issues: string | null;
+} & Pick<WorkflowSourceChoice, "longestList" | "select">): WorkflowSourceChoice | null => {
+  if (step !== "workflow" || checkouts.length === 0 || (chosenId === null && !asks)) return null;
+  const options = checkouts.map(({ runner, problem, workflows }): WorkflowSourceOption => {
+    const adds = workflowsForIssueType(workflows.filter(isRepositoryWorkflow), issueType);
+    const noWorkflows = workflows.length > 0 && adds.length === 0 ? "No workflows" : null;
+    return {
+      runner,
+      problem: problem ?? noWorkflows,
+      disabled: runner.runnerId !== chosenId && (problem !== null || adds.length === 0),
+    };
+  });
+  const chosen = checkouts.find(({ runner }) => runner.runnerId === chosenId);
+  return {
+    runnerId: chosenId,
+    options,
+    issues: chosen?.problem === null ? issues : null,
+    longestList,
+    select,
+  };
+};
+
+/** Why repository workflows are missing, when the form does not ask for a checkout. */
+const missingWorkflowsError = (
+  checkouts: readonly WorkflowCheckout[],
+  chosenId: string | null,
+  addable: readonly CatalogWorkflow[],
+  /** The error of the only checkout, which the form reads without a question. */
+  onlyCheckoutError: string | null,
+): string | null => {
+  if (checkouts.length === 0) return onlyCheckoutError;
+  if (chosenId !== null || addable.length > 0) return null;
+  return checkouts.find(({ error }) => error)?.error ?? null;
 };
 
 /**
@@ -192,26 +245,16 @@ export const useTaskEditorWorkflow = ({
     });
   };
 
-  let workflowSource: WorkflowSourceChoice | null = null;
-  if (step === "workflow" && checkouts.length > 0 && (chosenId !== null || held.asks)) {
-    const options = checkouts.map(({ runner, problem, workflows }): WorkflowSourceOption => {
-      const adds = workflowsForIssueType(workflows.filter(isRepositoryWorkflow), issueType);
-      const noWorkflows = workflows.length > 0 && adds.length === 0 ? "No workflows" : null;
-      return {
-        runner,
-        problem: problem ?? noWorkflows,
-        disabled: runner.runnerId !== chosenId && (problem !== null || adds.length === 0),
-      };
-    });
-    const chosen = checkouts.find(({ runner }) => runner.runnerId === chosenId);
-    workflowSource = {
-      runnerId: chosenId,
-      options,
-      issues: chosen?.problem === null ? workflowRead.checkout.issues : null,
-      longestList: held.longestList,
-      select: selectRunner,
-    };
-  }
+  const workflowSource = workflowSourceChoice({
+    step,
+    checkouts,
+    chosenId,
+    asks: held.asks,
+    issueType,
+    issues: workflowRead.checkout.issues,
+    longestList: held.longestList,
+    select: selectRunner,
+  });
 
   const workflowSummary = useMemo<TaskWorkflowSummary | undefined>(
     () =>
@@ -223,8 +266,6 @@ export const useTaskEditorWorkflow = ({
         : undefined,
     [offered, steps, taskWorkflow],
   );
-  const failedCheckout =
-    chosenId === null && addable.length === 0 ? checkouts.find(({ error }) => error) : undefined;
   const picked =
     issueType !== null &&
     (step === "type" || taskWorkflow?.issueTypes.includes(issueType) === true);
@@ -258,8 +299,12 @@ export const useTaskEditorWorkflow = ({
     /** The choice of the checkout that adds its workflows, or null without a question. */
     workflowSource,
     /** Why repository workflows are missing, when the form does not ask for a checkout. */
-    workflowSourceError:
-      checkouts.length > 0 ? (failedCheckout?.error ?? null) : workflowRead.checkout.error,
+    workflowSourceError: missingWorkflowsError(
+      checkouts,
+      chosenId,
+      addable,
+      workflowRead.checkout.error,
+    ),
     selectCreateIssueType,
     selectWorkflow,
     /** The workflow that a new task names. Without a choice, the host uses the default. */

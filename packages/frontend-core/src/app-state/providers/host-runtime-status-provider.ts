@@ -14,7 +14,10 @@ import {
   createHostRuntimeStatusOwner,
   type HostRuntimeStatusOwnerPorts,
 } from "../../runtime/host-runtime-status-owner";
-import { hostRuntimeStatusQueryOptions } from "../../queries/host-runtime-status";
+import {
+  hostRuntimeStatusQueryKeys,
+  hostRuntimeStatusQueryOptions,
+} from "../../queries/host-runtime-status";
 import { toProfileById, toStatusByProfileId } from "../../lib/runtime-profile-labels";
 import type { HostRuntimeStatusMap, HostStatusSnapshot } from "../../types/diagnostics";
 import type { RunnerRuntimeStatus as Status } from "../../types/session-slices";
@@ -25,10 +28,11 @@ import { useRunnerSelection } from "../../queries/runners";
 import { runnerUnavailable } from "../../connection/runner-selection";
 import { isConnectionControlEvent } from "../../recovery/connection-control-events";
 
-const inactive = (reason: string | null): Status => ({
+/** The status of a runner without an owner. Its last profiles still name its runtimes and models. */
+const inactive = (reason: string | null, last?: HostStatusSnapshot): Status => ({
   snapshot: null,
   statusByKind: {},
-  profilesById: {},
+  profilesById: toProfileById(last),
   statusByProfileId: {},
   isCurrent: false,
   isRefreshing: false,
@@ -54,21 +58,23 @@ const setStatus = (directory: StatusDirectory, runnerId: string, status: Status 
 /** Each online runner owns a separate baseline and runtime event stream. */
 export function HostRuntimeStatusProvider({ children }: PropsWithChildren): ReactElement {
   const { runnerId, list, reason, isPending } = useRunnerSelection();
+  const queryClient = useQueryClient();
   const [directory] = useState<StatusDirectory>(() => createStore(() => new Map()));
   const current = useSyncExternalStore(directory.subscribe, directory.getState, directory.getState);
   const value = useMemo(() => {
     const values = new Map<string, Status>();
     for (const runner of list?.runners ?? []) {
       const error = runnerUnavailable(runner);
-      values.set(
-        runner.runnerId,
-        error ? inactive(error) : (current.get(runner.runnerId) ?? inactive(null)),
+      const last = queryClient.getQueryData<HostStatusSnapshot>(
+        hostRuntimeStatusQueryKeys.snapshot(runner.runnerId),
       );
+      const owned = error ? undefined : current.get(runner.runnerId);
+      values.set(runner.runnerId, owned ?? inactive(error, last));
     }
     const missing = inactive(isPending ? null : (reason ?? "Select a registered runner."));
     const forRunner = (id: string) => values.get(id) ?? missing;
     return { ...(runnerId ? forRunner(runnerId) : missing), forRunner };
-  }, [current, runnerId, list, isPending, reason]);
+  }, [current, runnerId, list, isPending, reason, queryClient]);
   return createElement(
     Fragment,
     null,

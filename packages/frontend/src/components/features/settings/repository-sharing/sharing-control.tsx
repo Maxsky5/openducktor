@@ -114,6 +114,35 @@ function OtherValue({
   );
 }
 
+/** The cause of a block, or the review of the commands that changed. */
+function BlockHint({
+  target,
+  setting,
+  className,
+}: SharingTargetProps & {
+  readonly setting: SharedSetting;
+  readonly className: string | undefined;
+}): ReactElement {
+  const commandsChanged =
+    setting.status === "blocked" &&
+    setting.review.trust === "commands_changed" &&
+    isSharedCommandSetting(target.name);
+  return (
+    <p className={cn("text-xs text-destructive-muted", className)}>
+      {commandsChanged ? (
+        <>
+          The repository commands changed. Review them to use them.{" "}
+          <HintAction disabled={setting.disabled} onClick={setting.openTrustReview}>
+            Review commands
+          </HintAction>
+        </>
+      ) : (
+        setting.review.blocked?.problem.nextAction
+      )}
+    </p>
+  );
+}
+
 /**
  * A line under the field of a setting, for each value that the field does not show: the repository
  * value under a server value, the value of an untrusted repository, the value of the runner that a
@@ -133,7 +162,7 @@ export function SharingHint({
   const kept =
     setting.keptValue === undefined ? null : (
       <OtherValue
-        label="Value on this runner"
+        label="Local value"
         value={sharedValueText(target, setting.keptValue, setting.names)}
         onUse={setting.followKept}
         disabled={setting.disabled}
@@ -157,28 +186,9 @@ export function SharingHint({
       </>
     );
   if (kept) return kept;
-  const blocked = setting.status === "blocked";
   // A server value under a file that OpenDucktor cannot read keeps the cause of the block.
-  if (blocked || (setting.status === "override" && value === null)) {
-    if (
-      blocked &&
-      setting.review.trust === "commands_changed" &&
-      isSharedCommandSetting(target.name)
-    )
-      return (
-        <p className={cn("text-xs text-destructive-muted", className)}>
-          The repository commands changed. Review them to use them.{" "}
-          <HintAction disabled={setting.disabled} onClick={setting.openTrustReview}>
-            Review commands
-          </HintAction>
-        </p>
-      );
-    return (
-      <p className={cn("text-xs text-destructive-muted", className)}>
-        {setting.review.blocked?.problem.nextAction}
-      </p>
-    );
-  }
+  if (setting.status === "blocked" || (setting.status === "override" && value === null))
+    return <BlockHint target={target} setting={setting} className={className} />;
   if (setting.status === "override" && value !== null)
     return (
       <OtherValue

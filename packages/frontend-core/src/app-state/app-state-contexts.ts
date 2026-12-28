@@ -124,9 +124,10 @@ export const useRuntimeAvailabilityContext = (
     );
     return {
       ...base,
-      availableRuntimeDefinitions: target.isCurrent
-        ? base.runtimeDefinitions.filter((runtime) => availableKinds.has(runtime.kind))
-        : [],
+      // The last known runtimes, also while the runner is offline or returns. Readiness gates each use.
+      availableRuntimeDefinitions: base.runtimeDefinitions.filter((runtime) =>
+        availableKinds.has(runtime.kind),
+      ),
       isLoadingRuntimeSettings: target.isLoading,
       hasRuntimeSettingsSnapshot: target.isCurrent,
       runtimeSettingsError: target.readError ?? target.streamError,

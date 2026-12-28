@@ -228,15 +228,6 @@ export function SessionStartForm({
     });
   };
 
-  // The runner of a task cannot change, so an offline one leaves nothing to choose.
-  const runnerProblem =
-    model.runnerChoice?.reason && !canSelectRunner(model.runnerChoice)
-      ? runnerNotice(model.runnerChoice, {
-          title: "Runner unavailable",
-          offline: "Reconnect the runner to start a session.",
-        })
-      : null;
-
   const choosesTargetBranch = sections.targetBranch && model.onSelectTargetBranch !== undefined;
 
   return (
@@ -269,17 +260,8 @@ export function SessionStartForm({
     >
       <StartNotices model={model} branchesFailure={choosesTargetBranch ? branchesFailure : null} />
       <FormBody>
-        {runnerProblem ? (
-          <RunnerProblem runner={model.runnerChoice?.runner} {...runnerProblem} />
-        ) : model.runnerChoice ? (
-          <RunnerField
-            choice={model.runnerChoice}
-            disabled={busy}
-            onSelect={(id) => {
-              onEdit();
-              model.runnerChoice?.select(id);
-            }}
-          />
+        {model.runnerChoice ? (
+          <StartRunner choice={model.runnerChoice} busy={busy} onEdit={onEdit} />
         ) : null}
         {!model.runnerChoice?.reason ? (
           <>
@@ -328,6 +310,36 @@ export function SessionStartForm({
         ) : null}
       </FormBody>
     </ActionForm>
+  );
+}
+
+/** The runner of the session, or the problem of a runner that the user cannot change. */
+function StartRunner({
+  choice,
+  busy,
+  onEdit,
+}: {
+  choice: NonNullable<SessionStartModalModel["runnerChoice"]>;
+  busy: boolean;
+  onEdit: () => void;
+}): ReactElement {
+  // The runner of a task cannot change, so an offline one leaves nothing to choose.
+  if (choice.reason && !canSelectRunner(choice)) {
+    const notice = runnerNotice(choice, {
+      title: "Runner unavailable",
+      offline: "Reconnect the runner to start a session.",
+    });
+    return <RunnerProblem runner={choice.runner} {...notice} />;
+  }
+  return (
+    <RunnerField
+      choice={choice}
+      disabled={busy}
+      onSelect={(id) => {
+        onEdit();
+        choice.select(id);
+      }}
+    />
   );
 }
 

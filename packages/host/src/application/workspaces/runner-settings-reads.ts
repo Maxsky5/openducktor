@@ -1,16 +1,21 @@
-import { observeOnlineRunner } from "../runners/observe-online-runner";
+import { observeOnlineRunner, VIEW_WAIT_MS } from "../runners/observe-online-runner";
 import {
   checkoutBinding,
+  type RunnerSummary,
   type RunnerWorkspaceRef,
   type GlobalConfig,
 } from "@openducktor/contracts";
-import { toHostOperationError, HostValidationError } from "../../effect/host-errors";
+import {
+  toHostOperationError,
+  HostValidationError,
+  type HostError,
+} from "../../effect/host-errors";
 import {
   CurrentRunner,
   withRunner,
   type RunnerRegistryPort,
 } from "../../ports/runner-registry-port";
-import { Effect } from "effect";
+import { Effect, Equal, Fiber, Option } from "effect";
 import {
   joinServerConfig,
   catalogCheckoutOf,
@@ -52,9 +57,14 @@ export const inventoryOf = (
   };
 };
 
+type ReadRunnerReport = (
+  runner: Pick<RunnerSummary, "runnerId" | "kind">,
+) => Effect.Effect<ReportedRunnerSettingsValues | undefined, HostError>;
+
 /** Join only confirmed bindings. An offline runner contributes its ID and no path. */
-export const readRunnerInventory =
-  (registry: RunnerRegistryPort, settings: RunnerSettingsReadPort) => (workspaceId?: string) =>
+const inventoryReader =
+  (registry: RunnerRegistryPort, settings: RunnerSettingsReadPort, readReport: ReadRunnerReport) =>
+  (workspaceId?: string) =>
     Effect.gen(function* () {
       const selected = yield* CurrentRunner;
       const [bindings, { runners }] = yield* Effect.all(
@@ -70,11 +80,11 @@ export const readRunnerInventory =
       const online = runners.filter((row) => row.status === "online" && needed.has(row.runnerId));
       const values = yield* Effect.forEach(
         online,
-        ({ runnerId }) =>
+        ({ runnerId, kind }) =>
           Effect.gen(function* () {
             const result = yield* selected?.authority.runnerId === runnerId
               ? withRunner(selected, settings.readValues())
-              : observeOnlineRunner(registry, { runnerId }, settings.readValues());
+              : readReport({ runnerId, kind });
             if (!result) return;
             if (result.runnerId !== runnerId)
               return yield* new HostValidationError({
@@ -91,6 +101,57 @@ export const readRunnerInventory =
         selected?.authority.runnerId,
       );
     }).pipe(Effect.mapError((error) => toHostOperationError(error, "runnerSettings.inventory")));
+
+export const readRunnerInventory = (
+  registry: RunnerRegistryPort,
+  settings: RunnerSettingsReadPort,
+) =>
+  inventoryReader(registry, settings, ({ runnerId }) =>
+    observeOnlineRunner(registry, { runnerId }, settings.readValues()),
+  );
+
+/** See `viewInventory` of the port. `changed` makes the clients read the workspaces again. */
+export const viewRunnerInventory = (
+  registry: RunnerRegistryPort,
+  settings: RunnerSettingsReadPort,
+  changed: () => Effect.Effect<unknown, HostError>,
+) => {
+  const reports = new Map<string, ReportedRunnerSettingsValues>();
+  const late = new Set<string>();
+  return inventoryReader(registry, settings, ({ runnerId, kind }) =>
+    Effect.gen(function* () {
+      const read = observeOnlineRunner(registry, { runnerId }, settings.readValues());
+      // The embedded runner is part of this process.
+      if (kind === "embedded") return yield* read;
+      const answer = yield* Effect.forkDetach(
+        read.pipe(
+          Effect.tap((report) =>
+            Effect.sync(() => {
+              if (report) reports.set(runnerId, report);
+            }),
+          ),
+        ),
+      );
+      const inTime = yield* Fiber.join(answer).pipe(Effect.timeoutOption(VIEW_WAIT_MS));
+      if (Option.isSome(inTime)) return inTime.value;
+      const shown = reports.get(runnerId);
+      if (late.has(runnerId)) return shown;
+      late.add(runnerId);
+      yield* Effect.forkDetach(
+        Fiber.join(answer).pipe(
+          // A runner that is always slow gives the same report, so its answer starts no new read.
+          Effect.flatMap((report) =>
+            report && !Equal.equals(report, shown) ? changed() : Effect.void,
+          ),
+          // The next view reads the runner again and reports its failure.
+          Effect.ignore,
+          Effect.ensuring(Effect.sync(() => late.delete(runnerId))),
+        ),
+      );
+      return shown;
+    }),
+  );
+};
 
 /** Reads the folders of a workspace that its online runners report. */
 export const readOnlineFolders =
@@ -157,7 +218,7 @@ export const readCatalogWithCheckouts = (
       committed
         ? Effect.succeed(committed)
         : settingsConfig.readWorkspaceCatalogSnapshot(preferences),
-      runnerSettings.readInventory(),
+      runnerSettings.viewInventory(),
     ],
     { concurrency: 2 },
   ).pipe(

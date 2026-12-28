@@ -175,12 +175,13 @@ export const writeAgentModelFavoritesToQueries = (
 export const invalidateWorkspaceSettingsSnapshot = async (
   queryClient: QueryClient,
 ): Promise<void> => {
-  await queryClient.invalidateQueries({
-    queryKey: workspaceQueryKeys.settingsSnapshot(),
-  });
-  queryClient.removeQueries({
-    queryKey: workspaceQueryKeys.settingsSnapshot(),
-    type: "inactive",
+  const queryKey = workspaceQueryKeys.settingsSnapshot();
+  await queryClient.invalidateQueries({ queryKey, exact: true });
+  queryClient.removeQueries({ queryKey, type: "inactive" });
+  // The caller does not wait for the snapshot of a runner that does not answer.
+  void queryClient.invalidateQueries({
+    queryKey,
+    predicate: (query) => query.queryKey.length > queryKey.length,
   });
 };
 

@@ -168,6 +168,7 @@ function DraftRolePicker({ optionsModel, disabled }: DraftConfigurationBarProps)
   const [open, setOpen] = useState(false);
   const settingsModal = use(SettingsModalContext);
   const { options, roles, roleChoices, onSelectRole } = optionsModel;
+  const pickerDisabled = disabled || roles.isPending || roles.isError;
   const roleOptions = useMemo<ComboboxOption[]>(
     () => roleChoices ?? FALLBACK_ROLE_OPTIONS,
     [roleChoices],
@@ -180,7 +181,10 @@ function DraftRolePicker({ optionsModel, disabled }: DraftConfigurationBarProps)
       </Label>
       <div className="relative min-w-0 max-w-[12rem]">
         <Bot
-          className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+          className={cn(
+            "pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground",
+            pickerDisabled && "opacity-50",
+          )}
           aria-hidden="true"
         />
         <Combobox
@@ -189,10 +193,10 @@ function DraftRolePicker({ optionsModel, disabled }: DraftConfigurationBarProps)
           triggerAriaLabelledBy="draft-custom-role-label"
           value={options.customAgentRoleId ?? NO_CUSTOM_AGENT_ROLE}
           options={roleOptions}
-          disabled={disabled || roles.isPending || roles.isError}
+          disabled={pickerDisabled}
           className="w-80"
           triggerClassName={cn(
-            "h-8 w-full gap-1 rounded-lg border-transparent bg-transparent pl-7 pr-1 text-xs font-medium hover:bg-muted/70 [&>span]:pr-0",
+            "h-8 w-full gap-1 rounded-lg border-transparent bg-transparent pl-7 pr-1 disabled:bg-transparent text-xs font-medium hover:bg-muted/70 [&>span]:pr-0",
             COMPOSER_QUIET_CONTROL_CLASS_NAME,
           )}
           onValueChange={onSelectRole}
@@ -287,7 +291,7 @@ function DraftSessionOptions({
             disabled={disabled}
             popoverClassName="w-64"
             triggerClassName={cn(
-              "h-8 gap-1 rounded-lg border-transparent bg-transparent pl-7 pr-1 text-xs font-medium hover:bg-muted/70 [&>span]:pr-0",
+              "h-8 gap-1 rounded-lg border-transparent bg-transparent pl-7 pr-1 disabled:bg-transparent text-xs font-medium hover:bg-muted/70 [&>span]:pr-0",
               COMPOSER_QUIET_CONTROL_CLASS_NAME,
             )}
             onValueChange={(selection) =>

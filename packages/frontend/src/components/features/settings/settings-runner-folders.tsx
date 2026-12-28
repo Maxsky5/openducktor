@@ -11,7 +11,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 type FolderProps = {
-  runnerName: string;
   workspaceId: string;
   checkout: WorkspaceCheckout;
   disabled: boolean;
@@ -30,7 +29,7 @@ function FolderRow({ label, path, children }: PropsWithChildren<{ label: string;
   );
 }
 
-function WorktreeFolder({ workspaceId, runnerName, checkout, disabled, unavailable }: FolderProps) {
+function WorktreeFolder({ workspaceId, checkout, disabled, unavailable }: FolderProps) {
   const { runnerId, repoPath, configuredWorktreeBasePath, defaultWorktreeBasePath } = checkout;
   const [draft, setDraft] = useState<string | null>(null);
   const [browse, setBrowse] = useState(false);
@@ -67,7 +66,7 @@ function WorktreeFolder({ workspaceId, runnerName, checkout, disabled, unavailab
         <SettingsDialogForm
           className="max-w-2xl"
           title="Change worktree folder"
-          description={`Choose where ${runnerName} creates new worktrees.`}
+          description="New worktrees go to this folder."
           pending={edit.isPending}
           disabled={disabled}
           canSubmit={value !== saved}
@@ -116,7 +115,7 @@ function WorktreeFolder({ workspaceId, runnerName, checkout, disabled, unavailab
             open={browse}
             onOpenChange={setBrowse}
             title="Choose a worktree folder"
-            description={`Choose a folder on ${runnerName}.`}
+            description="New worktrees go to this folder."
             confirmLabel="Use this folder"
             initialPath={value || undefined}
             requireGitRepo={false}
@@ -131,7 +130,6 @@ function WorktreeFolder({ workspaceId, runnerName, checkout, disabled, unavailab
 export function RunnerFolders(props: FolderProps) {
   const {
     workspaceId,
-    runnerName,
     checkout: { runnerId, repoPath },
     disabled,
   } = props;
@@ -158,7 +156,7 @@ export function RunnerFolders(props: FolderProps) {
             open={browse}
             onOpenChange={setBrowse}
             title="Change repository folder"
-            description={`Changing the folder on ${runnerName} clears its trust. Review the shared files when you open the new folder.`}
+            description="A new folder clears the trust of the repository. Review its shared files when you open it."
             confirmLabel="Change repository folder"
             initialPath={repoPath}
             requireGitRepo

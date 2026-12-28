@@ -105,6 +105,8 @@ export type SessionStartModalModel = {
   supportsVariants: boolean;
   selectionCatalogError: string | null;
   disabledModelReason?: string | null;
+  /** Why the runtime of the start is not ready, or null. */
+  runtimeBlockedReason?: string | null;
   isSelectionCatalogLoading: boolean;
   runtimeDefinitionsError: string | null;
   isRuntimeDefinitionsLoading: boolean;
@@ -180,7 +182,9 @@ export function runnerRuntimeNotice(model: SessionStartModalModel): string | nul
     model.runtimeDefinitionsError
   )
     return null;
-  return `No runtime is available on ${runner.displayName}. Enable a runtime profile on this runner in Settings.`;
+  return model.runnerChoice.showRunner
+    ? `No runtime is available on ${runner.displayName}. Enable a runtime profile on this runner in Settings.`
+    : "No runtime is available. Enable a runtime profile in Settings.";
 }
 
 /** The first cause that blocks Start, in the order that the user can fix the causes. */
@@ -204,6 +208,7 @@ const sessionStartBlockedReason = (
   if (!model.hasRuntimeSettingsSnapshot && model.runtimeSettingsError !== null) {
     return "The runtime settings did not load.";
   }
+  if (model.runtimeBlockedReason) return model.runtimeBlockedReason;
   if (model.isKickoffPromptLoading === true) return "Loading the first message…";
   if (model.kickoffPromptError) return "Could not load the first message.";
   if (!reuse && model.selectionCatalogError !== null) return "The models did not load.";

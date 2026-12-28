@@ -15,11 +15,9 @@ import { InPlaceSheet } from "@/ui/in-place-sheet";
 import { SettingsSection } from "@/ui/settings-layout";
 import { StatusPill } from "@/ui/status-pill";
 import { RegistrationValue } from "./registration-value";
+import { tokenExpiry } from "./token-expiry";
 
 type Issued = NonNullable<Manage["issued"]>;
-
-export const tokenExpiry = (expiresAtMs: number) =>
-  `Expires at ${new Date(expiresAtMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
 
 function RegistrationSteps({ issued }: { issued: Issued }) {
   const [launcher, setLauncher] = useState<RunnerLauncher>("npx");

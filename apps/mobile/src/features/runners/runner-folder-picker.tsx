@@ -1,4 +1,4 @@
-import type { DirectoryEntry } from "@openducktor/contracts";
+import type { DirectoryEntry, DirectoryListing } from "@openducktor/contracts";
 import { directoryListingQueryOptions } from "@openducktor/frontend-core/queries/filesystem";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState, useCallback } from "react";
@@ -37,6 +37,66 @@ function FolderRow({
       accessibilityLabel={entry.name}
       accessibilityHint={entry.isGitRepo ? "Open this Git repository folder." : "Open this folder."}
     />
+  );
+}
+
+/** The open folder, with the ways to the home folder, to its parent, and to the hidden folders. */
+function FolderBar({
+  listing,
+  requireGitRepo,
+  showHidden,
+  disabled,
+  onHome,
+  onOpen,
+  onToggleHidden,
+}: {
+  listing: DirectoryListing | undefined;
+  requireGitRepo: boolean;
+  showHidden: boolean;
+  disabled: boolean;
+  onHome: () => void;
+  onOpen: (path: string) => void;
+  onToggleHidden: () => void;
+}) {
+  const parentPath = listing?.parentPath;
+  return (
+    <View style={styles.actions}>
+      <IconButton
+        icon="house"
+        variant="outline"
+        accessibilityLabel="Home folder"
+        disabled={disabled}
+        onPress={onHome}
+      />
+      <IconButton
+        icon="arrow-up"
+        variant="outline"
+        accessibilityLabel="Parent folder"
+        disabled={disabled || !parentPath}
+        onPress={() => parentPath && onOpen(parentPath)}
+      />
+      <View style={styles.folder}>
+        <Text variant="monoSmall" numberOfLines={1} ellipsizeMode="head">
+          {listing?.currentPath}
+        </Text>
+        {requireGitRepo ? (
+          <Text
+            variant="footnote"
+            tone={listing?.currentPathIsGitRepo ? "green" : "tertiary"}
+            numberOfLines={1}
+          >
+            {listing?.currentPathIsGitRepo ? "Git repository" : "Choose a Git repository."}
+          </Text>
+        ) : null}
+      </View>
+      <IconButton
+        icon={showHidden ? "eye" : "eye-off"}
+        variant="outline"
+        accessibilityLabel="Show hidden folders"
+        selected={showHidden}
+        onPress={onToggleHidden}
+      />
+    </View>
   );
 }
 
@@ -89,7 +149,6 @@ export function RunnerFolderPicker({
     ),
     [openFolder, busy],
   );
-  const parentPath = data?.parentPath;
   const canSelect = !!data && !busy && !query.error;
   return (
     <InPlaceSheet
@@ -146,43 +205,15 @@ export function RunnerFolderPicker({
         {error ? (
           <Callout tone="destructive" title="The folder did not change" message={error} />
         ) : null}
-        <View style={styles.actions}>
-          <IconButton
-            icon="house"
-            variant="outline"
-            accessibilityLabel="Home folder"
-            disabled={busy}
-            onPress={() => setOpened({})}
-          />
-          <IconButton
-            icon="arrow-up"
-            variant="outline"
-            accessibilityLabel="Parent folder"
-            disabled={busy || !parentPath}
-            onPress={() => parentPath && openFolder(parentPath)}
-          />
-          <View style={styles.folder}>
-            <Text variant="monoSmall" numberOfLines={1} ellipsizeMode="head">
-              {data?.currentPath}
-            </Text>
-            {requireGitRepo ? (
-              <Text
-                variant="footnote"
-                tone={data?.currentPathIsGitRepo ? "green" : "tertiary"}
-                numberOfLines={1}
-              >
-                {data?.currentPathIsGitRepo ? "Git repository" : "Choose a Git repository."}
-              </Text>
-            ) : null}
-          </View>
-          <IconButton
-            icon={showHidden ? "eye" : "eye-off"}
-            variant="outline"
-            accessibilityLabel="Show hidden folders"
-            selected={showHidden}
-            onPress={() => setShowHidden((shown) => !shown)}
-          />
-        </View>
+        <FolderBar
+          listing={data}
+          requireGitRepo={requireGitRepo}
+          showHidden={showHidden}
+          disabled={busy}
+          onHome={() => setOpened({})}
+          onOpen={openFolder}
+          onToggleHidden={() => setShowHidden((shown) => !shown)}
+        />
       </View>
       {data ? (
         <FlashList

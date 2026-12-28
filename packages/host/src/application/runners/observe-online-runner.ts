@@ -1,4 +1,5 @@
-import { Effect } from "effect";
+import type { RunnerSummary } from "@openducktor/contracts";
+import { Effect, Option } from "effect";
 import { type HostError, RunnerOperationError } from "../../effect/host-errors";
 import {
   withRunner,
@@ -25,6 +26,24 @@ export const observeOnlineRunner = <A>(
       isRunnerUnavailable(cause, target.runnerId) ? Effect.succeed(undefined) : Effect.fail(cause),
     ),
   );
+
+/** How long a view waits for another computer. A computer that sleeps stays online for 45 seconds. */
+export const VIEW_WAIT_MS = 500;
+
+/**
+ * The read of a view. A runner on another computer that answers late counts as an offline one, so
+ * it does not hold what the other runners show. The embedded runner is part of this process.
+ */
+export const viewOnlineRunner = <A>(
+  registry: RunnerRegistryPort,
+  { kind, ...target }: Pick<RunnerSummary, "runnerId" | "kind"> & { workspaceId?: string },
+  work: Effect.Effect<A, HostError>,
+) => {
+  const read = observeOnlineRunner(registry, target, work);
+  return kind === "embedded"
+    ? read
+    : read.pipe(Effect.timeoutOption(VIEW_WAIT_MS), Effect.map(Option.getOrUndefined));
+};
 
 /** A reply belongs to the link that started the work. A lost write may have taken effect. */
 export const currentRunnerResult =

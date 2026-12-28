@@ -107,6 +107,44 @@ const supportsRuntimeMcpStatus = (runtimeKind: RuntimeKind | null): boolean =>
 const supportsFastPreSessionMcpStatus = (runtimeKind: RuntimeKind | null): boolean =>
   runtimeKind === "opencode" || runtimeKind === "codex";
 
+/** The connection status of the MCP servers of a folder, from a runtime that answers it fast. */
+const useSessionMcpConnections = ({
+  workspace,
+  runtimeKind,
+  directory,
+  enabled,
+}: {
+  workspace: WorkspaceRunnerRef | null;
+  runtimeKind: RuntimeKind | null;
+  directory: string | null;
+  enabled: boolean;
+}) => {
+  const connectionsQuery = useQuery(
+    workspace !== null &&
+      runtimeKind !== null &&
+      supportsFastPreSessionMcpStatus(runtimeKind) &&
+      directory !== null
+      ? {
+          ...agentAssetMcpConnectionsQueryOptions(
+            runtimeKind,
+            { runnerId: workspace.runnerId, workspace: { workspaceId: workspace.workspaceId } },
+            directory,
+          ),
+          staleTime: SESSION_MCP_CONNECTIONS_STALE_TIME_MS,
+          enabled,
+        }
+      : {
+          queryKey: ["session-mcp", "connections-disabled"] as const,
+          queryFn: skipToken,
+        },
+  );
+  const connectionsByName = useMemo(
+    () => indexConnections(connectionsQuery.data),
+    [connectionsQuery.data],
+  );
+  return { connectionsQuery, connectionsByName };
+};
+
 export const useSessionMcpOptions = ({
   workspace,
   runtimeKind,
@@ -148,32 +186,14 @@ export const useSessionMcpOptions = ({
     workspace !== null && target !== null && "workingDirectory" in target
       ? (target.workingDirectory ?? workspace.repoPath)
       : (optionsQuery.data?.workingDirectory ?? null);
-  const connectionsQuery = useQuery(
-    workspace !== null &&
-      runtimeKind !== null &&
-      supportsFastPreSessionMcpStatus(runtimeKind) &&
-      knownDirectory !== null
-      ? {
-          ...agentAssetMcpConnectionsQueryOptions(
-            runtimeKind,
-            { runnerId: workspace.runnerId, workspace: { workspaceId: workspace.workspaceId } },
-            knownDirectory,
-          ),
-          staleTime: SESSION_MCP_CONNECTIONS_STALE_TIME_MS,
-          enabled: canQuery && loadConnections,
-        }
-      : {
-          queryKey: ["session-mcp", "connections-disabled"] as const,
-          queryFn: skipToken,
-        },
-  );
+  const connections = useSessionMcpConnections({
+    workspace,
+    runtimeKind,
+    directory: knownDirectory,
+    enabled: canQuery && loadConnections,
+  });
 
-  const connectionsByName = useMemo(
-    () => indexConnections(connectionsQuery.data),
-    [connectionsQuery.data],
-  );
-
-  return { supported, optionsQuery, connectionsQuery, connectionsByName };
+  return { supported, optionsQuery, ...connections };
 };
 
 export const useSessionLiveMcpServers = ({

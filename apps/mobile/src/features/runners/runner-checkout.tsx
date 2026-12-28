@@ -3,11 +3,12 @@ import {
   useRunnerFolderSettings,
   hasRepositoryTrustSettings,
 } from "@openducktor/frontend-core/queries/checkout-review";
+import { useRunnerName } from "@openducktor/frontend-core/queries/runners";
 import { repositoriesForRunner } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
-import { type PropsWithChildren, useState } from "react";
+import { type ComponentProps, type PropsWithChildren, useState } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
@@ -98,6 +99,39 @@ export function ReadError({
   ) : null;
 }
 
+/** The variables of the workspace, and those of the runner while its folder is readable. */
+function VariablesLink({
+  settings,
+  workspaceId,
+  runner,
+  refreshing,
+  busy,
+}: {
+  settings: ReturnType<typeof useCheckoutSettings>;
+  workspaceId: string;
+  runner: ComponentProps<typeof WorkspaceVariables>["runner"];
+  refreshing: boolean;
+  busy: boolean;
+}) {
+  const { config, read, unavailable } = settings;
+  return (
+    <CheckoutSettingsLink
+      title="Environment variables"
+      icon="terminal"
+      busy={busy}
+      disabled={!config.data || (!unavailable && read.isPending)}
+    >
+      {config.data && (
+        <WorkspaceVariables
+          server={{ kind: "server", workspaceId, values: config.data.environment }}
+          runner={runner}
+          disabled={refreshing || config.isFetching}
+        />
+      )}
+    </CheckoutSettingsLink>
+  );
+}
+
 function RepositorySettingsCard({
   settings,
   workspaceId,
@@ -109,16 +143,15 @@ function RepositorySettingsCard({
   runner: RunnerSummary;
   busy: boolean;
 }) {
-  const { scope, folder, review, read, config, unavailable } = settings;
-  const { displayName } = runner;
+  const { scope, folder, review, read, unavailable } = settings;
+  const runnerName = useRunnerName(runner);
   // An offline runner does not report its folder. The workspace defaults stay open for edits.
   const online = runner.status === "online";
-  const checkout = review && scope ? { scope, review, displayName } : null;
+  const checkout = review && scope ? { kind: "runner" as const, scope, review, runnerName } : null;
   const refreshing = read.isFetching || busy;
   const active = unavailable ? null : checkout;
   const folderProps = {
     workspaceId,
-    runnerName: displayName,
     disabled: busy || !!unavailable,
   };
   return (
@@ -135,7 +168,7 @@ function RepositorySettingsCard({
         >
           {checkout && (
             <RunnerOverrides
-              runnerName={displayName}
+              runnerName={runnerName}
               unavailable={unavailable}
               scope={checkout.scope}
               review={checkout.review}
@@ -144,20 +177,13 @@ function RepositorySettingsCard({
           )}
         </CheckoutSettingsLink>
       )}
-      <CheckoutSettingsLink
-        title="Environment variables"
-        icon="terminal"
+      <VariablesLink
+        settings={settings}
+        workspaceId={workspaceId}
+        runner={active}
+        refreshing={refreshing}
         busy={busy}
-        disabled={!config.data || (!unavailable && read.isPending)}
-      >
-        {config.data && (
-          <WorkspaceVariables
-            server={{ kind: "server", workspaceId, values: config.data.environment }}
-            runner={active && { kind: "runner", ...active }}
-            disabled={refreshing || config.isFetching}
-          />
-        )}
-      </CheckoutSettingsLink>
+      />
       {/* The review decides if the repository needs trust, so its row comes last and moves nothing. */}
       {active && hasRepositoryTrustSettings(active.review) && (
         <CheckoutTrust

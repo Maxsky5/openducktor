@@ -103,7 +103,7 @@ export const createWorkspaceSettingsService = (
   const readCatalog = () => readCatalogWithCheckouts(settingsConfig, runner.runnerSettings);
   const withCheckouts = (repo: ServerRepoConfig) =>
     runner.runnerSettings
-      .readInventory(repo.workspaceId)
+      .viewInventory(repo.workspaceId)
       .pipe(Effect.map((inventory) => repoWithCheckouts(repo, inventory)));
   const readRepoSettings: WorkspaceSettingsService["readRepoSettings"] = (workspace) =>
     readCheckout(workspace).pipe(
@@ -198,7 +198,7 @@ export const createWorkspaceSettingsService = (
           return workspace;
         }).pipe(serialize);
         // Only the runners of this workspace report its checkouts.
-        const inventory = yield* runner.runnerSettings.readInventory(workspaceId);
+        const inventory = yield* runner.runnerSettings.viewInventory(workspaceId);
         return yield* Effect.try({
           try: () =>
             workspaceRecordFromRepo(
@@ -322,7 +322,7 @@ export const createWorkspaceSettingsService = (
     getSettingsSnapshot() {
       return Effect.gen(function* () {
         const [server, inventory] = yield* Effect.all(
-          [settingsConfig.readConfig(), runner.runnerSettings.readInventory()],
+          [settingsConfig.readConfig(), runner.runnerSettings.viewInventory()],
           { concurrency: 2 },
         );
         const profiles = inventory.selected ? yield* runtimeProfiles.listActiveProfiles() : [];

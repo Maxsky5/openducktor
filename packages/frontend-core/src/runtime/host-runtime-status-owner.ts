@@ -1,5 +1,9 @@
 import { runnerUnavailableFor } from "../lib/command-outcome";
-import type { HostRuntimeSnapshot, RuntimeProfileId } from "@openducktor/contracts";
+import type {
+  HostRuntimeSnapshot,
+  RuntimeProfileEntry,
+  RuntimeProfileId,
+} from "@openducktor/contracts";
 import { type QueryClient } from "@tanstack/react-query";
 import { CONNECTION_RECONNECTED_EVENT_KIND } from "../recovery/connection-control-events";
 import { errorMessage } from "../lib/errors";
@@ -47,6 +51,11 @@ export type HostRuntimeStatusOwner = HostRuntimeEvents & {
 
 type ObservedGeneration = { runtimeId: string | null; isReady: boolean };
 
+const generationOf = ({ status }: RuntimeProfileEntry): ObservedGeneration => ({
+  runtimeId: status?.runtimeId ?? null,
+  isReady: status?.state === "ready",
+});
+
 export const createHostRuntimeStatusOwner = ({
   queryClient,
   runnerId,
@@ -63,7 +72,12 @@ export const createHostRuntimeStatusOwner = ({
   const eventListeners = new Set<HostRuntimeEventListener>();
   // A change can arrive before the first baseline. Null means its catalogs still need a reset.
   const profileRevisions = new Map<RuntimeProfileId, string | null>();
-  const observedGenerations = new Map<RuntimeProfileId, ObservedGeneration>();
+  // A runner that returns has a new owner. Its last status tells that its runtimes are new ones.
+  const observedGenerations = new Map<RuntimeProfileId, ObservedGeneration>(
+    runtimeProfilesOfSnapshot(queryClient.getQueryData<HostStatusSnapshot>(options.queryKey)).map(
+      (entry) => [entry.id, generationOf(entry)],
+    ),
+  );
   let connection: HostRuntimeStatusConnection = {
     streamError: null,
     readError: null,
@@ -125,7 +139,7 @@ export const createHostRuntimeStatusOwner = ({
     for (const entry of runtimeProfilesOfSnapshot(snapshot)) {
       if (!entry.status) continue;
       const status = entry.status;
-      const next = { runtimeId: status.runtimeId, isReady: status.state === "ready" };
+      const next = generationOf(entry);
       const previous = observedGenerations.get(entry.id);
       observedGenerations.set(entry.id, next);
       if (

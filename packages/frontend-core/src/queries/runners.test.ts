@@ -109,7 +109,7 @@ test("a late list cannot replace the first subscribed event", async () => {
   expect(unsubscribe).toHaveBeenCalledTimes(1);
 });
 
-test("returning online clears inactive offline reads for that runner but retains other failures", async () => {
+test("returning online clears the offline failure of inactive reads and keeps their data and other failures", async () => {
   const { list } = setup();
   const subscription = Promise.withResolvers<RunnerChangeListener>();
   const host = createTestHostConnection({
@@ -155,8 +155,13 @@ test("returning online clears inactive offline reads for that runner but retains
       ),
     },
   });
-  expect(client.getQueryState(branch)?.error).toBeNull();
-  expect(client.getQueryState(check)?.error).toBeNull();
+  for (const key of [branch, check])
+    expect(client.getQueryState(key)).toMatchObject({
+      data: "last read",
+      status: "success",
+      error: null,
+      isInvalidated: true,
+    });
   expect(client.getQueryState(other)?.error).toMatchObject({ message: "Offline" });
   expect(client.getQueryState(failed)?.error).toMatchObject({ message: "Missing Git" });
   await c.dispose();
@@ -480,10 +485,11 @@ test("runner events keep the settings of each runner without a needless read", a
     expect(client.getQueryState(board)?.isInvalidated).toBe(false);
     expect(await publish(runners, true)).toBe(3);
     expect(client.getQueryState(board)?.isInvalidated).toBe(true);
-    expect(await change({ status: "offline", instanceId: null })).toBe(3);
+    // A read of the settings of the offline runner itself can only fail, so it waits.
+    expect(await change({ status: "offline", instanceId: null })).toBe(2);
     // The embedded checkout is then the only one, so the board gets its repository workflows.
     client.setQueryData(board, "board of two checkouts");
-    expect(await change({ status: "revoked" })).toBe(3);
+    expect(await change({ status: "revoked" })).toBe(2);
     expect(client.getQueryState(board)?.isInvalidated).toBe(true);
     expect(await change({ displayName: "Renamed again" })).toBe(0);
   } finally {

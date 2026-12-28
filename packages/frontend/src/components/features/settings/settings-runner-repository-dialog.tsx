@@ -2,6 +2,7 @@ import {
   hasRepositoryTrustSettings,
   useRunnerFolderSettings,
 } from "@openducktor/frontend-core/queries/checkout-review";
+import { useRunnerName } from "@openducktor/frontend-core/queries/runners";
 import type { RunnerSummary, WorkspaceRecord } from "@openducktor/contracts";
 import { RefreshCw, X } from "lucide-react";
 import type { PropsWithChildren } from "react";
@@ -87,6 +88,7 @@ function RunnerRepository({
   workspace: WorkspaceRecord;
   disabled: boolean;
 }) {
+  const runnerName = useRunnerName(runner);
   const settings = useRunnerFolderSettings(workspace, runner);
   const { folder, unavailable } = settings;
   if (!folder) return null;
@@ -96,14 +98,13 @@ function RunnerRepository({
       <RunnerFolders
         checkout={folder}
         workspaceId={workspace.workspaceId}
-        runnerName={runner.displayName}
         disabled={locked}
         unavailable={unavailable}
       />
       <FolderSettings
         settings={settings}
         workspaceName={workspace.workspaceName}
-        runnerName={runner.displayName}
+        runnerName={runnerName}
         disabled={locked}
       />
     </div>
@@ -118,7 +119,7 @@ function FolderSettings({
 }: {
   settings: ReturnType<typeof useRunnerFolderSettings>;
   workspaceName: string;
-  runnerName: string;
+  runnerName: string | undefined;
   disabled: boolean;
 }) {
   const { scope, read, unavailable } = settings;

@@ -25,7 +25,7 @@ type Target =
       kind: "runner";
       scope: WorkspaceCheckoutRef;
       review: RepoSharedSettingsReview;
-      displayName: string;
+      runnerName: string | undefined;
     };
 
 type VariablesEdit = NonNullable<MachineEdits["environment"]>;
@@ -44,16 +44,14 @@ function variableError(values: Record<string, string>, { name, value, existing }
 
 function VariableList({
   target,
-  values,
   disabled,
   onEdit,
 }: {
   target: Target;
-  values: Record<string, string>;
   disabled: boolean;
   onEdit: (draft: Draft) => void;
 }) {
-  const entries = Object.entries(values);
+  const entries = Object.entries(variableSettings(target).values);
   if (!entries.length) return null;
   return (
     <DividedCard>
@@ -85,11 +83,117 @@ function variableSettings(target: Target) {
       clearLabel: "Remove",
     } as const;
   return {
-    description: `Applies only to ${target.displayName}. Do not enter secrets.`,
+    description: target.runnerName
+      ? `Applies only to ${target.runnerName}. Do not enter secrets.`
+      : "Do not enter secrets.",
     values: target.review.effective.environment,
     saved: target.review.overrides.environment ?? {},
     clearLabel: "Reset",
   } as const;
+}
+
+/** The name and the value of the open variable, with the error of each one. */
+function VariableFields({
+  draft,
+  errors,
+  disabled,
+  onChange,
+}: {
+  draft: Draft;
+  errors: ReturnType<typeof variableError>;
+  disabled: boolean;
+  onChange: (draft: Draft) => void;
+}) {
+  return (
+    <>
+      <TextField
+        label="Variable name"
+        value={draft.name}
+        onChangeText={(name) => onChange({ ...draft, name })}
+        mono
+        editable={!disabled && !draft.existing}
+        placeholder="BUILD_DIR"
+        error={(draft.name.trim() && errors.name) || null}
+      />
+      <TextField
+        label="Value"
+        value={draft.value}
+        onChangeText={(value) => onChange({ ...draft, value })}
+        mono
+        multiline
+        editable={!disabled}
+        error={errors.value ?? null}
+        hint="Leave blank to save an empty value."
+      />
+    </>
+  );
+}
+
+/** The sheet that adds, changes, or clears one variable. It is closed without a draft. */
+function VariableEditor({
+  target,
+  draft,
+  edit,
+  disabled,
+  onDraftChange,
+}: {
+  target: Target;
+  draft: Draft | null;
+  edit: ReturnType<typeof useSaveWorkspaceSetting>;
+  disabled: boolean;
+  onDraftChange: (draft: Draft | null) => void;
+}) {
+  const { description, values, saved, clearLabel } = variableSettings(target);
+  const errors = draft && variableError(values, draft);
+  const key = draft?.name.trim();
+  const save = (environment: VariablesEdit) => {
+    edit.mutate(
+      target.kind === "runner"
+        ? { scope: target.scope, overrides: { environment } }
+        : { workspaceId: target.workspaceId, environment },
+      { onSuccess: () => onDraftChange(null) },
+    );
+  };
+  return (
+    <EditorSheet
+      visible={draft !== null}
+      title={draft?.existing ? "Edit variable" : "Add variable"}
+      description={description}
+      saving={edit.isPending}
+      saveLabel="Save variable"
+      error={
+        edit.error &&
+        (isOutcomeUnknown(edit.error)
+          ? "Reconnect and check the saved value before trying again."
+          : edit.error.message)
+      }
+      onSave={
+        draft && key && !disabled && !errors?.name && !errors?.value
+          ? () => save({ [key]: { type: "set", value: draft.value } })
+          : null
+      }
+      onCancel={() => {
+        edit.reset();
+        onDraftChange(null);
+      }}
+    >
+      {draft && errors && (
+        <VariableFields
+          draft={draft}
+          errors={errors}
+          disabled={disabled}
+          onChange={onDraftChange}
+        />
+      )}
+      {draft?.existing && Object.hasOwn(saved, draft.name) && (
+        <ClearSetting
+          label={clearLabel}
+          disabled={disabled}
+          onPress={() => save({ [draft.name]: { type: "clear" } })}
+        />
+      )}
+    </EditorSheet>
+  );
 }
 
 const scopes = [
@@ -119,22 +223,7 @@ export function WorkspaceVariables({
       />
     );
   }
-  const { description, values, saved, clearLabel } = variableSettings(target);
-  const invalid = draft && variableError(values, draft);
-  const key = draft?.name.trim();
   const busy = disabled || edit.isPending;
-  const cancel = () => {
-    edit.reset();
-    setDraft(null);
-  };
-  const save = (environment: VariablesEdit) => {
-    edit.mutate(
-      target.kind === "runner"
-        ? { scope: target.scope, overrides: { environment } }
-        : { workspaceId: target.workspaceId, environment },
-      { onSuccess: () => setDraft(null) },
-    );
-  };
   return (
     <View style={styles.group}>
       {runner && (
@@ -149,7 +238,7 @@ export function WorkspaceVariables({
           disabled={busy}
         />
       )}
-      <VariableList target={target} values={values} disabled={busy} onEdit={setDraft} />
+      <VariableList target={target} disabled={busy} onEdit={setDraft} />
       <Button
         label="Add variable"
         icon="plus"
@@ -157,56 +246,13 @@ export function WorkspaceVariables({
         disabled={busy}
         onPress={() => setDraft({ name: "", value: "", existing: false })}
       />
-      <EditorSheet
-        visible={draft !== null}
-        title={draft?.existing ? "Edit variable" : "Add variable"}
-        description={description}
-        saving={edit.isPending}
-        saveLabel="Save variable"
-        error={
-          edit.error &&
-          (isOutcomeUnknown(edit.error)
-            ? "Reconnect and check the saved value before trying again."
-            : edit.error.message)
-        }
-        onSave={
-          draft && key && !busy && !invalid?.name && !invalid?.value
-            ? () => save({ [key]: { type: "set", value: draft.value } })
-            : null
-        }
-        onCancel={cancel}
-      >
-        {draft && (
-          <>
-            <TextField
-              label="Variable name"
-              value={draft.name}
-              onChangeText={(name) => setDraft({ ...draft, name })}
-              mono
-              editable={!busy && !draft.existing}
-              placeholder="BUILD_DIR"
-              error={(key && invalid?.name) || null}
-            />
-            <TextField
-              label="Value"
-              value={draft.value}
-              onChangeText={(value) => setDraft({ ...draft, value })}
-              mono
-              multiline
-              editable={!busy}
-              error={invalid?.value ?? null}
-              hint="Leave blank to save an empty value."
-            />
-            {draft.existing && Object.hasOwn(saved, draft.name) && (
-              <ClearSetting
-                label={clearLabel}
-                disabled={busy}
-                onPress={() => save({ [draft.name]: { type: "clear" } })}
-              />
-            )}
-          </>
-        )}
-      </EditorSheet>
+      <VariableEditor
+        target={target}
+        draft={draft}
+        edit={edit}
+        disabled={busy}
+        onDraftChange={setDraft}
+      />
     </View>
   );
 }

@@ -317,23 +317,7 @@ export function TaskEditorSheet({
         >
           <View style={styles.content}>
             {mode === "create" ? (
-              <>
-                <ComposerStepper
-                  steps={controller.steps}
-                  step={step}
-                  disabled={isFormDisabled}
-                  onStepChange={controller.setStep}
-                />
-                {/* The field stays usable while the workflow of the workspace fails to load. */}
-                {controller.workspacePicker ? (
-                  <TaskWorkspaceField picker={controller.workspacePicker} />
-                ) : null}
-                {controller.workflowSourceError ? (
-                  <Text variant="footnote" tone="secondary">
-                    {`Repository workflows are unavailable. ${controller.workflowSourceError}`}
-                  </Text>
-                ) : null}
-              </>
+              <CreateIntro controller={controller} />
             ) : (
               <EditIntro controller={controller} taskId={task?.id ?? null} />
             )}
@@ -457,6 +441,29 @@ function WorkflowSourceField({
         ]}
       />
     </FormField>
+  );
+}
+
+/** The steps of a new task, its workspace, and why repository workflows are missing. */
+function CreateIntro({ controller }: { controller: EditorController }): ReactElement {
+  return (
+    <>
+      <ComposerStepper
+        steps={controller.steps}
+        step={controller.step}
+        disabled={controller.isFormDisabled}
+        onStepChange={controller.setStep}
+      />
+      {/* The field stays usable while the workflow of the workspace fails to load. */}
+      {controller.workspacePicker ? (
+        <TaskWorkspaceField picker={controller.workspacePicker} />
+      ) : null}
+      {controller.workflowSourceError ? (
+        <Text variant="footnote" tone="secondary">
+          {`Repository workflows are unavailable. ${controller.workflowSourceError}`}
+        </Text>
+      ) : null}
+    </>
   );
 }
 

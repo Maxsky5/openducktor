@@ -47,7 +47,7 @@ function setup() {
   }
   const view = render(
     <QueryProvider connection={connection}>
-      <RunnerFolders checkout={checkout} workspaceId="atlas" runnerName="Laptop" disabled={false} />
+      <RunnerFolders checkout={checkout} workspaceId="atlas" disabled={false} />
     </QueryProvider>,
   );
   return {
@@ -64,7 +64,7 @@ test("changing a folder confirms the trust reset and targets the original path o
   const { checkout, save, dispose } = setup();
   try {
     fireEvent.click(screen.getByRole("button", { name: "Change repository folder" }));
-    expect(await screen.findByText(/Laptop clears its trust/)).toBeDefined();
+    expect(await screen.findByText(/A new folder clears the trust/)).toBeDefined();
     fireEvent.change(screen.getByLabelText("Open path"), { target: { value: "/src/new" } });
     fireEvent.click(await screen.findByRole("button", { name: "Load path" }));
     await screen.findByText("/src/new");

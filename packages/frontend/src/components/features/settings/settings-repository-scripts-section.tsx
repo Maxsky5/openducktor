@@ -6,7 +6,10 @@ import type {
 } from "@openducktor/contracts";
 import { runnerWorkspaceKey } from "@openducktor/core";
 import { type ReactElement, useEffect, useRef } from "react";
-import { runnerDefaultActionId } from "@openducktor/frontend-core/queries/checkout-overrides";
+import {
+  runnerActionsOf,
+  runnerDefaultActionId,
+} from "@openducktor/frontend-core/queries/checkout-overrides";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { parseHookLines } from "@/state/read-models/settings-read-model";
@@ -19,7 +22,6 @@ import {
   type RepositoryRunner,
   RepositoryRunnerOffline,
   RunnerActions,
-  runnerActionsOf,
   RunnerList,
   type RunnerValues,
   useRepositoryRunnerReview,

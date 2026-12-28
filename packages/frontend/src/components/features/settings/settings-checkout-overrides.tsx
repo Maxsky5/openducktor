@@ -284,6 +284,23 @@ export function ActionOverrides({
   );
 }
 
+const LIST_TEXT = {
+  beforeWorktreeRemoval: {
+    label: "Before worktree removal",
+    empty: "No commands",
+    inputLabel: "One command per line",
+    placeholder: "bun run clean",
+    hint: "Leave empty to run nothing.",
+  },
+  worktreeCopyPaths: {
+    label: "Files to copy to worktrees",
+    empty: "No files",
+    inputLabel: "One path per line",
+    placeholder: "config/dev.json",
+    hint: "Use paths relative to the repository. Leave empty to copy nothing.",
+  },
+};
+
 /** The removal commands or the copied files of a review, with the controls that change them. */
 export function ListField({
   name,
@@ -305,9 +322,7 @@ export function ListField({
       setEditing(false);
     }),
   );
-  const commands = name === "beforeWorktreeRemoval";
-  const label = commands ? "Before worktree removal" : "Files to copy to worktrees";
-  const empty = commands ? "No commands" : "No files";
+  const { label, empty, inputLabel, placeholder, hint } = LIST_TEXT[name];
   const editLabel = list.overridden || list.remove ? "Edit" : "Customize";
   const toggle = (open: boolean) => {
     if (mutation.isPending) return;
@@ -389,21 +404,17 @@ export function ListField({
             onSubmit={list.save}
           >
             <div className="grid gap-2">
-              <Label htmlFor={id}>{commands ? "One command per line" : "One path per line"}</Label>
+              <Label htmlFor={id}>{inputLabel}</Label>
               <Textarea
                 id={id}
                 rows={5}
                 className="font-mono"
                 value={list.value}
                 readOnly={disabled}
-                placeholder={commands ? "bun run clean" : "config/dev.json"}
+                placeholder={placeholder}
                 onChange={(event) => list.setDraft(event.currentTarget.value)}
               />
-              <p className="text-xs text-muted-foreground">
-                {commands
-                  ? "Leave empty to run nothing."
-                  : "Use paths relative to the repository. Leave empty to copy nothing."}
-              </p>
+              <p className="text-xs text-muted-foreground">{hint}</p>
             </div>
           </SettingsDialogForm>
         </Dialog>
@@ -461,9 +472,7 @@ export function useCheckoutEdits({
   };
 }
 
-export function SettingsCheckoutOverrides(
-  props: Parameters<typeof useCheckoutEdits>[0] & { runnerName: string },
-) {
+export function SettingsCheckoutOverrides(props: Parameters<typeof useCheckoutEdits>[0]) {
   const { review, runnerName, unavailable } = props;
   const { saveError, setDefault, values } = useCheckoutEdits(props);
   const { actions } = review.effective;

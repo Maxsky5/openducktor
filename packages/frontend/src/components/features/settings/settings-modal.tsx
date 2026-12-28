@@ -6,8 +6,8 @@ import {
   useMemo,
   useState,
 } from "react";
-import { lazyDialog } from "@/lib/lazy-dialog";
 import type { SettingsDeepLink } from "./settings-deep-link";
+import { SettingsDialog } from "./settings-dialog-loader";
 import { SettingsModalContext } from "./settings-modal-context";
 import { INITIAL_NAVIGATION, type Navigation } from "./settings-modal-open-state";
 import { SettingsModalOpenButton, SettingsModalTrigger } from "./settings-modal-trigger";
@@ -17,11 +17,6 @@ import {
 } from "./use-settings-modal-requests";
 
 export { useSettingsModal } from "./settings-modal-context";
-
-const { Dialog: SettingsDialog, preload: preloadSettingsDialog } = lazyDialog(() =>
-  import("./settings-dialog").then((module) => module.SettingsDialog),
-);
-export { preloadSettingsDialog };
 
 const TRIGGER_FOCUS_RETURN = { kind: "trigger" } as const;
 

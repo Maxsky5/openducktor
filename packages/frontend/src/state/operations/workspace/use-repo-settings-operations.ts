@@ -99,10 +99,16 @@ export function useRepoSettingsOperations({
         ...settingsSnapshotQueryOptions(runnerId),
         staleTime: 0,
       });
-      await queryClient.invalidateQueries({
+      const shellSnapshotQueryKey = workspaceQueryKeys.settingsSnapshot();
+      if (runnerId)
+        await queryClient.invalidateQueries({ queryKey: shellSnapshotQueryKey, exact: true });
+      // The save does not wait for the snapshot of another runner that does not answer.
+      void queryClient.invalidateQueries({
         queryKey: workspaceQueryKeys.settings(),
         predicate: (query) =>
-          !matchQuery({ queryKey: settingsSnapshotQueryKey, exact: true }, query),
+          ![settingsSnapshotQueryKey, shellSnapshotQueryKey].some((queryKey) =>
+            matchQuery({ queryKey, exact: true }, query),
+          ),
       });
       const changes = diffSettingsSnapshots(previousSnapshot, normalizedSnapshot);
       if (changes.usageRuntimesChanged) {

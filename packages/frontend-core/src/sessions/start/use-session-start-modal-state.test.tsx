@@ -494,6 +494,21 @@ describe("useSessionStartModalState", () => {
       runtimeKind: "opencode",
       workingDirectory: "/repo",
     });
+    await harness.waitFor((state) => !state.isCatalogLoading);
+    const { selection, runtimeBlockedReason } = harness.getLatest();
+    expect(selection).toMatchObject({ modelId: "claude-sonnet" });
+    expect(runtimeBlockedReason).toBeNull();
+
+    // The runner returned with a new runtime. Its last models show, but no session can start yet.
+    hostRuntimeStatusContextRef.current = createHostRuntimeStatusContextValue({
+      statusByKind: {
+        opencode: createHostRuntimeStatusFixture({ kind: "opencode", state: "starting" }),
+      },
+    });
+    await harness.update(props);
+    expect(harness.getLatest()).toMatchObject({ selection, isCatalogLoading: false });
+    expect(harness.getLatest().runtimeBlockedReason).toContain("is starting");
+    await harness.unmount();
   });
 
   test("loads a ready runtime catalog while the selected runtime starts", async () => {

@@ -2267,7 +2267,10 @@ describe("createWorkspaceSettingsService", () => {
       });
       const service = createEffectWorkspaceSettingsService(
         config,
-        { ...config.runner, runnerSettings: { ...runnerSettings, readInventory } },
+        {
+          ...config.runner,
+          runnerSettings: { ...runnerSettings, readInventory, viewInventory: readInventory },
+        },
         testWorkflowSettings(builtinTaskWorkflows),
         createRepositoryFilesAdapter(),
         runtimeProfiles,
@@ -2306,11 +2309,11 @@ describe("createWorkspaceSettingsService", () => {
         ...config.runner,
         runnerSettings: {
           ...runnerSettings,
-          readInventory: (workspaceId) =>
+          viewInventory: (workspaceId) =>
             Effect.suspend(() => {
               reads.push(workspaceId);
               return workspaceId === "slow" ? Deferred.await(release) : Effect.void;
-            }).pipe(Effect.andThen(withTestInventory(runnerSettings).readInventory())),
+            }).pipe(Effect.andThen(withTestInventory(runnerSettings).viewInventory())),
         },
       },
       testWorkflowSettings(builtinTaskWorkflows),

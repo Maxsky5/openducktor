@@ -44,8 +44,10 @@ const createDeadlineClock = () => {
   };
 };
 
-const createHarness = (scheduleTask: ScheduleTask = defaultScheduleTask) => {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const createHarness = (
+  scheduleTask: ScheduleTask = defaultScheduleTask,
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) => {
   const events: string[] = [];
   let listener: RuntimeChangeListener | null = null;
   const baselines: Array<ReturnType<typeof Promise.withResolvers<HostRuntimeSnapshot>>> = [];
@@ -206,7 +208,11 @@ describe("createHostRuntimeStatusOwner", () => {
         profile: {
           ...profile,
           revision: 3,
-          status: createHostRuntimeStatusFixture({ kind: "codex", state: "disabled" }),
+          status: createHostRuntimeStatusFixture({
+            kind: "codex",
+            state: "disabled",
+            enabled: false,
+          }),
         },
       });
       expect(h.queryClient.getQueryData(key)).toBeUndefined();
@@ -319,6 +325,66 @@ describe("createHostRuntimeStatusOwner", () => {
       await waitForExpectation(() => expect(shownName()).toBe("Opus 5.5 updated"));
       release();
       h.owner.stop();
+    },
+  );
+
+  test.each(["baseline", "event"] as const)(
+    "keeps the models of a runner that stops and returns, when the first status is a %s",
+    async (firstStatus) => {
+      const first = createHarness();
+      const { queryClient } = first;
+      const key = runtimeCatalogQueryKeys.catalog({
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
+        workingDirectory: "/repo",
+        runtimeKind: "codex",
+      });
+      queryClient.setQueryData(key, "last models");
+      const profile = (state: HostRuntimeStatus["state"], runtimeId: string | null, revision = 1) =>
+        ({
+          id: "codex",
+          runtimeKind: "codex",
+          name: "Codex",
+          removed: false,
+          status: createHostRuntimeStatusFixture({ kind: "codex", state, runtimeId, revision }),
+          revision,
+        }) as const;
+      first.owner.start();
+      await waitForExpectation(() => expect(first.runtimeStatus).toHaveBeenCalledTimes(1));
+      first.lastBaseline().resolve({
+        ...snapshot("runner-1", []),
+        runtimeProfiles: [profile("ready", "before")],
+      });
+      await waitForExpectation(() => expect(first.owner.getConnection().hasBaseline).toBe(true));
+      // A shutdown stops an enabled runtime with the state that a disabled runtime also has.
+      for (const [index, state] of (["stopping", "disabled"] as const).entries())
+        first.emit({
+          type: "runtime_profile_changed",
+          hostInstanceId: "runner-1",
+          profile: profile(state, null, index + 2),
+        });
+      expect(queryClient.getQueryData(key)).toBe("last models");
+      first.owner.stop();
+
+      const returned = createHarness(undefined, queryClient);
+      returned.owner.start();
+      await waitForExpectation(() => expect(returned.runtimeStatus).toHaveBeenCalledTimes(1));
+      if (firstStatus === "event")
+        returned.emit({
+          type: "runtime_profile_changed",
+          hostInstanceId: "runner-2",
+          profile: profile("ready", "after", 2),
+        });
+      returned.lastBaseline().resolve({
+        ...snapshot("runner-2", []),
+        runtimeProfiles: [profile("ready", "after", 2)],
+      });
+      await waitForExpectation(() => expect(returned.owner.getConnection().hasBaseline).toBe(true));
+      expect(queryClient.getQueryState(key)).toMatchObject({
+        data: "last models",
+        isInvalidated: true,
+      });
+      returned.owner.stop();
     },
   );
 
