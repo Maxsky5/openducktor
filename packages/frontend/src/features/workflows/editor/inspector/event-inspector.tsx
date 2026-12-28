@@ -44,12 +44,16 @@ const ID_ROOTS = ["id"] as const;
 const isFallback = (outcomes: readonly Outcome[], index: number): boolean =>
   index === outcomes.length - 1 && outcomes[index]!.when === true;
 
+/** The outcome of a transition without branches. A single outcome with a condition is a branch. */
+const outcomeWithoutBranches = ({ outcomes }: WorkflowEventDefinition): Outcome | undefined =>
+  outcomes.length === 1 && isFallback(outcomes, 0) ? outcomes[0] : undefined;
+
 /** Where a transition starts and where it sends the task. */
 function RouteSection({ event }: { event: WorkflowEventDefinition }): ReactElement {
   const { options } = useInspector();
   const stateDot = useStateDots();
   const { edit } = useElementEdit("event", event.id);
-  const single = event.outcomes.length === 1 ? event.outcomes[0] : undefined;
+  const single = outcomeWithoutBranches(event);
   return (
     <InspectorSection title="Route" Icon={Spline} color="sky">
       <div className="flex flex-col gap-2">
@@ -208,7 +212,8 @@ function AddBranchButton({
 
 /**
  * The branches: each sends the task to its own state when its condition matches. The first match
- * wins, and the last branch without a condition is the fallback. It keeps its place.
+ * wins, and the last branch without a condition is the fallback. It keeps its place, because a
+ * move fails when no branch matches.
  */
 function Branches({ event }: { event: WorkflowEventDefinition }): ReactElement {
   const { options } = useInspector();
@@ -225,7 +230,11 @@ function Branches({ event }: { event: WorkflowEventDefinition }): ReactElement {
         items={outcomes}
         min={1}
         ordered
-        pinned={(index) => isFallback(outcomes, index)}
+        pinned={(index) =>
+          isFallback(outcomes, index)
+            ? "Keep it for tasks that match no branch. Remove the other branches instead."
+            : undefined
+        }
         itemLeading={(_, index) => (
           <BranchBadge fallback={isFallback(outcomes, index)} index={index} />
         )}
@@ -401,7 +410,7 @@ function WorktreeResetCard({ event }: { event: WorkflowEventDefinition }): React
 export function EventInspector({ event }: { event: WorkflowEventDefinition }): ReactElement {
   const { document, rename, problemPaths, catalogRoles } = useInspector();
   const { edit, editText } = useElementEdit("event", event.id);
-  const single = event.outcomes.length === 1 ? event.outcomes[0] : undefined;
+  const single = outcomeWithoutBranches(event);
   // A branch shows its signal and role in its card. A transition without branches shows them here.
   const advancedActive =
     single?.signal !== undefined ||
