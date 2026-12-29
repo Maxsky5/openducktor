@@ -5,7 +5,10 @@ import type {
   LocalReply,
   ServerOwnerCommand,
 } from "../../infrastructure/local-ipc/server-requests";
-import { createOperationGuard } from "../../infrastructure/local-ipc/operation-guard";
+import {
+  createOperationGuard,
+  isOperationGuardHeld,
+} from "../../infrastructure/local-ipc/operation-guard";
 import type { RunnerConnection } from "../../ports/runner-registry-port";
 import type { NodeServerCoreInput } from "./server/node-server-core-types";
 import { createNodeServerCore } from "./server/create-node-server-core";
@@ -28,6 +31,7 @@ export const createNodeServer = (
       {
         notify: peers.notify,
         tryGuard: createOperationGuard(configDir.root),
+        isGuardHeld: (key) => isOperationGuardHeld(configDir.root, key),
       },
       embedded,
     );

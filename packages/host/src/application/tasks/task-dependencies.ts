@@ -1,7 +1,8 @@
 import type { TaskPlacementCoordinator } from "./worktrees/task-placement";
+import type { TaskIdInput } from "./task-inputs";
 import type { TaskRunnerAccess } from "./sync/task-sync-targets";
 import type { Effect } from "effect";
-import type { HostError } from "../../effect/host-errors";
+import type { HostError, HostOperationError } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
 import type { TaskCleanupPort } from "../../ports/task-cleanup-port";
 import type { TaskGitPort } from "../../ports/task-git-port";
@@ -48,6 +49,7 @@ export type CreateTaskServiceInput = TaskRunnerAccess & {
   /** The branch claims of the selected runner. Commands that create or delete task branches need it. */
   taskBranchClaims: TaskBranchClaimsPort;
   reconcileForReset: TaskPlacementCoordinator["reconcileForReset"];
+  isPlacementActive(task: TaskIdInput): Effect.Effect<boolean, HostOperationError>;
   taskWorkflows: TaskWorkflowResolver;
   /** The workflow choices of a workspace. */
   workspaceWorkflows: WorkspaceWorkflowPort;

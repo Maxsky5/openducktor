@@ -56,18 +56,18 @@ export function RunnerName({
 
 export function RunnerOwner({
   runnerId,
-  pending = false,
+  task,
   expanded = false,
 }: {
   runnerId: string;
-  pending?: boolean;
+  task?: TaskPlacement | null;
   expanded?: boolean;
 }) {
-  const identity = useRunnerIdentity(runnerId, pending);
+  const identity = useRunnerIdentity(runnerId, task);
   return identity ? <RunnerName identity={identity} expanded={expanded} /> : null;
 }
 
 export function TaskRunnerOwner({ task }: { task: TaskPlacement }) {
   const id = task.runnerId ?? task.pendingRunnerId;
-  return id ? <RunnerOwner runnerId={id} pending={Boolean(task.pendingRunnerId)} /> : null;
+  return id ? <RunnerOwner runnerId={id} task={task} /> : null;
 }

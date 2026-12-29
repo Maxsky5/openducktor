@@ -4,6 +4,8 @@ import { expect, test } from "bun:test";
 import type { RunnerSummary } from "@openducktor/contracts";
 import { createMemoryClientStorage } from "../../platform/client-storage";
 import { runnerQueryKeys } from "../../queries/runner-keys";
+import { taskQueryKeys } from "../../queries/tasks";
+import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import { rememberManualLaunch } from "../../queries/runners";
 import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID, testTwoRunnerWorkspace } from "../../test-support/runner-fixture";
@@ -226,6 +228,36 @@ test("an early runner change blocks launch until its settings arrive and never r
     await h.dispose();
   }
 });
+
+test.each(["prepared", "absent"])(
+  "an open launch dialog uses the correct checkout after recovery reports %s",
+  async (state) => {
+    const h = setup();
+    h.publish("online", "online");
+    const placement = {
+      runnerId: null,
+      pendingRunnerId: h.remote.runnerId,
+      startUnconfirmed: true,
+    };
+    try {
+      await h.harness.mount();
+      await h.harness.update({ ...specRequest, placement });
+      expect(h.choice().reason).toContain("unconfirmed");
+      const runnerId = state === "prepared" ? h.remote.runnerId : null;
+      await h.harness.run(() => {
+        h.connection.queryClient.setQueryData(taskQueryKeys.repoData({ workspaceId: "repo" }), {
+          tasks: [createTaskCardFixture({ id: specRequest.taskId, runnerId })],
+        });
+      });
+      await h.harness.waitFor(({ runnerChoice }) => runnerChoice.ready);
+      expect(h.harness.getLatest().workspaceCheckout?.repoPath).toBe(
+        runnerId ? "/studio/repo" : "/repo",
+      );
+    } finally {
+      await h.dispose();
+    }
+  },
+);
 
 test("a pinned task reads only its own runner and surfaces its checkout failure", async () => {
   const settings = Promise.withResolvers<void>();

@@ -1,13 +1,19 @@
+import type { TaskCard } from "@openducktor/contracts";
 import { runnerFailure, readRunnerFailure } from "../../runners/runner-failure";
 import { describe, expect, test } from "bun:test";
 import { Deferred, Effect } from "effect";
 import { createSqliteTaskStoreHarness } from "../../../adapters/sqlite/sqlite-task-store-test-support";
 import { pendingTasksForRunner } from "../../../adapters/sqlite/sqlite-runner-routing";
 import { HostOperationError } from "../../../effect/host-errors";
-import { createOperationGuard } from "../../../infrastructure/local-ipc/operation-guard";
+import {
+  createOperationGuard,
+  isOperationGuardHeld,
+} from "../../../infrastructure/local-ipc/operation-guard";
+import { createTaskService } from "../../../test-support/test-task-service";
+import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { BUILTIN_TASK_ASSIGNMENT } from "../task-workflows";
-import { createTaskPlacement } from "./task-placement";
+import { createTaskPlacement, placementGuardKey } from "./task-placement";
 
 const run = Effect.runPromise;
 const setup = async () => {
@@ -22,6 +28,12 @@ const setup = async () => {
     }),
   );
   const target = { workspaceId, taskId, runnerId: TEST_RUNNER_ID };
+  const service = createTaskService({
+    taskStore: store,
+    taskWorkflows: builtinTaskWorkflows,
+    isPlacementActive: (task) => isOperationGuardHeld(fixture.configDir, placementGuardKey(task)),
+  });
+  let published: TaskCard | undefined;
   const notifications: string[] = [];
   const coordinator = (inspect: Parameters<typeof createTaskPlacement>[0]["inspect"]) =>
     createTaskPlacement({
@@ -30,7 +42,13 @@ const setup = async () => {
       inspect,
       sync: {
         runMutation: (_, work) => work,
-        publishTasksUpdated: () => Effect.succeed({ epoch: crypto.randomUUID(), sequence: 1 }),
+        publishTasksUpdated: (workspace, changes) =>
+          Effect.gen(function* () {
+            [published] = yield* service
+              .listTasks({ ...workspace, taskIds: changes.taskIds })
+              .pipe(Effect.orDie);
+            return { epoch: crypto.randomUUID(), sequence: 1 };
+          }),
       },
       notify: () =>
         Effect.sync(() => {
@@ -41,6 +59,7 @@ const setup = async () => {
     target,
     coordinator,
     notifications,
+    published: () => published,
     read: () => run(store.getTask({ workspaceId, taskId })),
     ...fixture,
   };
@@ -109,6 +128,7 @@ describe("first task placement", () => {
           "previous start",
         );
         await run(next.reconcile(h.target));
+        expect(h.published()?.pendingRunnerId).toBeNull();
         expect(await h.read()).toMatchObject({
           pendingRunnerId: null,
           runnerId: state === "prepared" ? TEST_RUNNER_ID : null,
@@ -130,6 +150,7 @@ test("losing the reply leaves the attempt pending and reports the original uncer
       ),
     );
     expect(readRunnerFailure(result)?.kind).toBe("outcome_unknown");
+    expect(h.published()?.startUnconfirmed).toBe(true);
     expect((await h.read()).pendingRunnerId).toBe(TEST_RUNNER_ID);
   } finally {
     await h.cleanup();

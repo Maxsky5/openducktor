@@ -229,7 +229,11 @@ export const buildSessionStartModalRequest = ({
   const modalRequest: SessionStartModalIntent = {
     taskWorkflow: selectedTask.taskWorkflow,
     ...((selectedTask.runnerId || selectedTask.pendingRunnerId) && {
-      placement: { runnerId: selectedTask.runnerId, pendingRunnerId: selectedTask.pendingRunnerId },
+      placement: {
+        runnerId: selectedTask.runnerId,
+        pendingRunnerId: selectedTask.pendingRunnerId,
+        startUnconfirmed: selectedTask.startUnconfirmed,
+      },
     }),
     taskId: request.taskId,
     role: request.role,

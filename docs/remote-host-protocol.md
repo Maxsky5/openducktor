@@ -375,6 +375,8 @@ A runner can be `offline`, `recovering`, `online` or `revoked`. Only the current
 
 The server checks runner IDs, workspace bindings and saved task or session ownership before it dispatches machine work. The first worktree or session assigns a task. `pendingRunnerId` reserves it while the outcome is uncertain. If this first launch fails and the runner removes the worktree that the launch created, the server clears the assignment. It keeps the assignment if the task has a saved session. Autopilot waits for that runner. A side chat stays on its parent's runner. A repository workflow source selects the reviewed revision for a task without assigning the task.
 
+Task lists and board events include `startUnconfirmed: true` when a task still has a reservation and no host holds its placement guard. The server derives this optional field when it reads the card. The client keeps a second start blocked until a task update clears the reservation, even if the runner comes back online.
+
 `workspace_workflow_get` without `targetRunnerId` adds the trusted workflow files of a workspace only when its one checkout that is not revoked is on the embedded runner. The server reads that checkout from its own disk, so a workspace board never waits on the link of a remote runner. A client gives `targetRunnerId` to read the workflow files of another checkout.
 
 For an automatic choice, count offline runners and exclude revoked runners. The client and the server use the only eligible runner if there is one. Workspace operations, Autopilot and pull request sync count only runners with a binding to the workspace. An explicit selection or an existing owner takes precedence, even after revocation.

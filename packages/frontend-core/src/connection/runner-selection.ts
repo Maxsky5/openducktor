@@ -17,6 +17,7 @@ export type RunnerScope = {
 export type TaskPlacement = {
   runnerId: string | null;
   pendingRunnerId?: string | null | undefined;
+  startUnconfirmed?: boolean | undefined;
 };
 export class RunnerPreferenceError extends Error {
   static readonly description =

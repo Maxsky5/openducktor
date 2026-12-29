@@ -1,8 +1,10 @@
 import type { WorkspaceRecord } from "@openducktor/contracts";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
 import { repoBranchesQueryOptions } from "../../queries/git";
+import { skippedQueryOptions } from "../../queries/skipped-query";
+import { repoTaskDataQueryOptions, taskQueryKeys, type RepoTaskData } from "../../queries/tasks";
 import { type RunnerChoice, useRunnerSelection } from "../../queries/runners";
 import { repoConfigQueryOptions, toRepoSettingsInput } from "../../queries/workspace";
 import { onlineWorkspaceRunners, workspaceCheckoutRef } from "../../workspaces/workspace-runner";
@@ -65,6 +67,25 @@ function useLaunchCheckouts(
   };
 }
 
+function useLaunchPlacement(
+  workspace: LaunchWorkspace | null,
+  request: SessionStartModalIntent | null,
+) {
+  // A dialog opened during another start follows its reservation through the task stream.
+  const pendingTaskId = request?.placement?.pendingRunnerId ? request.taskId : null;
+  const { data: currentTask } = useQuery({
+    ...(workspace && pendingTaskId
+      ? repoTaskDataQueryOptions({ workspaceId: workspace.workspaceId })
+      : skippedQueryOptions<RepoTaskData>({
+          queryKey: taskQueryKeys.skippedBoard,
+          staleTime: Infinity,
+        })),
+    enabled: false,
+    select: (data) => data.tasks.find((task) => task.id === pendingTaskId),
+  });
+  return currentTask ?? request?.placement;
+}
+
 export const useSessionStartTarget = (
   workspace: LaunchWorkspace | null,
   request: SessionStartModalIntent | null,
@@ -76,7 +97,8 @@ export const useSessionStartTarget = (
     runnerId: string | null;
   } | null>(null);
   const picked = request && pick?.requestId === requestId ? pick?.runnerId : null;
-  const selection = useRunnerSelection(workspace, request?.placement, picked);
+  const placement = useLaunchPlacement(workspace, request);
+  const selection = useRunnerSelection(workspace, placement, picked);
   const choice = useMemo(
     () => ({
       ...selection,

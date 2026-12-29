@@ -25,6 +25,14 @@ const KanbanTaskCard = ({
 const noop = (): void => {};
 
 describe("KanbanTaskCard rerender behavior", () => {
+  test("shows an unconfirmed start even when the sole runner is online", () => {
+    const task = createTaskCardFixture({ runnerId: null, pendingRunnerId: TEST_RUNNER_ID });
+    const props = { task, taskActivityState: "idle", onOpenDetails: noop } as const;
+    const view = render(<KanbanTaskCard {...props} />);
+    view.rerender(<KanbanTaskCard {...props} task={{ ...task, startUnconfirmed: true }} />);
+    expect(view.getByRole("button", { name: /Start unconfirmed/ })).toBeTruthy();
+  });
+
   test("updates rendered actions when task workflow actions change", () => {
     const baseTask = createTaskCardFixture({
       id: "TASK-2",

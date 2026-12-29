@@ -1,5 +1,5 @@
 import { type JSONType, z } from "zod";
-import { type TaskCard, taskCardSchema, taskRecordDataSchema } from "./task-schemas";
+import { type TaskCard, taskCardSchema } from "./task-schemas";
 
 const taskWorkflowProjectionPick = {
   workflow: true,
@@ -12,7 +12,11 @@ const taskWorkflowProjectionSchema = taskCardSchema.pick(taskWorkflowProjectionP
 
 const compactTaskListSchema = z.strictObject({
   projections: z.array(taskWorkflowProjectionSchema),
-  tasks: z.array(taskRecordDataSchema.extend({ projection: z.number().int().nonnegative() })),
+  tasks: z.array(
+    taskCardSchema
+      .omit(taskWorkflowProjectionPick)
+      .extend({ projection: z.number().int().nonnegative() }),
+  ),
 });
 
 const rawWorkflowProjectionFields = {

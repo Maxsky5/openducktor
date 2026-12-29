@@ -172,6 +172,7 @@ const sameTask = (left: TaskCard, right: TaskCard): boolean =>
   left.id === right.id &&
   left.runnerId === right.runnerId &&
   left.pendingRunnerId === right.pendingRunnerId &&
+  left.startUnconfirmed === right.startUnconfirmed &&
   left.updatedAt === right.updatedAt &&
   left.title === right.title &&
   left.status === right.status &&

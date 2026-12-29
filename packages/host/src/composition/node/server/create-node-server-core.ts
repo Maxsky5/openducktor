@@ -1,5 +1,6 @@
 import { createNodeServerRouter } from "./node-server-router";
 import { createTaskRunnerAccess } from "../../../application/tasks/sync/task-sync-targets";
+import { placementGuardKey } from "../../../application/tasks/worktrees/task-placement";
 import type { NodeServerCoreInput } from "./node-server-core-types";
 import { createQueueReleaseCheck } from "../../../application/agent-sessions/queue-release-check";
 import {
@@ -241,6 +242,7 @@ const buildNodeServerCore = (
     runtimeAdmission,
     taskServiceInput: {
       ...taskRunners,
+      isPlacementActive: (task) => ports.peers.isGuardHeld(placementGuardKey(task)),
       terminalService: terminals,
       browserTabs,
       gitPort: git,
