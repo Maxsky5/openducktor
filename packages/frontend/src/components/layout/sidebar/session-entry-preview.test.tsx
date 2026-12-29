@@ -237,6 +237,97 @@ describe("Sidebar session previews", () => {
     expect(within(row).getByText(entry.workspace.workspaceName)).toBeDefined();
   });
 
+  test("moving across the row actions keeps the preview until Escape", async () => {
+    const entry = workspaceSessionEntry("hover");
+    const { row, onOpen } = mountSidebar([], entry);
+    const actions = within(row.closest("li")!);
+    expect(actions.queryByRole("button", { name: "Snooze session" })).toBeNull();
+    jest.useFakeTimers();
+    try {
+      fireEvent.pointerEnter(row, { pointerType: "mouse" });
+      const snooze = actions.getByRole("button", { name: "Snooze session" });
+      act(() => jest.advanceTimersByTime(180));
+      const preview = screen.getByRole("dialog", { name: entry.title });
+      fireEvent.pointerOut(row, { relatedTarget: snooze });
+      act(() => jest.advanceTimersByTime(300));
+      expect(preview.isConnected).toBe(true);
+      const archive = actions.getByRole("button", { name: "Archive session" });
+      fireEvent.pointerOut(snooze, { relatedTarget: archive });
+      fireEvent.pointerMove(archive, { pointerType: "mouse" });
+      act(() => jest.advanceTimersByTime(300));
+      expect(screen.getByRole("tooltip").textContent).toBe("Archive session");
+      expect(screen.getByRole("dialog", { name: entry.title }) === preview).toBe(true);
+      fireEvent.keyDown(document, { key: "Escape" });
+      act(() => jest.advanceTimersByTime(300));
+      expect(row.getAttribute("aria-expanded")).toBe("false");
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      expect(onOpen).not.toHaveBeenCalled();
+      await act(async () => {});
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test.each(["open", "pending"] as const)(
+    "Escape on the preview dismisses the %s action tooltip",
+    async (state) => {
+      const entry = workspaceSessionEntry("hover");
+      const { row } = mountSidebar([], entry);
+      jest.useFakeTimers();
+      try {
+        fireEvent.pointerEnter(row, { pointerType: "mouse" });
+        const archive = within(row.closest("li")!).getByRole("button", { name: "Archive session" });
+        act(() => jest.advanceTimersByTime(state === "open" ? 20 : 180));
+        fireEvent.pointerOut(row, { relatedTarget: archive });
+        fireEvent.pointerMove(archive, { pointerType: "mouse" });
+        if (state === "open") {
+          act(() => jest.advanceTimersByTime(100));
+          expect(screen.getByRole("tooltip").textContent).toBe("Archive session");
+          expect(row.getAttribute("aria-expanded")).toBe("false");
+          act(() => jest.advanceTimersByTime(100));
+        } else {
+          expect(screen.queryByRole("tooltip")).toBeNull();
+        }
+        expect(row.getAttribute("aria-expanded")).toBe("true");
+        fireEvent.keyDown(document, { key: "Escape" });
+        act(() => jest.advanceTimersByTime(300));
+        expect(row.getAttribute("aria-expanded")).toBe("false");
+        expect(screen.queryByRole("tooltip")?.textContent).toBeUndefined();
+        await act(async () => {});
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  test.each(["focused row", "pinned preview"] as const)(
+    "Escape on the %s cancels the hovered row's pending preview and tooltip",
+    async (source) => {
+      const { row } = mountSidebar([], workspaceSessionEntry("hover"));
+      const focused =
+        source === "focused row" ? row : screen.getByRole("button", { name: /Chat other/ });
+      jest.useFakeTimers();
+      try {
+        fireEvent.focus(focused);
+        if (source === "pinned preview") fireEvent.keyDown(focused, { key: "ArrowRight" });
+        else fireEvent.keyDown(focused, { key: "Escape" });
+        act(() => jest.advanceTimersByTime(300));
+        const target = source === "focused row" ? focused : screen.getByRole("dialog");
+        fireEvent.pointerEnter(row, { pointerType: "mouse" });
+        const archive = within(row.closest("li")!).getByRole("button", { name: "Archive session" });
+        fireEvent.pointerMove(archive, { pointerType: "mouse" });
+        act(() => jest.advanceTimersByTime(20));
+        fireEvent.keyDown(target, { key: "Escape" });
+        act(() => jest.advanceTimersByTime(300));
+        expect(screen.queryByRole("dialog")?.textContent).toBeUndefined();
+        expect(screen.queryByRole("tooltip")?.textContent).toBeUndefined();
+        await act(async () => {});
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
   test("a press on a row opens its session without its preview", () => {
     const { row } = mountSidebar([session()], fixtureEntry());
     fireEvent.pointerDown(row);

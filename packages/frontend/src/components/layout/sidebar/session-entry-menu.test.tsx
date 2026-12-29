@@ -1,4 +1,4 @@
-import { expect, mock, setSystemTime, test } from "bun:test";
+import { expect, jest, mock, setSystemTime, test } from "bun:test";
 import {
   REMOTE_SESSION_SNOOZE_CAPABILITY,
   type SessionSnoozeSet,
@@ -14,6 +14,14 @@ import {
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { createFeedbackFake } from "@openducktor/frontend-core/test-support/feedback-fake";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { fileTabRegistryOf } from "@/features/file-tabs/file-tab-registry";
+import {
+  FileTabsLeaveDialog,
+  useFileTabsLeaveController,
+  useFileTabsLeaveGuard,
+} from "@/features/file-tabs/use-file-tabs-leave-controller";
+import { editFileTab, startFileTabSave, endFileTabSave } from "@/test-utils/file-tab-edits";
+import { useRef } from "react";
 import { Link, MemoryRouter, useLocation } from "react-router";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
 import { usePublishVisibleSessionTarget } from "@openducktor/frontend-core/sessions/navigation/visible-session-target";
@@ -51,6 +59,9 @@ function MenuHarness({
   selected: SessionNavigationEntry | null;
   onOpen: (entry: SessionNavigationEntry) => void;
 }) {
+  const editor = useRef<HTMLInputElement>(null);
+  const leave = useFileTabsLeaveController({ ownerKey: selected?.key ?? null, repoPath: null });
+  useFileTabsLeaveGuard(leave);
   const records = useQuery({ ...workspaceSessionListQueryOptions("beta"), enabled: false });
   const visible = entries.flatMap((entry) => {
     if (entry.context.kind !== "workspace") return [entry];
@@ -77,6 +88,11 @@ function MenuHarness({
   const List = layout === "list" ? SessionNavigationList : SessionNavigationRail;
   return (
     <>
+      <input ref={editor} aria-label="File editor" />
+      <FileTabsLeaveDialog
+        dialog={leave.dialog}
+        onShowFile={() => queueMicrotask(() => editor.current?.focus())}
+      />
       <output aria-label="Current address">
         {location.pathname}
         {location.search}
@@ -128,7 +144,7 @@ const renderMenu = (
       </WorkspacePreviewTransitionGuardProvider>
     </MemoryRouter>,
   );
-  return { ...view, client, onOpen, feedback };
+  return { ...view, client, onOpen, feedback, connection };
 };
 const openMenu = async (view: ReturnType<typeof renderMenu>, title: string) => {
   fireEvent.contextMenu(view.getByRole("button", { name: new RegExp(title) }), {
@@ -258,8 +274,28 @@ test("workspace menu copies the external ID and renames in its own workspace wit
   }
 });
 
+const clickRowArchive = (row: HTMLElement) => {
+  fireEvent.click(within(row.closest("li")!).getByRole("button", { name: "Archive session" }));
+};
+
+const openRowArchive = (view: ReturnType<typeof renderMenu>, entry: SessionNavigationEntry) => {
+  const row = view.getByRole("button", { name: new RegExp(entry.title) });
+  fireEvent.pointerEnter(row, { pointerType: "mouse" });
+  clickRowArchive(row);
+  return view.findByRole("dialog", { name: "Archive session" });
+};
+
+const confirmRowArchive = async (
+  view: ReturnType<typeof renderMenu>,
+  entry: SessionNavigationEntry,
+) => {
+  const dialog = await openRowArchive(view, entry);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Archive session" }));
+  await waitFor(() => expect(dialog.isConnected).toBe(false));
+};
+
 test.each(
-  (["menu", "preview"] as const).flatMap((source) =>
+  (["menu", "preview", "row"] as const).flatMap((source) =>
     (["background", "selected", "left"] as const).map((selection) => [source, selection] as const),
   ),
 )(
@@ -275,7 +311,12 @@ test.each(
     });
     const row = view.getByRole("button", { name: new RegExp(entry.title) });
     const openArchive = async () => {
-      if (source === "menu") {
+      if (source === "row") {
+        if (selection === "background") fireEvent.pointerEnter(row, { pointerType: "mouse" });
+        else fireEvent.focus(row);
+        clickRowArchive(row);
+        expect(view.onOpen).not.toHaveBeenCalled();
+      } else if (source === "menu") {
         const menu = await openMenu(view, entry.title);
         fireEvent.click(menu.getByRole("menuitem", { name: "Archive session" }));
       } else {
@@ -346,6 +387,62 @@ test.each(
     }
   },
 );
+
+test("row confirmation closes before a file save ends and Keep editing cancels the archive", async () => {
+  const entry = chatEntry("editing");
+  const archive = mock(async () => chatRecord(entry));
+  const view = renderMenu("list", [entry], entry, { workspaceSessionArchive: archive });
+  const files = fileTabRegistryOf(view.connection);
+  const file = { rootPath: "/repos/beta", relativePath: "file.ts" };
+  try {
+    const editor = view.getByRole("textbox", { name: "File editor" });
+    const rowFocused = mock(() => {});
+    view.getByRole("button", { name: /Chat editing/ }).addEventListener("focus", rowFocused);
+    editFileTab(files, entry.key, file);
+    startFileTabSave(files, entry.key, file);
+    await confirmRowArchive(view, entry);
+    expect(rowFocused).not.toHaveBeenCalled();
+    expect(archive).not.toHaveBeenCalled();
+    act(() => endFileTabSave(files, entry.key, file, "failed"));
+    fireEvent.click(await view.findByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
+    await waitFor(() => expect(document.activeElement === editor).toBe(true));
+    expect(rowFocused).not.toHaveBeenCalled();
+    expect(files.hasUnsavedFiles(entry.key)).toBe(true);
+    expect(archive).not.toHaveBeenCalled();
+    expect(view.onOpen).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    view.client.clear();
+  }
+});
+
+test("a deferred archive keeps its target and leaves a later confirmation open", async () => {
+  const first = chatEntry("first");
+  const second = chatEntry("second");
+  const archive = mock(async (input: WorkspaceSessionArchiveInput) => ({
+    ...chatRecord(first),
+    id: input.sessionId,
+    archivedAt: NOW,
+  }));
+  const view = renderMenu("list", [first, second], first, { workspaceSessionArchive: archive });
+  const files = fileTabRegistryOf(view.connection);
+  const file = { rootPath: "/repos/beta", relativePath: "file.ts" };
+  try {
+    startFileTabSave(files, first.key, file);
+    await confirmRowArchive(view, first);
+    await openRowArchive(view, second);
+    expect(archive).not.toHaveBeenCalled();
+    await act(async () => endFileTabSave(files, first.key, file, "saved"));
+    await waitFor(() => expect(archive).toHaveBeenCalledTimes(1));
+    expect(archive.mock.calls[0]?.[0].sessionId).toBe("first");
+    const later = view.getByRole("dialog", { name: "Archive session" });
+    expect(within(later).getByText(second.title)).toBeTruthy();
+  } finally {
+    view.unmount();
+    view.client.clear();
+  }
+});
 
 // A Wednesday morning on the device clock, so every snooze choice shows.
 const SNOOZE_NOW = new Date(2026, 8, 30, 10, 0).getTime();
@@ -492,32 +589,54 @@ test("a snoozed session offers Wake session, which wakes it on the host", async 
 });
 
 test.each([
-  ["a host without session snoozes", () => chatEntry("old-host"), false],
-  ["a draft", draftEntry, true],
-  ["a blocked task without a saved session", () => blockedTaskEntry("blocked"), true],
-] as const)("the menu of %s has no snooze action", async (_name, makeEntry, snoozeSupported) => {
-  const entry = makeEntry();
-  const view = renderMenu("list", [entry], null, {}, { snoozeSupported });
-  try {
-    const menu = await openMenu(view, entry.title);
-    expect(menu.queryByRole("menuitem", { name: /Snooze session|Wake session/ })).toBeNull();
-  } finally {
-    view.unmount();
-    view.client.clear();
-  }
-});
+  ["a host without session snoozes", () => chatEntry("old-host"), false, 1],
+  ["a draft", draftEntry, true, 0],
+  ["a blocked task without a saved session", () => blockedTaskEntry("blocked"), true, 0],
+] as const)(
+  "the menu of %s has no snooze action",
+  async (_name, makeEntry, snoozeSupported, archiveCount) => {
+    const entry = makeEntry();
+    const view = renderMenu("list", [entry], null, {}, { snoozeSupported });
+    try {
+      fireEvent.pointerEnter(view.getByRole("button", { name: new RegExp(entry.title) }), {
+        pointerType: "mouse",
+      });
+      expect(view.queryAllByRole("button", { name: "Archive session" })).toHaveLength(archiveCount);
+      const menu = await openMenu(view, entry.title);
+      expect(menu.queryByRole("menuitem", { name: /Snooze session|Wake session/ })).toBeNull();
+    } finally {
+      view.unmount();
+      view.client.clear();
+    }
+  },
+);
 
 test("the snooze button of a row offers the same choices as its menu", async () => {
   const entry = chatEntry("hovered");
   const snoozeSet = mock(async (_input: SessionSnoozeSet) => undefined);
   const view = renderMenu("list", [entry], null, { sessionSnoozeSet: snoozeSet });
   try {
-    fireEvent.pointerDown(view.getByRole("button", { name: "Snooze session" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    const menu = within(await view.findByRole("menu"));
-    fireEvent.click(menu.getByRole("menuitem", { name: "Indefinitely" }));
+    const row = view.getByRole("button", { name: /Chat hovered/ });
+    fireEvent.focus(row);
+    fireEvent.keyDown(row, { key: "ArrowRight" });
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.pointerDown(
+      within(row.closest("li")!).getByRole("button", { name: "Snooze session" }),
+      {
+        button: 0,
+        ctrlKey: false,
+      },
+    );
+    const menu = await view.findByRole("menu");
+    jest.useFakeTimers();
+    try {
+      fireEvent.pointerEnter(menu, { pointerType: "mouse" });
+      act(() => jest.advanceTimersByTime(300));
+      expect(row.getAttribute("aria-expanded")).toBe("false");
+    } finally {
+      jest.useRealTimers();
+    }
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Indefinitely" }));
     await waitFor(() => expect(snoozeSet).toHaveBeenCalledWith({ chat: entry.chat, wakeAt: null }));
   } finally {
     view.unmount();
@@ -534,8 +653,16 @@ test("the snooze button of a snoozed row wakes it, and a row that needs you has 
   const wake = mock(async (_input: SessionSnoozeWake) => undefined);
   const view = renderMenu("list", [sleeping, asking], null, { sessionSnoozeWake: wake });
   try {
+    const row = view.getByRole("button", { name: /Task asking/ });
+    fireEvent.focus(row);
     expect(view.queryAllByRole("button", { name: "Snooze session" })).toHaveLength(0);
+    fireEvent.keyDown(row, { key: "ArrowRight" });
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.pointerEnter(view.getByRole("button", { name: /Chat sleeping/ }), {
+      pointerType: "mouse",
+    });
     fireEvent.click(view.getByRole("button", { name: "Wake session" }));
+    expect(row.getAttribute("aria-expanded")).toBe("false");
     await waitFor(() => expect(wake).toHaveBeenCalledWith({ chat: sleeping.chat }));
   } finally {
     view.unmount();

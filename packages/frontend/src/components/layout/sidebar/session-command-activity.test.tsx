@@ -1,6 +1,7 @@
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { Profiler } from "react";
 import {
   encodeTerminalProtocolFrame,
   TERMINAL_PROTOCOL_VERSION,
@@ -70,6 +71,39 @@ const harness = async () => {
 };
 
 describe("session command activity", () => {
+  test("the list skips terminal updates that leave command counts unchanged", async () => {
+    const { controller, snapshot } = await harness();
+    const owner = { workspaceId: alphaWorkspace.workspaceId, taskId: "task" };
+    const entry = taskSessionEntry("build", { taskId: "task" });
+    let commits = 0;
+    const view = render(
+      <TerminalActivityContext value={controller}>
+        <SessionNavigationTestProvider>
+          <Profiler id="list" onRender={() => commits++}>
+            <SessionNavigationList
+              model={navigationModel({ recent: [entry] })}
+              onOpen={() => {}}
+              onRetry={() => {}}
+            />
+          </Profiler>
+        </SessionNavigationTestProvider>
+      </TerminalActivityContext>,
+    );
+    try {
+      const initial = commits;
+      await act(async () => snapshot([]));
+      expect(commits).toBe(initial);
+      await act(async () => snapshot([command("shell", owner)]));
+      expect(commits).toBeGreaterThan(initial);
+      const active = commits;
+      await act(async () => snapshot([{ ...command("shell", owner), command: "bun run dev" }]));
+      expect(commits).toBe(active);
+    } finally {
+      view.unmount();
+      await controller.dispose();
+    }
+  });
+
   test("shows all task commands on each role and keeps workspace chats and repositories separate", async () => {
     const { controller, snapshot, emit } = await harness();
     const entries = [

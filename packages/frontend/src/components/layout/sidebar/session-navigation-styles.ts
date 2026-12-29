@@ -71,7 +71,7 @@ const REST_RING = "ring-(length:--session-row-ring)";
  * session that waits on background tasks keeps a running surface in the calmer violet Background
  * colors. The theme sets the edge width, the shadow, and the fills of a row. A dark row at rest has
  * no edge and no fill, and the viewed row takes the tint of its state. A list row keeps its hover
- * fill while the pointer is on its snooze button.
+ * fill while the pointer is on its actions.
  */
 export const sessionEntrySurfaceClassName = (
   entry: SessionNavigationEntry,
@@ -134,3 +134,23 @@ export const sessionRowClassName = (entry: SessionNavigationEntry, isSelected: b
     "relative flex w-full min-w-0 flex-col rounded-md px-2.5 py-1.5 text-left outline-none",
     sessionEntrySurfaceClassName(entry, isSelected),
   );
+
+/** The actions replace the time but sit beside attention badges. */
+export const sessionRowMetadataClassName = (
+  needsAttention: boolean,
+  actionCount: number,
+): string => {
+  if (needsAttention) {
+    return cn(
+      "flex shrink-0",
+      actionCount === 1 && "group-hover/session-row:pr-7",
+      actionCount === 2 && "group-hover/session-row:pr-13",
+    );
+  }
+  return cn(
+    "flex shrink-0 justify-end",
+    actionCount === 2 ? "min-w-12" : "min-w-5",
+    actionCount > 0 &&
+      "group-hover/session-row:invisible group-has-[[data-row-action][aria-expanded=true]]/session-row:invisible",
+  );
+};
