@@ -6,7 +6,11 @@ import {
 } from "@/features/shortcuts/shortcut-controls";
 
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
-import type { GitFileDiff } from "@openducktor/contracts";
+import {
+  gitPatchIdentity,
+  type GitFileDiffView as GitFileDiff,
+} from "@openducktor/frontend-core/git/use-git-file-patches";
+import { Button } from "@/components/ui/button";
 import {
   AlertTriangle,
   ChevronDown,
@@ -71,6 +75,8 @@ const areFileDiffsEqual = (left: GitFileDiff, right: GitFileDiff): boolean =>
   left.type === right.type &&
   left.additions === right.additions &&
   left.deletions === right.deletions &&
+  gitPatchIdentity(left) === gitPatchIdentity(right) &&
+  left.patchRead === right.patchRead &&
   left.diff === right.diff;
 
 const areRangesEqual = (left: HighlightRange, right: HighlightRange): boolean =>
@@ -321,13 +327,13 @@ function FileDiffEntryHeader({
     shortcutOwner,
   );
   // A menu must not act on content that changed after it opened, so a change closes it.
-  const [menu, setMenu] = useState({ open: false, content: diff.diff, generation: 0 });
+  const [menu, setMenu] = useState({ open: false, content: gitPatchIdentity(diff), generation: 0 });
   // The menu stays mounted with its kept view, so a switch closes it.
   useOnSessionViewHide(() =>
     setMenu((current) => (current.open ? { ...current, open: false } : current)),
   );
-  if (menu.open && menu.content !== diff.diff) {
-    setMenu({ open: false, content: diff.diff, generation: menu.generation + 1 });
+  if (menu.open && menu.content !== gitPatchIdentity(diff)) {
+    setMenu({ open: false, content: gitPatchIdentity(diff), generation: menu.generation + 1 });
   }
   const openMenu = (event: MouseEvent<HTMLButtonElement>): void => {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -346,7 +352,9 @@ function FileDiffEntryHeader({
       <ContextMenu
         key={menu.generation}
         open={menu.open}
-        onOpenChange={(open) => setMenu((current) => ({ ...current, open, content: diff.diff }))}
+        onOpenChange={(open) =>
+          setMenu((current) => ({ ...current, open, content: gitPatchIdentity(diff) }))
+        }
       >
         <ContextMenuTrigger asChild>
           <div
@@ -471,21 +479,8 @@ const hunkActionsFor = (
   return [discard, { id: action, label, icon, onSelect: hunk(action) }];
 };
 
-function FileDiffEntryBody({
-  diff,
-  diffScope,
-  ownerKey,
-  commentPlaceholder,
-  fileComments,
-  annotationState,
-  dispatchAnnotation,
-  diffStyle,
-  shouldRender,
-  isExpanded,
-  rowActions,
-  isChangeRunning,
-  bodyRef,
-}: {
+type DiffBodyProps = {
+  onViewFile: FileDiffEntryProps["onViewFile"];
   diff: GitFileDiff;
   diffScope: DiffScope;
   ownerKey: string | null;
@@ -499,7 +494,126 @@ function FileDiffEntryBody({
   rowActions: GitFileRowActions | null;
   isChangeRunning: boolean;
   bodyRef: RefCallback<HTMLDivElement>;
-}): ReactElement | null {
+};
+function FileDiffEntryBody(props: DiffBodyProps): ReactElement | null {
+  const { diff, shouldRender } = props;
+  const read = diff.patchRead;
+  if (!shouldRender) {
+    return null;
+  }
+
+  const bodyHeight = diff.additions + diff.deletions <= 1 ? "h-28" : "h-[min(50vh,32rem)]";
+  if (diff.deferredPatch && read?.kind !== "ready") {
+    return (
+      <div
+        className={cn(
+          "flex items-center justify-center gap-2 border-t border-border/50 p-3 text-xs text-muted-foreground",
+          bodyHeight,
+        )}
+      >
+        {read?.kind === "error" ? (
+          <>
+            <span role="alert" className="break-all text-destructive">
+              {read.message}
+            </span>
+            <Button size="sm" variant="outline" onClick={read.retry}>
+              Retry
+            </Button>
+          </>
+        ) : (
+          <span role="status" className="fade-in-late flex items-center gap-2">
+            <LoaderCircle className="size-4 animate-spin" />
+            Loading diff…
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  return <FileDiffContent {...props} bodyHeight={bodyHeight} />;
+}
+
+function PatchNotice({
+  diff,
+  rowActions,
+  onViewFile,
+  chunkUnavailable,
+  cut,
+}: Pick<DiffBodyProps, "diff" | "rowActions" | "onViewFile"> & {
+  chunkUnavailable: string | null;
+  cut: boolean;
+}) {
+  const hasDiffContent = diff.diff.length > 0;
+  return (
+    <>
+      {cut && diff.deferredPatch ? (
+        <div className="flex items-center justify-between gap-2 px-3 pt-2 text-[11px] text-muted-foreground">
+          <span>
+            {hasDiffContent ? "Partial patch" : "The first line exceeds the preview limit"} (
+            {diff.deferredPatch.bytes.toLocaleString("en-US")} bytes).{" "}
+            {rowActions ? "Only file actions are available." : null}
+          </span>
+          {onViewFile && diff.type !== "deleted" ? (
+            <Button size="sm" variant="outline" onClick={() => onViewFile(diff.file)}>
+              View file
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {rowActions && chunkUnavailable && !cut ? (
+        <p
+          className="px-3 pt-2 text-[11px] text-muted-foreground"
+          data-testid="agent-studio-git-chunk-actions-unavailable"
+        >
+          {chunkUnavailable} Use the file actions.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function UnplacedComments({
+  cut,
+  unplacedComments,
+  renderComment,
+}: Pick<ReturnType<typeof useFileDiffCommentAnnotations>, "unplacedComments" | "renderComment"> & {
+  cut: boolean;
+}) {
+  return (
+    <>
+      {" "}
+      {unplacedComments.length > 0 ? (
+        <div className="space-y-2 px-3 pt-3" data-testid="agent-studio-git-unplaced-comments">
+          <p className="text-[11px] text-muted-foreground">
+            {cut
+              ? "These comments are outside the visible patch."
+              : "The lines of these comments changed."}{" "}
+            They stay pending, and Send includes their saved code context.
+          </p>
+          {unplacedComments.map((comment) => (
+            <div key={comment.id}>{renderComment(comment)}</div>
+          ))}
+        </div>
+      ) : null}
+    </>
+  );
+}
+function FileDiffContent({
+  diff,
+  diffScope,
+  ownerKey,
+  commentPlaceholder,
+  fileComments,
+  annotationState,
+  dispatchAnnotation,
+  diffStyle,
+  bodyHeight,
+  isExpanded,
+  rowActions,
+  isChangeRunning,
+  bodyRef,
+  onViewFile,
+}: DiffBodyProps & { bodyHeight: string }): ReactElement | null {
   const {
     selectedLines,
     hasOpenAnnotationForm,
@@ -517,6 +631,8 @@ function FileDiffEntryBody({
     annotationState,
     dispatchAnnotation,
   });
+  const read = diff.patchRead;
+  const cut = read?.kind === "ready" && read.truncated;
   const chunkUnavailable = rowActions ? chunkActionUnavailableReason(diff) : null;
   const hunkActions = useMemo(
     () =>
@@ -524,44 +640,39 @@ function FileDiffEntryBody({
     [chunkUnavailable, diff.file, rowActions],
   );
 
-  if (!shouldRender) {
-    return null;
-  }
-
   const hasDiffContent = diff.diff.trim().length > 0;
+  const canSelect = ownerKey !== null && !hasOpenAnnotationForm;
   return (
     <div
       ref={bodyRef}
-      className={cn("border-t border-border/50", !isExpanded && "hidden")}
+      className={cn(
+        "border-t border-border/50",
+        diff.deferredPatch && ["flex flex-col overflow-auto", bodyHeight],
+        !isExpanded && "hidden",
+      )}
       style={DIFF_BODY_CONTAINER_STYLE}
     >
-      {rowActions && chunkUnavailable ? (
-        <p
-          className="px-3 pt-2 text-[11px] text-muted-foreground"
-          data-testid="agent-studio-git-chunk-actions-unavailable"
-        >
-          {chunkUnavailable} Use the file actions.
-        </p>
-      ) : null}
-      {unplacedComments.length > 0 ? (
-        <div className="space-y-2 px-3 pt-3" data-testid="agent-studio-git-unplaced-comments">
-          <p className="text-[11px] text-muted-foreground">
-            The lines of these comments changed. They stay pending, and Send includes their saved
-            code context.
-          </p>
-          {unplacedComments.map((comment) => (
-            <div key={comment.id}>{renderComment(comment)}</div>
-          ))}
-        </div>
-      ) : null}
+      <PatchNotice
+        diff={diff}
+        rowActions={rowActions}
+        onViewFile={onViewFile}
+        cut={cut}
+        chunkUnavailable={chunkUnavailable}
+      />
+      <UnplacedComments
+        cut={cut}
+        unplacedComments={unplacedComments}
+        renderComment={renderComment}
+      />
       {hasDiffContent ? (
-        <div className="space-y-3 p-3">
+        <div className={cn("space-y-3 p-3", diff.deferredPatch && "min-h-0 flex-1")}>
           <PierreDiffViewer
+            {...(diff.deferredPatch ? { heightMode: "virtual" as const, className: "h-full" } : {})}
             patch={diff.diff}
             filePath={diff.file}
             diffStyle={diffStyle}
-            enableLineSelection={ownerKey !== null && !hasOpenAnnotationForm}
-            enableGutterUtility={ownerKey !== null && !hasOpenAnnotationForm}
+            enableLineSelection={canSelect}
+            enableGutterUtility={canSelect}
             selectedLines={selectedLines}
             onLineSelectionEnd={handleLineSelectionEnd}
             lineAnnotations={lineAnnotations}
@@ -573,9 +684,11 @@ function FileDiffEntryBody({
           />
         </div>
       ) : (
-        <div className="p-3 text-xs italic text-muted-foreground">
-          No diff content available for {diff.file}
-        </div>
+        !cut && (
+          <div className="p-3 text-xs italic text-muted-foreground">
+            No diff content available for {diff.file}
+          </div>
+        )
       )}
     </div>
   );
@@ -612,11 +725,12 @@ function FileDiffEntry({
     },
     [hasDiffContent],
   );
-  const shouldRenderPersistedDiffBody = hasDiffContent && hasMountedDiffBody;
+  const shouldRenderPersistedDiffBody = !diff.deferredPatch && hasDiffContent && hasMountedDiffBody;
   const shouldRenderDiffBody = isExpanded || shouldRenderPersistedDiffBody;
+  const identity = gitPatchIdentity(diff);
   const dispatchAnnotation = useCallback(
-    (action: FileDiffAnnotationAction) => onAnnotationAction(diff.file, diff.diff, action),
-    [diff.file, diff.diff, onAnnotationAction],
+    (action: FileDiffAnnotationAction) => onAnnotationAction(diff.file, identity, action),
+    [diff.file, identity, onAnnotationAction],
   );
 
   return (
@@ -650,6 +764,7 @@ function FileDiffEntry({
         rowActions={rowActions}
         isChangeRunning={isChangeRunning}
         bodyRef={bodyRef}
+        onViewFile={onViewFile}
       />
     </div>
   );

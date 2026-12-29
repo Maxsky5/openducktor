@@ -28,7 +28,7 @@ export const buildDiffPreloadEntries = (
     if (Math.max(fileDiff.additions, fileDiff.deletions) > PIERRE_HIGHLIGHT_LINE_LIMIT) {
       continue;
     }
-    if (fileDiff.diff.trim().length === 0) {
+    if (fileDiff.deferredPatch || fileDiff.diff.trim().length === 0) {
       continue;
     }
     next.push({ file: fileDiff.file, diff: fileDiff.diff });

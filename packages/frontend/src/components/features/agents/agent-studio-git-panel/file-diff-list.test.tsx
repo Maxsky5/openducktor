@@ -1,3 +1,4 @@
+import type { GitFileDiffView } from "@openducktor/frontend-core/git/use-git-file-patches";
 import { describe, expect, mock, test } from "bun:test";
 import type { GitFileDiff, GitChangeGroup } from "@openducktor/contracts";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -111,6 +112,7 @@ const addCommentOnSelectedLines = (text: string): void => {
 };
 
 function FileDiffListHarness({
+  patch,
   file = "src/example.ts",
   type = "modified",
   diff = COMMENTABLE_PATCH,
@@ -123,6 +125,7 @@ function FileDiffListHarness({
   changingKey = null,
 }: {
   file?: string;
+  patch?: GitFileDiffView;
   type?: GitFileDiff["type"];
   diff?: string;
   ownerKey?: string;
@@ -140,7 +143,7 @@ function FileDiffListHarness({
       <FileDiffListWithHeader
         {...LIST_VIEW_PROPS}
         changingKey={changingKey}
-        fileDiffs={[{ file, type, additions: 2, deletions: 1, diff }]}
+        fileDiffs={[patch ?? { file, type, additions: 2, deletions: 1, diff }]}
         diffScope={diffScope}
         listKey={diffScope}
         ownerKey={ownerKey}
@@ -168,6 +171,44 @@ function FileDiffListHarness({
     </FileDiffListProviders>
   );
 }
+
+test("loads a deferred row, retries in place and keeps file actions and comments on its preview", () => {
+  const { actions } = createRowActions("unstaged");
+  const file = "src/example.ts";
+  const retry = mock(() => {});
+  const onViewFile = mock(() => {});
+  const row = (patchRead: NonNullable<GitFileDiffView["patchRead"]>, diff = "") => (
+    <FileDiffListHarness
+      rowActions={actions}
+      onViewFile={onViewFile}
+      patch={{
+        ...commentableFileDiff(file),
+        diff,
+        deferredPatch: { hash: "a".repeat(64), bytes: 25000000 },
+        patchRead,
+      }}
+    />
+  );
+  const view = render(row({ kind: "loading" }));
+  expect(preloaderMock).not.toHaveBeenCalled();
+  fireEvent.click(fileToggle(file));
+  expect(screen.getByText("Loading diff…")).toBeTruthy();
+  view.rerender(row({ kind: "error", message: "File moved", retry }));
+  expect(screen.getByRole("alert").textContent).toBe("File moved");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(retry).toHaveBeenCalledTimes(1);
+  view.rerender(row({ kind: "ready", truncated: true }, COMMENTABLE_PATCH));
+  expect(screen.getByText(/25,000,000 bytes/)).toBeTruthy();
+  expect(viewerMock.mock.calls.at(-1)?.[0].hunkActions).toBeUndefined();
+  fireEvent.click(screen.getByRole("button", { name: "View file" }));
+  expect(onViewFile).toHaveBeenCalledWith(file);
+  addCommentOnSelectedLines("Review this");
+  view.rerender(row({ kind: "loading" }));
+  expect(screen.queryByText(/lines of these comments changed/)).toBeNull();
+  view.rerender(row({ kind: "ready", truncated: false }, COMMENTABLE_PATCH));
+  expect(screen.getByText("Review this")).toBeTruthy();
+  expect(viewerMock.mock.calls.at(-1)?.[0].hunkActions).toHaveLength(2);
+});
 
 function ScopeSwitchFileDiffListHarness(): ReactElement {
   const [expandedFiles, setExpandedFiles] = useState<Set<string>>(new Set(["src/example.ts"]));

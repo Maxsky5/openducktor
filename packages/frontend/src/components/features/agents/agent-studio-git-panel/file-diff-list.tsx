@@ -1,3 +1,4 @@
+import { gitPatchIdentity } from "@openducktor/frontend-core/git/use-git-file-patches";
 import type { GitFileDiff } from "@openducktor/contracts";
 import {
   memo,
@@ -279,7 +280,7 @@ function useFileEditorStates(scopeKey: string, fileDiffs: GitFileDiff[]): FileEd
       if (current.scopeKey !== scopeKey)
         return { scopeKey, entries: new Map<string, FileEditorState>() };
       if (current.entries.size === 0) return current;
-      const diffs = new Map(fileDiffs.map((diff) => [diff.file, diff.diff]));
+      const diffs = new Map(fileDiffs.map((diff) => [diff.file, gitPatchIdentity(diff)]));
       const next = new Map(current.entries);
       for (const [filePath, entry] of current.entries) {
         if (diffs.get(filePath) !== entry.diffText) next.delete(filePath);
@@ -381,7 +382,9 @@ function FileListRowView({
         commentPlaceholder={commentPlaceholder}
         fileComments={inlineCommentsByFile.get(diff.file) ?? EMPTY_INLINE_COMMENTS}
         annotationState={
-          editor?.diffText === diff.diff ? editor.state : EMPTY_FILE_DIFF_ANNOTATION_STATE
+          editor?.diffText === gitPatchIdentity(diff)
+            ? editor.state
+            : EMPTY_FILE_DIFF_ANNOTATION_STATE
         }
         onAnnotationAction={onAnnotationAction}
         viewState={{

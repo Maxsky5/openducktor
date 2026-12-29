@@ -1,4 +1,4 @@
-import type { GitFileDiff } from "@openducktor/contracts";
+import type { GitFileDiffView as GitFileDiff } from "@openducktor/frontend-core/git/use-git-file-patches";
 import type { DiffLineAnnotation, SelectedLineRange } from "@pierre/diffs";
 import { type ReactElement, useCallback, useMemo } from "react";
 import { z } from "zod";
@@ -179,11 +179,13 @@ export function useFileDiffCommentAnnotations({
   const { placedComments, unplacedComments } = useMemo(() => {
     const placed: InlineCommentDraft[] = [];
     const unplaced: InlineCommentDraft[] = [];
+    if (diff.deferredPatch && diff.patchRead?.kind !== "ready")
+      return { placedComments: placed, unplacedComments: unplaced };
     for (const comment of fileComments) {
       (commentMatchesDiff(diff.diff, diff.file, comment) ? placed : unplaced).push(comment);
     }
     return { placedComments: placed, unplacedComments: unplaced };
-  }, [diff.diff, diff.file, fileComments]);
+  }, [diff.deferredPatch, diff.patchRead?.kind, diff.diff, diff.file, fileComments]);
 
   const lineAnnotations = useMemo<DiffLineAnnotation<GitDiffCommentAnnotationMetadata>[]>(() => {
     const commentAnnotations = placedComments.map((comment) => ({

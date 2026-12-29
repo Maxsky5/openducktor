@@ -6,7 +6,11 @@ import {
   getFiletypeFromFileName,
   type SelectedLineRange,
 } from "@pierre/diffs";
-import { File as PierreReactFile, FileDiff as PierreReactFileDiff } from "@pierre/diffs/react";
+import {
+  Virtualizer,
+  File as PierreReactFile,
+  FileDiff as PierreReactFileDiff,
+} from "@pierre/diffs/react";
 import type { LucideIcon } from "lucide-react";
 import {
   type CSSProperties,
@@ -47,7 +51,7 @@ export type PierreDiffStyle = NonNullable<BaseDiffOptions["diffStyle"]>;
 type PierreDiffIndicators = NonNullable<BaseDiffOptions["diffIndicators"]>;
 type PierreLineOverflow = NonNullable<BaseDiffOptions["overflow"]>;
 type PierreHunkSeparators = Exclude<NonNullable<BaseDiffOptions["hunkSeparators"]>, "custom">;
-type PierreDiffHeightMode = "full" | "scroll";
+type PierreDiffHeightMode = "full" | "scroll" | "virtual";
 /** A control shown at the end of each text chunk. */
 export type PierreHunkAction = {
   id: string;
@@ -132,6 +136,11 @@ const PIERRE_HIGHLIGHT_SKELETON_WIDTHS = [
   "w-3/4",
 ] as const;
 const HUNK_ACTIONS_FLOATING_CSS = `
+/* Pierre clips the code column. Leave space for controls below its last changed line. */
+code[data-code]:has([data-line-annotation]:last-child) {
+  padding-bottom: 36px !important;
+}
+
 [data-line-annotation]:has([${HUNK_ACTIONS_ANNOTATION_MARKER_ATTRIBUTE}]),
 [data-gutter-buffer='annotation']:has([${HUNK_ACTIONS_ANNOTATION_MARKER_ATTRIBUTE}]) {
   --diffs-line-bg: transparent;
@@ -610,7 +619,11 @@ export const PierreDiffViewer = memo(function PierreDiffViewer({
 
   return (
     <div className={cn("min-w-0", DARK_DIFF_LINE_CLASS_NAME, className)} style={DIFF_WRAPPER_STYLE}>
-      <div className={getPierreViewerContainerClassName(heightMode)}>{content}</div>
+      {heightMode === "virtual" ? (
+        <Virtualizer className="h-full overflow-auto">{content}</Virtualizer>
+      ) : (
+        <div className={getPierreViewerContainerClassName(heightMode)}>{content}</div>
+      )}
     </div>
   );
 });

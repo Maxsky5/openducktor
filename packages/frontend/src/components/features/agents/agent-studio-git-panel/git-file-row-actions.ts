@@ -1,4 +1,5 @@
-import type { GitFileDiff, GitChangeGroup } from "@openducktor/contracts";
+import type { GitFileDiffView as GitFileDiff } from "@openducktor/frontend-core/git/use-git-file-patches";
+import type { GitChangeGroup } from "@openducktor/contracts";
 import { type LucideIcon, Minus, Plus } from "lucide-react";
 import type { GitChangeIntent } from "@openducktor/frontend-core/git/contracts";
 import { gitChangeIntentKey } from "@openducktor/frontend-core/git/model/git-change-intent";
@@ -16,6 +17,8 @@ export type GitFileRowActions = {
  * `git-local-change-selection.ts`. Untracked files have the `added` type.
  */
 export function chunkActionUnavailableReason(diff: GitFileDiff): string | null {
+  if (diff.patchRead?.kind === "ready" && diff.patchRead.truncated)
+    return "Chunk actions need the complete patch.";
   if (diff.type === "submodule") return "Submodule changes have no text chunks.";
   if (diff.type === "added") return "New files change only as a whole file.";
   if (diff.type === "deleted") return "Deleted files change only as a whole file.";
