@@ -104,6 +104,9 @@ if (testRoot === frontendRoot) {
     setStandardsMode(globalThis.window.document);
   }
 
+  // Tests load no CSS, and the close timer of a dialog reads its duration from this token.
+  document.documentElement.style.setProperty("--modal-close-dur", "1ms");
+
   // The Web Animations spec marks the finished promise of a canceled animation as handled.
   // happy-dom does not, so a test reports an AbortError that a browser does not report.
   const cancelAnimation = Animation.prototype.cancel;
@@ -134,8 +137,6 @@ if (testRoot === frontendRoot) {
   // leaves the flag off would make React report each act() of the next files, so each test starts
   // with it on.
   beforeEach((): void => {
-    // Tests load no CSS. A test that changes the close duration removes it on cleanup.
-    document.documentElement.style.setProperty("--modal-close-dur", "1ms");
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   });
 
