@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
-import { Cause, Effect, Exit } from "effect";
+import { Effect } from "effect";
 import type { SystemCommandPort } from "../../ports/system-command-port";
 import type { ResolvedTool, ToolDiscoveryId } from "../../ports/tool-discovery-port";
 import { createSystemCommandRunner } from "./system-command-runner";
@@ -77,7 +77,7 @@ const discoverBuiltInTool = async (input: Parameters<typeof discoverBuiltInToolR
   (await discoverBuiltInToolResult(input)).path;
 
 describe("discoverToolPath", () => {
-  test("uses a descriptor environment override before bundled, standard, and PATH", async () => {
+  test("uses a descriptor environment override before standard install directories and PATH", async () => {
     await withTempDir(async (root) => {
       const override = join(root, "opencode");
       await writeExecutable(override);
@@ -86,7 +86,6 @@ describe("discoverToolPath", () => {
         discoverBuiltInTool({
           env: { OPENDUCKTOR_OPENCODE_BINARY: override },
           options: {
-            bundledToolBinDirs: { opencode: join(root, "bundled") },
             homeDir: root,
             platform: "linux",
           },
@@ -129,13 +128,12 @@ describe("discoverToolPath", () => {
     });
   });
 
-  test("uses descriptor bundled and standard sources before PATH", async () => {
+  test("uses standard install directories before PATH", async () => {
     await withTempDir(async (root) => {
-      const bundledDir = join(root, "bundled");
       const standardDir = join(root, ".opencode", "bin");
       const pathDir = join(root, "path");
       const executableName = process.platform === "win32" ? "opencode.EXE" : "opencode";
-      for (const directory of [bundledDir, standardDir, pathDir]) {
+      for (const directory of [standardDir, pathDir]) {
         await mkdir(directory, { recursive: true });
         await writeExecutable(join(directory, executableName));
       }
@@ -146,21 +144,6 @@ describe("discoverToolPath", () => {
       });
       const resolve = spyOn(systemCommands, "resolveCommandPath");
       const options = { homeDir: root, platform: process.platform };
-
-      await expect(
-        discoverBuiltInToolResult({
-          env,
-          options: { ...options, bundledToolBinDirs: { opencode: bundledDir } },
-          systemCommands,
-          toolId: "opencode",
-        }),
-      ).resolves.toEqual({
-        displayLabel: "bundled tool directory",
-        path: join(bundledDir, executableName),
-        sourceCategory: "system_path",
-      });
-      expect(resolve.mock.calls).toEqual([["opencode", { env, searchPath: [bundledDir] }]]);
-      resolve.mockClear();
 
       await expect(
         discoverBuiltInToolResult({ env, options, systemCommands, toolId: "opencode" }),
@@ -301,48 +284,12 @@ describe("discoverToolPath", () => {
     });
   });
 
-  test("fails at a required bundled source before PATH", async () => {
-    const systemCommands = createSystemCommands({ available: ["opencode"] });
-    const resolve = spyOn(systemCommands, "resolveCommandPath");
-    const adapter = createToolDiscoveryAdapter({
-      readEnv: () => ({}),
-      options: {
-        bundledToolBinDirs: { opencode: "/opt/OpenDucktor/bin" },
-        platform: "linux",
-      },
-      systemCommands,
-    });
-    const exit = await Effect.runPromiseExit(adapter.resolveToolPath("opencode"));
-
-    expect(resolve.mock.calls).toEqual([
-      ["opencode", { env: {}, searchPath: ["/opt/OpenDucktor/bin"] }],
-    ]);
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) {
-      const failures = exit.cause.reasons.filter(Cause.isFailReason).map((reason) => reason.error);
-      expect(failures).toEqual([
-        expect.objectContaining({
-          _tag: "HostDependencyError",
-          dependency: "opencode",
-          operation: "toolDiscovery.discoverTool",
-          details: {
-            directories: ["/opt/OpenDucktor/bin"],
-            requiredSource: true,
-          },
-        }),
-      ]);
-      expect(failures[0]?.message).toBe(
-        "opencode not found. Checked OPENDUCKTOR_OPENCODE_BINARY, bundled tool directory (/opt/OpenDucktor/bin). Install opencode or set OPENDUCKTOR_OPENCODE_BINARY.",
-      );
-    }
-  });
-
-  test("uses SystemCommandRunner PATHEXT resolution for bundled directories", async () => {
+  test("uses PATHEXT to resolve OpenCode in its standard install directory", async () => {
     await withTempDir(async (root) => {
-      const bundledDir = join(root, "bundled");
-      await mkdir(bundledDir);
-      const bundled = join(bundledDir, "opencode.CMD");
-      await writeFile(bundled, "");
+      const standardDir = join(root, ".opencode", "bin");
+      await mkdir(standardDir, { recursive: true });
+      const executable = join(standardDir, "opencode.CMD");
+      await writeFile(executable, "");
 
       const systemCommands = createSystemCommandRunner({
         readEnv: () => ({ PATHEXT: ".CMD;.BAT", PATH: "" }),
@@ -352,14 +299,13 @@ describe("discoverToolPath", () => {
       await expect(
         discoverBuiltInTool({
           options: {
-            bundledToolBinDirs: { opencode: bundledDir },
             homeDir: root,
-            platform: "win32",
+            platform: process.platform,
           },
           systemCommands,
           toolId: "opencode",
         }),
-      ).resolves.toBe(bundled);
+      ).resolves.toBe(executable);
     });
   });
 
@@ -380,19 +326,6 @@ describe("discoverToolPath", () => {
         }),
       ).rejects.toThrow("git not found");
     });
-  });
-
-  test("keeps artifact bundled tool directories scoped to their tool id", async () => {
-    const adapter = createToolDiscoveryAdapter({
-      readEnv: () => ({}),
-      options: {
-        bundledToolBinDirs: { opencode: "/opt/OpenDucktor/bin" },
-        platform: "linux",
-      },
-      systemCommands: createSystemCommands({ available: ["codex"] }),
-    });
-
-    await expect(Effect.runPromise(adapter.resolveToolPath("codex"))).resolves.toBe("/path/codex");
   });
 
   test("supports descriptor environment overrides for every built-in tool", async () => {

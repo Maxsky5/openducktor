@@ -4,7 +4,6 @@ import type { ToolDiscoveryId } from "../../ports/tool-discovery-port";
 
 export type ToolDiscoveryPathOptions = {
   applicationsDir?: string;
-  bundledToolBinDirs?: Partial<Record<ToolDiscoveryId, string>> | undefined;
   homeDir?: string;
   platform?: NodeJS.Platform;
   providedToolPaths?: Partial<Record<ToolDiscoveryId, string>> | undefined;
@@ -12,7 +11,6 @@ export type ToolDiscoveryPathOptions = {
 
 export type ToolDiscoveryContext = {
   applicationsDir: string;
-  bundledToolBinDirs: Partial<Record<ToolDiscoveryId, string>>;
   homeDir: string;
   platform: NodeJS.Platform;
   providedToolPaths: Partial<Record<ToolDiscoveryId, string>>;
@@ -20,10 +18,9 @@ export type ToolDiscoveryContext = {
 
 type ToolDiscoverySource =
   | {
-      directories: (context: ToolDiscoveryContext) => (string | undefined)[];
+      directories: (context: ToolDiscoveryContext) => string[];
       kind: "searchDirectories";
       label: string;
-      policy: "candidate" | "required";
     }
   | {
       candidates: (context: ToolDiscoveryContext) => string[];
@@ -107,7 +104,6 @@ const ANTIGRAVITY_TOOL_DESCRIPTOR: ToolDiscoveryDescriptor = commandTool({
       directories: (context) => [joinToolPath(context, context.homeDir, ".local", "bin")],
       kind: "searchDirectories",
       label: "standard install directories",
-      policy: "candidate",
     },
   ],
 });
@@ -119,16 +115,9 @@ const OPENCODE_TOOL_DESCRIPTOR: ToolDiscoveryDescriptor = commandTool({
   overrideVariable: "OPENDUCKTOR_OPENCODE_BINARY",
   sources: [
     {
-      directories: (context) => [context.bundledToolBinDirs.opencode],
-      kind: "searchDirectories",
-      label: "bundled tool directory",
-      policy: "required",
-    },
-    {
       directories: (context) => [joinToolPath(context, context.homeDir, ".opencode", "bin")],
       kind: "searchDirectories",
       label: "standard install directories",
-      policy: "candidate",
     },
   ],
 });
@@ -139,12 +128,6 @@ const CODEX_TOOL_DESCRIPTOR: ToolDiscoveryDescriptor = commandTool({
   installHint: "Install codex, fix PATH, or set OPENDUCKTOR_CODEX_BINARY.",
   overrideVariable: "OPENDUCKTOR_CODEX_BINARY",
   sources: [
-    {
-      directories: (context) => [context.bundledToolBinDirs.codex],
-      kind: "searchDirectories",
-      label: "bundled tool directory",
-      policy: "required",
-    },
     {
       candidates: (context) => {
         if (context.platform !== "darwin") {

@@ -114,28 +114,4 @@ describe("runtime config initializer", () => {
       ]);
     }
   });
-
-  test("propagates missing required bundled runtimes as initialization failures", async () => {
-    const failure = new HostDependencyError({
-      dependency: "opencode",
-      operation: "toolDiscovery.discoverTool",
-      message: "Bundled OpenCode runtime is missing.",
-      details: { requiredSource: true },
-    });
-    const exit = await Effect.runPromiseExit(
-      createRuntimeConfigInitializer(createToolDiscovery({}, { opencode: failure }))(null),
-    );
-
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) {
-      expect(exit.cause.reasons.filter(Cause.isFailReason).map((reason) => reason.error)).toEqual([
-        expect.objectContaining({
-          _tag: "HostOperationError",
-          operation: "runtimeConfig.initialize",
-          message: failure.message,
-          cause: failure,
-        }),
-      ]);
-    }
-  });
 });

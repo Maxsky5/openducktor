@@ -11,15 +11,12 @@ import {
   upgradePersistedGlobalConfigV2,
 } from "../../config/global-config";
 import { parseConfig } from "../../config/parse-config";
-import { HostOperationError, type HostValidationError } from "../../effect/host-errors";
-import type { ToolDiscoveryDetails, ToolDiscoveryPort } from "../../ports/tool-discovery-port";
+import type { HostValidationError } from "../../effect/host-errors";
+import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 
 export type RuntimeConfigInitializer = (
   legacyConfig: PersistedGlobalConfigV2 | null,
-) => Effect.Effect<
-  LegacyGlobalConfig,
-  HostOperationError<ToolDiscoveryDetails> | HostValidationError<ToolDiscoveryDetails>
->;
+) => Effect.Effect<LegacyGlobalConfig, HostValidationError>;
 
 export const createRuntimeConfigInitializer =
   (toolDiscovery: ToolDiscoveryPort): RuntimeConfigInitializer =>
@@ -30,19 +27,7 @@ export const createRuntimeConfigInitializer =
         (kind) =>
           toolDiscovery.discoverTool(kind).pipe(
             Effect.map((resolved) => [kind, resolved.path] as const),
-            Effect.catchTag("HostDependencyError", (error) => {
-              if (error.details?.requiredSource === true) {
-                return Effect.fail(
-                  new HostOperationError({
-                    operation: "runtimeConfig.initialize",
-                    message: error.message,
-                    cause: error,
-                    details: error.details,
-                  }),
-                );
-              }
-              return Effect.succeed([kind, ""] as const);
-            }),
+            Effect.catchTag("HostDependencyError", () => Effect.succeed([kind, ""] as const)),
           ),
         { concurrency: 3 },
       );
