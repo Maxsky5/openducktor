@@ -1,3 +1,6 @@
+import { useRouter } from "expo-router";
+import { routes } from "@/navigation/routes";
+import { toWorkOwnerParams } from "@/features/work-owner/work-owner-params";
 import type { GitFileDiff } from "@openducktor/contracts";
 import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { type ListRenderItem } from "@shopify/flash-list";
@@ -36,16 +39,19 @@ import { useWarmDiffSyntax } from "./use-warm-diff-syntax";
  */
 export function FileDiffView({
   owner,
+  diffData,
   diff,
   group,
   refreshError,
 }: {
   owner: WorkOwner;
+  diffData: WorkOwner["git"]["diffData"];
   diff: GitFileDiff;
   group: ChangedFileGroup;
   /** Why the last Git read failed. The view still shows the last loaded diff. */
   refreshError: string | null;
 }): ReactElement {
+  const router = useRouter();
   const theme = useAppTheme();
   const endSpace = useScreenEndSpace(theme.space.xxxl);
   const diffScope = groupDiffScope(group);
@@ -53,7 +59,7 @@ export function FileDiffView({
   const prepared = prepareFileDiff(diff, group);
   const fileKey = changedFileKey(group, diff.file);
   const { commentsByFile, commentsById, addComment, updateComment, removeComment } =
-    useOwnerDiffComments(owner.commentOwner, owner.git.diffData);
+    useOwnerDiffComments(owner.commentOwner, diffData);
   const comments = commentsByFile.get(fileKey) ?? NO_COMMENTS;
   const file = useMemo<CommentFile>(
     () => ({ fileKey, path: diff.file, diffScope }),
@@ -85,9 +91,12 @@ export function FileDiffView({
       onEditComment: flow.editComment,
       onRemoveComment: flow.removeComment,
       onOpenFullDiff: NO_OP,
+      onViewFile: (path) => router.push(routes.file(toWorkOwnerParams(owner.ref), path)),
     }),
     [
       commentsById,
+      router,
+      owner.ref,
       file,
       flow.editComment,
       flow.removeComment,

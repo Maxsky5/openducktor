@@ -9,6 +9,21 @@ import type { PreparedFileDiff } from "./prepared-diff";
  * lines, and the bottom edge of the body.
  */
 export type DiffBodyRow =
+  | {
+      kind: "patch-read";
+      key: string;
+      fileKey: string;
+      read: NonNullable<PreparedFileDiff["pending"]>;
+    }
+  | {
+      kind: "preview";
+      key: string;
+      fileKey: string;
+      path: string;
+      bytes: number;
+      canViewFile: boolean;
+      hasLines: boolean;
+    }
   | { kind: "diff"; key: string; fileKey: string; row: DiffRow }
   | { kind: "comment"; key: string; fileKey: string; commentId: string }
   | { kind: "unplaced"; key: string; fileKey: string }
@@ -45,9 +60,20 @@ export const buildDiffBody = ({
   withEnd: boolean;
 }): DiffBodyRow[] => {
   const body: DiffBodyRow[] = [];
+  if (prepared.pending)
+    return [{ kind: "patch-read", key: `${fileKey}|patch`, fileKey, read: prepared.pending }];
+  if (prepared.preview)
+    body.push({
+      kind: "preview",
+      key: `${fileKey}|preview`,
+      fileKey,
+      path,
+      ...prepared.preview,
+      hasLines: prepared.rows.length > 0,
+    });
   const placed = placeDiffComments(prepared.rows, comments);
   if (placed.unplaced.length > 0) {
-    body.push({ kind: "unplaced", key: `${fileKey}|unplaced`, fileKey });
+    if (!prepared.preview) body.push({ kind: "unplaced", key: `${fileKey}|unplaced`, fileKey });
     for (const comment of placed.unplaced) {
       body.push({
         kind: "comment",
@@ -57,7 +83,7 @@ export const buildDiffBody = ({
       });
     }
   }
-  if (prepared.rows.length === 0) {
+  if (!prepared.preview && prepared.rows.length === 0) {
     body.push({
       kind: "no-text",
       key: `${fileKey}|no-text`,

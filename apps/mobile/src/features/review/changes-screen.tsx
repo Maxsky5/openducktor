@@ -1,3 +1,4 @@
+import { useGitFilePatches } from "@openducktor/frontend-core/git/use-git-file-patches";
 import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import type { DiffScope } from "@openducktor/frontend-core/git/contracts";
 import { gitPanelTabCounts } from "@openducktor/frontend-core/git/model/git-panel-header";
@@ -32,6 +33,8 @@ import {
   type ChangedFileItem,
   type ChangesListItem,
   changedFileDiffs,
+  changedFileKey,
+  type ChangedFileGroup,
   changesNotices,
   changesScopeStatus,
   changesTotals,
@@ -133,6 +136,33 @@ const useExpandedFileDiffs = (
   return { prepared, commentFiles };
 };
 
+function useChangesDiffs(
+  {
+    diffData: source,
+    manualRefresh,
+    contextMode,
+    workingDirectoryUnavailableReason,
+  }: WorkOwner["git"],
+  view: ChangesViewState,
+) {
+  const expanded = useCallback(
+    (group: ChangedFileGroup, path: string) => view.expandedFiles.has(changedFileKey(group, path)),
+    [view.expandedFiles],
+  );
+  const scopeStatesByScope = useGitFilePatches(source, view.scope, expanded);
+  const diffData = useMemo(() => ({ ...source, scopeStatesByScope }), [scopeStatesByScope, source]);
+  const items = useMemo(() => buildChangesItems(diffData, view.scope), [diffData, view.scope]);
+  const totals = useMemo(() => changesTotals(items), [items]);
+  const status = changesScopeStatus(diffData, view.scope, {
+    fileCount: totals.fileCount,
+    contextMode,
+    directoryProblem: workingDirectoryUnavailableReason,
+  });
+  const notices = changesNotices(diffData, manualRefresh.refreshError, view.scope);
+  const conflict = useMemo(() => activeGitConflict(diffData), [diffData]);
+  return { diffData, items, totals, status, notices, conflict };
+}
+
 function ChangesContent({
   owner,
   focus,
@@ -150,24 +180,9 @@ function ChangesContent({
   const [view, dispatch] = useReducer(changesViewReducer, focus, (initial) =>
     createChangesViewState(preferredViewMode(session), initial),
   );
-  const {
-    diffData,
-    manualRefresh,
-    currentBranch,
-    contextMode,
-    workingDirectoryUnavailableReason,
-    comparisonChoice,
-  } = owner.git;
+  const { manualRefresh, currentBranch, comparisonChoice } = owner.git;
   const [choosingTarget, setChoosingTarget] = useState(false);
-  const items = useMemo(() => buildChangesItems(diffData, view.scope), [diffData, view.scope]);
-  const totals = useMemo(() => changesTotals(items), [items]);
-  const status = changesScopeStatus(diffData, view.scope, {
-    fileCount: totals.fileCount,
-    contextMode,
-    directoryProblem: workingDirectoryUnavailableReason,
-  });
-  const notices = changesNotices(diffData, manualRefresh.refreshError, view.scope);
-  const conflict = useMemo(() => activeGitConflict(diffData), [diffData]);
+  const { diffData, items, totals, status, notices, conflict } = useChangesDiffs(owner.git, view);
   const workspaceId = owner.workspace.workspaceId;
   const openSession = useCallback(
     (identity: Parameters<typeof sessionParams>[1]) =>
@@ -302,6 +317,7 @@ function ChangesContent({
       onEditComment: flow.editComment,
       onRemoveComment: flow.removeComment,
       onOpenFullDiff: openFullDiff,
+      onViewFile: (path) => router.push(routes.file(ownerParams, path)),
     }),
     [
       commentFiles,
@@ -311,6 +327,8 @@ function ChangesContent({
       flow.selectLine,
       flow.selection,
       openFullDiff,
+      router,
+      ownerParams,
       prepared,
     ],
   );

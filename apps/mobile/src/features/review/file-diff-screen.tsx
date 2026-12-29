@@ -1,3 +1,4 @@
+import { useGitFilePatches } from "@openducktor/frontend-core/git/use-git-file-patches";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { type ReactElement, useCallback, useMemo } from "react";
 import type { WorkOwner } from "@/features/work-owner/work-owner-context";
@@ -59,9 +60,15 @@ function FileDiffContent({
   group: ChangedFileGroup;
 }): ReactElement {
   const gate = useCommandGate();
-  const { diffData, manualRefresh } = owner.git;
-  const diff = findChangedFileDiff(diffData, group, path);
+  const { diffData: source, manualRefresh } = owner.git;
   const scope = groupDiffScope(group);
+  const expanded = useCallback(
+    (candidate: ChangedFileGroup, file: string) => group === candidate && path === file,
+    [group, path],
+  );
+  const scopeStatesByScope = useGitFilePatches(source, scope, expanded);
+  const diffData = useMemo(() => ({ ...source, scopeStatesByScope }), [source, scopeStatesByScope]);
+  const diff = findChangedFileDiff(diffData, group, path);
   const scopeState = diffData.scopeStatesByScope[scope];
   const refresh = useCallback(() => {
     void manualRefresh.refresh();
@@ -91,6 +98,7 @@ function FileDiffContent({
     content = (
       <FileDiffView
         owner={owner}
+        diffData={diffData}
         diff={diff}
         group={group}
         refreshError={manualRefresh.refreshError ?? scopeState.error}

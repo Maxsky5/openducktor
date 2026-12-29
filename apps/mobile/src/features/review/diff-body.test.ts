@@ -92,6 +92,44 @@ describe("prepared diffs", () => {
 });
 
 describe("diff body", () => {
+  test("keeps a comment pending during a deferred read and attaches it to the preview", () => {
+    const deferredPatch = { hash: "a".repeat(64), bytes: 25000000 };
+    const body = (prepared: ReturnType<typeof prepareFileDiff>) =>
+      buildDiffBody({
+        fileKey: "f",
+        path: "src/parse.ts",
+        prepared,
+        comments: [comment({})],
+        rowLimit: null,
+        withEnd: false,
+      });
+    const waiting = body(prepareFileDiff({ ...fileDiff(""), deferredPatch }, "unstaged"));
+    expect(kinds(waiting)).toEqual(["patch-read"]);
+    const failed = body(
+      prepareFileDiff(
+        {
+          ...fileDiff(""),
+          deferredPatch,
+          patchRead: { kind: "error", message: "File moved", retry: () => {} },
+        },
+        "unstaged",
+      ),
+    );
+    expect(failed[0]).toMatchObject({
+      kind: "patch-read",
+      read: { kind: "error", message: "File moved" },
+    });
+    const loaded = body(
+      prepareFileDiff(
+        { ...fileDiff(PATCH), deferredPatch, patchRead: { kind: "ready", truncated: true } },
+        "unstaged",
+      ),
+    );
+    expect(loaded[0]).toMatchObject({ kind: "preview", bytes: 25000000, canViewFile: true });
+    expect(kinds(loaded)).toContain("comment");
+    expect(kinds(loaded)).not.toContain("unplaced");
+  });
+
   test("places a comment under its last line and closes the body", () => {
     const rows = buildDiffBody({
       fileKey: "f",
