@@ -63,7 +63,7 @@ import {
   sessionRowClassName,
   sessionRowMetadataClassName,
 } from "./session-navigation-styles";
-import { useSessionCommands } from "@/features/session-navigation/use-session-commands";
+import { useSessionCommandCount } from "@/features/session-navigation/use-session-commands";
 import { SessionCommandIcon } from "./session-command-activity";
 
 type SessionNavigationListProps = {
@@ -381,9 +381,8 @@ const SessionRow = memo(function SessionRow({
   const actionCount =
     Number(actions.snoozeAction !== null) + Number(actions.archiveRecord !== null);
   const readStatusId = useId();
-  const commands = useSessionCommands(entry);
   const runner = useRunnerIdentity(sessionEntryRunnerId(entry));
-  const commandCount = commands.status === "ready" ? commands.commands.length : 0;
+  const commandCount = useSessionCommandCount(entry);
   const accessibleName = useMinuteClockLabel((now) => sessionEntryAccessibleName(entry, now));
   return (
     <SessionEntryPreview

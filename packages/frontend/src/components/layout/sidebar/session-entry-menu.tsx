@@ -1,6 +1,6 @@
 import { formatSessionLink } from "@openducktor/contracts";
 import { Archive, Copy, Folder, Link, Mail, MailOpen, Pencil, Trash2 } from "lucide-react";
-import { useRef, type ReactElement } from "react";
+import { memo, useRef, type ReactElement } from "react";
 import { useCommandPaletteCommands } from "@/features/command-palette/command-palette-registry-context";
 import { paletteChatKey } from "@/features/command-palette/command-palette-row-keys";
 import { ShortcutMenuItem } from "@/features/shortcuts/shortcut-controls";
@@ -22,7 +22,7 @@ import { SESSION_MENU_LABELS } from "@openducktor/frontend-core/workspace-sessio
 import { useSessionMenu } from "./session-menu-provider";
 import { SessionSnoozeMenuItem } from "./session-snooze-menu";
 
-export function SessionEntryMenu({
+export const SessionEntryMenu = memo(function SessionEntryMenu({
   entry,
   onCloseAutoFocus,
 }: {
@@ -48,7 +48,7 @@ export function SessionEntryMenu({
       />
     </ContextMenuContent>
   );
-}
+});
 
 function SessionMenuItems({
   entry,

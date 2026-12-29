@@ -3,5 +3,11 @@ import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions
 import { useTerminalActivity } from "@/state/providers/terminal-activity-provider";
 
 export function useSessionCommands(entry: SessionNavigationEntry) {
-  return useTerminalActivity(sessionEntryTerminalContext(entry));
+  return useTerminalActivity(sessionEntryTerminalContext(entry), (activity) => activity);
+}
+
+export function useSessionCommandCount(entry: SessionNavigationEntry): number {
+  return useTerminalActivity(sessionEntryTerminalContext(entry), (activity) =>
+    activity.status === "ready" ? activity.commands.length : 0,
+  );
 }
