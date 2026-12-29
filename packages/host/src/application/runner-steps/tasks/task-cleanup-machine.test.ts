@@ -33,7 +33,7 @@ const cleanupOn = ({ calls, gitPort, filesystem, worktreeFiles }: TestMachine) =
     gitPort,
     filesystem,
     worktreeFiles: worktreeFiles ?? createBuildStartWorktreeFiles(calls),
-    worktreeHooks: createWorktreeHooks(createBuildSystemCommands(calls)),
+    worktreeHooks: createWorktreeHooks(createBuildSystemCommands(calls), "linux"),
     branchClaims: createTaskBranchClaimsTestDouble({
       release: ({ branchNames }) =>
         Effect.sync(() => {

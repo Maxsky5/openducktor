@@ -339,7 +339,7 @@ export const createNodeRunnerCore = (
         gitPort: machine.git,
         filesystem: machine.filesystem,
         worktreeFiles: machine.worktreeFiles,
-        worktreeHooks: createWorktreeHooks(machine.localTools.systemCommands),
+        worktreeHooks: createWorktreeHooks(machine.localTools.systemCommands, process.platform),
         branchClaims,
         locations: machine.locations,
       }),
