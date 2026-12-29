@@ -81,7 +81,6 @@ const renderNewChatModel = (
         useWorkspaceSessionCreateModel(testWorkspaceCheckout("/repo"), defaultModel),
         defaultModel,
         { pending: false, error: null },
-        null,
       ),
     undefined,
     { wrapper },
@@ -113,7 +112,6 @@ describe("new chat model", () => {
         isCurrent: false,
         isLoading: true,
         statusByKind: {},
-        statusByProfileId: {},
         profilesById: {},
       }),
     );

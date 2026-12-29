@@ -151,7 +151,7 @@ export function WorkflowDesignerView(props: SceneViewProps): ReactElement {
         }
       >
         <WorkflowEditor
-          header={{ workflow: WORKFLOW.name, version: NEXT, draft: false, canUndo: false }}
+          header={{ workflow: WORKFLOW.name, version: NEXT }}
           outline={{
             states: STATE_LIST,
             transitions: OUTLINE_TRANSITIONS,
@@ -163,7 +163,6 @@ export function WorkflowDesignerView(props: SceneViewProps): ReactElement {
           canvas={{ states: STATE_LIST, lines: LINES, frame: FRAMES.routed }}
           problems={READINESS.published}
           details={null}
-          detailsOpen={false}
           side={<DesignerChat keys={props.keys} />}
         />
       </AppWindow>

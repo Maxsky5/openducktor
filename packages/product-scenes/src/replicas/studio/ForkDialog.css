@@ -5,7 +5,7 @@
     .fd-dialog:not([data-progress]) {
       padding-right: calc(10 * var(--u));
     }
-    .fd-dialog > .sc-close {
+    .fd-dialog > .st-dialog-close {
       right: calc(22 * var(--u));
     }
     /* DialogBody of the fork form: flex flex-col gap-4 px-6 py-4. */

@@ -42,7 +42,7 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    /* ToolMessageTiming: inline-flex shrink-0 items-center gap-2 text-[11px] text-foreground/75,
+    /* ToolMessageTiming: inline-flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground,
        with ml-auto on a call of its own line. The summary of a run already takes the free space. */
     .st-call-time {
       display: inline-flex;
@@ -50,7 +50,7 @@
       align-items: center;
       gap: calc(8 * var(--u));
       margin-left: auto;
-      color: color-mix(in oklab, var(--foreground) 75%, transparent);
+      color: var(--muted-foreground);
       font-size: calc(11 * var(--u));
     }
     /* A running call has no duration yet. */

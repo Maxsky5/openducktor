@@ -13,6 +13,7 @@ import "./ModelTrigger.css";
 
 type ModelTriggerProps = {
   value: ModelChoice;
+  hidden?: boolean;
   variant: "composer" | "form";
   /** A read-only picker: cursor-not-allowed opacity-50. */
   disabled?: boolean;
@@ -22,10 +23,12 @@ export function ModelTrigger({
   value,
   variant,
   disabled = false,
+  hidden,
 }: ModelTriggerProps): ReactElement {
   return (
     <span
       className="mt"
+      hidden={hidden}
       data-variant={variant}
       data-disabled={flag(disabled)}
       data-model-trigger=""

@@ -159,6 +159,7 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
     pullRequestMenu,
     onSend,
     clearComposerContents,
+    selectComposerContents,
     insertNewlineAtSelectionTarget,
     selectSlashCommand,
     selectReference,

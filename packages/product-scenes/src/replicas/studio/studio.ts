@@ -140,6 +140,7 @@ export function studioWindow<Template extends string>(scene: Scene<Template>) {
 
   return {
     root,
+    track,
     apply,
     patch,
     clearContext,

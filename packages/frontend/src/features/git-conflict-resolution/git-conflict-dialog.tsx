@@ -88,7 +88,6 @@ export const GitConflictDialog = memo(function GitConflictDialog({
             abortTestId={GIT_CONFLICT_TEST_IDS.abortButton}
             askBuilderTestId={GIT_CONFLICT_TEST_IDS.askBuilderButton}
             size="default"
-            wrap
           />
         </DialogFooter>
       </DialogContent>
