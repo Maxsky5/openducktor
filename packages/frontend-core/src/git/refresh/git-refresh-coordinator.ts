@@ -38,6 +38,8 @@ export type GitRefreshView = {
   visible: boolean;
   /** True when the checkout is known, so Git reads can start. */
   ready: boolean;
+  /** True when the context has no checkout. A Refresh then ends after `prepare` looks for one. */
+  hasNoCheckout?: boolean;
   /**
    * Reads the settings or worktree that failed to load. A manual Refresh runs it first, and then
    * continues in the next render of its context. Null when nothing failed.
@@ -256,7 +258,7 @@ export class GitRefreshCoordinator {
 
   /** Waits for a ready render of the context, with no failed settings or worktree left. */
   #nextStep(from: GitRefreshView, next: GitRefreshView | null, run: ManualRun): WaitDecision {
-    if (!next || !this.#continues(from, next)) return "end";
+    if (!next || !this.#continues(from, next) || next.hasNoCheckout) return "end";
     if (next.prepare !== null || !next.ready) return "wait";
     this.#move(run, manualRefreshKey(next));
     return "use";

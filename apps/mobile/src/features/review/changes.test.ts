@@ -171,6 +171,18 @@ describe("scope status", () => {
       title: "Branch changes are unavailable",
       message: "Fetch origin/main first.",
     });
+    // A task has no worktree before its first session. That is a normal state and not an error.
+    const missing = diffData({ worktreeMissing: true, comparisonUnavailableReason: "No folder." });
+    for (const scope of ["uncommitted", "target"] as const) {
+      expect(
+        changesScopeStatus(missing, scope, { ...worktree(0), directoryProblem: "No folder." }),
+      ).toEqual({
+        kind: "empty",
+        title: "No worktree yet",
+        message: "The first session of this task creates it.",
+      });
+      expect(changesNotices(missing, null, scope)).toEqual([]);
+    }
     expect(changesScopeStatus(diffData(), "uncommitted", worktree(0))).toEqual({
       kind: "empty",
       title: "No changes detected",

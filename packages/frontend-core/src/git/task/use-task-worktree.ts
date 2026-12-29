@@ -13,6 +13,7 @@ export type TaskWorktreeState = {
   path: string | null;
   status: TaskWorktreeStatus;
   error: string | null;
+  /** Reads the worktree again. Rejects when the read fails. */
   retry: () => Promise<void>;
   isResolving: boolean;
   shouldBlockDiffLoading: boolean;
@@ -71,9 +72,15 @@ export function useTaskWorktree({
   });
   const refetch = query.refetch;
   const retry = useCallback(async (): Promise<void> => {
-    if (!plan.queryEnabled) return;
-    await refetch();
-  }, [plan.queryEnabled, refetch]);
+    if (!plan.queryEnabled || repoPath === null || taskId === null) return;
+    const { data } = await refetch({ throwOnError: true });
+    const { error } = resolveQueriedBuildWorktreePath({
+      repoPath,
+      taskId,
+      queriedWorkingDirectory: data?.workingDirectory ?? null,
+    });
+    if (error) throw new Error(error);
+  }, [plan.queryEnabled, refetch, repoPath, taskId]);
   const worktree = useMemo<TaskWorktreeState>(
     () => ({
       path: read.path,
@@ -162,18 +169,28 @@ function readWorktree({
       ? buildQueryWorktreeError(taskId, queryError)
       : null) ?? queried.error;
   const path = contextMode === "worktree" ? (plan.directPath ?? queried.path) : null;
-  const isResolving = plan.queryEnabled && isFetching;
+  // A new read of a task without a worktree keeps that state on the page.
+  const isMissing = plan.queryEnabled && data !== undefined && path == null && error == null;
+  const isResolving = plan.queryEnabled && isFetching && !isMissing;
   const status = resolveStatus({
     isEnabled: plan.isResolutionEnabled,
     contextMode,
     path,
     isResolving,
+    isMissing,
     error,
   });
   const shouldBlockDiffLoading =
     !isEnabled ||
     (contextMode === "worktree" && plan.queryEnabled && (error != null || path == null));
-  return { queriedPath: queried.path, error, path, isResolving, status, shouldBlockDiffLoading };
+  return {
+    queriedPath: queried.path,
+    error,
+    path,
+    isResolving,
+    status,
+    shouldBlockDiffLoading,
+  };
 }
 
 function resolveStatus({
@@ -181,17 +198,20 @@ function resolveStatus({
   contextMode,
   path,
   isResolving,
+  isMissing,
   error,
 }: {
   isEnabled: boolean;
   contextMode: TaskGitContextMode;
   path: string | null;
   isResolving: boolean;
+  isMissing: boolean;
   error: string | null;
 }): TaskWorktreeStatus {
   if (!isEnabled || contextMode === "repository") return "idle";
   if (path != null) return "resolved";
   if (isResolving) return "resolving";
   if (error != null) return "failed";
+  if (isMissing) return "missing";
   return "idle";
 }

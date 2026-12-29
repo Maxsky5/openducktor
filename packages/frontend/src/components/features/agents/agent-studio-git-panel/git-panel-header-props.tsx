@@ -19,12 +19,15 @@ export function getGitInfoHeaderProps(
     onDismissActionError: model.dismissActionError,
     upstreamKnown: model.loadedScopesByScope.uncommitted && local.error === null,
     contextMode: model.contextMode ?? "worktree",
-    // A failed read has its own notice, which the user can dismiss.
-    comparisonUnavailableReason: model.comparisonReadError
-      ? null
-      : (model.comparisonUnavailableReason ?? null),
+    // A failed read has its own notice, which the user can dismiss. The panel body tells that the
+    // worktree is missing.
+    comparisonUnavailableReason:
+      model.comparisonReadError || model.worktreeMissing
+        ? null
+        : (model.comparisonUnavailableReason ?? null),
     comparisonPending: model.comparisonPending ?? false,
     branchKnown: model.branchKnown ?? true,
+    worktreeMissing: model.worktreeMissing ?? false,
     pullRequest: model.pullRequest ?? null,
     branch: model.branch,
     targetBranch: model.targetBranch,

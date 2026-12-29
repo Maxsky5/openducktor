@@ -1116,23 +1116,22 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
     }
   });
 
-  test("fails closed when the task worktree is missing", async () => {
+  test("reads no Git data while the task has no worktree yet", async () => {
     taskWorktreeGetMock.mockResolvedValue(null);
     const harness = createHookHarness(createBaseArgs());
 
     try {
       await harness.mount();
-      await harness.waitFor((snapshot) => snapshot.worktree.status === "failed");
+      await harness.waitFor((snapshot) => snapshot.worktree.status === "missing");
 
       const snapshot = harness.getLatest();
       expect(snapshot.worktree.path).toBeNull();
-      expect(snapshot.worktree.error).toBe(
-        "Task task-24 has no worktree yet. Start the Builder to create one.",
-      );
+      expect(snapshot.worktree.error).toBeNull();
+      expect(snapshot.diffData.worktreeMissing).toBe(true);
       expect(snapshot.worktree.shouldBlockDiffLoading).toBe(true);
       expect(snapshot.openInTarget).toEqual({
         path: null,
-        disabledReason: "Task worktree path is unavailable. Refresh the Git panel and try again.",
+        disabledReason: "No worktree yet. The first session of this task creates it.",
       });
       expect(readStatus).not.toHaveBeenCalled();
       expect(readLocalChanges).not.toHaveBeenCalled();

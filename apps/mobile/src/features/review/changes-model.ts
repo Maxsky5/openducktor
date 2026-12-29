@@ -5,7 +5,10 @@ import {
   type GitHeaderNotice,
   gitHeaderNotices,
 } from "@openducktor/frontend-core/git/model/git-panel-header";
-import type { TaskGitContextMode } from "@openducktor/frontend-core/git/task/task-worktree-paths";
+import {
+  NO_TASK_WORKTREE,
+  type TaskGitContextMode,
+} from "@openducktor/frontend-core/git/task/task-worktree-paths";
 
 /** The diff scopes of the Changes view, with the labels of the desktop Git panel tabs. */
 export const CHANGES_SCOPE_OPTIONS: ReadonlyArray<{ value: DiffScope; label: string }> = [
@@ -232,6 +235,13 @@ export const changesScopeStatus = (
     directoryProblem: string | null;
   },
 ): ChangesScopeStatus => {
+  if (diffData.worktreeMissing) {
+    return {
+      kind: "empty",
+      title: NO_TASK_WORKTREE.title,
+      message: NO_TASK_WORKTREE.description,
+    };
+  }
   if (directoryProblem && !diffData.isLoading) {
     return { kind: "error", title: "Changes are unavailable", message: directoryProblem };
   }
@@ -358,7 +368,7 @@ export const changesNotices = (
     upstreamError: diffData.upstreamError ?? null,
     comparisonPending: diffData.comparisonPending ?? false,
     comparisonUnavailableReason:
-      scope === "target" && !diffData.comparisonReference
+      diffData.worktreeMissing || (scope === "target" && !diffData.comparisonReference)
         ? null
         : (diffData.comparisonUnavailableReason ?? null),
     rebaseError: null,
