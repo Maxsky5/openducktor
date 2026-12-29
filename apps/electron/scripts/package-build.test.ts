@@ -57,7 +57,6 @@ describe("build Electron release artifact", () => {
         platform: resolveHostReleasePlatform(process.platform),
         signed: false,
         stageReleaseArtifacts: false,
-        workspaceRoot: electronPackageDirectory,
       }).catch(caughtError);
 
       expect(error).toMatchObject({ operation: "electron.release-target.assert-matching-host" });

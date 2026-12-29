@@ -169,7 +169,7 @@ git -C build/verify-openducktor/<run>/scratch/repo log --oneline --all
 
 Task worktrees of `verify-scratch` go to `<CONFIG_DIR>/worktrees/verify-scratch/<task-id>`. The seeded tasks keep their worktrees in the seed dir, for example `~/.openducktor-dev/worktrees/<workspace>/<task-id>`.
 
-MCP: `$V mcp <run> <tool> '<json arguments>'` calls one `odt_*` tool through `dist/openducktor-mcp.js`, as an external agent does. The server starts without a workspace, so give `"workspaceId"` to each workspace tool. It prints the result as JSON and exits with 1 on a tool error.
+MCP: `$V mcp <run> <tool> '<json arguments>'` calls one `odt_*` tool through `packages/openducktor-mcp`, as an external agent does. It runs the source, so it needs no build. The agents that OpenDucktor starts connect to the host over HTTP instead. The server starts without a workspace, so give `"workspaceId"` to each workspace tool. It prints the result as JSON and exits with 1 on a tool error.
 
 ## Evidence
 

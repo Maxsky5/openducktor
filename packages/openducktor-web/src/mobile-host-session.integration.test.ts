@@ -105,7 +105,6 @@ test(
         // Use an empty zsh profile so host startup does not depend on the developer's shell setup.
         processEnv: { ...gitFixtureEnv, ZDOTDIR: root, OPENDUCKTOR_CONFIG_DIR: configDir },
         mcpBridgeDiscoveryMode: "production",
-        runtimeDistribution: { mode: "source", workspaceRoot: process.cwd() },
         logger,
         onBackgroundFailure: (cause) => console.error("Host background failure", cause),
       });

@@ -10,11 +10,11 @@ The host sends the current built-in prompt of the role on start, resume, fork, a
 
 ## Startup
 
-The server runs from the `@openducktor/mcp` command with `ODT_MCP_SERVER_MODE=workflows`.
+The host runs the server for `ODT_MCP_SERVER_MODE=workflows`.
 
 1. Require `ODT_RUNTIME_KIND`, `ODT_WORKSPACE_ID`, `ODT_HOST_URL`, and a host token. Otherwise stop with an error that says that only a session that OpenDucktor starts can run the server.
 2. Call `odt_workflows_mcp_ready`. Require the same bridge version and every tool name.
-3. Start MCP stdio.
+3. Answer the MCP initialization.
 4. For a runtime with a caller binding (Antigravity), call `odt_workflows_mcp_connected` after `notifications/initialized`. The session start waits for this call.
 
 The tool schemas have no `workspaceId`. The server adds the startup workspace and the native caller to each call.

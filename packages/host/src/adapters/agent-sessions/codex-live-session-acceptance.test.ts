@@ -152,7 +152,9 @@ const sendFirstMessage = async (
     resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
     directoriesMatch: async (left, right) => left === right,
     runtime: { kind: "codex", runtimeId, runtimeRoute: { type: "stdio", identity: runtimeId } },
-    resolveManagedMcpServer: async () => ({ command: ["odt-mcp"], environment: {} }),
+    resolveManagedMcpServer: async () => ({
+      environment: { ODT_HOST_URL: "http://127.0.0.1:4100", ODT_HOST_TOKEN: "token-1" },
+    }),
     transportFactory: () => createCodexRuntimeTransport(registry, runtimeId),
     subscribeEvents: () => () => {},
     onLiveSessionMutation: () => {},

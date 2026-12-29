@@ -104,15 +104,13 @@ export const createRunnerRuntimeComposition = ({
     runtimeHealth,
     toolDiscovery,
   } = machine;
-  const { runtimeDistribution, userEnvironment, readEnv } = environment;
+  const { userEnvironment, readEnv } = environment;
   const { runtimeProfiles: runtimeProfileService, agentRuntimes } = runtimeInputs;
   const directoriesMatch = createCodexDirectoryMatcher(machine.filesystem);
   const mcpServerConfigFor = (runtimeKind: RuntimeKind) =>
     createOpenDucktorMcpServerConfigResolver({
       resolveBridge,
-      runtimeDistribution,
       runtimeKind,
-      toolDiscovery,
     });
   // Shared runtimes start in the user home directory. Each operation names its own directory.
   const launchDirectory = homedir();
@@ -125,7 +123,6 @@ export const createRunnerRuntimeComposition = ({
       Effect.runSync(orchestrator.status(profileId ?? defaultRuntimeProfileId("claude")))
         ?.version ?? null,
     runtimeExecutableProbe: runtimeExecutableProbes.claude,
-    runtimeDistribution,
     runtimeProfileService,
     toolDiscovery,
     workingDirectoryDependencies,
@@ -180,6 +177,7 @@ export const createRunnerRuntimeComposition = ({
     launchDirectory,
     liveSessionLifecycle: liveState,
     readEnv,
+    readMcpBridgeUrl: mcpBridge.readUrl,
     resolveMcpServerConfig: mcpServerConfigFor("opencode"),
     resolveWorkflowRolePolicy,
     runtimeProfileService,

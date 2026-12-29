@@ -14,7 +14,6 @@ import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID } from "@openducktor/contracts";
 import { AgentRuntimeQueryError, InterruptedTurnResumeError } from "@openducktor/core";
 import { Effect, Fiber } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
-import { createArtifactRuntimeDistribution } from "../runtimes/runtime-distribution";
 import { scheduleClaudeLiveContextUsageRefresh } from "./claude-agent-sdk-context-usage";
 import { consumeClaudeSession } from "./claude-agent-sdk-session-io";
 import { createClaudeAgentSdkService } from "./claude-agent-sdk-service";
@@ -640,12 +639,6 @@ describe("createClaudeAgentSdkService", () => {
         resolveMcpBridgeConnection: () => {
           throw new Error("unused");
         },
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: {
-            kind: "executable",
-            executablePath: process.execPath,
-          },
-        }),
         sessionStore,
         toolDiscovery: {
           discoverTool: () => Effect.die("unused"),

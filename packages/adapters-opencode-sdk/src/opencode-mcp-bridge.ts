@@ -8,6 +8,7 @@ import {
   compareRuntimeVersion,
   type ManagedMcpServer,
   type ManagedMcpServerResolver,
+  toManagedMcpHttpServer,
   toWorkflowsMcpEnvironment,
 } from "@openducktor/core";
 import { operationError } from "./opencode-client";
@@ -139,19 +140,19 @@ export const createOpenCodeMcpBridge = ({
           `The native configuration already contains an MCP server named '${server}'.`,
           "Rename or remove the conflicting user MCP server, then restart the selected runtime.",
         );
-      const base = await baseConfig();
-      const config =
-        server === "openducktor"
-          ? base
-          : { ...base, environment: toWorkflowsMcpEnvironment(base.environment) };
+      const { environment } = await baseConfig();
+      const endpoint = toManagedMcpHttpServer(
+        server === "openducktor" ? environment : toWorkflowsMcpEnvironment(environment),
+      );
       requireCurrent();
       await client().experimental.mcp.add({
         server,
         location,
         config: {
-          type: "local",
-          command: [...config.command],
-          environment: { ...config.environment },
+          type: "remote",
+          ...endpoint,
+          // OpenCode otherwise looks for a sign-in after a refused request.
+          oauth: false,
           codemode: false,
         },
       });

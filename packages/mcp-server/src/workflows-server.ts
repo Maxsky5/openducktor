@@ -13,6 +13,7 @@ import packageJson from "../package.json" with { type: "json" };
 import { OdtHostBridgeClient, type OdtWorkflowsBridgeBody } from "./host-bridge-client";
 import { getListedPlainInputSchema } from "./listed-tool-schema";
 import { readRuntimeCaller, type RuntimeCallerResolver } from "./runtime-caller";
+import { currentServerProcess, type McpServerProcess } from "./server-process";
 import {
   type OdtStoreContext,
   readConfiguredHostToken,
@@ -36,6 +37,7 @@ type WorkflowsServerOptions = {
    */
   readonly connectedCaller: OdtWorkflowsMcpConnectedInput["caller"] | undefined;
   readonly bridge: WorkflowsBridge;
+  readonly skipsHostChecks: boolean;
 };
 
 /** Read-only tools change nothing. The approval tools change live workflows or shared roles. */
@@ -55,21 +57,22 @@ const managedOnlyError = (reason: string): Error =>
  */
 export const resolveWorkflowsServerStartup = async (
   context: OdtStoreContext,
+  { env, fetchImpl, skipsHostChecks = false }: McpServerProcess = currentServerProcess(),
 ): Promise<WorkflowsServerOptions> => {
-  const runtimeCaller = readRuntimeCaller();
+  const runtimeCaller = readRuntimeCaller(env);
   if (runtimeCaller === undefined) throw managedOnlyError("ODT_RUNTIME_KIND is not set");
-  const workspaceId = readConfiguredWorkspaceId(context);
+  const workspaceId = readConfiguredWorkspaceId(context, env);
   if (workspaceId === undefined) throw managedOnlyError("ODT_WORKSPACE_ID is not set");
-  const hostUrl = readConfiguredHostUrl(context);
+  const hostUrl = readConfiguredHostUrl(context, env);
   if (hostUrl === undefined) throw managedOnlyError("ODT_HOST_URL is not set");
-  const bridge = new OdtHostBridgeClient({
-    baseUrl: hostUrl,
-    appToken: await readConfiguredHostToken(context),
-  });
+  const bridge = new OdtHostBridgeClient(
+    { baseUrl: hostUrl, appToken: await readConfiguredHostToken(context, env) },
+    { fetchImpl },
+  );
   const { resolveCaller, environmentCaller } = runtimeCaller;
   const connectedCaller =
     environmentCaller && "callerBindingId" in environmentCaller ? environmentCaller : undefined;
-  return { workspaceId, resolveCaller, connectedCaller, bridge };
+  return { workspaceId, resolveCaller, connectedCaller, bridge, skipsHostChecks };
 };
 
 /** The `openducktor_workflows` server: the Workflow designer tools and nothing else. */
@@ -78,8 +81,9 @@ export const createWorkflowsMcpServer = async ({
   resolveCaller,
   connectedCaller,
   bridge,
+  skipsHostChecks,
 }: WorkflowsServerOptions): Promise<McpServer> => {
-  await bridge.workflowsReady();
+  if (!skipsHostChecks) await bridge.workflowsReady();
   const server = new McpServer({
     name: ODT_WORKFLOWS_MCP_SERVER_NAME,
     version: packageJson.version,

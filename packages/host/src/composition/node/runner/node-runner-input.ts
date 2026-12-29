@@ -99,7 +99,6 @@ export const createNodeRunnerMachinePorts = ({
     localTools: {
       openInTools: machine.openInTools,
       processInspector: machine.processInspector,
-      runtimeDistribution: environment.runtimeDistribution,
       shellProcessIds: machine.shellProcessIds,
       systemCommands: machine.systemCommands,
       toolDiscovery: machine.toolDiscovery,

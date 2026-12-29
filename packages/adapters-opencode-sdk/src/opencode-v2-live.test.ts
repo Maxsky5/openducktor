@@ -2194,8 +2194,11 @@ describe("OpenCode V2 live observation", () => {
       async (workspaceId) => {
         resolved.push(workspaceId);
         return {
-          command: ["odt-mcp"],
-          environment: { OPENDUCKTOR_WORKSPACE_ID: workspaceId },
+          environment: {
+            ODT_WORKSPACE_ID: workspaceId,
+            ODT_HOST_URL: "http://127.0.0.1:4100",
+            ODT_HOST_TOKEN: "token-1",
+          },
         };
       },
     );
@@ -2224,9 +2227,13 @@ describe("OpenCode V2 live observation", () => {
         roots.map((root) => ({
           directory: root.workingDirectory,
           config: {
-            type: "local",
-            command: ["odt-mcp"],
-            environment: { OPENDUCKTOR_WORKSPACE_ID: root.sessionScope.workspaceId },
+            type: "remote",
+            url: "http://127.0.0.1:4100/mcp",
+            headers: {
+              "x-openducktor-app-token": "token-1",
+              "x-odt-workspace-id": root.sessionScope.workspaceId,
+            },
+            oauth: false,
             codemode: false,
           },
         })),
@@ -2615,9 +2622,10 @@ describe("OpenCode V2 live observation", () => {
       expect(mcp?.url.searchParams.get("location[directory]")).toBe("/repo");
       expect(mcp?.body).toEqual({
         config: {
-          type: "local",
-          command: ["odt-mcp"],
-          environment: { OPENDUCKTOR_WORKSPACE_ID: "workspace-1" },
+          type: "remote",
+          url: "http://127.0.0.1:4100/mcp",
+          headers: { "x-openducktor-app-token": "token-1", "x-odt-workspace-id": "workspace-1" },
+          oauth: false,
           codemode: false,
         },
       });

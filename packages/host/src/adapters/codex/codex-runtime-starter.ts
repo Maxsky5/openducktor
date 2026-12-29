@@ -22,6 +22,7 @@ import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-l
 import type { RuntimeStarterPort } from "../../ports/runtime-registry-port";
 import { type ToolDiscoveryPort, validateExactToolPath } from "../../ports/tool-discovery-port";
 import type { CodexLiveSessionAdapterPreparer } from "../agent-sessions/codex-live-session-adapter";
+import { withNoProxyEntry } from "../../domain/runtimes/loopback-no-proxy";
 import { withoutOpenDucktorMcpEnvironment } from "../mcp/openducktor-mcp-environment";
 import { createCodexAppServerTransport } from "./codex-app-server-transport";
 import type { CodexAppServerTransportRegistry } from "./codex-app-server-transport-registry";
@@ -88,13 +89,16 @@ export const createCodexRuntimeStarter = ({
       const launch = yield* runtimeProfileService.resolveLaunchSettings(input.profile, {
         includeSecrets: true,
       });
+      // Each thread receives its workspace MCP binding through per-thread config.
+      const launchEnv = withoutOpenDucktorMcpEnvironment(launch.env);
       const command = yield* Effect.try({
         try: () =>
           createRuntimeLaunch(
             binary,
             ["app-server", ...launch.arguments],
-            // Each thread receives its workspace MCP binding through per-thread config.
-            withoutOpenDucktorMcpEnvironment(launch.env),
+            // The HTTP client of Codex reads no port in `NO_PROXY`, and it also reads the system
+            // proxy of macOS and Windows.
+            { ...launchEnv, ...withNoProxyEntry(launchEnv, "127.0.0.1") },
             platform,
             resolveCodexNpmShim,
           ),

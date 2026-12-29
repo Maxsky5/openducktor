@@ -1,5 +1,4 @@
 import { Effect } from "effect";
-import type { HostRuntimeDistribution } from "../../../adapters/runtimes/runtime-distribution";
 import { createSystemCommandRunner } from "../../../adapters/system/system-command-runner";
 import {
   createToolDiscoveryAdapter,
@@ -25,7 +24,6 @@ import type {
 /** The config folder and the environment of the host process. Both cores read them. */
 export type NodeHostEnvironment = {
   configDir: OpenDucktorConfigDir;
-  runtimeDistribution: HostRuntimeDistribution;
   userEnvironment: UserEnvironmentPort;
   /** Reads the current environment. Call it when a child process starts. */
   readEnv: () => NodeJS.ProcessEnv;
@@ -36,13 +34,14 @@ export type NodeHostEnvironment = {
 /** The inputs of the environment and of the command tools of the host process. */
 export type CreateNodeHostEnvironmentInput = {
   configDirScope: OpenDucktorConfigDirScope;
-  runtimeDistribution: HostRuntimeDistribution;
 } & Partial<{
   processEnv: NodeJS.ProcessEnv;
   processEnvironmentInput: CreateProcessEnvironmentInput;
   systemCommands: SystemCommandPort;
   toolDiscovery: ToolDiscoveryPort;
   providedToolPaths: Partial<Record<ToolDiscoveryId, string>>;
+  /** The folders of the runtime CLIs that a package ships. No package ships one now. */
+  bundledToolBinDirs: Partial<Record<ToolDiscoveryId, string>>;
 }>;
 
 /**
@@ -52,21 +51,17 @@ export type CreateNodeHostEnvironmentInput = {
 export const createNodeCommandTools = (
   input: Pick<
     CreateNodeHostEnvironmentInput,
-    "systemCommands" | "toolDiscovery" | "providedToolPaths" | "runtimeDistribution"
+    "systemCommands" | "toolDiscovery" | "providedToolPaths" | "bundledToolBinDirs"
   >,
   readEnv: () => NodeJS.ProcessEnv,
 ) => {
   const systemCommands = input.systemCommands ?? createSystemCommandRunner({ readEnv });
-  const bundledToolBinDirs =
-    input.runtimeDistribution.mode === "artifact" && input.runtimeDistribution.bundledToolBinDirs
-      ? input.runtimeDistribution.bundledToolBinDirs
-      : undefined;
   const toolDiscoveryOptions: ToolDiscoveryPathOptions = {};
   if (input.providedToolPaths) {
     toolDiscoveryOptions.providedToolPaths = input.providedToolPaths;
   }
-  if (bundledToolBinDirs) {
-    toolDiscoveryOptions.bundledToolBinDirs = bundledToolBinDirs;
+  if (input.bundledToolBinDirs) {
+    toolDiscoveryOptions.bundledToolBinDirs = input.bundledToolBinDirs;
   }
   const toolDiscovery =
     input.toolDiscovery ??
@@ -106,7 +101,6 @@ export const createNodeHostEnvironment = (input: CreateNodeHostEnvironmentInput)
         const startupEnv = readEnv();
         const environment: NodeHostEnvironment = {
           configDir,
-          runtimeDistribution: input.runtimeDistribution,
           userEnvironment,
           readEnv,
           startupEnv,

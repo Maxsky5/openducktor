@@ -35,7 +35,6 @@
   },
   "devDependencies": {
     "@electron/osx-sign": "2.7.3",
-    "@modelcontextprotocol/sdk": "^1.32.3",
     "@openducktor/build-tools": "workspace:*",
     "@openducktor/contracts": "workspace:*",
     "@openducktor/frontend": "workspace:*",

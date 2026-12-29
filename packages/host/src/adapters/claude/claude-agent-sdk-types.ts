@@ -34,7 +34,6 @@ import type {
 import type { RuntimeSessionTarget } from "../../ports/runtime-registry-port";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import type { OpenDucktorMcpBridgeConnection } from "../mcp/openducktor-mcp-environment";
-import type { HostRuntimeDistribution } from "../runtimes/runtime-distribution";
 import type { AsyncInputQueue } from "./claude-agent-sdk-queue";
 import type { ClaudeBackgroundToolState } from "./claude-agent-sdk-background-tools";
 import type { ClaudeEventSession } from "./claude-agent-sdk-event-session";
@@ -77,7 +76,6 @@ export type CreateClaudeAgentSdkServiceInput = {
    * change applies to the queries that start after it.
    */
   composerPredictionsEnabled: () => boolean;
-  runtimeDistribution: HostRuntimeDistribution;
   readRuntimeVersion?: () => string | null;
   sessionStore?: ClaudeSessionStore;
   toolDiscovery: ToolDiscoveryPort;

@@ -5,7 +5,6 @@ import type { AgentSessionLiveAdapterPort } from "../../../ports/agent-session-l
 import { describe, expect, test } from "bun:test";
 import { RUNTIME_DESCRIPTORS_BY_KIND, repoConfigSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createArtifactRuntimeDistribution } from "../../../adapters/runtimes/runtime-distribution";
 import { HostDependencyError } from "../../../effect/host-errors";
 import type { RuntimeExecutableProbePort } from "../../../ports/runtime-executable-probe-port";
 import type { RuntimeLiveSessionLifecyclePort } from "../../../ports/runtime-live-session-lifecycle-port";
@@ -118,9 +117,6 @@ const createComposition = (options: {
         hostToken: "test-token",
       }),
     runtimeExecutableProbe,
-    runtimeDistribution: createArtifactRuntimeDistribution({
-      mcpLauncher: { kind: "executable", executablePath: process.execPath },
-    }),
     runtimeProfileService: {
       resolveLaunchSettings: (profile) =>
         Effect.succeed({

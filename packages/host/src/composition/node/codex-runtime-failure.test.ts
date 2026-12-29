@@ -21,7 +21,6 @@ import {
   writeCodex,
 } from "../../adapters/codex/codex-runtime-starter.test-support";
 import type { McpHostBridgeServer } from "../../adapters/mcp/mcp-host-bridge-server";
-import { createSourceRuntimeDistribution } from "../../adapters/runtimes/runtime-distribution";
 import type { HostOperationErrorAggregate } from "../../effect/host-errors";
 import { createHostEventBus, type HostEventBusPort } from "../../events/host-event-bus";
 import { createBrowserEngineTestDouble } from "../../test-support/browser-engine-test-double";
@@ -280,7 +279,6 @@ const createRouter = async (
       mcpHostBridge,
       onBackgroundFailure,
       processEnv: { ...process.env, OPENDUCKTOR_CONFIG_DIR: join(root, "config") },
-      runtimeDistribution: createSourceRuntimeDistribution(join(import.meta.dir, "../../../../..")),
       // A real version read runs the fixture again, which rewrites the runtime PID file.
       runtimeHealth: {
         readVersion: () => Effect.succeed(null),

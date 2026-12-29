@@ -1,7 +1,5 @@
 import { toClaudeEffort } from "./claude-effort";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import type { HookCallback, McpServerConfig, Options } from "@anthropic-ai/claude-agent-sdk";
 import {
   type ClaudePolicyFields,
@@ -13,14 +11,14 @@ import {
   type SessionMcpNotice,
   toClaudeOdtToolId,
 } from "@openducktor/contracts";
-import { Effect } from "effect";
-import { errorMessage, HostOperationError, HostValidationError } from "../../effect/host-errors";
+import { HostValidationError } from "../../effect/host-errors";
 import { sanitizeChildProcessEnvironment } from "../../infrastructure/process/process-environment";
 import {
   buildOpenDucktorMcpBridgeEnvironment,
   OPENDUCKTOR_MCP_RUNTIME_SESSION_ID_ENV,
   type OpenDucktorMcpBridgeConnection,
 } from "../mcp/openducktor-mcp-environment";
+import { withNoProxyEntry } from "../../domain/runtimes/loopback-no-proxy";
 import { createClaudeCanUseTool, delegatedClaudeTools } from "./claude-agent-sdk-permissions";
 import { planClaudeSessionMcpOverrides } from "./claude-agent-sdk-session-mcp";
 import { toClaudeFastMode } from "./claude-agent-sdk-session-model";
@@ -36,7 +34,12 @@ import type {
   ClaudeSessionInput,
   CreateClaudeAgentSdkServiceInput,
 } from "./claude-agent-sdk-types";
-import { toWorkflowsMcpEnvironment, type WorkflowRolePolicy } from "@openducktor/core";
+import {
+  type ManagedMcpServerEnvironment,
+  toManagedMcpHttpServer,
+  toWorkflowsMcpEnvironment,
+  type WorkflowRolePolicy,
+} from "@openducktor/core";
 import { usesClaudeWorkflowsMcp } from "./claude-agent-sdk-session-policy";
 import { claudeWorkflowScope } from "./claude-agent-sdk-utils";
 import { withOpenDucktorClaudeCodeEnv } from "./claude-code-process-env";
@@ -47,7 +50,6 @@ import { getDisabledTools } from "./claude-tool-availability";
 export type ClaudeAgentSdkOptionsDependencies = {
   claudeExecutablePath: string;
   mcpBridgeConnection: OpenDucktorMcpBridgeConnection;
-  mcpCommand: string[];
 };
 
 /**
@@ -78,7 +80,6 @@ type BuildClaudeAgentSdkOptionsInput = {
   claudePolicy?: ClaudePolicyFields | null;
 };
 
-const CLAUDE_OPENDUCKTOR_MCP_TOKEN_FILE_ENV = "ODT_HOST_TOKEN_FILE";
 /** Claude asks the user before each call of these tools, also when a user rule allows it. */
 const CLAUDE_WORKFLOW_DESIGNER_ASK_RULES = ODT_WORKFLOW_DESIGNER_APPROVAL_TOOL_NAMES.map((tool) =>
   toClaudeOdtToolId(ODT_WORKFLOWS_MCP_SERVER_NAME, tool),
@@ -175,18 +176,15 @@ export const buildClaudeAgentSdkOptions = async ({
         }));
   const workflowDesigner = usesClaudeWorkflowsMcp(input.sessionScope);
   session.disabledTools = getDisabledTools(claudePolicy?.toolAvailability);
-  const [mcpServers, resolvedSettings] = await Promise.all([
-    buildClaudeMcpServers({
-      resolvedDependencies,
-      serviceInput,
-      session,
-      rolePolicy,
-      workflowDesigner,
-    }),
-    (serviceInput.sdkHelpers ?? defaultDirectClaudeSdkHelpers).resolveSettings({
-      cwd: input.workingDirectory,
-    }),
-  ]);
+  const mcpServers: NonNullable<Options["mcpServers"]> = buildClaudeMcpServers({
+    resolvedDependencies,
+    session,
+    rolePolicy,
+    workflowDesigner,
+  });
+  const resolvedSettings = await (
+    serviceInput.sdkHelpers ?? defaultDirectClaudeSdkHelpers
+  ).resolveSettings({ cwd: input.workingDirectory });
   const overlay = claudePolicy;
   const permissionMode = overlay?.permissionMode;
   const model = input.model;
@@ -230,9 +228,9 @@ export const buildClaudeAgentSdkOptions = async ({
     includePartialMessages: true,
     hooks,
     mcpServers,
-    // Claude Code before 2.1.332 cannot read servers from the initialize request. Use initialize
-    // delivery only when enabling user `.mcp.json` entries so their secrets never enter `argv`.
-    mcpServersDelivery: Object.keys(dynamicMcpServers).length > 0 ? "initialize" : "argv",
+    // The headers of the managed servers hold the bridge token, and user `.mcp.json` entries can
+    // hold secrets. `argv` would show them to each user of the machine.
+    mcpServersDelivery: "initialize",
     systemPrompt: {
       type: "preset",
       preset: "claude_code",
@@ -303,7 +301,15 @@ export const buildClaudeAgentSdkOptions = async ({
   }
   if (model) settings.fastMode = toClaudeFastMode(model);
   if (deniedMcpServers.length > 0) settings.deniedMcpServers = deniedMcpServers;
-  if (Object.keys(settings).length > 0) options.settings = settings;
+  // Claude Code sends requests for 127.0.0.1 to the proxy of the user. The settings of a session
+  // apply after the ones of the user, and the port keeps other requests of the agent as they are.
+  settings.env = withNoProxyEntry(
+    { ...serviceInput.processEnv, ...resolvedSettings.effective.env },
+    new URL(resolvedDependencies.mcpBridgeConnection.hostUrl).host,
+  );
+  options.settings = settings;
+  // The list can name hosts of a company, so it stays off the command line.
+  options.settingsDelivery = "initialize";
   // Enforce failure on unsupported isolation, including an inherited enabled sandbox.
   if (!nativePreservation) {
     const sandbox = structuredClone(overlay?.sandbox ?? {});
@@ -344,111 +350,39 @@ export const buildClaudeAgentSdkOptions = async ({
 
 const applyClaudeCodeExecutablePath = (options: Options, executablePath: string): void => {
   options.pathToClaudeCodeExecutable = executablePath;
-  // The installed Claude Code can be older than the SDK's bundled one and then cannot read MCP
-  // servers or inline settings from the initialize request. Neither holds a host token or secret.
-  options.mcpServersDelivery = "argv";
+  // The installed Claude Code can be older than the SDK's bundled one and then cannot read inline
+  // settings from the initialize request. They hold no secret.
   options.settingsDelivery = "argv";
 };
 
-const buildClaudeMcpServers = async ({
+const buildClaudeMcpServers = ({
   resolvedDependencies,
-  serviceInput,
   session,
   rolePolicy,
   workflowDesigner,
 }: {
   resolvedDependencies: ClaudeAgentSdkOptionsDependencies;
-  serviceInput: CreateClaudeAgentSdkServiceInput;
   session: ClaudeSessionContext;
   rolePolicy: WorkflowRolePolicy | null;
   workflowDesigner: boolean;
-}): Promise<Record<string, McpServerConfig>> => {
-  const [command, ...args] = resolvedDependencies.mcpCommand;
-  if (!command) {
-    throw new HostValidationError({
-      field: "mcpCommand",
-      message: "OpenDucktor MCP command cannot be empty.",
-    });
-  }
-  const baseBridgeEnvironment = buildOpenDucktorMcpBridgeEnvironment(
-    resolvedDependencies.mcpBridgeConnection,
-    "claude",
-  );
-  const bridgeEnvironment = rolePolicy
-    ? {
-        ...baseBridgeEnvironment,
-        ODT_ALLOWED_TOOLS: rolePolicy.tools.join(","),
-      }
-    : baseBridgeEnvironment;
-  const { ODT_HOST_TOKEN: hostToken, ...publicBridgeEnvironment } = bridgeEnvironment;
-  const hostTokenFile = await createSessionScopedClaudeMcpTokenFile({
-    hostToken,
-    onBackgroundFailure: serviceInput.onBackgroundFailure,
-    externalSessionId: session.externalSessionId,
-    signal: session.abortController.signal,
-  });
-  // New, resumed, and forked sessions all know their ID before the query starts.
-  const sessionEnvironment = {
+}) => {
+  const environment = {
+    ...buildOpenDucktorMcpBridgeEnvironment(resolvedDependencies.mcpBridgeConnection, "claude"),
+    // New, resumed, and forked sessions all know their ID before the query starts.
     [OPENDUCKTOR_MCP_RUNTIME_SESSION_ID_ENV]: session.externalSessionId,
-    [CLAUDE_OPENDUCKTOR_MCP_TOKEN_FILE_ENV]: hostTokenFile,
   };
-  const openducktor = {
-    type: "stdio",
-    command,
-    args,
-    env: { ...publicBridgeEnvironment, ...sessionEnvironment },
-    alwaysLoad: true,
-  } satisfies McpServerConfig;
+  const toServer = (serverEnvironment: ManagedMcpServerEnvironment) =>
+    ({
+      type: "http",
+      ...toManagedMcpHttpServer(serverEnvironment),
+      alwaysLoad: true,
+    }) satisfies McpServerConfig;
+  const openducktor = toServer(
+    rolePolicy ? { ...environment, ODT_ALLOWED_TOOLS: rolePolicy.tools.join(",") } : environment,
+  );
   if (!workflowDesigner) return { openducktor };
-  const { ODT_HOST_TOKEN: _, ...publicWorkflowsEnvironment } =
-    toWorkflowsMcpEnvironment(baseBridgeEnvironment);
   return {
     openducktor,
-    [ODT_WORKFLOWS_MCP_SERVER_NAME]: {
-      ...openducktor,
-      env: { ...publicWorkflowsEnvironment, ...sessionEnvironment },
-    },
+    [ODT_WORKFLOWS_MCP_SERVER_NAME]: toServer(toWorkflowsMcpEnvironment(environment)),
   };
-};
-
-const createSessionScopedClaudeMcpTokenFile = async ({
-  externalSessionId,
-  hostToken,
-  onBackgroundFailure,
-  signal,
-}: {
-  externalSessionId: string;
-  hostToken: string;
-  onBackgroundFailure: CreateClaudeAgentSdkServiceInput["onBackgroundFailure"];
-  signal: AbortSignal;
-}): Promise<string> => {
-  const directory = await mkdtemp(join(tmpdir(), "openducktor-claude-mcp-"));
-  const tokenPath = join(directory, "host-token");
-  try {
-    await writeFile(tokenPath, hostToken, { encoding: "utf8", mode: 0o600 });
-
-    const cleanup = (): void => {
-      void rm(directory, { recursive: true, force: true }).catch((cause) => {
-        Effect.runFork(
-          onBackgroundFailure(
-            new HostOperationError({
-              operation: "claudeRuntime.cleanupMcpTokenDirectory",
-              message: `Failed to remove Claude MCP token directory for session '${externalSessionId}': ${errorMessage(cause)}`,
-              cause,
-              details: { directory, externalSessionId },
-            }),
-          ),
-        );
-      });
-    };
-    if (signal.aborted) {
-      cleanup();
-    } else {
-      signal.addEventListener("abort", cleanup, { once: true });
-    }
-  } catch (error) {
-    await rm(directory, { recursive: true, force: true });
-    throw error;
-  }
-  return tokenPath;
 };

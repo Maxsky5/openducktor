@@ -149,7 +149,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
-      # The desktop app and its MCP sidecar need only these workspaces and their dependencies.
+      # The desktop app needs only these workspaces and their dependencies.
       - name: Install JS dependencies
         run: bun install --frozen-lockfile --filter @openducktor/electron --filter @openducktor/mcp
 
@@ -248,14 +248,7 @@ jobs:
             exit 1
           fi
 
-          sidecars=(
-            "$app_bundle/Contents/Resources/bin/openducktor-mcp"
-          )
-
           codesign --verify --deep --strict --verbose=4 "$app_bundle"
-          for sidecar in "${sidecars[@]}"; do
-            codesign --verify --strict --verbose=4 "$sidecar"
-          done
 
       - name: Upload Electron build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

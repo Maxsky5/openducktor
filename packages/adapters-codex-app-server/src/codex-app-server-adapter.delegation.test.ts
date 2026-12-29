@@ -187,7 +187,7 @@ test("delegated Codex sessions enforce the original tool list and read-only sand
         "other.server": { enabled: false },
         openducktor: {
           enabled_tools: ["odt_get_subagent"],
-          env: { ODT_ALLOWED_TOOLS: "odt_get_subagent", ODT_HOST_URL: "http://127.0.0.1:4000" },
+          http_headers: { "x-odt-allowed-tools": "odt_get_subagent" },
           required: true,
         },
       },

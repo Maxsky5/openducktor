@@ -370,7 +370,9 @@ const assertFreshWorkspaceQueries = async (method: "thread/read" | "thread/turns
       runtimeId,
       runtimeRoute: { type: "stdio", identity: runtimeId },
     },
-    resolveManagedMcpServer: async () => ({ command: ["odt-mcp"], environment: {} }),
+    resolveManagedMcpServer: async () => ({
+      environment: { ODT_HOST_URL: "http://127.0.0.1:4100", ODT_HOST_TOKEN: "token-1" },
+    }),
     transportFactory: () => createCodexRuntimeTransport(registry, runtimeId),
     subscribeEvents: (_runtimeId, listener) => {
       streamListener = listener;

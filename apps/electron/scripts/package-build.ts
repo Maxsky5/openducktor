@@ -30,13 +30,7 @@ import {
   type ElectronReleaseArch,
   type ElectronReleasePlatform,
 } from "./electron-release-targets";
-import { electronSidecarDisplayName } from "./electron-sidecar-manifest";
-import { prepareElectronSidecarsEffect } from "./prepare-electron-sidecars";
 import { verifyPackagedFffFileSearchEffect } from "./verify-electron-fff-package";
-import {
-  verifyPackagedElectronSidecarsEffect,
-  verifyPackagedMcpInitializationEffect,
-} from "./verify-electron-sidecar-package";
 
 export { isInstallableReleaseArtifact, isReleaseArtifact, isUpdateMetadataArtifact };
 
@@ -48,7 +42,6 @@ type ElectronPackageBuildOptions = {
   releaseVersion?: string | undefined;
   signed: boolean;
   stageReleaseArtifacts: boolean;
-  workspaceRoot: string;
 };
 
 type ElectronReleaseVersionMetadata = {
@@ -361,7 +354,6 @@ const buildElectronPackageEffect = ({
   releaseVersion,
   signed,
   stageReleaseArtifacts,
-  workspaceRoot,
 }: ElectronPackageBuildOptions): Effect.Effect<
   string[],
   ElectronOperationErrorAggregate | ElectronValidationErrorAggregate
@@ -383,12 +375,6 @@ const buildElectronPackageEffect = ({
           path: releaseDirectory,
           cause,
         }),
-    });
-    yield* prepareElectronSidecarsEffect({
-      arch,
-      electronPackageDirectory,
-      platform,
-      workspaceRoot,
     });
 
     const electronBuildCommand: Parameters<typeof runCommand>[0] = {
@@ -418,24 +404,6 @@ const buildElectronPackageEffect = ({
       env: resolveElectronBuilderEnv(signed, process.env),
       label: "Electron Builder package",
     });
-
-    const verifiedSidecars = yield* verifyPackagedElectronSidecarsEffect({
-      arch,
-      platform,
-      releaseDirectory,
-    });
-    for (const sidecar of verifiedSidecars) {
-      yield* verifyPackagedMcpInitializationEffect({
-        path: sidecar.path,
-        platform,
-        sidecarId: sidecar.id,
-      });
-      console.log(
-        `Verified packaged Electron ${electronSidecarDisplayName(sidecar.id)} sidecar payload: ${
-          sidecar.path
-        }`,
-      );
-    }
 
     const verifiedFffFileSearch = yield* verifyPackagedFffFileSearchEffect({
       arch,
@@ -509,7 +477,6 @@ const parseArch = (value: string | undefined): ElectronReleaseArch => {
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const electronPackageDirectory = dirname(scriptDirectory);
-const workspaceRoot = resolve(electronPackageDirectory, "../..");
 
 if (import.meta.main) {
   try {
@@ -530,7 +497,6 @@ if (import.meta.main) {
       releaseVersion,
       signed: hasFlag(args, "--signed"),
       stageReleaseArtifacts,
-      workspaceRoot,
     });
 
     if (stageReleaseArtifacts) {

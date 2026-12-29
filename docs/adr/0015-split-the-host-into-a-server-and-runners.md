@@ -95,7 +95,7 @@ A task with a session of a runtime without this capability cannot move to anothe
 - The runner exposes one protocol. The server relays it unchanged and routes it by `runnerId`.
 - The server issues one signed token for each user and runner. The runner verifies this token itself. The server checks runner and workspace permissions.
 - A client names each resource by server, runner, and local ID. These IDs stay the same when the network path changes.
-- An agent calls its local `odt_*` stdio MCP process, which connects to the MCP bridge of its runner. The runner identifies the calling session and runs the browser and HTML preview tools itself. It forwards task and artifact calls to the server. The agent environment holds no server credential.
+- An agent calls its `odt_*` tools on the MCP bridge of its runner. The runtime connects over HTTP on `127.0.0.1` of the same machine. The runner identifies the calling session and runs the browser and HTML preview tools itself. It forwards task and artifact calls to the server. The agent environment holds no server credential.
 
 ### Users
 

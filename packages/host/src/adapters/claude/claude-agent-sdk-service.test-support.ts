@@ -1,6 +1,5 @@
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { Effect } from "effect";
-import { createArtifactRuntimeDistribution } from "../runtimes/runtime-distribution";
 import { createClaudeAgentSdkService } from "./claude-agent-sdk-service";
 import { createClaudeAgentSdkSessionStore } from "./claude-agent-sdk-session-store";
 import type {
@@ -37,12 +36,6 @@ export const createClaudeServiceFixture = (
     resolveMcpBridgeConnection: () => {
       throw new Error("unused");
     },
-    runtimeDistribution: createArtifactRuntimeDistribution({
-      mcpLauncher: {
-        kind: "executable",
-        executablePath: process.execPath,
-      },
-    }),
     sessionStore,
     toolDiscovery: {
       discoverTool: () => Effect.die("unused"),

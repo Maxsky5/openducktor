@@ -89,7 +89,9 @@ export const createCodexImageSessionHarness = async (runtimeIds = ["runtime-live
       return { tools: workflowRole.tools, readOnly: workflowRole.workspaceAccess === "read" };
     },
     directoriesMatch: async (left, right) => left === right,
-    resolveManagedMcpServer: async () => ({ command: ["odt-mcp"], environment: {} }),
+    resolveManagedMcpServer: async () => ({
+      environment: { ODT_HOST_URL: "http://127.0.0.1:4100", ODT_HOST_TOKEN: "token-1" },
+    }),
     subscribeEvents: (id, listener) => {
       listeners.set(id, listener);
       return () => {

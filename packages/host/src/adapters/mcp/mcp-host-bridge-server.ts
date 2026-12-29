@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createServer, type Server } from "node:http";
+import { createServer, type RequestListener, type Server } from "node:http";
 import { type HostMcpBridgeStatus } from "@openducktor/contracts";
 import { Deferred, Effect, Exit } from "effect";
 import { z } from "zod";
@@ -9,6 +9,7 @@ import {
   HostOperationError,
   type HostOperationErrorAggregate,
 } from "../../effect/host-errors";
+import { createMcpHttpHandler, MCP_HTTP_PATH } from "./mcp-http-endpoint";
 import type { OpenDucktorMcpBridgeConnection } from "./openducktor-mcp-environment";
 import {
   type McpBridgeDiscoveryFile,
@@ -17,6 +18,7 @@ import {
 } from "./mcp-bridge-discovery-file";
 import {
   createBridgeRequestHandler,
+  createBridgeResponder,
   type McpHostBridgeService,
   type McpHostWorkflowsService,
 } from "./mcp-host-bridge-request-handler";
@@ -57,7 +59,7 @@ type StartedMcpHostBridge = {
   baseUrl: string;
   discovery: McpBridgeDiscoveryFile;
   port: number;
-  server: Server;
+  server: BridgeHttpServer;
 };
 
 type McpHostBridgeStartup = {
@@ -129,7 +131,38 @@ const listen = (server: Server): Effect.Effect<number, HostOperationErrorAggrega
     }
   });
 
-const closeServer = (server: Server): Effect.Effect<void, HostOperationErrorAggregate> =>
+type BridgeHttpServer = {
+  readonly server: Server;
+  /** Ends each connection of a closed server when the last open answer is complete. */
+  readonly endConnectionsAfterAnswers: () => void;
+};
+
+/**
+ * A server that keeps the connections of its clients while it runs. A host that closes an idle one
+ * can lose the call that a runtime sends at the same moment. `server.close()` ends only the
+ * connections that are idle at that moment, so the host must end the other ones itself.
+ */
+const createBridgeHttpServer = (listener: RequestListener): BridgeHttpServer => {
+  const server = createServer(listener);
+  server.keepAliveTimeout = 0;
+  let openAnswers = 0;
+  const endConnectionsAfterAnswers = () => {
+    if (openAnswers === 0 && !server.listening) server.closeAllConnections();
+  };
+  server.on("request", (_, response) => {
+    openAnswers += 1;
+    response.once("close", () => {
+      openAnswers -= 1;
+      endConnectionsAfterAnswers();
+    });
+  });
+  return { server, endConnectionsAfterAnswers };
+};
+
+const closeServer = ({
+  server,
+  endConnectionsAfterAnswers,
+}: BridgeHttpServer): Effect.Effect<void, HostOperationErrorAggregate> =>
   Effect.callback<void, HostOperationErrorAggregate>((resume, signal) => {
     let settled = false;
     const finish = (effect: Effect.Effect<void, HostOperationErrorAggregate>): void => {
@@ -149,6 +182,7 @@ const closeServer = (server: Server): Effect.Effect<void, HostOperationErrorAggr
       }
       finish(Effect.void);
     });
+    endConnectionsAfterAnswers();
     if (signal.aborted) {
       abort();
     }
@@ -162,7 +196,10 @@ export const createMcpHostBridgeServer = ({
   onStatusChanged,
   token = randomUUID(),
 }: CreateMcpHostBridgeServerInput): McpHostBridgeServer => {
-  let server: Server | null = null;
+  const respond = createBridgeResponder(bridgeService, workflowsService, token);
+  const handleBridgeRequest = createBridgeRequestHandler(respond);
+  const handleMcpRequest = createMcpHttpHandler(respond, token);
+  let server: BridgeHttpServer | null = null;
   let baseUrl: string | null = null;
   let publishedDiscovery: McpBridgeDiscoveryFile | null = null;
   let startupFlight: McpHostBridgeStartup | null = null;
@@ -188,10 +225,10 @@ export const createMcpHostBridgeServer = ({
 
   const startBridge = (): Effect.Effect<StartedMcpHostBridge, HostOperationErrorAggregate> =>
     Effect.gen(function* () {
-      const nextServer = createServer(
-        createBridgeRequestHandler(bridgeService, workflowsService, token),
+      const nextServer = createBridgeHttpServer((request, response) =>
+        (request.url === MCP_HTTP_PATH ? handleMcpRequest : handleBridgeRequest)(request, response),
       );
-      const port = yield* listen(nextServer);
+      const port = yield* listen(nextServer.server);
       const nextBaseUrl = `http://127.0.0.1:${port}`;
       const discovery: McpBridgeDiscoveryFile = {
         hostToken: token,

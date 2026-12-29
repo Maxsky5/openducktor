@@ -1666,7 +1666,6 @@ describe("startWebLauncherHostBackendEffect", () => {
           appToken: "app-token",
           logger: { error: () => Effect.void, info: () => Effect.void, success: () => Effect.void },
           onBackgroundFailure: () => {},
-          runtimeDistribution: { mode: "source", workspaceRoot: "/workspace" },
           workspaceMode: true,
           developmentInstanceId: "instance-one",
         }),
@@ -1699,10 +1698,6 @@ describe("startWebLauncherHostBackendEffect", () => {
           appToken: "app-token",
           logger: { error: () => Effect.void, info: () => Effect.void, success: () => Effect.void },
           onBackgroundFailure: () => {},
-          runtimeDistribution: {
-            mode: "artifact",
-            mcpLauncher: { kind: "executable", executablePath: "/openducktor-mcp" },
-          },
           workspaceMode: false,
         }),
       );

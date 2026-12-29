@@ -55,7 +55,7 @@ The runner starts the bridge and writes the discovery file during host startup. 
 
 Production discovery reads `runtime/mcp-bridge.json`. Development discovery requires both `OPENDUCKTOR_CHANNEL=dev` and `OPENDUCKTOR_DEV_INSTANCE`, then reads `runtime/dev-instances/<instanceId>/mcp-bridge.json`.
 
-An empty or unknown channel fails. The MCP process does not try another channel. OpenDucktor-managed runtime sessions get `ODT_HOST_URL` and `ODT_HOST_TOKEN` and do not use discovery files.
+An empty or unknown channel fails. The MCP process does not try another channel. Sessions that OpenDucktor starts connect to `/mcp` of the bridge and do not use discovery files.
 
 A managed session gets its `ODT_WORKSPACE_ID` from the server configuration of that session or directory, not from the shared runtime process. The [runtime integration guide](runtime-integration-guide.md#workspace-binding-of-openducktor-tools) describes the binding for each runtime.
 
@@ -266,10 +266,10 @@ The `mcpCaller` field of `RUNTIME_HOST_TRAITS_BY_KIND` names the source. The MCP
 
 | `ODT_RUNTIME_KIND` | Calling session |
 |---|---|
-| `opencode` | `_meta["ai.opencode/sessionID"]` of each `tools/call` request. One MCP process serves all sessions of a directory. |
+| `opencode` | `_meta["ai.opencode/sessionID"]` of each `tools/call` request. One MCP connection serves all sessions of a directory. |
 | `codex` | `_meta.threadId` of each `tools/call` request. Codex `core/src/mcp_tool_call.rs` adds it to every model tool call. |
-| `claude` | `ODT_RUNTIME_SESSION_ID` of the MCP process. Claude starts one MCP process for each session and sends no session ID with a call. |
-| `antigravity` | `ODT_RUNTIME_CALLER_BINDING_ID` of the MCP process. Antigravity starts one MCP process for each session activation before it returns the session ID, so the host gives the process a binding ID and resolves it to the session that holds it. An unknown binding fails as an unmanaged caller. |
+| `claude` | The header `x-odt-runtime-session-id` in the MCP settings of the session. Claude sends no session ID with a call. |
+| `antigravity` | The header `x-odt-runtime-caller-binding-id` in the MCP settings of the session. Antigravity connects before it returns the session ID, so the host gives each activation a binding ID and resolves it to the session that holds it. An unknown binding fails as an unmanaged caller. |
 
 - A call without a calling session fails with an error that says that browser tools need a managed OpenDucktor session.
 - The runner follows the live parent links of a subagent session to its root session.
@@ -448,7 +448,7 @@ Artifact ownership checks require the requested workspace and task. Managed arti
 
 The MCP bridge uses version 6. Version 5 replaced `odt_get_workspaces` with `odt_list_workspaces`, whose entries have no folder fields. Version 6 removes `description` from public task summaries; call `odt_read_task` to read the description. Update incompatible clients and hosts together. The removed `odt_read_task_documents`, `odt_build_blocked`, `odt_build_resumed`, and `odt_build_completed` tools have no alias. Custom prompt overrides remain user-owned and must use the new tool names.
 
-The MCP stdio input cap is 64 MiB to accept escaped text within the decoded limit. The adapter sends content as base64 to the host. Set bridge requests have a 16 MiB envelope; other requests keep their 1 MiB limit. Each artifact response stays below 10 MiB of serialized JSON-RPC bytes, including all requested artifacts, without truncating original content. If a response exceeds the limit, request fewer artifacts or open a single oversized artifact in the app.
+The cap of one MCP message is 64 MiB to accept escaped text within the decoded limit. The adapter sends content as base64 to the host. Set bridge requests have a 16 MiB envelope; other requests keep their 1 MiB limit. Each artifact response stays below 10 MiB of serialized JSON-RPC bytes, including all requested artifacts, without truncating original content. If a response exceeds the limit, request fewer artifacts or open a single oversized artifact in the app.
 
 ## Send a workflow event
 
@@ -472,7 +472,9 @@ The host commits the event through the same workflow event commit as the other e
 
 ## Ownership
 
-- `packages/openducktor-mcp` owns MCP transport, request and response checks, image-block conversion, the calling session of browser tools, and packaging.
+- `packages/mcp-server` owns request and response checks, image-block conversion, and the calling session of browser tools.
+- `packages/openducktor-mcp` owns the stdio process of external clients and its packaging.
+- The bridge serves the MCP servers of agent sessions on `/mcp`. [MCP runtime security](mcp-runtime-security.md#mcp-endpoint-of-agent-sessions) describes the endpoint. A header `x-odt-<name>` carries each variable `ODT_<NAME>` of a server.
 - The workflows package defines workflow rules. The server applies them and owns SQLite readiness, task and artifact reads and writes, recovery, and the saved owners of tool callers.
 - The runner owns the bridge, its token and discovery file, the caller chains, the browser tools, and `odt_publish_html`.
 - The bridge mirrors MCP tool names so all MCP clients use one execution path.

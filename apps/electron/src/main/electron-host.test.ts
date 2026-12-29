@@ -18,7 +18,6 @@ import {
   taskCardSchema,
 } from "@openducktor/contracts";
 import {
-  createArtifactRuntimeDistribution,
   createHostEventBus,
   createRuntimeDefinitionsService,
   Effect,
@@ -46,12 +45,6 @@ type ElectronHostCommandRouterInput = Parameters<
   typeof createProductionElectronHostCommandRouter
 >[0];
 
-const testRuntimeDistribution = createArtifactRuntimeDistribution({
-  mcpLauncher: {
-    kind: "executable",
-    executablePath: process.execPath,
-  },
-});
 const quietLifecycleLogger = { info: () => Effect.void, error: () => Effect.void };
 
 const routers: Awaited<ReturnType<typeof createProductionElectronHostCommandRouter>>[] = [];
@@ -119,7 +112,6 @@ const createElectronHostCommandRouter = async ({
     eventBus: createHostEventBus({ report: () => {} }),
     onBackgroundFailure: () => Effect.void,
     lifecycleLogger: quietLifecycleLogger,
-    runtimeDistribution: testRuntimeDistribution,
     browserEngine: () => Effect.succeed(createBrowserEngineTestDouble().engine),
     terminalPty: unexpectedTerminalPty,
     processInspector: unexpectedProcessInspector,
@@ -1120,7 +1112,6 @@ describe("createElectronHostCommandRouter", () => {
             OPENDUCKTOR_DEV_INSTANCE: "electron-0123456789ab",
             PATH: "/usr/bin:/bin",
           },
-          runtimeDistribution: testRuntimeDistribution,
           filesystem: createFilesystem(),
           git: createGit(),
           openInTools: createOpenInTools(),

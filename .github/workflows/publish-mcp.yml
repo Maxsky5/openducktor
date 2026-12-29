@@ -80,8 +80,8 @@ jobs:
 
       - name: Verify MCP package
         run: |
-          bun run --filter @openducktor/mcp typecheck
-          bun run --filter @openducktor/mcp test
+          bun run --filter @openducktor/mcp-server --filter @openducktor/mcp typecheck
+          bun run --filter @openducktor/mcp-server --filter @openducktor/mcp test
           bun run --filter @openducktor/mcp build
 
       - name: Publish package

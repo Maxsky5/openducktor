@@ -27,7 +27,6 @@ const buildWebPackageEffect = (): Effect.Effect<void, WebDependencyError> =>
       "--parallel",
       "build:web-shell",
       "build:cli",
-      "build:mcp",
     ]);
     yield* runBuildCommandEffect("Standalone web client build", ["bun", "run", "build:client"]);
   });

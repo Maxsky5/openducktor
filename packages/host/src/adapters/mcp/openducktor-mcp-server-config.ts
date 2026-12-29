@@ -1,9 +1,6 @@
 import { RUNTIME_DESCRIPTORS_BY_KIND, type RuntimeKind } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { type HostError, HostResourceError, HostValidationError } from "../../effect/host-errors";
-import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
-import type { HostRuntimeDistribution } from "../runtimes/runtime-distribution";
-import { resolveOpenDucktorMcpCommand } from "./openducktor-mcp-command";
 import {
   buildOpenDucktorMcpBridgeEnvironment,
   type OpenDucktorMcpBridgeConnection,
@@ -17,9 +14,8 @@ export type McpBridgeConnectionSource = {
   }): Effect.Effect<OpenDucktorMcpBridgeConnection, HostError>;
 };
 
-/** Managed OpenDucktor MCP server launch values bound to one workspace. */
+/** The managed OpenDucktor MCP server, bound to one workspace. */
 type OpenDucktorMcpServerConfig = {
-  readonly command: readonly [string, ...string[]];
   readonly environment: OpenDucktorMcpBridgeEnvironment;
 };
 
@@ -30,14 +26,10 @@ export type OpenDucktorMcpServerConfigResolver = (
 
 export const createOpenDucktorMcpServerConfigResolver = ({
   resolveBridge,
-  runtimeDistribution,
   runtimeKind,
-  toolDiscovery,
 }: {
   resolveBridge: () => McpBridgeConnectionSource | undefined;
-  runtimeDistribution: HostRuntimeDistribution;
   runtimeKind: RuntimeKind;
-  toolDiscovery: ToolDiscoveryPort;
 }): OpenDucktorMcpServerConfigResolver => {
   const runtimeName = RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].label;
   return (workspaceId) =>
@@ -51,16 +43,6 @@ export const createOpenDucktorMcpServerConfigResolver = ({
         });
       }
       const connection = yield* bridge.ensureConnection({ workspaceId });
-      const [binary, ...args] = yield* resolveOpenDucktorMcpCommand({
-        runtimeDistribution,
-        toolDiscovery,
-      });
-      if (!binary) {
-        return yield* new HostValidationError({
-          field: "mcpCommand",
-          message: "OpenDucktor MCP command cannot be empty.",
-        });
-      }
       const environment = yield* Effect.try({
         try: () => buildOpenDucktorMcpBridgeEnvironment(connection, runtimeKind),
         catch: (cause) =>
@@ -68,6 +50,6 @@ export const createOpenDucktorMcpServerConfigResolver = ({
             ? cause
             : new HostValidationError({ message: String(cause), cause }),
       });
-      return { command: [binary, ...args], environment };
+      return { environment };
     });
 };

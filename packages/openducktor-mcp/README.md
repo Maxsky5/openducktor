@@ -6,10 +6,9 @@ The MCP package is a thin client of the running OpenDucktor host.
 
 The published package is intentionally a standalone CLI/server package. It does not expose a supported JavaScript or TypeScript library API from `@openducktor/mcp`.
 
-Desktop-managed sessions launch this same package as a sidecar. In both desktop-managed and standalone use, the package validates `odt_*` inputs and forwards them to the host bridge instead of talking to the SQLite task store directly.
+This package is for external MCP clients. Sessions that OpenDucktor starts use the same server code inside the host. The package validates `odt_*` inputs and forwards them to the host bridge instead of talking to the SQLite task store directly.
 
-- Desktop-managed launches receive `ODT_HOST_URL` from the host automatically.
-- Standalone use auto-discovers the current host bridge from the local discovery file.
+- The package auto-discovers the current host bridge from the local discovery file.
 - `ODT_HOST_URL` and `--host-url` remain available as explicit overrides.
 
 ## Usage

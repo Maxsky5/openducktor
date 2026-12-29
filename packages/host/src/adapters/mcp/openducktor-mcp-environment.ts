@@ -27,6 +27,16 @@ export const OPENDUCKTOR_MCP_RUNTIME_SESSION_ID_ENV = "ODT_RUNTIME_SESSION_ID";
  */
 export const OPENDUCKTOR_MCP_CALLER_BINDING_ID_ENV = "ODT_RUNTIME_CALLER_BINDING_ID";
 
+/** The variables of an MCP server that a runtime sends as headers with each request. */
+export const MCP_SERVER_VARIABLES = [
+  ...OPENDUCKTOR_MCP_ENV_VAR_NAMES.filter(
+    (name) => name !== "ODT_HOST_URL" && name !== "ODT_HOST_TOKEN",
+  ),
+  OPENDUCKTOR_MCP_RUNTIME_SESSION_ID_ENV,
+  OPENDUCKTOR_MCP_CALLER_BINDING_ID_ENV,
+  ODT_MCP_SERVER_MODE_ENV,
+];
+
 export type OpenDucktorMcpBridgeEnvironment = Record<
   (typeof OPENDUCKTOR_MCP_ENV_VAR_NAMES)[number],
   string

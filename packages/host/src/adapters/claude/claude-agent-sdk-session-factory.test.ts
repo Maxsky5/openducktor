@@ -7,7 +7,6 @@ import {
   ODT_WORKFLOWS_MCP_SERVER_NAME,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createArtifactRuntimeDistribution } from "../runtimes/runtime-distribution";
 import { claudeSubagentEventSession } from "./claude-agent-sdk-event-session";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
 import { createEventTestSession } from "./claude-agent-sdk-events.test-support";
@@ -38,7 +37,7 @@ describe("createClaudeAgentSdkSession", () => {
         account: {},
         agents: [],
         available_output_styles: [],
-        claude_code_version: "2.1.306",
+        claude_code_version: "2.1.332",
         commands: [],
         models: [],
         output_style: "default",
@@ -70,9 +69,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -98,7 +94,6 @@ describe("createClaudeAgentSdkSession", () => {
               hostUrl: "http://127.0.0.1:1",
               hostToken: "bridge-secret-value",
             },
-            mcpCommand: [process.execPath],
           },
           runtimeId: "runtime-1",
           serviceInput,
@@ -133,7 +128,7 @@ describe("createClaudeAgentSdkSession", () => {
           account: {},
           agents: [],
           available_output_styles: [],
-          claude_code_version: "2.1.306",
+          claude_code_version: "2.1.332",
           commands: [],
           models: [],
           output_style: "default",
@@ -159,9 +154,6 @@ describe("createClaudeAgentSdkSession", () => {
           onBackgroundFailure: () => Effect.void,
           resolveCheckoutPath: () => Effect.succeed(process.cwd()),
           resolveMcpBridgeConnection: () => Effect.die("unused"),
-          runtimeDistribution: createArtifactRuntimeDistribution({
-            mcpLauncher: { kind: "executable", executablePath: process.execPath },
-          }),
           sessionStore,
           toolDiscovery: createToolDiscovery(),
         };
@@ -192,7 +184,6 @@ describe("createClaudeAgentSdkSession", () => {
                 hostUrl: "http://127.0.0.1:1",
                 hostToken: "bridge-secret-value",
               },
-              mcpCommand: [process.execPath],
             },
             runtimeId: "runtime-1",
             serviceInput,
@@ -244,7 +235,7 @@ describe("createClaudeAgentSdkSession", () => {
         account: {},
         agents: [],
         available_output_styles: [],
-        claude_code_version: "2.1.306",
+        claude_code_version: "2.1.332",
         commands: [],
         models: [],
         output_style: "default",
@@ -270,9 +261,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -325,7 +313,6 @@ describe("createClaudeAgentSdkSession", () => {
               hostUrl: "http://127.0.0.1:1",
               hostToken: "bridge-secret-value",
             },
-            mcpCommand: [process.execPath],
           },
           runtimeId: "runtime-1",
           serviceInput,
@@ -365,7 +352,7 @@ describe("createClaudeAgentSdkSession", () => {
         account: {},
         agents: [],
         available_output_styles: [],
-        claude_code_version: "2.1.306",
+        claude_code_version: "2.1.332",
         commands: [],
         models: [],
         output_style: "default",
@@ -396,9 +383,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -423,7 +407,6 @@ describe("createClaudeAgentSdkSession", () => {
             hostUrl: "http://127.0.0.1:1",
             hostToken: "bridge-secret-value",
           },
-          mcpCommand: [process.execPath],
         },
         runtimeId: "runtime-1",
         serviceInput,
@@ -499,9 +482,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -525,7 +505,6 @@ describe("createClaudeAgentSdkSession", () => {
             hostUrl: "http://127.0.0.1:1",
             hostToken: "bridge-secret-value",
           },
-          mcpCommand: [process.execPath],
         },
         runtimeId: "runtime-1",
         serviceInput,
@@ -543,7 +522,7 @@ describe("createClaudeAgentSdkSession", () => {
         account: {},
         agents: [],
         available_output_styles: [],
-        claude_code_version: "2.1.306",
+        claude_code_version: "2.1.332",
         commands: [],
         models: [],
         output_style: "default",
@@ -568,7 +547,7 @@ describe("createClaudeAgentSdkSession", () => {
         account: {},
         agents: [],
         available_output_styles: [],
-        claude_code_version: "2.1.306",
+        claude_code_version: "2.1.332",
         commands: [],
         models: [],
         output_style: "default",
@@ -601,9 +580,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -628,7 +604,6 @@ describe("createClaudeAgentSdkSession", () => {
             hostUrl: "http://127.0.0.1:1",
             hostToken: "bridge-secret-value",
           },
-          mcpCommand: [process.execPath],
         },
         runtimeId: "runtime-1",
         serviceInput,
@@ -676,7 +651,7 @@ describe("createClaudeAgentSdkSession", () => {
         account: {},
         agents: [],
         available_output_styles: [],
-        claude_code_version: "2.1.306",
+        claude_code_version: "2.1.332",
         commands: [],
         models: [],
         output_style: "default",
@@ -715,9 +690,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -743,7 +715,6 @@ describe("createClaudeAgentSdkSession", () => {
             hostUrl: "http://127.0.0.1:1",
             hostToken: "bridge-secret-value",
           },
-          mcpCommand: [process.execPath],
         },
         runtimeId: "runtime-1",
         serviceInput,
@@ -795,7 +766,7 @@ describe("createClaudeAgentSdkSession", () => {
         account: {},
         agents: [],
         available_output_styles: [],
-        claude_code_version: "2.1.306",
+        claude_code_version: "2.1.332",
         commands: [],
         models: [],
         output_style: "default",
@@ -825,9 +796,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -852,7 +820,6 @@ describe("createClaudeAgentSdkSession", () => {
             hostUrl: "http://127.0.0.1:1",
             hostToken: "bridge-secret-value",
           },
-          mcpCommand: [process.execPath],
         },
         runtimeId: "runtime-1",
         serviceInput,
@@ -955,9 +922,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -983,7 +947,6 @@ describe("createClaudeAgentSdkSession", () => {
             hostUrl: "http://127.0.0.1:1",
             hostToken: "bridge-secret-value",
           },
-          mcpCommand: [process.execPath],
         },
         runtimeId: "runtime-1",
         serviceInput,
@@ -1062,9 +1025,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -1095,7 +1055,6 @@ describe("createClaudeAgentSdkSession", () => {
               hostUrl: "http://127.0.0.1:1",
               hostToken: "bridge-secret-value",
             },
-            mcpCommand: [process.execPath],
           },
           runtimeId: "runtime-1",
           serviceInput,
@@ -1180,9 +1139,6 @@ describe("createClaudeAgentSdkSession", () => {
           onBackgroundFailure: () => Effect.void,
           resolveCheckoutPath: () => Effect.succeed(process.cwd()),
           resolveMcpBridgeConnection: () => Effect.die("unused"),
-          runtimeDistribution: createArtifactRuntimeDistribution({
-            mcpLauncher: { kind: "executable", executablePath: process.execPath },
-          }),
           sessionStore,
           toolDiscovery: createToolDiscovery(),
         };
@@ -1213,7 +1169,6 @@ describe("createClaudeAgentSdkSession", () => {
                 hostUrl: "http://127.0.0.1:1",
                 hostToken: "bridge-secret-value",
               },
-              mcpCommand: [process.execPath],
             },
             runtimeId: "runtime-1",
             serviceInput,
@@ -1284,9 +1239,6 @@ describe("createClaudeAgentSdkSession", () => {
         redact: (text) => text.replaceAll(secret, "[REDACTED]"),
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -1318,7 +1270,6 @@ describe("createClaudeAgentSdkSession", () => {
               hostUrl: "http://127.0.0.1:1",
               hostToken: "bridge-secret-value",
             },
-            mcpCommand: [process.execPath],
           },
           runtimeId: "runtime-1",
           serviceInput,
@@ -1397,7 +1348,6 @@ describe("createClaudeAgentSdkSession for a Workflow designer session", () => {
             hostUrl: "http://127.0.0.1:1",
             hostToken: "bridge-secret-value",
           },
-          mcpCommand: [process.execPath],
         },
         runtimeId: "runtime-1",
         serviceInput: {
@@ -1408,9 +1358,6 @@ describe("createClaudeAgentSdkSession for a Workflow designer session", () => {
           onBackgroundFailure: () => Effect.void,
           resolveCheckoutPath: () => Effect.succeed(process.cwd()),
           resolveMcpBridgeConnection: () => Effect.die("unused"),
-          runtimeDistribution: createArtifactRuntimeDistribution({
-            mcpLauncher: { kind: "executable", executablePath: process.execPath },
-          }),
           sessionStore,
           toolDiscovery: createToolDiscovery(),
         },

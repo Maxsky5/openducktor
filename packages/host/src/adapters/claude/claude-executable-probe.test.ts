@@ -13,7 +13,7 @@ const initializationResponse = (): SDKControlInitializeResponse => ({
   available_output_styles: [],
   models: [],
   account: {},
-  claude_code_version: "2.1.306",
+  claude_code_version: "2.1.332",
 });
 
 describe("createClaudeExecutableProbe", () => {
@@ -98,7 +98,7 @@ describe("createClaudeExecutableProbe", () => {
     expect(failure._tag).toBe("RuntimeExecutableIncompatibleError");
   });
 
-  test.each([undefined, "not-a-version", "2.1.305", "2.0.999", "1.99.999"])(
+  test.each([undefined, "not-a-version", "2.1.331", "2.0.999", "1.99.999"])(
     "rejects unsupported native version %s and closes the query",
     async (version) => {
       let closed = false;
@@ -123,14 +123,14 @@ describe("createClaudeExecutableProbe", () => {
       expect(result._tag).toBe("Failure");
       if (result._tag !== "Failure") throw new Error("Expected an incompatible executable.");
       expect(result.failure._tag).toBe("RuntimeExecutableIncompatibleError");
-      expect(result.failure.message).toContain("2.1.306 or later");
+      expect(result.failure.message).toContain("2.1.332 or later");
       expect(result.failure.message).toContain("/usr/local/bin/claude");
       expect(result.failure.message).toContain("Run `claude update`");
       expect(closed).toBe(true);
     },
   );
 
-  test.each(["2.1.307", "2.2.0", "3.0.0"])(
+  test.each(["2.1.333", "2.2.0", "3.0.0"])(
     "accepts compatible native version %s",
     async (version) => {
       const probe = createClaudeExecutableProbe({

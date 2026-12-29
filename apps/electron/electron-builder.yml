@@ -43,10 +43,6 @@ files:
   - "!node_modules/@azure/msal-node-runtime/dist/macos/**/*"
   - "!node_modules/@azure/msal-node-runtime/dist/windows/**/*"
 
-extraResources:
-  - from: build/sidecars
-    to: bin
-
 mac:
   artifactName: OpenDucktor-${version}-${os}-${arch}.${ext}
   icon: resources/icon.icns
@@ -54,8 +50,6 @@ mac:
     - from: resources/icon.png
       to: icon.png
   minimumSystemVersion: "12.0"
-  binaries:
-    - Contents/Resources/bin/openducktor-mcp
   category: public.app-category.developer-tools
   hardenedRuntime: true
   # Sign only code. The app signature seals these data files, and each extra

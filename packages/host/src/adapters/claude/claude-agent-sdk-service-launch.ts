@@ -1,7 +1,5 @@
 import { Effect, Exit } from "effect";
-import { toHostOperationError } from "../../effect/host-errors";
 import type { WorkspaceFileSearch } from "../file-search/workspace-file-search";
-import { resolveOpenDucktorMcpCommand } from "../mcp/openducktor-mcp-command";
 import { releaseClaudeFileSearchIfUnused } from "./claude-agent-sdk-file-search";
 import {
   createClaudeAgentSdkSession,
@@ -54,17 +52,6 @@ export const launchClaudeServiceSession = ({
       historyReader,
     );
     const launchSessionInput = { ...sessionInput, claudePolicy };
-    const mcpCommand = yield* resolveOpenDucktorMcpCommand({
-      runtimeDistribution: serviceInput.runtimeDistribution,
-      toolDiscovery: serviceInput.toolDiscovery,
-    }).pipe(
-      Effect.mapError((cause) =>
-        toHostOperationError(cause, "claudeRuntime.resolveMcpCommand", {
-          runnerId: input.runnerId,
-          workspaceId: input.workspaceId,
-        }),
-      ),
-    );
     const mcpBridgeConnection = yield* serviceInput.resolveMcpBridgeConnection(input.workspaceId);
     const checkoutPath = yield* serviceInput.resolveCheckoutPath(input.workspaceId);
     yield* fromPromise("claudeRuntime.prewarmFileSearch", async () => {
@@ -80,7 +67,6 @@ export const launchClaudeServiceSession = ({
       resolvedDependencies: {
         claudeExecutablePath: serviceInput.claudeExecutablePath,
         mcpBridgeConnection,
-        mcpCommand,
       },
       runtimeId,
       serviceInput,

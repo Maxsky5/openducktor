@@ -1,5 +1,5 @@
 // Calls one tool of the OpenDucktor MCP server over stdio and prints its result as JSON.
-// Usage: bun mcp-call.ts <openducktor-mcp.js> <tool> [json-arguments]
+// Usage: bun mcp-call.ts <entrypoint of packages/openducktor-mcp> <tool> [json-arguments]
 // The server starts without a workspace, so workspace tools need "workspaceId" in the arguments.
 // The caller sets OPENDUCKTOR_CONFIG_DIR, OPENDUCKTOR_CHANNEL=dev, and OPENDUCKTOR_DEV_INSTANCE.
 import { spawn } from "node:child_process";
@@ -9,7 +9,7 @@ import { createInterface } from "node:readline";
 const REPLY_TIMEOUT_MS = 60_000;
 const [serverScript, tool, rawArguments = "{}"] = process.argv.slice(2);
 if (!serverScript || !tool) {
-  console.error("Usage: bun mcp-call.ts <openducktor-mcp.js> <tool> [json]");
+  console.error("Usage: bun mcp-call.ts <entrypoint of packages/openducktor-mcp> <tool> [json]");
   process.exit(2);
 }
 
@@ -23,7 +23,7 @@ try {
   process.exit(2);
 }
 
-const server = spawn("node", [serverScript], {
+const server = spawn(process.execPath, [serverScript], {
   stdio: ["pipe", "pipe", "inherit"],
 });
 const send = (message: object): void => {

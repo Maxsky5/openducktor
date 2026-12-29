@@ -35,9 +35,6 @@ Discovery returns one row for each runtime. Validation returns one row for each 
 | Electron and web host setup | `packages/host/src/composition/node/shared/node-host-environment.ts`, `packages/host/src/composition/node/runner/node-machine-ports.ts` |
 | Runtime path setup and migration | `packages/host/src/application/runtimes/runtime-config-initializer.ts` |
 | Saved path check | `packages/host/src/application/runtimes/runtime-executable-check-service.ts` |
-| Distribution input | `packages/host/src/adapters/runtimes/runtime-distribution.ts` |
-| Electron distribution | `apps/electron/src/main/electron-runtime-distribution.ts` |
-| Web distribution | `packages/openducktor-web/src/web-runtime-distribution.ts` |
 
 Use `@openducktor/path-support` to parse a user path. Supply home directory and path joining at the caller boundary.
 
@@ -137,13 +134,13 @@ Local development has the workspace root but no package-owned tool directories. 
 
 ### Electron package
 
-Electron passes an artifact distribution. It resolves the MCP launcher from app resources. The host provides SQLite task storage, so the package has no task-store CLI.
+The host provides SQLite task storage, so the package has no task-store CLI.
 
 All package paths must come from the active app resources. Never use a development worktree path.
 
 ### Web package
 
-`npx @openducktor/web` passes an artifact distribution. It runs `dist/openducktor-mcp.js` with Node.js. Bun remains the package manager for repository development.
+`npx @openducktor/web` runs with Node.js. Bun remains the package manager for repository development.
 
 The web package does not use Electron resources and has no bundled runtime CLI directory. It finds runtime CLIs through descriptor rules unless the shell supplies an exact path. A future bundled CLI must use an npm package path.
 
@@ -225,7 +222,7 @@ Show the tool in runtime health, system diagnostics, or another relevant check w
 If a shell owns a bundled tool:
 
 1. Put the file in that package build.
-2. Expose its directory through the package distribution resolver.
+2. Pass its directory in `bundledToolBinDirs` of the host input.
 3. Add a descriptor `searchDirectories` source for the tool ID.
 4. Test source and package modes.
 
