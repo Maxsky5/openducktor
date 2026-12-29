@@ -239,6 +239,38 @@ function useRowHistoryPreload(entry: SessionNavigationEntry, isVisible: boolean)
   return { schedulePreload, clearPreload };
 }
 
+/** Mount actions on first hover or focus. Keep them mounted while the pointer moves into Snooze. */
+function SessionRowSurface({
+  children,
+  actions,
+  tooltipKey,
+  ...hover
+}: {
+  children: ReactElement;
+  actions: ReactElement | null;
+  tooltipKey: number;
+  onPointerEnter: (event: PointerEvent) => void;
+  onPointerLeave: () => void;
+}): ReactElement {
+  const [showActions, setShowActions] = useState(false);
+  const mountActions = showActions ? undefined : () => setShowActions(true);
+  return (
+    <div
+      className="group/session-row relative"
+      {...hover}
+      onPointerOver={mountActions}
+      onFocus={mountActions}
+    >
+      {children}
+      {showActions && actions && (
+        <TooltipProvider key={tooltipKey} disableHoverableContent>
+          {actions}
+        </TooltipProvider>
+      )}
+    </div>
+  );
+}
+
 /** Hover shows details; ArrowRight or Tab enters the preview without opening the session. */
 export function SessionEntryPreview({
   entry,
@@ -448,14 +480,9 @@ export function SessionEntryPreview({
         }}
       >
         {renderActions ? (
-          <div className="group/session-row relative" {...hover}>
+          <SessionRowSurface actions={actions} tooltipKey={tooltipKey} {...hover}>
             {navigation}
-            {actions && (
-              <TooltipProvider key={tooltipKey} disableHoverableContent>
-                {actions}
-              </TooltipProvider>
-            )}
-          </div>
+          </SessionRowSurface>
         ) : (
           navigation
         )}

@@ -241,10 +241,11 @@ describe("Sidebar session previews", () => {
     const entry = workspaceSessionEntry("hover");
     const { row, onOpen } = mountSidebar([], entry);
     const actions = within(row.closest("li")!);
-    const snooze = actions.getByRole("button", { name: "Snooze session" });
+    expect(actions.queryByRole("button", { name: "Snooze session" })).toBeNull();
     jest.useFakeTimers();
     try {
       fireEvent.pointerEnter(row, { pointerType: "mouse" });
+      const snooze = actions.getByRole("button", { name: "Snooze session" });
       act(() => jest.advanceTimersByTime(180));
       const preview = screen.getByRole("dialog", { name: entry.title });
       fireEvent.pointerOut(row, { relatedTarget: snooze });
@@ -272,10 +273,10 @@ describe("Sidebar session previews", () => {
     async (state) => {
       const entry = workspaceSessionEntry("hover");
       const { row } = mountSidebar([], entry);
-      const archive = within(row.closest("li")!).getByRole("button", { name: "Archive session" });
       jest.useFakeTimers();
       try {
         fireEvent.pointerEnter(row, { pointerType: "mouse" });
+        const archive = within(row.closest("li")!).getByRole("button", { name: "Archive session" });
         act(() => jest.advanceTimersByTime(state === "open" ? 20 : 180));
         fireEvent.pointerOut(row, { relatedTarget: archive });
         fireEvent.pointerMove(archive, { pointerType: "mouse" });

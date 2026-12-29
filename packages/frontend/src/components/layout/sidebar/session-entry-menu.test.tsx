@@ -279,7 +279,9 @@ const clickRowArchive = (row: HTMLElement) => {
 };
 
 const openRowArchive = (view: ReturnType<typeof renderMenu>, entry: SessionNavigationEntry) => {
-  clickRowArchive(view.getByRole("button", { name: new RegExp(entry.title) }));
+  const row = view.getByRole("button", { name: new RegExp(entry.title) });
+  fireEvent.pointerEnter(row, { pointerType: "mouse" });
+  clickRowArchive(row);
   return view.findByRole("dialog", { name: "Archive session" });
 };
 
@@ -596,6 +598,9 @@ test.each([
     const entry = makeEntry();
     const view = renderMenu("list", [entry], null, {}, { snoozeSupported });
     try {
+      fireEvent.pointerEnter(view.getByRole("button", { name: new RegExp(entry.title) }), {
+        pointerType: "mouse",
+      });
       expect(view.queryAllByRole("button", { name: "Archive session" })).toHaveLength(archiveCount);
       const menu = await openMenu(view, entry.title);
       expect(menu.queryByRole("menuitem", { name: /Snooze session|Wake session/ })).toBeNull();
@@ -648,11 +653,14 @@ test("the snooze button of a snoozed row wakes it, and a row that needs you has 
   const wake = mock(async (_input: SessionSnoozeWake) => undefined);
   const view = renderMenu("list", [sleeping, asking], null, { sessionSnoozeWake: wake });
   try {
-    expect(view.queryAllByRole("button", { name: "Snooze session" })).toHaveLength(0);
     const row = view.getByRole("button", { name: /Task asking/ });
     fireEvent.focus(row);
+    expect(view.queryAllByRole("button", { name: "Snooze session" })).toHaveLength(0);
     fireEvent.keyDown(row, { key: "ArrowRight" });
     expect(row.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.pointerEnter(view.getByRole("button", { name: /Chat sleeping/ }), {
+      pointerType: "mouse",
+    });
     fireEvent.click(view.getByRole("button", { name: "Wake session" }));
     expect(row.getAttribute("aria-expanded")).toBe("false");
     await waitFor(() => expect(wake).toHaveBeenCalledWith({ chat: sleeping.chat }));
