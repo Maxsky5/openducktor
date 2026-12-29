@@ -206,6 +206,13 @@ const runWindowsCommand = (environment: NodeJS.ProcessEnv, commandLines: Termina
     ),
   );
 
+const windowsBatchLine = async (line: string) => {
+  const launch = await runWindowsCommand({ ComSpec: "/windows/system32/cmd.exe" }, [line]);
+  return launch._tag === "Success"
+    ? launch.success.command.windowsBatchScript?.split("\r\n")[1]
+    : undefined;
+};
+
 test("runs command lines from a batch file that stops after the first failed line on Windows", async () => {
   const launch = await runWindowsCommand(
     { ComSpec: "/windows/system32/cmd.exe", Path: "/windows/system32" },
@@ -224,6 +231,42 @@ test("runs command lines from a batch file that stops after the first failed lin
       "if %errorlevel% neq 0 exit /b %errorlevel%",
     ].join("\r\n"),
   });
+});
+
+test.each([
+  ["npm ci", "call npm ci"],
+  ["@npm ci > log.txt 2>&1", "@call npm ci > log.txt 2>&1"],
+  ["pnpm install && pnpm build", "call pnpm install && call pnpm build"],
+  ["npm test || exit /b 1", "call npm test || exit /b 1"],
+  ['"C:\\my tools\\run.cmd" "a && b"', 'call "C:\\my tools\\run.cmd" "a && b"'],
+  ["if exist yarn.lock yarn install", "if exist yarn.lock call yarn install"],
+  [
+    'if /i not "%CI%"=="1" (npm i) else (npm ci)',
+    'if /i not "%CI%"=="1" (call npm i) else (call npm ci)',
+  ],
+  ["if %N% geq 2 npm test", "if %N% geq 2 call npm test"],
+  ["set-version 2", "call set-version 2"],
+  ["verify.cmd --all", "call verify.cmd --all"],
+])("calls the programs of the Windows line %s", async (line, expected) => {
+  expect(await windowsBatchLine(line)).toBe(expected);
+});
+
+test.each([
+  "set X=1",
+  "cd..",
+  "D:",
+  "if exist dist rmdir /s /q dist",
+  "if exist package.json (",
+  ") else (",
+  ":end",
+  "call npm ci",
+  "for %%d in (a b) do npm ci --prefix %%d",
+  "npm ls | findstr react",
+  'npm install "react@^19"',
+  "curl http://localhost/?page=1",
+  'curl "%URL%"',
+])("keeps the Windows line %s unchanged", async (line) => {
+  expect(await windowsBatchLine(line)).toBe(line);
 });
 
 test("rejects commands on Windows when ComSpec is not cmd.exe", async () => {

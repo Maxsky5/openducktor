@@ -14,6 +14,7 @@ import {
   resolveUserLoginShell,
   sanitizeChildProcessEnvironment,
 } from "../process/process-environment";
+import { callBatchPrograms } from "./windows-batch-call";
 
 type TerminalLaunchEnvironmentInput = {
   readEnv: () => NodeJS.ProcessEnv;
@@ -119,7 +120,8 @@ const commandLaunch = (
 
 // Each script runs all lines in one shell process, so directory and variable changes reach later
 // lines. Each line stays unchanged, so its comments and terminators keep their meaning. The script
-// stops after the first failed line and exits with that line's status.
+// stops after the first failed line and exits with that line's status. Only the cmd script changes a
+// line: it adds `call` before programs.
 
 const POSIX_SHELL_NAMES = new Set(["sh", "bash", "ksh", "mksh", "dash", "ash"]);
 
@@ -169,5 +171,8 @@ const blockCommandScript = (syntax: BlockSyntax, commandLines: TerminalCommandLi
 const windowsCommandBatch = (commandLines: TerminalCommandLines): string =>
   [
     "@echo off",
-    ...commandLines.flatMap((line) => [line, "if %errorlevel% neq 0 exit /b %errorlevel%"]),
+    ...commandLines.flatMap((line) => [
+      callBatchPrograms(line),
+      "if %errorlevel% neq 0 exit /b %errorlevel%",
+    ]),
   ].join("\r\n");

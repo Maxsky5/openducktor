@@ -569,6 +569,7 @@ Sets the repository actions and the worktree scripts. For the steps, see [Action
 - The list order is the menu order and the run order at worktree creation. For the 5-minute limit of an action that the agent waits for, see [Run setup commands](/customize-openducktor/#run-setup-commands).
 - The first action is the [default action](/customize-openducktor/#add-repository-actions) until you select another one. When you delete the default action, the first action becomes the default again. A new action does not change the default.
 - Open sessions show the changes without a reload.
+- On Windows, `cmd.exe` runs the lines. A batch command such as `npm` ends the action when it runs in a `for` loop, or when its text contains `^`, `%`, or `/?`. In a loop, write `call` before it. For a variable such as `%NAME%`, write `call` before it when the value has none of these characters. For the other cases, put it on the last line.
 
 | Field | Values | Default |
 |---|---|---|
