@@ -7,6 +7,7 @@ import {
   formatMessageContextText,
 } from "@openducktor/contracts";
 import { Deferred, Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { HostOperationError } from "../../effect/host-errors";
 import type {
   AgentSessionLiveAdapterChange,
@@ -462,5 +463,43 @@ describe("composer predictions", () => {
     expect(harness.logs).toEqual([
       expect.stringContaining("Cannot predict the next prompt of session 'session-1'"),
     ]);
+  });
+
+  test("gives up on a stalled prediction after the deadline and unblocks the next turn", async () => {
+    let call = 0;
+    let interrupted = false;
+    const harness = createHarness({
+      predictNextPrompt: () => {
+        call += 1;
+        if (call === 1)
+          return Effect.never.pipe(
+            Effect.onInterrupt(() =>
+              Effect.sync(() => {
+                interrupted = true;
+              }),
+            ),
+          );
+        return Effect.succeed("Run the tests");
+      },
+    });
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* harness.predictions.initialize(Effect.succeed(true));
+        harness.observe(userMessage("Fix the bug"), completed);
+        yield* Effect.promise(() => harness.until(() => harness.requests.length === 1));
+
+        yield* TestClock.adjust("14999 millis");
+        expect(interrupted).toBe(false);
+
+        yield* TestClock.adjust("1 millis");
+        yield* Effect.promise(() => harness.until(() => interrupted));
+        expect(harness.current()).toBeNull();
+        expect(harness.logs).toEqual([]);
+
+        harness.observe(userMessage("Next step"), completed);
+        yield* Effect.promise(() => harness.until(() => harness.current() === "Run the tests"));
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(harness.requests).toEqual([ref, ref]);
   });
 });

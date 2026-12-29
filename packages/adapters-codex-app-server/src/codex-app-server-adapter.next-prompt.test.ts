@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { NEXT_PROMPT_INSTRUCTION } from "@openducktor/core";
 import {
   codexRpcError,
   codexSessionRef,
@@ -8,7 +9,6 @@ import {
   createRuntimeStreamSubscription,
   flushCodexAdapterWork,
 } from "./codex-app-server-adapter.test-harness";
-import { CODEX_NEXT_PROMPT_INSTRUCTION } from "./codex-next-prompt";
 
 const THREAD_ID = "thread/start-runtime-live";
 
@@ -51,7 +51,7 @@ describe("CodexAppServerAdapter next prompt", () => {
       {
         threadId: THREAD_ID,
         expectedTurnId: "turn-1",
-        prompt: CODEX_NEXT_PROMPT_INSTRUCTION,
+        prompt: NEXT_PROMPT_INSTRUCTION,
         effort: "low",
       },
     ]);

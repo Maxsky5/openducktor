@@ -7,7 +7,7 @@ import {
   readMessageSender,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
-import { Cause, Effect, Exit, type Fiber, FiberSet, Scope } from "effect";
+import { Cause, Duration, Effect, Exit, type Fiber, FiberSet, Scope } from "effect";
 import { causeChainMessage, type HostError } from "../../effect/host-errors";
 import { createSerialGate } from "../../effect/serial-gate";
 import type {
@@ -20,6 +20,8 @@ import type { createLiveWorkflowObservations } from "./live-workflow-observation
 import type { SerialLane } from "../../effect/serial-gate";
 
 const SENDER_PREFIX = "[OpenDucktor:";
+/** One prediction request waits at most this long, so a stalled runtime cannot block later turns. */
+const PREDICTION_TIMEOUT = Duration.seconds(15);
 const LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
 /**
  * A whole text in parentheses or brackets is a placeholder, not a message. A sample that should
@@ -199,8 +201,11 @@ export const createComposerPredictions = ({
           if (!enabled || sessions.get(key) !== turns || turns.turnId !== turnId) return;
           const adapter = yield* resolveAdapter(ref);
           if (!adapter?.predictNextPrompt) return;
-          const text = yield* adapter.predictNextPrompt({ ref });
-          yield* coordinator.run(Effect.sync(() => offer(ref, text, turnId)));
+          const answer = yield* adapter
+            .predictNextPrompt({ ref })
+            .pipe(Effect.timeoutOption(PREDICTION_TIMEOUT));
+          if (answer._tag === "None") return;
+          yield* coordinator.run(Effect.sync(() => offer(ref, answer.value, turnId)));
         }),
       ),
     );

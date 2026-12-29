@@ -114,6 +114,7 @@ export const createRuntimeHarness = (
     readonly stopBackgroundTaskError?: Error;
     readonly sessionSources?: OpencodeRuntimeSnapshotSource[];
     readonly readSessionSources?: OpencodeSessionRuntimeConnection["readSessionSources"];
+    readonly predictNextPrompt?: OpencodeSessionRuntimeConnection["predictNextPrompt"];
     /** Replaces the native runtime release after it records the call. */
     readonly release?: () => Promise<void>;
     /** Runs in each native approval reply after it records the call. */
@@ -147,6 +148,8 @@ export const createRuntimeHarness = (
     generateJson: async () => {
       throw new Error("Unexpected JSON generation");
     },
+    predictNextPrompt: (sessionRef, signal) =>
+      options.predictNextPrompt?.(sessionRef, signal) ?? Promise.resolve(null),
     readSessionSources: async (workspace, roots) => {
       sessionSourceReadCalls += 1;
       sessionSourceReadWorkspaces.push(workspace.workspaceId);

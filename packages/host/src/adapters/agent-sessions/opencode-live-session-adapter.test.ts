@@ -1588,4 +1588,32 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       { ref: nextRef, activity: "running" },
     ]);
   });
+
+  test("predicts the next prompt through the connection and reports an OpenCode failure", async () => {
+    let outcome: "text" | "fail" = "text";
+    const calls: Array<{ ref: AgentSessionLiveRef; signal: AbortSignal | undefined }> = [];
+    const harness = createRuntimeHarness({
+      predictNextPrompt: async (sessionRef, signal) => {
+        calls.push({ ref: sessionRef, signal });
+        if (outcome === "fail") throw new Error("OpenCode generation failed.");
+        return "Run the tests";
+      },
+    });
+    const prepared = await prepareTestAdapter(harness.prepareRuntime);
+    try {
+      expect(await Effect.runPromise(prepared.adapter.predictNextPrompt!({ ref }))).toBe(
+        "Run the tests",
+      );
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.ref).toEqual(ref);
+      expect(calls[0]?.signal).toBeInstanceOf(AbortSignal);
+
+      outcome = "fail";
+      await expect(Effect.runPromise(prepared.adapter.predictNextPrompt!({ ref }))).rejects.toThrow(
+        "OpenCode generation failed.",
+      );
+    } finally {
+      await Effect.runPromise(prepared.adapter.releaseRuntime());
+    }
+  });
 });
