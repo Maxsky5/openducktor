@@ -69,12 +69,65 @@ test("reads only open deferred patches, retries a failure and refreshes the list
         patchRead: { kind: "ready", truncated: true },
       }),
     );
+    hook.rerender({ open: false, revision: hash });
+    hook.rerender({ open: true, revision: hash });
+    expect(hook.result.current?.diff).toBe("+content");
+    expect(gitGetFilePatch).toHaveBeenCalledTimes(2);
     hook.rerender({ open: true, revision: "b".repeat(64) });
     expect(hook.result.current?.diff).toBe("");
     await waitFor(() =>
       expect(connection.queryClient.getQueryState(key)?.isInvalidated).toBe(true),
     );
     expect(gitGetFilePatch).toHaveBeenCalledTimes(3);
+  } finally {
+    hook.unmount();
+    await connection.dispose();
+  }
+});
+
+test("keeps the three most recently closed files and never evicts an open diff", async () => {
+  const hash = "a".repeat(64);
+  const gitGetFilePatch = mock(async ({ file }: { file: string }) => ({
+    hash,
+    diff: "+" + file,
+    truncated: false,
+  }));
+  const connection = createTestClientConnection({ client: { gitGetFilePatch } });
+  const state = source(hash);
+  const files = ["open", "one", "two", "three", "four"];
+  state.scopeStatesByScope.target.fileDiffs = files.map((file) => ({
+    ...base,
+    file,
+    deferredPatch: { hash, bytes: 100000 },
+  }));
+  const hook = renderHook(
+    (current: string) =>
+      useGitFilePatches(state, "target", (_, file) => file === "open" || file === current).target
+        .fileDiffs,
+    {
+      initialProps: "one",
+      wrapper: ({ children }: PropsWithChildren) => (
+        <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
+      ),
+    },
+  );
+  try {
+    for (const file of files.slice(1)) {
+      hook.rerender(file);
+      await waitFor(() =>
+        expect(hook.result.current.find((row) => row.file === file)?.diff).toBe("+" + file),
+      );
+    }
+    hook.rerender("");
+    expect(hook.result.current[0]?.diff).toBe("+open");
+    const cached = connection.queryClient
+      .getQueryCache()
+      .findAll({ queryKey: gitQueryKeys.filePatches });
+    expect(cached.map((query) => query.state.data)).toEqual(
+      ["open", "two", "three", "four"].map((file) => expect.objectContaining({ diff: "+" + file })),
+    );
+    expect(cached.every((query) => query.gcTime === 60_000)).toBe(true);
+    expect(gitGetFilePatch).toHaveBeenCalledTimes(5);
   } finally {
     hook.unmount();
     await connection.dispose();

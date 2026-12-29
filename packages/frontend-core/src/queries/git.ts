@@ -14,6 +14,7 @@ import {
   hashKey,
   type InfiniteData,
   infiniteQueryOptions,
+  type Query,
   type QueryClient,
   type QueryKey,
   type QueryMeta,
@@ -82,12 +83,32 @@ const GIT_DIRECTORY_READ_KINDS = [
 ] as const;
 type GitDirectoryReadKind = (typeof GIT_DIRECTORY_READ_KINDS)[number];
 
+/** A review often moves back and forth. Bound only closed diffs so open rows never lose data. */
+export function attachGitFilePatchCache(client: QueryClient): void {
+  const cache = client.getQueryCache();
+  const closed = new Set<Query>();
+  cache.subscribe(({ type, query }) => {
+    if (type === "removed" || type === "observerAdded") {
+      closed.delete(query);
+      return;
+    }
+    if (type !== "observerRemoved" || query.getObserversCount() > 0) return;
+    if (!partialMatchKey(query.queryKey, gitQueryKeys.filePatches)) return;
+    closed.add(query);
+    if (closed.size > 3) {
+      const oldest = closed.values().next().value;
+      if (oldest) cache.remove(oldest);
+    }
+  });
+}
+
 /**
  * A key that names a directory starts with the prefix of `directory`, so a filter can match the
  * reads of one directory with it.
  */
 export const gitQueryKeys = {
   all: ["git"] as const,
+  filePatches: ["git", "file-patch"] as const,
   /** The prefix of the reads of one kind for a directory of a checkout. */
   directory: (
     kind: GitDirectoryReadKind,

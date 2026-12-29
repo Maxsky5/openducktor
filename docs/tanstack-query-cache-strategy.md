@@ -193,7 +193,7 @@ Only open workspaces get new reads and live work. When a workspace closes, its r
 | Current branch | 60 sec |
 | Worktree status | 0, Infinity in session Git panels |
 | Local changes | 0, Infinity in session Git panels |
-| Deferred Git patches | Infinity for the complete patch hash. Drop inactive patches at once. |
+| Deferred Git patches | Infinity for the complete patch hash. Keep the three most recently closed patches for up to one minute per connection. |
 | Git History pages | Infinity, invalidated by refresh and Git actions |
 | Shared files review | 0, because Git changes the shared files and sends no event |
 

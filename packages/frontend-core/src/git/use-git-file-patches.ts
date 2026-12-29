@@ -41,8 +41,7 @@ const patchOptions = (
   const targetBranch = group === "target" ? comparisonReference : undefined;
   return queryOptions({
     queryKey: [
-      ...gitQueryKeys.all,
-      "file-patch",
+      ...gitQueryKeys.filePatches,
       repo?.runnerId,
       repo?.workspaceId,
       directory,
@@ -52,8 +51,8 @@ const patchOptions = (
       patch.hash,
     ],
     queryFn: async ({ client, signal }) => {
-      if (!repo || !directory) throw new Error("Open the checkout to read this patch.");
-      if (!supported) throw new Error("Update the host to read individual Git patches.");
+      if (!repo || !directory) throw new Error("Open the checkout to read this diff.");
+      if (!supported) throw new Error("Update the host to read individual Git diffs.");
       const result = await connectionHost(client).gitGetFilePatch(
         {
           runnerId: repo.runnerId,
@@ -80,14 +79,14 @@ const patchOptions = (
       return result;
     },
     staleTime: Infinity,
-    gcTime: 0,
+    gcTime: 60_000,
   });
 };
 
 const combineReads = (results: UseQueryResult<GitFilePatch>[]) =>
   results.map(({ data, error, refetch, isFetching }) => ({ data, error, refetch, isFetching }));
 
-/** Read only expanded files. A new hash replaces the query, so a late reply cannot enter another row. */
+/** Key expanded rows by revision so a late read cannot replace a newer diff or its comments. */
 export function useGitFilePatches(
   source: PatchSource,
   scope: DiffScope | "history",
