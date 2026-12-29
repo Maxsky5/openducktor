@@ -90,6 +90,22 @@ const holdsText = (diff: GitFileDiff, comment: InlineCommentDraft): boolean =>
   comment.codeContext.every((line) => !line.isSelected || diff.diff.includes(`+${line.text}\n`));
 
 describe("placeLocalComments", () => {
+  test("keeps a partly staged comment with the unread patch until it can match the saved text", () => {
+    const deferred = { ...fileDiff(""), deferredPatch: { bytes: 100000, hash: "a".repeat(64) } };
+    const comment = draft("waiting", "staged two");
+    const placed = placeLocalComments(
+      [comment],
+      [
+        { group: "unstaged", fileDiffs: [fileDiff("+other text\n")] },
+        { group: "staged", fileDiffs: [deferred] },
+      ],
+      (row, draft) => {
+        expect(row.diff).not.toBe("");
+        return holdsText(row, draft);
+      },
+    );
+    expect(placed.staged.get("src/app.ts")).toEqual([comment]);
+  });
   test("shows a comment of a partly staged file once, in the group that holds its line", () => {
     const placed = placeLocalComments(
       [draft("staged-line", "staged two")],

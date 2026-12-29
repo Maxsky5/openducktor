@@ -193,10 +193,13 @@ Only open workspaces get new reads and live work. When a workspace closes, its r
 | Current branch | 60 sec |
 | Worktree status | 0, Infinity in session Git panels |
 | Local changes | 0, Infinity in session Git panels |
+| Deferred Git patches | Infinity for the complete patch hash. Drop inactive patches at once. |
 | Git History pages | Infinity, invalidated by refresh and Git actions |
 | Shared files review | 0, because Git changes the shared files and sends no event |
 
 The Git provider context includes the provider health. The host sends no event when a provider works again. While the read failed or the provider is unavailable, a return to the app, a system wake, and a manual Refresh of the task Git panel read the shown context again, through `refetchUnavailableGitProviders`. A connection change in the settings invalidates it.
+
+The shared `useGitFilePatches` hook reads the [deferred patches](remote-host-protocol.md#reply-size-and-compact-reads) of expanded rows. Its key includes the runner, workspace, directory, scope or group, comparison reference, path and hash. A different hash in the reply invalidates the list. The patch stays outside the list cache and the snapshots of Git actions.
 
 History uses one infinite query for each directory, checkout, and target reference. A new revision of the same branch shows the previous graph as placeholder data until its own first page loads. Each later page sends the branch tips of the first page, so a moved tip fails the page instead of mixing two graphs. Refresh and Git actions invalidate History for the directory.
 
