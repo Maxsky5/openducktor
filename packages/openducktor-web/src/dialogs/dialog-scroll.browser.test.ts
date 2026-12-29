@@ -508,7 +508,8 @@ const FOOTER_CASES: FooterCase[] = [
     targetBranch: "origin/feature/implement-custom-action-settings",
   },
   { variant: "git-conflict", width: 390, height: 680, singleRow: false, minBodyHeight: 100 },
-  { variant: "git-conflict", width: 320, height: 600, singleRow: false, minBodyHeight: 80 },
+  // The wider system font of macOS 15 wraps the title and the text once more, 48 px in total.
+  { variant: "git-conflict", width: 320, height: 600, singleRow: false, minBodyHeight: 50 },
   { variant: "discard-changes", width: 580, height: 480, singleRow: true, minBodyHeight: 20 },
   { variant: "discard-changes", width: 390, height: 680, singleRow: false, minBodyHeight: 20 },
   { variant: "discard-changes", width: 320, height: 600, singleRow: false, minBodyHeight: 20 },
