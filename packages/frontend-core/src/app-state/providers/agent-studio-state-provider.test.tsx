@@ -504,6 +504,7 @@ test("AgentStudioWorkspaceScope reads another open workspace immediately and sta
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
   });
+  seedTestRunner(client);
   const connection = createTestClientConnection({
     queryClient: client,
     host: createTestHostConnection({
