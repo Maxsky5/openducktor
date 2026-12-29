@@ -360,6 +360,15 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
                 }),
             });
           }),
+        predictNextPrompt: ({ ref }) =>
+          Effect.tryPromise({
+            try: (signal) => prepared.connection.predictNextPrompt(ref, signal),
+            catch: (cause) =>
+              toHostOperationError(cause, "opencode-live-session.predict-next-prompt", {
+                runtimeId: runtime.runtimeId,
+                externalSessionId: ref.externalSessionId,
+              }),
+          }),
         resolvePendingApproval: (input) =>
           stateEffect(
             "opencode-live-session.resolve-pending-approval",

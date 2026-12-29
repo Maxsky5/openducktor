@@ -213,7 +213,7 @@ Files: `packages/host/src/application/agent-sessions/composer-predictions.ts`, `
 
 The runner owns every prediction rule. The prediction stays in host memory, and the next turn clears it. [The runtime integration guide](runtime-integration-guide.md#composer-predictions) gives the runtime rules.
 
-- `composer-predictions.ts` holds the setting, the turn rules, the text filters, the clears, and the Codex request schedule. Adapters only push raw text in a `composer_prediction` change or answer `predictNextPrompt`.
+- `composer-predictions.ts` holds the setting, the turn rules, the text filters, the clears, and the request schedule for request runtimes. Adapters only push raw text in a `composer_prediction` change or answer `predictNextPrompt`.
 - It reads the live stream inside the coordinator through the in-process observer of the live service. Its state changes are synchronous, and each change publishes a `session_upsert` in a later coordinator task.
 - `live-workflow-observations.ts` keeps one prediction for each live session and adds `composerPrediction` to each snapshot. The upsert changes no activity, so it moves no `lastActivityAt` and sends no notification.
 - `chat.composerPredictions` is a host preference. `runnerSettings.apply` pushes each save to the runner, and `lifecycle.start` reads it before the runtimes start. A failed read keeps predictions off.

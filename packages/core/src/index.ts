@@ -76,4 +76,5 @@ export * from "./services/runtime-profile-rules";
 export * from "./services/saved-session-model";
 export * from "./services/task-blocked-session";
 export * from "./services/live-session-root";
+export * from "./services/next-prompt-instruction";
 export * from "./services/pending-input-identity";

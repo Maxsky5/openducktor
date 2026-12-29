@@ -9,6 +9,7 @@ import {
   AgentSessionTurnActiveError,
   agentSessionRefsEqual,
   goalCommandStartsWork,
+  NEXT_PROMPT_INSTRUCTION,
   resolveRuntimeGoalAvailability,
   runnerWorkspaceKey,
 } from "@openducktor/core";
@@ -119,6 +120,12 @@ export type OpencodeSessionRuntimeConnection = Pick<
   | "generateText"
   | "generateJson"
 > & {
+  /**
+   * Predicts the next prompt of the user from the current session context through one transient
+   * `session.generate` call. Returns `null` while the session or its background work runs.
+   * `signal` cancels the HTTP request.
+   */
+  predictNextPrompt: (ref: SessionRef, signal?: AbortSignal) => Promise<string | null>;
   /** Interrupts the conversation and stops the background work of its session tree. */
   stopSession: (ref: SessionRef) => Promise<void>;
   releaseSession: (ref: SessionRef) => Promise<void>;
@@ -1174,6 +1181,30 @@ export const createPrepareOpencodeSessionRuntime =
     const connection: OpencodeSessionRuntimeConnection = {
       generateText: controller.generateText.bind(controller),
       generateJson: controller.generateJson.bind(controller),
+      predictNextPrompt: async (ref, signal) => {
+        const binding = controller.bindings.get(ref.externalSessionId);
+        if (!binding || !agentSessionRefsEqual(binding.ref, ref))
+          throw requester.operationError(
+            ref,
+            "predict the next prompt",
+            "session_not_found",
+            `The OpenCode session '${ref.externalSessionId}' is not attached.`,
+            "Reopen the chat.",
+          );
+        if (
+          nativeRunning.has(ref.externalSessionId) ||
+          awaitingTurns.has(ref.externalSessionId) ||
+          background.hasWork(ref.externalSessionId)
+        )
+          return null;
+        return requester.request(ref, "predict the next prompt", async () => {
+          const { text } = await client.session.generate(
+            { sessionID: binding.detail.id, prompt: NEXT_PROMPT_INSTRUCTION },
+            signal ? { signal } : undefined,
+          );
+          return text.length > 0 ? text : null;
+        });
+      },
       agentAssets: createOpenCodeAgentAssets(requester, abort.signal),
       startSession: async (ref) => {
         const summary = await controller.startSession(ref);
