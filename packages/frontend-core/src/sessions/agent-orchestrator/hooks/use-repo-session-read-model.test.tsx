@@ -2476,6 +2476,7 @@ describe("useRepoSessionReadModel", () => {
       const state = createState((emit) => emit(createLiveSnapshotEnvelope({ sessions: [] })), [], {
         agentSessionsListForTasks: reads,
       });
+      state.queryClient.setDefaultOptions({ queries: { retry: false } });
       const next = { ...TEST_WORKSPACE, workspaceId: "workspace-2" };
       state.queryClient.setQueryData(
         agentSessionQueryKeys.list({ workspaceId: next.workspaceId }, "task-3"),
