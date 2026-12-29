@@ -68,7 +68,6 @@ export const createBuildToolsSnapshotFixture = ({
     error: null,
     retry: async () => {},
     isResolving: false,
-    isReading: false,
     shouldBlockDiffLoading: false,
     resolutionTaskId: null,
   },

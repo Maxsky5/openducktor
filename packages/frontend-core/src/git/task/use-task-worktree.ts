@@ -16,8 +16,6 @@ export type TaskWorktreeState = {
   /** Reads the worktree again. Rejects when the read fails. */
   retry: () => Promise<void>;
   isResolving: boolean;
-  /** True while a read runs, also when the last read found no worktree. */
-  isReading: boolean;
   shouldBlockDiffLoading: boolean;
   resolutionTaskId: string | null;
 };
@@ -90,7 +88,6 @@ export function useTaskWorktree({
       error: read.error,
       retry: plan.queryEnabled ? retry : EMPTY_ASYNC_RETRY,
       isResolving: read.isResolving,
-      isReading: read.isReading,
       shouldBlockDiffLoading: read.shouldBlockDiffLoading,
       resolutionTaskId: plan.queryEnabled ? taskId : null,
     }),
@@ -99,7 +96,6 @@ export function useTaskWorktree({
       read.status,
       read.error,
       read.isResolving,
-      read.isReading,
       read.shouldBlockDiffLoading,
       plan.queryEnabled,
       retry,
@@ -173,10 +169,9 @@ function readWorktree({
       ? buildQueryWorktreeError(taskId, queryError)
       : null) ?? queried.error;
   const path = contextMode === "worktree" ? (plan.directPath ?? queried.path) : null;
-  const isReading = plan.queryEnabled && isFetching;
   // A new read of a task without a worktree keeps that state on the page.
   const isMissing = plan.queryEnabled && data !== undefined && path == null && error == null;
-  const isResolving = isReading && !isMissing;
+  const isResolving = plan.queryEnabled && isFetching && !isMissing;
   const status = resolveStatus({
     isEnabled: plan.isResolutionEnabled,
     contextMode,
@@ -192,7 +187,6 @@ function readWorktree({
     queriedPath: queried.path,
     error,
     path,
-    isReading,
     isResolving,
     status,
     shouldBlockDiffLoading,

@@ -154,7 +154,8 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
     branchKey: JSON.stringify(currentBranch),
     visible: input.isEnabled,
     ready: canReadDiff && branchSettled,
-    prepare: worktree.error ? worktree.retry : retryDefault,
+    hasNoCheckout: worktreeMissing,
+    prepare: worktree.error || worktreeMissing ? worktree.retry : retryDefault,
     steps: {
       readBranch,
       comparison: comparison.refreshStep,
@@ -169,16 +170,6 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
     refreshOnFocus: input.refreshOnFocus,
     visibility: input.visibility,
   });
-  // Without a worktree, a Refresh has only the worktree to read. A failed read shows its own error.
-  const missingRefresh = useMemo<ManualRefresh>(
-    () => ({
-      refresh: () => worktree.retry().catch(() => {}),
-      isRefreshing: worktree.isReading,
-      refreshError: null,
-    }),
-    [worktree],
-  );
-  const manualRefresh = worktreeMissing ? missingRefresh : gitRefresh.manual;
   return useMemo(
     () => ({
       targetBranchState,
@@ -189,7 +180,7 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
       diffData,
       comparison,
       refresh: gitRefresh.refresh,
-      manualRefresh,
+      manualRefresh: gitRefresh.manual,
       applyLocalChanges: reads.applyLocalChanges,
     }),
     [
@@ -198,7 +189,7 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
       currentBranch,
       diffData,
       gitRefresh.refresh,
-      manualRefresh,
+      gitRefresh.manual,
       queriedPath,
       reads.applyLocalChanges,
       targetBranchState,

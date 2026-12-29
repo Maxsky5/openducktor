@@ -103,7 +103,7 @@ test("a task without a worktree shows that state, and its Refresh ends without a
 
     const states: string[] = [];
     await act(async () => {
-      const refresh = panel.result.current.manualRefresh.refresh();
+      const refresh = panel.result.current.refresh("hard");
       states.push(panel.result.current.worktree.status);
       await refresh;
     });
