@@ -11,11 +11,11 @@ import {
   type HostValidationErrorAggregate,
   toHostOperationError,
 } from "../../effect/host-errors";
-import { combineOutput, type GitCommandRunner, runGitAllowFailure } from "./git-command-runner";
+import { combineOutput, type GitCommandRunner } from "./git-command-runner";
 import { DIFF_PREFIX_OPTIONS } from "./git-diff-header";
 import { createPatchReader, listPatch, type PatchBudget } from "./git-patch-stream";
 import { quoteGitPath } from "./git-quoted-path";
-import { loadUntrackedBatch, patchBody, type UntrackedFile } from "./git-untracked-batch";
+import { loadUntrackedBatch, type UntrackedFile, writePatchBody } from "./git-untracked-batch";
 
 export type GitDiffError =
   | HostOperationErrorAggregate
@@ -127,9 +127,11 @@ export const loadNoIndexDiffPayload = (
 /** Shows the target of a link to a folder, as Git shows it after the link is staged. */
 const folderLinkDiff = (file: string, target: string): GitFileDiff => {
   const label = quoteGitPath(`b/${file}`, true);
-  const { additions, body } = patchBody(label, Buffer.from(target));
+  const reader = createPatchReader();
   const header = `diff --git ${quoteGitPath(`a/${file}`, true)} ${label}\nnew file mode 120000`;
-  const diff = `${header}\n${body.replaceAll("\r\n", "\n")}\n`;
+  reader.write(Buffer.from(`${header}\n`));
+  const additions = writePatchBody(reader.write, label, Buffer.from(target));
+  const diff = reader.finish().text + "\n";
   return { file, type: "added", additions, deletions: 0, diff };
 };
 
@@ -173,14 +175,11 @@ export const expandUntrackedStatusPaths = (
     if (!pathStats?.isDirectory) {
       return [{ path: statusPath, isFile: pathStats?.isFile ?? false }];
     }
-    const result = yield* runGitAllowFailure(runner, workingDirectory, [
-      "ls-files",
-      "--others",
-      "--exclude-standard",
-      "-z",
-      "--",
-      statusPath,
-    ]);
+    const result = yield* runner(
+      workingDirectory,
+      ["ls-files", "--others", "--exclude-standard", "-z", "--", statusPath],
+      { allowFailure: true, records: true },
+    );
     if (!result.ok) {
       return yield* Effect.fail(
         gitOperationError(

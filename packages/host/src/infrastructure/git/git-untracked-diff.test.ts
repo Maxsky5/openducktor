@@ -322,6 +322,18 @@ describe("many untracked files", () => {
     });
   });
 
+  test("matches Git across batch blocks with short lines and UTF-8 characters", async () => {
+    const contents = { ...numbered(), "dense.txt": "\n".repeat(262143) + "é\nend" };
+    await withRepository(contents, async (root, files) => {
+      const { runner, count } = recordingRunner();
+      const result = await read(runner, root, files);
+      const entry = result.find((row) => row.file === "dense.txt");
+      expect(entry).toMatchObject({ additions: 262145, diff: "" });
+      expect(entry).toEqual((await read(gitRunner, root, ["dense.txt"]))[0]);
+      expect(count("single")).toBe(0);
+    });
+  });
+
   test("retains the counts and hash of a large file alongside a batch of small files", async () => {
     const contents = { ...numbered(), "large.txt": `${"x".repeat(1023)}\n`.repeat(16 * 1024) };
     await withRepository(contents, async (root, files) => {
