@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import type { GitLocalChanges } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { removeTestDirectory } from "../../test-support/temp-directory";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
@@ -78,11 +79,23 @@ const initRepository = async (directory: string) => {
   gitIn(directory, "add", ".");
   gitIn(directory, "commit", "--quiet", "-m", "base");
 };
-const writeUntracked = async (content = "line\n") => {
-  for (let index = 0; index < FILE_COUNT; index += 1) {
+const writeUntracked = async (content = "line\n", count = FILE_COUNT) => {
+  for (let index = 0; index < count; index += 1) {
     await writeFile(path.join(repo, `new${index}.txt`), content);
   }
 };
+const linkFolder = (target: string) => symlink(target, path.join(repo, "link"), "dir");
+const changeFile = (changes: GitLocalChanges, action: "stage" | "discard", filePath: string) =>
+  Effect.runPromise(
+    service.changeSelection({
+      ...gitTestCheckout,
+      action,
+      group: "unstaged",
+      selection: { kind: "file", filePath },
+      expectedBranch: changes.currentBranch,
+      snapshots: { unstaged: changes.unstaged.snapshot, staged: changes.staged.snapshot },
+    }),
+  );
 const objectFiles = async () =>
   (await readdir(path.join(repo, ".git", "objects"), { recursive: true })).sort();
 
@@ -229,6 +242,92 @@ describe("many untracked files", () => {
       expect((await localChanges()).unstaged.fileDiffs).toHaveLength(FILE_COUNT);
 
       expect(await objectFiles()).toEqual(before);
+    },
+    GIT_TEST_TIMEOUT_MS,
+  );
+});
+
+describe("untracked folders that Git lists as one entry", () => {
+  for (const count of [1, FILE_COUNT]) {
+    test(
+      `shows a nested repository and a link to a folder beside ${count} other files`,
+      async () => {
+        await initRepository(repo);
+        await initRepository(path.join(repo, "nested"));
+        await linkFolder("kept");
+        await writeUntracked("line\n", count);
+
+        const { unstaged } = await localChanges();
+
+        expect(unstaged.fileDiffs.map(({ file }) => file).sort()).toEqual(
+          unstaged.fileStatuses.map((status) => status.path).sort(),
+        );
+        expect(unstaged.fileDiffs).toHaveLength(count + 2);
+        const diffOf = (name: string) => unstaged.fileDiffs.find(({ file }) => file === name);
+        expect(diffOf("nested")).toEqual({
+          file: "nested",
+          type: "added",
+          additions: 0,
+          deletions: 0,
+          diff: "",
+        });
+        git("add", "link");
+        const gitDiff = git("diff", "--cached", "--", "link").replace(/^index .*\n/mu, "");
+        expect(diffOf("link")).toEqual({
+          file: "link",
+          type: "added",
+          additions: 1,
+          deletions: 0,
+          diff: `${gitDiff}\n`,
+        });
+      },
+      GIT_TEST_TIMEOUT_MS,
+    );
+  }
+
+  test(
+    "discards a link to a folder and keeps the folder",
+    async () => {
+      await initRepository(repo);
+      await linkFolder("kept");
+
+      await changeFile(await localChanges(), "discard", "link");
+
+      await expect(lstat(path.join(repo, "link"))).rejects.toThrow("ENOENT");
+      expect(await readFile(path.join(repo, "kept", "tracked.txt"), "utf8")).toBe("tracked\n");
+    },
+    GIT_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "rejects a change to a link that got another target after review",
+    async () => {
+      await initRepository(repo);
+      await linkFolder("kept");
+      const shown = await localChanges();
+      await rm(path.join(repo, "link"));
+      await linkFolder("sparse");
+
+      const result = await changeFile(shown, "stage", "link").then(() => "accepted", String);
+
+      expect(result).toContain(STALE_SELECTION_MESSAGE);
+    },
+    GIT_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "keeps a nested repository that the user discards",
+    async () => {
+      await initRepository(repo);
+      await initRepository(path.join(repo, "nested"));
+
+      const result = await changeFile(await localChanges(), "discard", "nested").then(
+        () => "accepted",
+        String,
+      );
+
+      expect(result).toContain("Git did not delete nested.");
+      expect(gitIn(path.join(repo, "nested"), "status", "--porcelain")).toBe("");
     },
     GIT_TEST_TIMEOUT_MS,
   );

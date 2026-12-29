@@ -45,8 +45,11 @@ const FILE_READ_CONCURRENCY = 8;
 /** Git shows no text for a file with a NUL byte in this first part. */
 const BINARY_CHECK_BYTES = 8000;
 
-/** `isFile` is false for a link and for a path that the host cannot find. */
-export type UntrackedFile = { path: string; isFile: boolean };
+/**
+ * `isFile` is false for a link and for a path that the host cannot find. A nested repository and a
+ * link to a folder have a `diff`, because `git diff --no-index` looks for a file inside them.
+ */
+export type UntrackedFile = { path: string; isFile: boolean; diff?: GitFileDiff };
 
 /** The error of a Git command that the batch needs. Git can warn about each file before its error. */
 const gitFailure = (command: string, result: GitCommandResult): HostOperationErrorAggregate => {
@@ -117,7 +120,7 @@ const selectPlainPaths = (runner: GitCommandRunner, workingDirectory: string, pa
   });
 
 /** The new-file patch after its `index` line, as `git diff` writes it. */
-const patchBody = (label: string, content: Buffer) => {
+export const patchBody = (label: string, content: Buffer) => {
   if (content.length === 0) return { additions: 0, body: "" };
   if (content.subarray(0, BINARY_CHECK_BYTES).includes(0)) {
     return { additions: 0, body: `Binary files /dev/null and ${label} differ\n` };

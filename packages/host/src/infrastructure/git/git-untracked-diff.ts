@@ -1,4 +1,4 @@
-import { lstat, stat } from "node:fs/promises";
+import { lstat, readlink, stat } from "node:fs/promises";
 import path from "node:path";
 import type { GitFileDiff } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -12,7 +12,13 @@ import {
 } from "../../effect/host-errors";
 import { combineOutput, type GitCommandRunner, runGitAllowFailure } from "./git-command-runner";
 import { DIFF_PREFIX_OPTIONS } from "./git-diff-header";
-import { loadUntrackedBatch, type UntrackedFile, untrackedDiffText } from "./git-untracked-batch";
+import {
+  loadUntrackedBatch,
+  patchBody,
+  type UntrackedFile,
+  untrackedDiffText,
+} from "./git-untracked-batch";
+import { quoteGitPath } from "./git-quoted-path";
 
 export type GitDiffError =
   | HostOperationErrorAggregate
@@ -96,6 +102,24 @@ const loadNoIndexDiffPayload = (
     };
   });
 
+/** Shows the target of a link to a folder, as Git shows it after the link is staged. */
+const folderLinkDiff = (file: string, target: string): GitFileDiff => {
+  const label = quoteGitPath(`b/${file}`, true);
+  const { additions, body } = patchBody(label, Buffer.from(target));
+  const header = `diff --git ${quoteGitPath(`a/${file}`, true)} ${label}\nnew file mode 120000`;
+  const diff = untrackedDiffText(`${header}\n${body}`);
+  return { file, type: "added", additions, deletions: 0, diff };
+};
+
+/** Git lists a nested repository as one entry and does not read its files. */
+const nestedRepositoryDiff = (file: string): GitFileDiff => ({
+  file,
+  type: "added",
+  additions: 0,
+  deletions: 0,
+  diff: "",
+});
+
 export const expandUntrackedStatusPaths = (
   runner: GitCommandRunner,
   workingDirectory: string,
@@ -110,8 +134,8 @@ export const expandUntrackedStatusPaths = (
         const entryPath = path.join(workingDirectory, statusPath);
         const entry = await lstat(entryPath);
         // A diff shows the path that a link holds, so a link is no file here.
-        return entry.isSymbolicLink()
-          ? { isDirectory: (await stat(entryPath)).isDirectory(), isFile: false }
+        return entry.isSymbolicLink() && (await stat(entryPath)).isDirectory()
+          ? { isDirectory: false, isFile: false, folderLinkTarget: await readlink(entryPath) }
           : { isDirectory: entry.isDirectory(), isFile: entry.isFile() };
       },
       catch: (cause) =>
@@ -120,6 +144,10 @@ export const expandUntrackedStatusPaths = (
           workingDirectory,
         }),
     }).pipe(Effect.catch(() => Effect.succeed(undefined)));
+    if (pathStats?.folderLinkTarget !== undefined) {
+      const diff = folderLinkDiff(statusPath, pathStats.folderLinkTarget);
+      return [{ path: statusPath, isFile: false, diff }];
+    }
     if (!pathStats?.isDirectory) {
       return [{ path: statusPath, isFile: pathStats?.isFile ?? false }];
     }
@@ -149,7 +177,11 @@ export const expandUntrackedStatusPaths = (
         ),
       );
     }
-    return filePaths.map((filePath) => ({ path: filePath, isFile: false }));
+    return filePaths.map((filePath) => {
+      if (!filePath.endsWith("/")) return { path: filePath, isFile: false };
+      const repositoryPath = filePath.slice(0, -1);
+      return { path: repositoryPath, isFile: false, diff: nestedRepositoryDiff(repositoryPath) };
+    });
   });
 
 export const loadUntrackedDiffs = (
@@ -164,9 +196,9 @@ export const loadUntrackedDiffs = (
         ? yield* loadUntrackedBatch(runner, workingDirectory, files.values(), fullIndex)
         : new Map<string, GitFileDiff>();
     return yield* Effect.forEach(
-      files.keys(),
-      (filePath) => {
-        const diff = batched.get(filePath);
+      files.values(),
+      ({ path: filePath, diff: folderDiff }) => {
+        const diff = folderDiff ?? batched.get(filePath);
         return diff
           ? Effect.succeed(diff)
           : loadNoIndexDiffPayload(runner, workingDirectory, filePath, fullIndex);
