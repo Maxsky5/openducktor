@@ -33,7 +33,7 @@ export const readFilePatch = (
     }
     const args = ["diff", ...(local ? RAW_DIFF_OPTIONS : DIFF_PREFIX_OPTIONS)];
     if (scope === "staged") args.push("--cached");
-    if (scope === "conflicted") args.push("HEAD");
+    if (scope === "conflicted") args.push("--no-renames", "HEAD");
     if (scope === "uncommitted") args.push("--end-of-options", targetBranch ?? "HEAD");
     if (scope === "target") {
       if (!targetBranch)

@@ -96,13 +96,17 @@ const SUBMODULE_MODE_LINE =
 const DIRTY_SUBMODULE_DIFF =
   /^diff --git [^\n]*\n--- [^\n]*\n\+\+\+ [^\n]*\n@@ -1 \+1 @@\n-Subproject commit ([0-9a-f]+)\n\+Subproject commit \1-dirty\n*$/u;
 
-const section = (patch: Patch, budget: PatchBudget): GitFileDiff | undefined => {
+const section = (
+  patch: Patch,
+  budget: PatchBudget,
+  include?: (file: string) => boolean,
+): GitFileDiff | undefined => {
   const { text } = patch;
   const first = text.slice(0, text.indexOf("\n"));
   const destination = /^(?:rename|copy) to (.*)$/mu.exec(text)?.[1];
   const source = /^(?:rename|copy) from (.*)$/mu.exec(text)?.[1];
   const file = destination ? headerLinePath(destination) : parseDiffGitNewPath(first);
-  if (!file) return;
+  if (!file || (include && !include(file))) return;
   let type: GitFileDiff["type"] = "modified";
   if (SUBMODULE_MODE_LINE.test(text) || DIRTY_SUBMODULE_DIFF.test(text)) type = "submodule";
   else if (/^(?:new file mode|copy from) /mu.test(text)) type = "added";
@@ -117,14 +121,14 @@ const section = (patch: Patch, budget: PatchBudget): GitFileDiff | undefined => 
 
 const SEPARATOR = Buffer.from("\ndiff --git ");
 /** Keep only the possible separator across reads, even if a single line spans many buffers. */
-export const createDiffReader = (budget: PatchBudget) => {
+export const createDiffReader = (budget: PatchBudget, include?: (file: string) => boolean) => {
   let reader = createPatchReader();
   let tail = Buffer.alloc(0);
   const files: GitFileDiff[] = [];
   const flush = () => {
     const patch = reader.finish();
     if (patch.text.startsWith("diff --git ")) {
-      const entry = section(patch, budget);
+      const entry = section(patch, budget, include);
       if (entry) files.push(entry);
     }
   };
@@ -156,9 +160,10 @@ export const readDiffSections = (
   directory: string,
   args: string[],
   budget: PatchBudget,
+  include?: (file: string) => boolean,
 ) =>
   Effect.gen(function* () {
-    const reader = createDiffReader(budget);
+    const reader = createDiffReader(budget, include);
     const result = yield* streamGit(runner, directory, args, reader.write);
     if (!result.ok)
       return yield* Effect.fail(

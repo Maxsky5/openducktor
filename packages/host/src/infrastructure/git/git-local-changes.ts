@@ -99,32 +99,27 @@ const classifyStatusEntries = (entries: PorcelainEntry[]) => {
   return { unstaged, staged, conflicted };
 };
 
-/** Unmerged paths show a combined diff that the file diff parser cannot read. */
-const excludePathspec = (excludedPaths: string[]): string[] =>
-  excludedPaths.length === 0
-    ? []
-    : ["--", ":(top)", ...excludedPaths.map((excluded) => `:(top,exclude,literal)${excluded}`)];
-
 const loadGroupDiffs = (
   runner: GitCommandRunner,
   workingDirectory: string,
   fileStatuses: GitFileStatus[],
   diffArgs: string[],
-  pathspec: string[],
+  include?: (file: string) => boolean,
 ) =>
   Effect.gen(function* () {
     const args = ["diff", ...RAW_DIFF_OPTIONS, ...diffArgs];
     const budget = patchBudget();
     const [numstat, patch] = yield* Effect.all(
       [
-        runGitRecords(runner, workingDirectory, [...args, "--numstat", "-z", ...pathspec]),
-        readDiffSections(runner, workingDirectory, [...args, ...pathspec], budget),
+        runGitRecords(runner, workingDirectory, [...args, "--numstat", "-z"]),
+        readDiffSections(runner, workingDirectory, args, budget, include),
       ],
       { concurrency: "unbounded" },
     );
     return yield* buildFileDiffs(runner, workingDirectory, fileStatuses, numstat, patch, {
       fullIndex: true,
       budget,
+      include,
     });
   });
 
@@ -144,20 +139,34 @@ export const loadLocalChanges = (
     const entries = parsePorcelainEntries(statusOutput);
     const fileStatuses = entries.map(statusFromEntry);
     const groups = classifyStatusEntries(entries);
-    const conflictedPaths = groups.conflicted.map((status) => status.path);
-    const excluded = excludePathspec(conflictedPaths);
+    // Passing every conflict as a pathspec can exceed the system argument limit. --ours
+    // produces ordinary file sections instead of combined diffs. The conflict group uses
+    // HEAD because the index can lack our side of a modify/delete conflict.
+    const conflicts = new Set(groups.conflicted.map((status) => status.path));
+    const excludeConflicts = conflicts.size ? (file: string) => !conflicts.has(file) : undefined;
     const [unstagedDiffs, stagedDiffs, conflictedDiffs, upstreamAheadBehind, gitConflict] =
       yield* Effect.all(
         [
-          loadGroupDiffs(runner, workingDirectory, groups.unstaged, [], excluded),
-          loadGroupDiffs(runner, workingDirectory, groups.staged, ["--cached"], excluded),
-          conflictedPaths.length > 0 && currentBranch.revision
+          loadGroupDiffs(
+            runner,
+            workingDirectory,
+            groups.unstaged,
+            conflicts.size ? ["--ours", "--diff-filter=u"] : [],
+            excludeConflicts,
+          ),
+          loadGroupDiffs(
+            runner,
+            workingDirectory,
+            groups.staged,
+            conflicts.size ? ["--cached", "--diff-filter=u"] : ["--cached"],
+          ),
+          conflicts.size > 0 && currentBranch.revision
             ? loadGroupDiffs(
                 runner,
                 workingDirectory,
                 groups.conflicted,
-                ["HEAD"],
-                ["--", ...conflictedPaths.map(literal)],
+                ["--no-renames", "HEAD"],
+                (file) => conflicts.has(file),
               )
             : Effect.succeed([]),
           resolveTrackedUpstreamReference(runner, workingDirectory, currentBranch.name).pipe(

@@ -77,7 +77,11 @@ export const buildFileDiffs = (
   numstatOutput: string,
   diffOutput: string | GitFileDiff[],
   /** Full object IDs let a content hash detect binary and untracked changes. */
-  options: { fullIndex?: boolean; budget?: PatchBudget } = {},
+  options: {
+    fullIndex?: boolean;
+    budget?: PatchBudget;
+    include?: ((file: string) => boolean) | undefined;
+  } = {},
 ): Effect.Effect<GitFileDiff[], GitDiffError> =>
   Effect.gen(function* () {
     const stats = parseNumstat(numstatOutput);
@@ -89,7 +93,7 @@ export const buildFileDiffs = (
     }
     const filesWithDiffs = new Set(results.map((entry) => entry.file));
     for (const [file, fileStats] of stats) {
-      if (!filesWithDiffs.has(file)) {
+      if (!filesWithDiffs.has(file) && (!options.include || options.include(file))) {
         results.push({
           file,
           type: "modified",

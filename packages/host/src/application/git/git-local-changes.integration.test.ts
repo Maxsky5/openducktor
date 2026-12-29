@@ -945,6 +945,29 @@ describe("local changes", () => {
     GIT_TEST_TIMEOUT_MS,
   );
 
+  test("opens a large modify/delete conflict alongside ordinary changes", async () => {
+    await copyBaseRepository();
+    git("checkout", "-b", "other");
+    await write("app.txt", lines(6000));
+    git("commit", "-am", "other");
+    git("checkout", "main");
+    git("rm", "app.txt");
+    git("commit", "-m", "remove file");
+    expect(() => git("merge", "other")).toThrow();
+    await write("other.txt", "staged\n");
+    git("add", "other.txt");
+    await write("other.txt", "unstaged\n");
+    const { unstaged, staged, conflicted } = await localChanges();
+    expect(unstaged.fileDiffs.map((row) => row.file)).toEqual(["other.txt"]);
+    expect(staged.fileDiffs.map((row) => row.file)).toEqual(["other.txt"]);
+    expect(conflicted.fileDiffs).toMatchObject([{ file: "app.txt", additions: 6000, diff: "" }]);
+    const patch = await Effect.runPromise(
+      service.getFilePatch({ ...gitTestCheckout, file: "app.txt", scope: "conflicted" }),
+    );
+    expect(patch.hash).toBe(conflicted.fileDiffs[0]?.deferredPatch?.hash ?? "");
+    expect(patch.diff).toContain("+line 6000");
+  });
+
   test(
     "keeps conflicted paths out of both groups and blocks group actions",
     async () => {
