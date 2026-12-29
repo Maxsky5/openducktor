@@ -97,11 +97,6 @@ function WorktreeArchiveDialog({ workspaceId, record, ...props }: Props): ReactE
         )
       }
     >
-      {isChecking && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {ARCHIVE_CHAT_TEXT.checkingWorktree}
-        </p>
-      )}
       <SwitchCard
         icon={FolderGit2}
         label={ARCHIVE_CHAT_TEXT.removeWorktree}
@@ -147,7 +142,7 @@ function ArchiveDialog({
     >
       <DialogContent
         loading={loading}
-        loadingLabel="Loading worktree details…"
+        loadingLabel={ARCHIVE_CHAT_TEXT.checkingWorktree}
         className="p-0 sm:max-w-lg"
         closeButton={isArchiving ? null : undefined}
         onCloseAutoFocus={onCloseAutoFocus}

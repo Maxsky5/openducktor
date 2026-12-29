@@ -415,6 +415,22 @@ describe("TaskCreateModal", () => {
     });
   });
 
+  test("keeps its sections and its footer while a document loads", async () => {
+    controllerForTest = {
+      ...controllerMock,
+      activeDocument: { ...emptyDocument, isLoading: true, loaded: false },
+    };
+    const task = createTaskCardFixture({ id: "TASK-123" });
+    render(
+      createElement(TaskCreateModal, { open: true, onOpenChange: () => {}, tasks: [task], task }),
+    );
+
+    const dialog = within(await screen.findByRole("dialog", { name: "Edit task" }));
+    expect(dialog.getByRole("button", { name: "Details" })).toBeTruthy();
+    expect(dialog.getByRole("button", { name: "Save Spec" })).toBeTruthy();
+    expect(dialog.getByText("Mock task document editor")).toBeTruthy();
+  });
+
   test("marks a picked repository workflow in the type and workflow of the details", async () => {
     controllerForTest = {
       ...controllerMock,

@@ -1,6 +1,6 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import { useCallback, useContext, useMemo } from "react";
+import { memo, useCallback, useContext, useMemo } from "react";
 import type * as React from "react";
 import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import { cn } from "@/lib/utils";
@@ -88,6 +88,15 @@ type DialogContentProps = React.ComponentProps<typeof DialogPrimitive.Content> &
   loadingLabel?: string | undefined;
 };
 
+/**
+ * Keeps the last content while the dialog closes. The caller often clears its data as it closes the
+ * dialog, and the closing motion would then show another text and another size.
+ */
+const ClosingContent = memo(
+  ({ children }: { isClosing: boolean; children: React.ReactNode }) => children,
+  (_previous, next) => next.isClosing,
+);
+
 function DialogContent(props: DialogContentProps) {
   if (!useDialogMounted() && !props.forceMount) return null;
   return <DialogContentInner {...props} />;
@@ -172,7 +181,9 @@ function DialogContentInner({
           inert={!isOpen}
           aria-busy={isLoading || undefined}
         >
-          <DialogLoadingContext value={loadingState}>{children}</DialogLoadingContext>
+          <ClosingContent isClosing={!isOpen}>
+            <DialogLoadingContext value={loadingState}>{children}</DialogLoadingContext>
+          </ClosingContent>
           {renderedCloseButton}
         </DialogPrimitive.Content>
       </div>
