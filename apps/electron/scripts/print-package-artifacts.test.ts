@@ -34,11 +34,19 @@ describe("print package artifacts hook", () => {
 
     expect(
       artifactHook.selectPackageArtifacts({
-        artifactPaths: [`${dmg}.blockmap`, dmg, zip, path.join(releaseDir, "builder-debug.yml")],
+        artifactPaths: [
+          `${dmg}.blockmap`,
+          dmg,
+          zip,
+          path.join(releaseDir, "latest-mac.yml"),
+          path.join(releaseDir, "builder-debug.yml"),
+        ],
         outDir: releaseDir,
       }),
     ).toEqual(
-      [`${dmg}.blockmap`, dmg, appBundle, zip].sort((left, right) => left.localeCompare(right)),
+      [`${dmg}.blockmap`, dmg, appBundle, zip, path.join(releaseDir, "latest-mac.yml")].sort(
+        (left, right) => left.localeCompare(right),
+      ),
     );
   });
 

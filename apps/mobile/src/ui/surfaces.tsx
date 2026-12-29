@@ -45,8 +45,8 @@ export function SectionFooter({ text }: { text: string }): ReactElement {
   );
 }
 
-/** True for the first row of a section, so a row redraws only when that changes. */
-const FirstRowContext = createContext(true);
+/** True for the first row of a section, and null for a row outside a section. */
+const FirstRowContext = createContext<boolean | null>(null);
 
 /** A group of rows in one card. Each row draws its separator from its position in the group. */
 export function ListSection({
@@ -99,7 +99,7 @@ export type ListRowProps = {
   titleLines?: number | undefined;
 };
 
-/** A row of a list section. */
+/** A row of a list section. Outside a section it is a plain row on the screen background. */
 export function ListRow({
   title,
   subtitle,
@@ -115,6 +115,7 @@ export function ListRow({
   selected = false,
   titleLines = 2,
 }: ListRowProps): ReactElement {
+  const isPlain = use(FirstRowContext) === null;
   return (
     <Touchable
       feedback="highlight"
@@ -124,7 +125,7 @@ export function ListRow({
       accessibilityHint={accessibilityHint}
       disabled={disabled}
       accessibilityState={{ selected, disabled }}
-      style={styles.row}
+      style={[styles.row, isPlain && styles.plainRow]}
     >
       <RowSeparator inset={icon !== undefined || leading !== undefined} />
       {icon ? (
@@ -187,7 +188,7 @@ export function ListRowPlaceholder({
 
 /** The hairline above each row of a section but the first. A leading item insets it. */
 function RowSeparator({ inset }: { inset: boolean }): ReactElement | null {
-  if (use(FirstRowContext)) return null;
+  if (use(FirstRowContext) !== false) return null;
   return <View style={[styles.separator, inset && styles.separatorInset]} />;
 }
 
@@ -230,6 +231,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.space.md,
     backgroundColor: theme.colors.surface,
   },
+  plainRow: { backgroundColor: theme.colors.background },
   separator: {
     position: "absolute",
     top: 0,

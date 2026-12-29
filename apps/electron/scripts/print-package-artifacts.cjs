@@ -16,6 +16,8 @@ const displayedArtifactExtensions = new Set([
   ".zip",
 ]);
 
+const updateMetadataPattern = /^latest(?:-[a-z0-9]+)*\.yml$/i;
+
 function collectAppBundles(outDir) {
   const appBundles = [];
 
@@ -42,8 +44,10 @@ function collectAppBundles(outDir) {
 
 function selectPackageArtifacts(buildResult) {
   const installableArtifacts = buildResult.artifactPaths
-    .filter((artifactPath) =>
-      displayedArtifactExtensions.has(path.extname(artifactPath).toLowerCase()),
+    .filter(
+      (artifactPath) =>
+        displayedArtifactExtensions.has(path.extname(artifactPath).toLowerCase()) ||
+        updateMetadataPattern.test(path.basename(artifactPath)),
     )
     .map((artifactPath) => path.resolve(artifactPath));
 
