@@ -300,7 +300,6 @@ const attachTranscript = (state: ReturnType<typeof createState>) => {
     updateSession: state.updateSession,
     updateSessionTodos: () => undefined,
     sessionTurnState: turn,
-    feedback: state.feedback,
   });
   return turn;
 };
@@ -1590,7 +1589,6 @@ describe("useRepoSessionReadModel", () => {
         updateSession: state.updateSession,
         updateSessionTodos: () => undefined,
         sessionTurnState: createSessionTurnState(),
-        feedback: state.feedback,
       },
       { batchWindowMs: 60_000 },
     );

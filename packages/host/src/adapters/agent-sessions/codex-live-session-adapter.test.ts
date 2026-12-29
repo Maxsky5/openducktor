@@ -35,7 +35,6 @@ import {
   RUNTIME_DESCRIPTORS_BY_KIND,
   type CodexAppServerClientRequestMap,
   type CodexAppServerRequestMethod,
-  type FileDiff,
 } from "@openducktor/contracts";
 import type {
   ForkAgentSessionInput,
@@ -191,7 +190,6 @@ type ControllerHarnessOptions = {
   initialSnapshots?: AgentSessionLiveSnapshot[];
   releaseRuntime?: () => void;
   liveContextUsage?: CodexSessionContextUsage | null;
-  sessionDiffs?: FileDiff[];
   continueInterruptedTurnError?: Error;
   pauseGoalForStopError?: Error;
   stopBackgroundTaskError?: Error;
@@ -220,7 +218,6 @@ const createControllerHarness = ({
   initialSnapshots = [liveSnapshot()],
   releaseRuntime = () => undefined,
   liveContextUsage = { totalTokens: 123, contextWindow: 1_000 },
-  sessionDiffs = [],
   continueInterruptedTurnError,
   pauseGoalForStopError,
   stopBackgroundTaskError,
@@ -230,7 +227,6 @@ const createControllerHarness = ({
   let snapshots = initialSnapshots;
   const rawEvents: unknown[] = [];
   const contextReads: unknown[] = [];
-  const sessionDiffLoads: unknown[] = [];
   const sendOptions: Array<AgentSessionSendOptions | undefined> = [];
   const modelBindings: Parameters<CodexSessionController["updateSessionModel"]>[1][] = [];
   const controlInputs: AgentControlInputs = {
@@ -338,10 +334,6 @@ const createControllerHarness = ({
         readSessionContextUsage: (runtimeId: string, externalSessionId: string) => {
           contextReads.push({ runtimeId, externalSessionId });
           return liveContextUsage;
-        },
-        loadSessionDiff: async (input: Parameters<CodexAppServerAdapter["loadSessionDiff"]>[0]) => {
-          sessionDiffLoads.push(input);
-          return sessionDiffs;
         },
         loadSessionMcpServers: async () => ({ availability: "not_live" as const }),
         readConfigLayers: async () => [],
@@ -519,7 +511,6 @@ const createControllerHarness = ({
     },
     rawEvents,
     contextReads,
-    sessionDiffLoads,
     controlInputs,
     goalInputs,
     backgroundTaskStops,
@@ -917,30 +908,6 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     } finally {
       await Effect.runPromise(prepared.discard());
     }
-  });
-
-  test("exposes the controller's streamed session diff through the host adapter", async () => {
-    const sessionDiffs = [
-      {
-        file: "src/app.ts",
-        type: "modified",
-        additions: 1,
-        deletions: 1,
-        diff: "--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+new\n",
-      },
-    ];
-    const harness = createControllerHarness({ sessionDiffs });
-    const prepared = await prepareAdapter({ createController: harness.createController });
-
-    const loadSessionDiff = prepared.adapter.loadSessionDiff;
-    expect(loadSessionDiff).toBeDefined();
-    if (!loadSessionDiff) {
-      throw new Error("Codex host adapter is missing loadSessionDiff.");
-    }
-    await expect(
-      Effect.runPromise(loadSessionDiff({ ...ref, runtimeHistoryAnchor: "turn-1" })),
-    ).resolves.toEqual(sessionDiffs);
-    expect(harness.sessionDiffLoads).toEqual([{ ...ref, runtimeHistoryAnchor: "turn-1" }]);
   });
 
   test("interrupts an active Codex turn before releasing its live projection", async () => {

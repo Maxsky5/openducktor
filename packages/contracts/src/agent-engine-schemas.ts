@@ -13,7 +13,6 @@ import {
 } from "./agent-session-event-schemas";
 import { agentSessionPendingQuestionRequestSchema } from "./agent-session-pending-schemas";
 import { agentModelSelectionSchema, agentSessionForkPointSchema } from "./agent-session-schemas";
-import { fileDiffSchema, fileStatusSchema } from "./git-schemas";
 
 const nonEmptyStringSchema = z.string().trim().min(1);
 
@@ -190,5 +189,3 @@ export const agentSessionHistoryPageSchema = z
   .strict();
 export type AgentSessionHistoryPage = z.infer<typeof agentSessionHistoryPageSchema>;
 export const agentSessionTodosSchema = z.array(agentSessionTodoItemSchema);
-export const agentFileDiffsSchema = z.array(fileDiffSchema);
-export const agentFileStatusesSchema = z.array(fileStatusSchema);

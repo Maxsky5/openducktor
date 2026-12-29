@@ -1,17 +1,12 @@
 import { readFile, realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { Effect } from "effect";
-import {
-  HostOperationError,
-  hasNestedNodeErrorCode,
-  toHostOperationError,
-} from "../../effect/host-errors";
+import { hasNestedNodeErrorCode, toHostOperationError } from "../../effect/host-errors";
 import {
   type GitCommandRunner,
   pathExists,
   readGitCheckout,
   requireNonEmptyEffect,
-  runGit,
   runGitAllowFailure,
 } from "../../infrastructure/git/git-command-runner";
 import { createGitReadCapture } from "../../infrastructure/git/git-read-capture";
@@ -27,7 +22,6 @@ type CheckoutMethods = Pick<
   MachineGitPort,
   | "canonicalizePath"
   | "isGitRepository"
-  | "getRepositoryRoot"
   | "readCheckout"
   | "isRegisteredWorktree"
   | "listWorktrees"
@@ -141,21 +135,6 @@ export const createGitCliCheckoutMethods = (runner: GitCommandRunner) => {
           "--is-inside-work-tree",
         ]);
         return result.ok && result.stdout.trim() === "true";
-      });
-    },
-    getRepositoryRoot(workingDirectory) {
-      return Effect.gen(function* () {
-        const output = yield* runGit(runner, workingDirectory, ["rev-parse", "--show-toplevel"]);
-        const repositoryRoot = output.replace(/\r?\n$/u, "");
-        if (!repositoryRoot) {
-          return yield* Effect.fail(
-            new HostOperationError({
-              operation: "git.rev-parse.show-toplevel",
-              message: "Git returned an empty repository root.",
-            }),
-          );
-        }
-        return repositoryRoot;
       });
     },
     readCheckout(directory, readContext) {

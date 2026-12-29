@@ -112,7 +112,10 @@ const createHarness = async () => {
                   workspaceId: scope.workspaceId,
                   taskId: "same-task",
                   providerId: "github",
-                  providerScope: "acme/repo",
+                  providerScope:
+                    scope.workspaceId === alpha.workspaceId
+                      ? "github.com/@repository/123"
+                      : "github.com/@repository/456",
                   externalId: "issue",
                   displayNumber: "7",
                   url: "https://github.com/acme/repo/issues/7",
@@ -195,19 +198,12 @@ test("task reads and writes keep colliding workspace identities separate", async
   const imported = createSqliteIssueImportStore({
     contextProvider: first.withDatabase,
   });
-  await Effect.runPromise(
-    imported.replaceSourceScope({
-      ...alpha,
-      providerId: "github",
-      oldScope: "acme/repo",
-      scope: "github.com/acme/repo",
-      sourceIds: ["issue"],
-    }),
-  );
   expect((await Effect.runPromise(imported.getSourceIssue(scope)))?.scope).toBe(
-    "github.com/acme/repo",
+    "github.com/@repository/123",
   );
-  expect((await Effect.runPromise(imported.getSourceIssue(foreign)))?.scope).toBe("acme/repo");
+  expect((await Effect.runPromise(imported.getSourceIssue(foreign)))?.scope).toBe(
+    "github.com/@repository/456",
+  );
   await Effect.runPromise(store.deleteTask(scope));
   expect(await Effect.runPromise(store.findTask(scope))).toBeNull();
   expect((await Effect.runPromise(store.getTaskMetadata(foreign))).artifacts.spec?.markdown).toBe(

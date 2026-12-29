@@ -1,7 +1,4 @@
 import {
-  commitsAheadBehindSchema,
-  gitFileDiffSchema,
-  fileStatusSchema,
   gitBranchSchema,
   gitCommitAllResultSchema,
   gitConflictAbortResultSchema,
@@ -80,31 +77,10 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
         ),
       );
     },
-    getStatus(input) {
-      return Effect.gen(function* () {
-        const workingDirectory = yield* resolveDirectory(input);
-        const statuses = yield* gitPort.getStatus(workingDirectory);
-        return yield* Effect.try({
-          try: () => statuses.map((status) => fileStatusSchema.parse(status)),
-          catch: toValidationError,
-        });
-      });
-    },
     getFilePatch(input) {
       return resolveDirectory(input).pipe(
         Effect.flatMap((directory) => gitPort.getFilePatch(directory, input)),
       );
-    },
-    getDiff(input) {
-      return Effect.gen(function* () {
-        const { targetBranch } = input;
-        const workingDirectory = yield* resolveDirectory(input);
-        const diffs = yield* gitPort.getDiff(workingDirectory, targetBranch);
-        return yield* Effect.try({
-          try: () => diffs.map((diff) => gitFileDiffSchema.parse(diff)),
-          catch: toValidationError,
-        });
-      });
     },
     getWorktreeStatus(input) {
       return Effect.gen(function* () {
@@ -139,17 +115,6 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
                 : undefined,
               snapshot,
             }),
-          catch: toValidationError,
-        });
-      });
-    },
-    commitsAheadBehind(input) {
-      return Effect.gen(function* () {
-        const { targetBranch } = input;
-        const workingDirectory = yield* resolveDirectory(input);
-        const aheadBehind = yield* gitPort.commitsAheadBehind(workingDirectory, targetBranch);
-        return yield* Effect.try({
-          try: () => commitsAheadBehindSchema.parse(aheadBehind),
           catch: toValidationError,
         });
       });

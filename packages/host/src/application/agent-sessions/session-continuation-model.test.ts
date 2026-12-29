@@ -161,7 +161,6 @@ const setup = (
       stopSession: unexpected,
       sendUserMessage: unexpected,
       loadContext: unexpected,
-      loadSessionDiff: unexpected,
       replyQuestion: unexpected,
       allowDeniedAction: unexpected,
       updateSessionModel: unexpected,

@@ -15,7 +15,6 @@ import {
 } from "../../../test-support/task-store-test-double";
 import type {
   AgentSessionRecord,
-  CommitsAheadBehind,
   GitBranch,
   GitCurrentBranch,
   RepoCheckoutConfig,
@@ -402,7 +401,6 @@ const createBuildStartGitPort = ({ calls }: { calls: unknown[] }): MachineGitPor
       });
     },
     getStatus: () => Effect.succeed([]),
-    getDiff: () => Effect.succeed([]),
     createWorktree(repoPath, worktreePath, branch, createBranch, startPoint) {
       return Effect.sync(() => {
         calls.push({
@@ -444,7 +442,6 @@ const createBuildStartGitPort = ({ calls }: { calls: unknown[] }): MachineGitPor
     },
     isMergeIncluded: () => Effect.succeed(true),
     isAncestor: () => Effect.succeed(true),
-    commitsAheadBehind: () => Effect.succeed({ ahead: 0, behind: 0 }),
     listRefNames() {
       // No branch exists, as listBranches reports.
       return Effect.succeed([]);
@@ -455,7 +452,6 @@ const createDirectMergeGitPort = ({
   canonicalPaths = {},
   currentBranches = {},
   branches = {},
-  aheadBehind = {},
   ancestorResults = {},
   removeWorktreeErrors = {},
 }: {
@@ -463,7 +459,6 @@ const createDirectMergeGitPort = ({
   canonicalPaths?: Record<string, string>;
   currentBranches?: Record<string, GitCurrentBranch>;
   branches?: Record<string, GitBranch[]>;
-  aheadBehind?: Record<string, CommitsAheadBehind>;
   ancestorResults?: Record<string, boolean>;
   removeWorktreeErrors?: Record<string, Error>;
 }): MachineGitPort =>
@@ -520,7 +515,6 @@ const createDirectMergeGitPort = ({
       });
     },
     getStatus: () => Effect.succeed([]),
-    getDiff: () => Effect.succeed([]),
     removeWorktree(repoPath, worktreePath, force) {
       calls.push({ type: "removeWorktree", repoPath, worktreePath, force });
       const error = removeWorktreeErrors[`${repoPath}|${worktreePath}|${String(force)}`];
@@ -551,12 +545,6 @@ const createDirectMergeGitPort = ({
       return Effect.sync(() => {
         calls.push({ type: "restoreWorktree", workingDirectory, reference });
         return true;
-      });
-    },
-    commitsAheadBehind(workingDir, targetBranch) {
-      return Effect.sync(() => {
-        calls.push({ type: "aheadBehind", workingDir, targetBranch });
-        return aheadBehind[`${workingDir}|${targetBranch}`] ?? { ahead: 0, behind: 0 };
       });
     },
     listRefNames(workingDir) {

@@ -1834,29 +1834,17 @@ describe("HostClient", () => {
     ]);
   });
 
-  test("agent session history commands use expected IPC routes", async () => {
+  test("agentSessionsList uses the expected IPC route", async () => {
     const { client, calls } = createClient((command) => {
       if (command === "agent_sessions_list") {
         return makeAgentSessionsPayload();
-      }
-      if (command === "agent_session_delete") {
-        return true;
       }
       throw new Error(`Unexpected command: ${command}`);
     });
 
     const history = await client.agentSessionsList(workspace, "task-1");
-    const first = history[0];
-    if (!first) {
-      throw new Error("Expected persisted session history entry");
-    }
-    await client.agentSessionDelete(workspace, "task-1", first);
-
     expect(history).toHaveLength(1);
-    expect(calls.map((entry) => entry.command)).toEqual([
-      "agent_sessions_list",
-      "agent_session_delete",
-    ]);
+    expect(calls.map((entry) => entry.command)).toEqual(["agent_sessions_list"]);
     expect(calls[0]?.args).toEqual({
       workspaceId: "workspace-1",
       taskId: "task-1",

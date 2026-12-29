@@ -47,9 +47,7 @@ const completedActivity = (part: AgentToolPart): string => {
     return [`Command: ${command.data}`, result || part.output, error].filter(Boolean).join("\n");
   }
   if (part.toolType === "file_edit") {
-    const paths = [
-      ...new Set([...(part.fileChanges ?? []), ...(part.fileDiffs ?? [])].map(({ file }) => file)),
-    ];
+    const paths = [...new Set((part.fileDiffs ?? []).map(({ file }) => file))];
     return paths.length ? `Changed paths: ${paths.join(", ")}` : "";
   }
   if (part.toolType === "todo") {

@@ -33,10 +33,6 @@ export type AgentSessionUpdateModelInput = TaskIdInput & {
   selectedModel: AgentSessionRecord["selectedModel"];
 };
 
-export type AgentSessionDeleteInput = TaskIdInput & {
-  identity: AgentSessionIdentity;
-};
-
 export type PullRequestNumberInput = TaskIdInput & {
   number: number;
 };

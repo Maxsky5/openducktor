@@ -135,7 +135,6 @@ describe("global config", () => {
         "system.shared.workflow_guards": override("guards"),
         "kickoff.qa_review": override("kickoff"),
         "kickoff.build_pull_request_generation": override("pull request"),
-        [rolePromptKey("qa")]: override("current"),
       },
       workspaces: repoWorkspaces({
         promptOverrides: {
@@ -144,11 +143,7 @@ describe("global config", () => {
         },
       }),
       autopilot: {
-        rules: [
-          { eventId: "taskProgressedToSpecReady", actionIds: [] },
-          { workflowId: "openducktor", eventId: "taskProgressedToReadyForDev", actionIds: [] },
-          { workflowId: "custom", eventId: "taskProgressedToAiReview", actionIds: [] },
-        ],
+        rules: [{ eventId: "taskProgressedToSpecReady", actionIds: [] }],
       },
     });
 
@@ -157,7 +152,6 @@ describe("global config", () => {
       [specPlanBuildPromptKey("workflow.rules")]: override("guards"),
       [specPlanBuildPromptKey("messages.qa_review")]: override("kickoff"),
       [specPlanBuildPromptKey("messages.pull_request")]: override("pull request"),
-      [rolePromptKey("qa")]: override("current"),
     });
     expect(config.workspaces.repo?.promptOverrides).toEqual({
       [rolePromptKey("planner")]: override("planner"),
@@ -165,8 +159,6 @@ describe("global config", () => {
     });
     expect(config.autopilot.rules.map(({ workflowId, eventId }) => [workflowId, eventId])).toEqual([
       [SPEC_PLAN_BUILD_WORKFLOW_ID, "taskProgressedToSpecReady"],
-      [SPEC_PLAN_BUILD_WORKFLOW_ID, "taskProgressedToReadyForDev"],
-      ["custom", "taskProgressedToAiReview"],
     ]);
   });
 
@@ -212,7 +204,7 @@ describe("global config", () => {
     [
       {
         globalPromptOverrides: {
-          [rolePromptKey("build")]: { template: "text", baseVersion: 1, extra: true },
+          "system.role.build.base": { template: "text", baseVersion: 1, extra: true },
         },
       },
       `globalPromptOverrides.${rolePromptKey("build")}.extra`,
@@ -475,81 +467,6 @@ describe("global config", () => {
         autoDetected: true,
       },
     });
-  });
-
-  test("moves flat Azure settings into the provider settings object", () => {
-    const repository = {
-      providerId: "azure_devops" as const,
-      deployment: "services" as const,
-      serviceUrl: "https://dev.azure.com",
-      organization: "OpenDucktor",
-      project: "Desktop",
-      name: "app",
-    };
-    const mapping = {
-      remoteName: "origin",
-      fetchUrl: "https://dev.azure.com/OpenDucktor/Desktop/_git/app",
-      pushUrls: ["https://dev.azure.com/OpenDucktor/Desktop/_git/app"],
-      repository,
-    };
-    const config = parsePersistedGlobalConfig({
-      version: 4,
-      workspaces: repoWorkspaces({
-        git: {
-          provider: {
-            id: "azure_devops",
-            enabled: true,
-            repository,
-            remoteMappings: [mapping],
-            httpConsentCollectionUrl: "http://ado.example/DefaultCollection",
-            areaPath: "Desktop\\Client",
-          },
-        },
-      }),
-    });
-
-    expect(config.workspaces.repo?.git.provider).toMatchObject({
-      id: "azure_devops",
-      repository,
-      settings: {
-        remoteMappings: [mapping],
-        httpConsentCollectionUrl: "http://ado.example/DefaultCollection",
-        areaPath: "Desktop\\Client",
-      },
-    });
-    expect(config.workspaces.repo?.git.provider).not.toHaveProperty("areaPath");
-  });
-
-  test("migrates Azure settings inside a legacy provider map", () => {
-    const config = parsePersistedGlobalConfigV2({
-      version: 2,
-      workspaces: repoWorkspaces({
-        git: { providers: { azure_devops: { enabled: true, areaPath: "Desktop\\Client" } } },
-      }),
-    });
-
-    expect(config.workspaces.repo?.git.provider).toMatchObject({
-      id: "azure_devops",
-      settings: { areaPath: "Desktop\\Client" },
-    });
-  });
-
-  test("rejects mixed nested and flat Azure settings", () => {
-    expect(() =>
-      parsePersistedGlobalConfig({
-        version: 4,
-        workspaces: repoWorkspaces({
-          git: {
-            provider: {
-              id: "azure_devops",
-              enabled: true,
-              settings: { areaPath: "Desktop\\Client" },
-              areaPath: "Desktop\\Other",
-            },
-          },
-        }),
-      }),
-    ).toThrow('Repository "repo" contains both nested and legacy Azure DevOps settings.');
   });
 
   test("rejects canonical and legacy repository Git config together", () => {

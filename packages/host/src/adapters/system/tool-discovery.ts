@@ -11,7 +11,6 @@ import type {
 } from "../../ports/system-command-port";
 import type {
   ResolvedTool,
-  ToolDiscoveryDetails,
   ToolDiscoveryError,
   ToolDiscoveryId,
   ToolDiscoveryPort,
@@ -31,13 +30,11 @@ export type { ToolDiscoveryPathOptions } from "./tool-discovery-descriptors";
 
 const createToolDiscoveryContext = ({
   applicationsDir,
-  bundledToolBinDirs,
   homeDir,
   platform,
   providedToolPaths,
 }: ToolDiscoveryPathOptions = {}): ToolDiscoveryContext => ({
   applicationsDir: applicationsDir ?? DEFAULT_MACOS_APPLICATIONS_DIR,
-  bundledToolBinDirs: bundledToolBinDirs ?? {},
   homeDir: homeDir ?? homedir(),
   platform: platform ?? process.platform,
   providedToolPaths: providedToolPaths ?? {},
@@ -97,24 +94,12 @@ const resolveExplicitToolPathSource = ({
   });
 
 const missingToolError = (descriptor: ToolDiscoveryDescriptor, checked: readonly string[]) =>
-  new HostDependencyError<ToolDiscoveryDetails>({
+  new HostDependencyError({
     dependency: descriptor.command,
     operation: "toolDiscovery.discoverTool",
     message: `${descriptor.command} not found. Checked ${checked.join(
       ", ",
     )}. ${descriptor.installHint}`,
-  });
-
-const missingRequiredSourceError = (
-  descriptor: ToolDiscoveryDescriptor,
-  checked: readonly string[],
-  directories: readonly string[],
-) =>
-  new HostDependencyError<ToolDiscoveryDetails>({
-    dependency: descriptor.command,
-    operation: "toolDiscovery.discoverTool",
-    message: `${descriptor.command} not found. Checked ${checked.join(", ")}. ${descriptor.installHint}`,
-    details: { directories, requiredSource: true },
   });
 
 const discoverToolPath = (
@@ -183,11 +168,7 @@ const discoverToolPath = (
         case "searchDirectories": {
           const directories = source
             .directories(context)
-            .filter((directory): directory is string => directory !== undefined)
             .map((directory) => resolveUserPathForContext(directory, context));
-          if (directories.length === 0) {
-            break;
-          }
           checked.push(`${source.label} (${describeLocations(directories)})`);
           const resolved = yield* resolveCommand(descriptor.command, systemCommands, {
             env,
@@ -199,9 +180,6 @@ const discoverToolPath = (
               path: resolved,
               sourceCategory: "system_path",
             } satisfies ResolvedTool;
-          }
-          if (source.policy === "required") {
-            return yield* Effect.fail(missingRequiredSourceError(descriptor, checked, directories));
           }
           break;
         }

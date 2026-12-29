@@ -53,7 +53,7 @@ const runTestScopeProductionConfigCase = async ({
     workspaceId,
     assetId,
   );
-  const quarantineRoot = path.join(configDir, "task-asset-quarantine");
+  const quarantineRoot = path.join(configDir, "task-asset-quarantine", "instances", ownerId);
   const durableFile = path.join(configDir, "task-assets", workspaceId, taskId, assetId);
   await mkdir(ownersRoot, { recursive: true });
   await mkdir(path.dirname(stagingFile), { recursive: true });

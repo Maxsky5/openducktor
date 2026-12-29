@@ -111,11 +111,6 @@ type CodexRuntimeStreamEventSessionOwner = {
   targetSession: CodexSessionState;
 };
 
-type CodexThreadDiffState = {
-  latestTurnId: string;
-  byTurnId: Map<string, string>;
-};
-
 export type CodexRuntimeLiveSessionMutation = {
   runtimeId: string;
   transcriptEvents: AgentSessionTranscriptEvent[];
@@ -174,7 +169,6 @@ export class CodexRuntimeSessionEvents {
   /** The start times of the running items of each thread, by item ID. */
   private readonly startedItemTimestamps = new CodexThreadStates<Map<string, number>>();
   private readonly latestTodosBySessionId = new Map<string, AgentSessionTodoItem[]>();
-  private readonly threadDiffs = new CodexThreadStates<CodexThreadDiffState>();
   private readonly runtimeEventProcessingByRuntimeId = new Map<string, Promise<void>>();
   readonly resumeReplay: CodexResumeReplay;
   private readonly runtimeEventGenerationByRuntimeId = new Map<string, symbol>();
@@ -289,7 +283,6 @@ export class CodexRuntimeSessionEvents {
       this.subagentLifecycle.clearRuntime(runtimeId);
       this.startedItemTimestamps.clearRuntime(runtimeId);
       this.handledRequestKeys.clearRuntime(runtimeId);
-      this.threadDiffs.clearRuntime(runtimeId);
       this.activeMutationByRuntimeId.delete(runtimeId);
     }
   }
@@ -500,19 +493,6 @@ export class CodexRuntimeSessionEvents {
     return this.latestTodosBySessionId.get(externalSessionId);
   }
 
-  sessionDiff(runtimeId: string, threadId: string, turnId?: string): string {
-    const threadDiff = this.threadDiffs.get(runtimeId, threadId);
-    const selectedTurnId = turnId ?? threadDiff?.latestTurnId;
-    const diff = selectedTurnId ? threadDiff?.byTurnId.get(selectedTurnId) : undefined;
-    if (diff === undefined) {
-      const turnDetail = turnId ? ` turn '${turnId}'` : " its latest turn";
-      throw new Error(
-        `Codex app-server has not streamed a turn/diff/updated notification for thread '${threadId}'${turnDetail} on runtime '${runtimeId}'.`,
-      );
-    }
-    return diff;
-  }
-
   clearSession(externalSessionId: string, runtimeId?: string): void {
     if (runtimeId !== undefined) {
       this.goalState.forgetThread(runtimeId, externalSessionId);
@@ -554,7 +534,6 @@ export class CodexRuntimeSessionEvents {
     this.handledRequestKeys.delete(runtimeId, externalSessionId);
     this.syntheticUserMessageEchoesByThreadId.delete(externalSessionId);
     this.latestTodosBySessionId.delete(externalSessionId);
-    this.threadDiffs.delete(runtimeId, externalSessionId);
     this.contextUsage.clearSession(externalSessionId, runtimeId);
     this.clearTurnScopedMap(this.completedAgentMessagesByTurnKey, externalSessionId);
     this.clearTurnScopedMap(this.tokenUsageByTurnKey, externalSessionId);
@@ -1090,36 +1069,7 @@ export class CodexRuntimeSessionEvents {
       );
       return;
     }
-    if (notification?.method === "turn/diff/updated") {
-      this.rememberSessionDiff(
-        event.runtimeId,
-        notification.params.threadId,
-        notification.params.turnId,
-        notification.params.diff,
-      );
-    } else if (notification?.method === "turn/started") {
-      this.rememberSessionDiff(
-        event.runtimeId,
-        notification.params.threadId,
-        notification.params.turn.id,
-        "",
-      );
-    }
     return owner;
-  }
-
-  private rememberSessionDiff(
-    runtimeId: string,
-    threadId: string,
-    turnId: string,
-    diff: string,
-  ): void {
-    const threadDiff = this.threadDiffs.ensure(runtimeId, threadId, () => ({
-      latestTurnId: turnId,
-      byTurnId: new Map(),
-    }));
-    threadDiff.latestTurnId = turnId;
-    threadDiff.byTurnId.set(turnId, diff);
   }
 
   private resolvePendingServerRequest(

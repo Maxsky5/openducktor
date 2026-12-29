@@ -60,6 +60,4 @@ export type RuntimeQueryReadPort = {
     access: RuntimeQuerySessionAccess,
   ) => ReturnType<AgentRuntimeQueryPort["loadSessionTodos"]>;
   readonly loadSessionMcpServers: Read<"loadSessionMcpServers">;
-  readonly loadSessionDiff: Read<"loadSessionDiff">;
-  readonly loadFileStatus: Read<"loadFileStatus">;
 };

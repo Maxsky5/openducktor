@@ -26,7 +26,6 @@ import {
 } from "./agent-session-schemas";
 import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
 import { slashCommandCatalogSchema } from "./slash-command-schemas";
-import { fileDiffSchema } from "./git-schemas";
 import { runtimeOperationFailureSchema } from "./runtime-operation-failure-schemas";
 import { taskAgentSessionsSchema } from "./session-schemas";
 import { sessionMcpNoticeSchema } from "./session-mcp-schemas";
@@ -405,9 +404,6 @@ export const isAgentSessionLiveStateEnvelope = (
 ): envelope is AgentSessionLiveStateEnvelope =>
   agentSessionLiveStateEnvelopeTypes.has(envelope.type);
 
-export const agentSessionLiveListInputSchema = runnerWorkspaceRefSchema;
-export type AgentSessionLiveListInput = z.infer<typeof agentSessionLiveListInputSchema>;
-
 export const agentSessionLiveRefreshInputSchema = runnerWorkspaceRefSchema;
 export type AgentSessionLiveRefreshInput = z.infer<typeof agentSessionLiveRefreshInputSchema>;
 
@@ -430,14 +426,6 @@ export const agentSessionLiveLoadContextResultSchema = agentSessionContextUsageS
 export type AgentSessionLiveLoadContextResult = z.infer<
   typeof agentSessionLiveLoadContextResultSchema
 >;
-
-export const agentSessionLiveLoadDiffInputSchema = agentSessionLiveRefSchema
-  .extend({ runtimeHistoryAnchor: nonEmptyStringSchema.optional() })
-  .strict();
-export type AgentSessionLiveLoadDiffInput = z.infer<typeof agentSessionLiveLoadDiffInputSchema>;
-
-export const agentSessionLiveLoadDiffResultSchema = z.array(fileDiffSchema);
-export type AgentSessionLiveLoadDiffResult = z.infer<typeof agentSessionLiveLoadDiffResultSchema>;
 
 export const agentSessionLiveReplyApprovalInputSchema = agentSessionLiveRefSchema.extend({
   requestId: agentPendingRequestIdSchema,

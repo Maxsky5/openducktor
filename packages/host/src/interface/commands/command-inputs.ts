@@ -40,17 +40,6 @@ export const requireString = (result: z.ZodSafeParseResult<string>, label: strin
   return result.data.trim();
 };
 
-export const requireStringPreservingWhitespace = (
-  result: z.ZodSafeParseResult<string>,
-  label: string,
-): string => {
-  if (!result.success || result.data.trim().length === 0) {
-    throw invalidInput(`${label} is required.`, label);
-  }
-
-  return result.data;
-};
-
 export const optionalString = (
   result: z.ZodSafeParseResult<string | null | undefined>,
   label: string,

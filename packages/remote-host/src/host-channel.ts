@@ -145,7 +145,6 @@ const sendEvent = (socket: HostChannelSocket, frame: Uint8Array): void => {
 
 /** Git bounds the patch bytes at the source. The remaining records grow with the number of files. */
 const GIT_FILE_LIST_REPLIES = new Set([
-  "git_get_diff",
   "git_get_worktree_status",
   "git_get_local_changes",
   "git_change_selection",

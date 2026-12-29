@@ -164,7 +164,6 @@ const setup = (
           order.push("stop");
         }),
       loadContext: unexpected,
-      loadSessionDiff: unexpected,
       allowDeniedAction: unexpected,
       replyQuestion: () =>
         Effect.sync(() => {

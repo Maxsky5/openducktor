@@ -47,31 +47,26 @@ export const createNodeTaskAssetFilePort = (
     { configDir, fileChanges: files, reportProbeFailure },
     ownership,
   );
-  const { ownedQuarantineRoot, ownedStagingRoot, quarantineRoot } = ownerState;
+  const { ownedQuarantineRoot, ownedStagingRoot } = ownerState;
   const stagedPath = (workspaceId: string, assetId: string) =>
     path.join(ownedStagingRoot, workspaceId, assetId);
   const durablePath = (workspaceId: string, taskId: string, assetId: string) =>
     path.join(durableRoot, workspaceId, taskId, assetId);
-  const quarantineFilesForRoot = (root: string, reservedDirectoryNames: readonly string[]) =>
+  const quarantineFilesForRoot = (root: string) =>
     createTaskAssetQuarantineFiles({
       durableRoot,
       fileChanges: files,
       quarantineRoot: root,
-      reservedDirectoryNames,
     });
-  const quarantineFiles = quarantineFilesForRoot(ownedQuarantineRoot, []);
-  const legacyQuarantineFiles = quarantineFilesForRoot(quarantineRoot, ["instances"]);
+  const quarantineFiles = quarantineFilesForRoot(ownedQuarantineRoot);
   const claimedQuarantineIds = new Set<string>();
   const findQuarantineFiles = async (quarantineId: string) => {
     if (!taskAssetIdSchema.safeParse(quarantineId).success) {
       throw new Error("Task asset quarantine ID is invalid.");
     }
-    const candidates = [
-      legacyQuarantineFiles,
-      ...(await ownerState.listAll()).map((owner) =>
-        quarantineFilesForRoot(ownerState.quarantineRootFor(owner.instanceId), []),
-      ),
-    ];
+    const candidates = (await ownerState.listAll()).map((owner) =>
+      quarantineFilesForRoot(ownerState.quarantineRootFor(owner.instanceId)),
+    );
     const matches = [];
     for (const candidate of candidates) {
       if (await existingStat(candidate.root(quarantineId))) {
@@ -117,7 +112,6 @@ export const createNodeTaskAssetFilePort = (
       () =>
         removeWorkspaceTaskAssetData({
           durableRoot,
-          legacyQuarantineFiles,
           ownerState,
           quarantineFilesForRoot,
           workspaceId,
@@ -355,13 +349,9 @@ export const createNodeTaskAssetFilePort = (
       return tryPromise(
         async () => {
           await ownerState.ensureCurrent();
-          for (const quarantineId of await legacyQuarantineFiles.claim(ownedQuarantineRoot)) {
-            claimedQuarantineIds.add(quarantineId);
-          }
           for (const owner of await ownerState.listDead()) {
             const ownerFiles = quarantineFilesForRoot(
               ownerState.quarantineRootFor(owner.instanceId),
-              [],
             );
             for (const quarantineId of await ownerFiles.claim(ownedQuarantineRoot)) {
               claimedQuarantineIds.add(quarantineId);

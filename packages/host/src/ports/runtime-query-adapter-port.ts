@@ -26,12 +26,7 @@ export type RuntimeQueryAdapter = {
   ) => Effect.Effect<AgentSessionLiveReadResult, HostError>;
   readonly queries: Pick<
     AgentRuntimeQueryAdapterPort,
-    | "searchFiles"
-    | "loadSessionTodos"
-    | "loadSessionMcpServers"
-    | "loadSessionDiff"
-    | "loadFileStatus"
-    | "resolveSessionParent"
+    "searchFiles" | "loadSessionTodos" | "loadSessionMcpServers" | "resolveSessionParent"
   > & {
     /** The catalog of the runtime, with each failed surface named for `runtimeLabel`. */
     readonly loadRuntimeCatalog: (

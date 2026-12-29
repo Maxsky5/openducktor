@@ -17,7 +17,6 @@ import {
 } from "@openducktor/contracts";
 import { z } from "zod";
 import type {
-  AgentSessionDeleteInput,
   CloseTaskInput,
   CreateTaskUseCaseInput,
   DirectMergeInput,
@@ -32,7 +31,6 @@ import type {
 } from "../../application/tasks/task-inputs";
 import { HostValidationError } from "../../effect/host-errors";
 import {
-  normalizedAgentSessionIdentitySchema,
   parsePullRequestContent,
   parseRequiredBoolean,
   parseRequiredMarkdown,
@@ -120,22 +118,6 @@ export const parseListAgentSessionsForTasksInput = (
   return {
     workspaceId: readRequiredString(record, "workspaceId"),
     taskIds: Array.from(new Set(taskIds)),
-  };
-};
-
-export const parseAgentSessionDeleteInput = (input: HostCommandArgs): AgentSessionDeleteInput => {
-  const record = requireRecord(
-    commandInputRecordSchema.safeParse(input),
-    "agent_session_delete input",
-  );
-  return {
-    workspaceId: readRequiredString(record, "workspaceId"),
-    taskId: readRequiredString(record, "taskId"),
-    identity: requireValid(
-      normalizedAgentSessionIdentitySchema.safeParse(record.identity),
-      "agent_session_delete input.identity",
-      "input.identity",
-    ),
   };
 };
 

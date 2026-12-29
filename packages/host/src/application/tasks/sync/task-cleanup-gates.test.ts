@@ -175,7 +175,6 @@ type TaskMethod = {
 
 /** Each method that names one task. A change must wait for a cleanup of its task. */
 const taskMethods = {
-  agentSessionDelete: "change",
   agentSessionUpdateModel: "change",
   agentSessionUpdateModelDeferredPublication: "change",
   agentSessionUpsert: "change",

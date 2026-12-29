@@ -40,11 +40,11 @@ describe("hostInvokeFailureFromError", () => {
         new HostValidationError({ message: "Confirm stop", field: "confirmStop" }),
       ),
     ).toEqual({ kind: "workspace_session_confirmation", field: "confirmStop" });
-    for (const field of ["confirmUncommittedChanges", "otherField"]) {
-      expect(
-        hostInvokeFailureFromError(new HostValidationError({ message: "Invalid input", field })),
-      ).toBeUndefined();
-    }
+    expect(
+      hostInvokeFailureFromError(
+        new HostValidationError({ message: "Invalid input", field: "otherField" }),
+      ),
+    ).toBeUndefined();
   });
   test.each(["worktree.name", "worktree.branchName"])("preserves validation for %s", (field) => {
     expect(
@@ -85,7 +85,7 @@ describe("hostErrorResponse", () => {
     details: { reason: WORKFLOW_NOT_FOUND_REASON },
   };
   const runnerFailure = new RunnerOperationError({
-    operation: "git_get_status",
+    operation: "git_get_branches",
     message: response.message,
     response,
   });
@@ -96,7 +96,7 @@ describe("hostErrorResponse", () => {
   });
 
   test("keeps the runner response after a port wraps the runner failure", () => {
-    const wrapped = keepOrWrap(HOST_ERRORS)("git_get_status", runnerFailure);
+    const wrapped = keepOrWrap(HOST_ERRORS)("git_get_branches", runnerFailure);
 
     expect(wrapped).toBeInstanceOf(HostOperationError);
     expect(wrapped.cause).toBe(runnerFailure);
@@ -107,7 +107,7 @@ describe("hostErrorResponse", () => {
   test("keeps a typed error of the port unchanged", () => {
     const invalid = new HostValidationError({ message: "Bad branch." });
 
-    expect(keepOrWrap([HostValidationError])("git_get_status", invalid)).toBe(invalid);
+    expect(keepOrWrap([HostValidationError])("git_get_branches", invalid)).toBe(invalid);
     expect(hostErrorResponse(invalid)).toEqual({ message: "Bad branch." });
   });
 });

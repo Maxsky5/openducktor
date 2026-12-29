@@ -56,7 +56,6 @@ type ObservedSessionCommands = Pick<
   | "allowDeniedAction"
   | "continueInterruptedTurn"
   | "loadContext"
-  | "loadSessionDiff"
   | "replyQuestion"
   | "stopBackgroundTask"
 >;
@@ -284,12 +283,6 @@ export const createAgentSessionCommandService = ({
             .root(input)
             .pipe(Effect.flatMap((root) => runtime.loadContext(withSavedRootScope(input, root)))),
         ),
-      ),
-    loadSessionDiff: (input: Parameters<typeof runtime.loadSessionDiff>[0]) =>
-      repositoryPolicy.run(
-        input,
-        "load session diff",
-        owner.root(input).pipe(Effect.andThen(runtime.loadSessionDiff(input))),
       ),
     replyQuestion: (input: Parameters<typeof runtime.replyQuestion>[0]) =>
       runScopedCommand(input, "reply to question", runtime.replyQuestion),

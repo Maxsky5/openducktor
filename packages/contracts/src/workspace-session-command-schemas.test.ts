@@ -55,18 +55,6 @@ describe("named chat worktree inputs", () => {
     parts: [{ kind: "text" as const, text: "hello" }],
   };
 
-  test("launch has no uncommitted-changes confirmation field", () => {
-    const input = {
-      ...baseLaunch,
-      location: "local_worktree" as const,
-      worktree: { mode: "from_name" as const, name: "review", branchName: null },
-    };
-    expect(workspaceSessionLaunchRequestSchema.parse(input)).toEqual(input);
-    expect(
-      workspaceSessionLaunchRequestSchema.safeParse({ ...input, confirmUncommittedChanges: true })
-        .success,
-    ).toBe(false);
-  });
   test("accepts only the fields of the chosen creation location", () => {
     const fields = { ...baseLaunch, targetBranch: { branch: "main" } };
     const existing = {
@@ -77,6 +65,12 @@ describe("named chat worktree inputs", () => {
     expect(workspaceSessionLaunchRequestSchema.parse(existing)).toEqual(existing);
     for (const input of [
       { ...existing, worktree: { mode: "from_name", name: "review", branchName: null } },
+      {
+        ...fields,
+        location: "local_worktree",
+        worktree: { mode: "from_name", name: "review", branchName: null },
+        existingWorktree: existing.existingWorktree,
+      },
       { ...existing, existingWorktree: { workingDirectory: "relative/review" } },
       { ...existing, existingWorktree: undefined },
       { ...fields, location: "local_repo_root", existingWorktree: existing.existingWorktree },

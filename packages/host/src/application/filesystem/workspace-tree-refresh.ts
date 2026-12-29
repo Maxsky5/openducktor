@@ -25,10 +25,7 @@ import { compareWorkspacePaths, buildWorkspaceTree } from "./workspace-files-pro
 import { topPaths, inRegion, parentPath, WorkspaceTreeIndex } from "./workspace-tree-index";
 import { createSerialGate } from "../../effect/serial-gate";
 
-export const loadWorkspaceFileEntries = (
-  git: Pick<MachineGitPort, "listFiles">,
-  rootPath: string,
-) =>
+const loadWorkspaceFileEntries = (git: Pick<MachineGitPort, "listFiles">, rootPath: string) =>
   git.listFiles(rootPath).pipe(
     Effect.mapError((cause) =>
       workspaceFileValidationError(cause, `Unable to list Git files for '${rootPath}'.`, {

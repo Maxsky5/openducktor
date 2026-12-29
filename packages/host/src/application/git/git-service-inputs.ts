@@ -49,9 +49,6 @@ export type GitScopeInput = {
   workspaceId: string;
   workingDir?: string | undefined;
 };
-export type GitAheadBehindInput = GitScopeInput & {
-  targetBranch: string;
-};
 export type GitComparisonTargetInput = GitScopeInput & { target: GitTargetBranch };
 export type GitSwitchBranchInput = {
   branch: string;
@@ -84,9 +81,6 @@ export type GitRebaseBranchInput = GitScopeInput & {
 };
 export type GitAbortConflictInput = GitScopeInput & {
   operation: GitConflictOperation;
-};
-export type GitDiffInput = GitScopeInput & {
-  targetBranch?: string;
 };
 export type GitWorktreeStatusInput = GitScopeInput & {
   diffScope: GitDiffScope;

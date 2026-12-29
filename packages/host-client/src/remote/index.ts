@@ -19,7 +19,6 @@ import {
   remoteHostDescriptorSchema,
   remoteNegotiationResultSchema,
   REMOTE_CONNECTION_HEADER,
-  REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY,
   type RemoteClientHello,
   type RemoteClientKind,
   type RemoteConnectionRequest,
@@ -654,7 +653,6 @@ export const createRemoteHostClient = (
         await waitForCaller(pending, callerSignal);
       const { generation: current } = currentConnection();
       requireHostInvocationEpoch(options?.expectedHostEpoch, state.host?.hostInstanceId);
-      // Replies have a size limit, so a history read asks a host that can do it for compact history.
       const required = runnerCommandCapability(command, args ?? {});
       if (required && !state.capabilities?.includes(required))
         throw remoteError(
@@ -665,8 +663,6 @@ export const createRemoteHostClient = (
       const body = adaptRemoteCommandArgs({
         command,
         args,
-        modelFavoriteProfiles:
-          state.capabilities?.includes(REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY) === true,
       });
       let payload: JSONType;
       try {

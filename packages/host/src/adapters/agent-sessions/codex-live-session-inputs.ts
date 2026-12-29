@@ -10,7 +10,6 @@ type CodexSendRequest = Parameters<CodexSessionController["sendUserMessage"]>[0]
 
 export const toCodexForkRequest = ({
   model,
-  runtimeHistoryAnchor,
   sourceWorkingDirectory,
   forkPoint,
   ...requiredInput
@@ -20,7 +19,6 @@ export const toCodexForkRequest = ({
   }): Parameters<CodexSessionController["forkSession"]>[0] => {
   const request: Parameters<CodexSessionController["forkSession"]>[0] = requiredInput;
   if (model !== undefined) request.model = model;
-  if (runtimeHistoryAnchor !== undefined) request.runtimeHistoryAnchor = runtimeHistoryAnchor;
   if (sourceWorkingDirectory !== undefined) request.sourceWorkingDirectory = sourceWorkingDirectory;
   if (forkPoint !== undefined) request.forkPoint = forkPoint;
   return request;

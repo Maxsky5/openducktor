@@ -6,7 +6,7 @@ import {
   type LocalAttachmentUnavailableDetails,
   type LocalImageReadInput,
 } from "@openducktor/contracts";
-import { Deferred, Effect } from "effect";
+import { Effect } from "effect";
 import { decodeStrictBase64 } from "../../domain/strict-base64";
 import {
   errorMessage,
@@ -19,14 +19,6 @@ import {
 import type { LocalAttachmentPort } from "../../ports/local-attachment-port";
 import { isContainedPath } from "../filesystem/workspace-files-paths";
 import { readLocalImage } from "./local-image-reader";
-import {
-  addIndexedStagedAttachment,
-  isStagedAttachmentIndexFresh,
-  loadStagedAttachmentIndex,
-  readStagedAttachmentOriginalName,
-  resolveIndexedStagedAttachment,
-  type StagedAttachmentIndex,
-} from "./local-attachment-index";
 
 type LocalAttachmentServiceError = HostOperationErrorAggregate | HostValidationErrorAggregate;
 
@@ -52,23 +44,6 @@ type LocalAttachmentStageInput = {
 type LocalAttachmentResolveInput = {
   path: string;
 };
-type PendingStagedAttachment = {
-  fileName: string;
-  modifiedTimeMs: number;
-  path: string;
-};
-type StagedAttachmentIndexFlight = {
-  attachmentDirectory: string;
-  deferred: Deferred.Deferred<StagedAttachmentIndex, HostOperationErrorAggregate>;
-  pendingAttachments: PendingStagedAttachment[];
-};
-const makeStagedAttachmentIndexFlight = (
-  attachmentDirectory: string,
-): StagedAttachmentIndexFlight => ({
-  attachmentDirectory,
-  deferred: Deferred.makeUnsafe(),
-  pendingAttachments: [],
-});
 const sanitizeAttachmentFilename = (name: string): string => {
   const sanitized = [...name]
     .map((character) => {
@@ -83,19 +58,6 @@ const sanitizeAttachmentFilename = (name: string): string => {
     .join("");
   const trimmed = sanitized.trim().replace(/^\.+|\.+$/g, "");
   return trimmed.length > 0 ? trimmed : "attachment.bin";
-};
-const sanitizeAttachmentLookupToken = (pathOrName: string): string => {
-  const trimmed = pathOrName.trim();
-  if (!trimmed) {
-    throw new HostValidationError({ field: "path", message: "Attachment path is required." });
-  }
-  if (trimmed.includes("/") || trimmed.includes("\\") || trimmed === "." || trimmed === "..") {
-    throw new HostValidationError({
-      field: "path",
-      message: "Attachment path must be a staged attachment filename token.",
-    });
-  }
-  return trimmed;
 };
 const decodeBase64 = (value: string): Uint8Array => {
   const decoded = decodeStrictBase64(value, LOCAL_ATTACHMENT_BYTE_LIMIT);
@@ -143,6 +105,13 @@ const attachmentUnavailableError = (): HostValidationError<LocalAttachmentUnavai
     details: { reason: LOCAL_ATTACHMENT_UNAVAILABLE_REASON },
   });
 
+const notStagedError = () =>
+  new HostValidationError<LocalAttachmentUnavailableDetails>({
+    message: LOCAL_ATTACHMENT_NOT_STAGED_MESSAGE,
+    field: "path",
+    details: { reason: LOCAL_ATTACHMENT_UNAVAILABLE_REASON },
+  });
+
 const resolvePathError = (
   error: HostOperationErrorAggregate,
   operation: string,
@@ -158,25 +127,6 @@ const resolvePathError = (
   });
 };
 
-const completeIndexLoadFlight = (
-  flight: StagedAttachmentIndexFlight,
-  loadIndex: Effect.Effect<StagedAttachmentIndex, HostOperationErrorAggregate>,
-  setLoadedIndex: (index: StagedAttachmentIndex) => void,
-  clearFlight: (flight: StagedAttachmentIndexFlight) => void,
-): Effect.Effect<void, never> =>
-  Effect.gen(function* () {
-    const exit = yield* Effect.exit(loadIndex);
-    if (exit._tag === "Success") {
-      setLoadedIndex(exit.value);
-    }
-    yield* Deferred.done(flight.deferred, exit);
-  }).pipe(
-    Effect.ensuring(
-      Effect.sync(() => {
-        clearFlight(flight);
-      }),
-    ),
-  );
 export type RunnerAttachments = LocalAttachmentService & {
   stageBytes(input: {
     name: string;
@@ -189,126 +139,7 @@ export type RunnerAttachments = LocalAttachmentService & {
 
 export const createLocalAttachmentService = (
   localAttachmentPort: LocalAttachmentPort,
-  attachmentIdFactory: () => string = () => crypto.randomUUID(),
 ): RunnerAttachments => {
-  let stagedAttachmentIndex: StagedAttachmentIndex | undefined;
-  let stagedAttachmentIndexFlight: StagedAttachmentIndexFlight | undefined;
-  let latestLocalModifiedTimeMs = 0;
-  const nextLocalModifiedTimeMs = (): number => {
-    const now = Date.now();
-    latestLocalModifiedTimeMs = Math.max(now, latestLocalModifiedTimeMs + 1);
-    return latestLocalModifiedTimeMs;
-  };
-  const addPendingStagedAttachmentsToIndex = (
-    index: StagedAttachmentIndex,
-    pendingAttachments: PendingStagedAttachment[],
-  ): void => {
-    if (pendingAttachments.length === 0) {
-      return;
-    }
-    for (const attachment of pendingAttachments) {
-      addIndexedStagedAttachment(
-        index,
-        readStagedAttachmentOriginalName({
-          path: attachment.path,
-          fileName: attachment.fileName,
-        }),
-        {
-          entry: {
-            path: attachment.path,
-            fileName: attachment.fileName,
-          },
-          modifiedTimeMs: attachment.modifiedTimeMs,
-        },
-      );
-    }
-    pendingAttachments.length = 0;
-  };
-  const getStagedAttachmentIndex = (
-    attachmentDirectory: string,
-  ): Effect.Effect<StagedAttachmentIndex, HostOperationErrorAggregate> =>
-    Effect.uninterruptibleMask((restore) =>
-      Effect.gen(function* () {
-        const loadedIndex =
-          stagedAttachmentIndex?.attachmentDirectory === attachmentDirectory
-            ? stagedAttachmentIndex
-            : undefined;
-        let loadedIndexFresh = false;
-        if (loadedIndex) {
-          loadedIndexFresh = yield* restore(
-            isStagedAttachmentIndexFresh(localAttachmentPort, loadedIndex),
-          );
-        }
-        const reservation = yield* Effect.sync(() => {
-          if (loadedIndex && stagedAttachmentIndex === loadedIndex) {
-            if (loadedIndexFresh) {
-              return { _tag: "loaded" as const, index: loadedIndex };
-            }
-            stagedAttachmentIndex = undefined;
-          }
-          if (stagedAttachmentIndex?.attachmentDirectory === attachmentDirectory) {
-            return { _tag: "loaded" as const, index: stagedAttachmentIndex };
-          }
-          if (stagedAttachmentIndexFlight?.attachmentDirectory === attachmentDirectory) {
-            return { _tag: "existing" as const, flight: stagedAttachmentIndexFlight };
-          }
-          const flight = makeStagedAttachmentIndexFlight(attachmentDirectory);
-          stagedAttachmentIndexFlight = flight;
-          return { _tag: "created" as const, flight };
-        });
-        if (reservation._tag === "loaded") {
-          return reservation.index;
-        }
-        if (reservation._tag === "created") {
-          yield* Effect.forkDetach(
-            completeIndexLoadFlight(
-              reservation.flight,
-              loadStagedAttachmentIndex(localAttachmentPort, attachmentDirectory),
-              (index) => {
-                addPendingStagedAttachmentsToIndex(index, reservation.flight.pendingAttachments);
-                stagedAttachmentIndex = index;
-              },
-              (flight) => {
-                if (stagedAttachmentIndexFlight === flight) {
-                  stagedAttachmentIndexFlight = undefined;
-                }
-              },
-            ),
-          );
-        }
-        return yield* restore(Deferred.await(reservation.flight.deferred));
-      }),
-    );
-  const addStagedAttachmentToLoadedIndex = (
-    attachmentDirectory: string,
-    fileName: string,
-    stagedPath: string,
-  ): Effect.Effect<void> =>
-    Effect.sync(() => {
-      if (
-        stagedAttachmentIndex?.attachmentDirectory !== attachmentDirectory &&
-        stagedAttachmentIndexFlight?.attachmentDirectory !== attachmentDirectory
-      ) {
-        return;
-      }
-      const modifiedTimeMs = nextLocalModifiedTimeMs();
-      if (stagedAttachmentIndex?.attachmentDirectory !== attachmentDirectory) {
-        stagedAttachmentIndexFlight?.pendingAttachments.push({
-          fileName,
-          modifiedTimeMs,
-          path: stagedPath,
-        });
-        return;
-      }
-      addIndexedStagedAttachment(
-        stagedAttachmentIndex,
-        readStagedAttachmentOriginalName({ path: stagedPath, fileName }),
-        {
-          entry: { path: stagedPath, fileName },
-          modifiedTimeMs,
-        },
-      );
-    });
   const stageBytes = ({ name, bytes }: { name: string; bytes: Uint8Array }) =>
     Effect.gen(function* () {
       if (!bytes.length || bytes.length > LOCAL_ATTACHMENT_BYTE_LIMIT)
@@ -318,24 +149,32 @@ export const createLocalAttachmentService = (
         });
       const attachmentDirectory = localAttachmentPort.stageDirectory();
       yield* localAttachmentPort.ensureDirectory(attachmentDirectory);
-      const fileName = `${attachmentIdFactory()}-${sanitizeAttachmentFilename(name)}`;
+      const fileName = `${crypto.randomUUID()}-${sanitizeAttachmentFilename(name)}`;
       const stagedPath = localAttachmentPort.joinPath(attachmentDirectory, fileName);
       yield* localAttachmentPort.writeFile(stagedPath, bytes);
-      yield* addStagedAttachmentToLoadedIndex(attachmentDirectory, fileName, stagedPath);
       return { path: stagedPath };
     });
-  const inspectFile = (trimmedPath: string, attachmentDirectory: string) =>
+  const locate = (input: LocalAttachmentResolveInput) =>
     Effect.gen(function* () {
-      const stageDirectory = yield* localAttachmentPort.canonicalizePath(attachmentDirectory).pipe(
-        Effect.catchIf(isMissingAttachmentPath, () => Effect.succeed(null)),
-        Effect.mapError((error) =>
-          resolvePathError(
-            error,
-            "local_attachment.resolve_stage_directory",
-            "Failed to resolve staged attachment directory",
+      const trimmedPath = input.path.trim();
+      if (!trimmedPath)
+        return yield* new HostValidationError({
+          field: "path",
+          message: "Attachment path is required.",
+        });
+      if (!localAttachmentPort.isAbsolutePath(trimmedPath)) return yield* notStagedError();
+      const stageDirectory = yield* localAttachmentPort
+        .canonicalizePath(localAttachmentPort.stageDirectory())
+        .pipe(
+          Effect.catchIf(isMissingAttachmentPath, () => Effect.succeed(null)),
+          Effect.mapError((error) =>
+            resolvePathError(
+              error,
+              "local_attachment.resolve_stage_directory",
+              "Failed to resolve staged attachment directory",
+            ),
           ),
-        ),
-      );
+        );
       const canonicalPath = yield* localAttachmentPort
         .canonicalizePath(trimmedPath)
         .pipe(
@@ -384,30 +223,7 @@ export const createLocalAttachmentService = (
         )
           return located;
       }
-      return yield* new HostValidationError({
-        message: LOCAL_ATTACHMENT_NOT_STAGED_MESSAGE,
-        field: "path",
-        details: { reason: LOCAL_ATTACHMENT_UNAVAILABLE_REASON },
-      });
-    });
-  const locate = (input: LocalAttachmentResolveInput) =>
-    Effect.gen(function* () {
-      const trimmedPath = input.path.trim();
-      const attachmentDirectory = localAttachmentPort.stageDirectory();
-      if (localAttachmentPort.isAbsolutePath(trimmedPath))
-        return yield* inspectFile(trimmedPath, attachmentDirectory);
-      const lookupToken = yield* Effect.try({
-        try: () => sanitizeAttachmentLookupToken(trimmedPath),
-        catch: (cause) =>
-          new HostValidationError({
-            message: errorMessage(cause),
-            cause,
-            details: { field: "path" },
-          }),
-      });
-      const index = yield* getStagedAttachmentIndex(attachmentDirectory);
-      const match = yield* resolveIndexedStagedAttachment(localAttachmentPort, index, lookupToken);
-      return yield* inspectFile(match.entry.path, attachmentDirectory);
+      return yield* notStagedError();
     });
   return {
     stageBytes,

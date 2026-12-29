@@ -335,25 +335,6 @@ export const describeTaskStorePortContract = (
       });
 
       await run(
-        store.deleteAgentSession({
-          ...scope,
-          taskId: task.id,
-          identity: updatedBuildSession,
-        }),
-      );
-      await expect(
-        run(store.getTaskMetadata({ ...scope, taskId: task.id })),
-      ).resolves.toMatchObject({
-        agentSessions: [
-          expect.objectContaining({
-            externalSessionId: "build-session",
-            workingDirectory: "/repos/fairnest/worktrees/build-session-other",
-          }),
-          expect.objectContaining({ externalSessionId: "qa-session" }),
-        ],
-      });
-
-      await run(
         store.clearAgentSessionsByRoles({
           ...scope,
           taskId: task.id,

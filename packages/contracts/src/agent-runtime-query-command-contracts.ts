@@ -6,8 +6,6 @@ import {
   claudeToolCatalogSchema,
 } from "./claude-tool-catalog-schemas";
 import {
-  agentFileDiffsSchema,
-  agentFileStatusesSchema,
   agentSessionHistoryPageSchema,
   agentSessionHistorySchema,
   agentSessionTodosSchema,
@@ -151,12 +149,6 @@ export const agentRuntimeLoadSessionToolPartInputSchema = withRuntimePolicy(tool
 export type AgentRuntimeLoadSessionToolPartInput = z.infer<
   typeof agentRuntimeLoadSessionToolPartInputSchema
 >;
-export const agentRuntimeLoadSessionDiffInputSchema = agentSessionLiveRefSchema.extend({
-  runtimeHistoryAnchor: z.string().trim().min(1).optional(),
-});
-export type AgentRuntimeLoadSessionDiffInput = z.infer<
-  typeof agentRuntimeLoadSessionDiffInputSchema
->;
 export const agentRuntimeSearchFilesInputSchema = runtimeWorkingDirectoryRefSchema.extend({
   query: z.string(),
 });
@@ -211,15 +203,5 @@ export const AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS = {
     command: "agent_runtime_load_session_mcp_servers",
     inputSchema: agentSessionLiveRefSchema,
     responseSchema: sessionLiveMcpServersResponseSchema,
-  },
-  loadSessionDiff: {
-    command: "agent_runtime_load_session_diff",
-    inputSchema: agentRuntimeLoadSessionDiffInputSchema,
-    responseSchema: agentFileDiffsSchema,
-  },
-  fileStatus: {
-    command: "agent_runtime_file_status",
-    inputSchema: runtimeWorkingDirectoryRefSchema,
-    responseSchema: agentFileStatusesSchema,
   },
 } as const satisfies Record<string, SchemaCommandContract>;

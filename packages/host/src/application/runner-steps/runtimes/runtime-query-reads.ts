@@ -242,10 +242,6 @@ export const createRuntimeQueryReads = (
       read("loadSessionMcpServers", input, DIRECT, (queries) =>
         queries.loadSessionMcpServers(input),
       ),
-    loadSessionDiff: (input) =>
-      read("loadSessionDiff", input, DIRECT, (queries) => queries.loadSessionDiff(input)),
-    loadFileStatus: (input) =>
-      read("loadFileStatus", input, DIRECT, (queries) => queries.loadFileStatus(input)),
   };
 
   /** The ready runtime of a profile and its adapter. It fails when they do not match. */
@@ -351,9 +347,5 @@ const supportsQuery = (runtime: RuntimeDescriptor, method: QueryMethod): boolean
       return optionalSurfaces.supportsTodos;
     case "loadSessionMcpServers":
       return optionalSurfaces.supportsMcpStatus;
-    case "loadSessionDiff":
-      return optionalSurfaces.supportsDiff;
-    case "loadFileStatus":
-      return optionalSurfaces.supportsFileStatus;
   }
 };

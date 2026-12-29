@@ -14,11 +14,9 @@ import {
 } from "@openducktor/contracts";
 import type {
   GitAbortConflictInput,
-  GitAheadBehindInput,
   GitCommitAllInput,
   GitComparisonTargetInput,
   GitCreateWorktreeInput,
-  GitDiffInput,
   GitPathInput,
   GitPushBranchInput,
   GitRebaseBranchInput,
@@ -80,24 +78,6 @@ export const parseGitComparisonTargetInput = (input: HostCommandArgs): GitCompar
   if (!parsed.success)
     throw new HostValidationError({ message: "Invalid Git comparison target.", field: "target" });
   return { ...scope, target: parsed.data };
-};
-
-export const parseGitAheadBehindInput = (input: HostCommandArgs): GitAheadBehindInput => {
-  const record = requireRecord(commandInputRecordSchema.safeParse(input), "Git ahead/behind input");
-  const workspaceId = requireString(
-    commandInputStringSchema.safeParse(record.workspaceId),
-    "workspaceId",
-  );
-  const targetBranch = requireString(
-    commandInputStringSchema.safeParse(record.targetBranch),
-    "targetBranch",
-  );
-  const workingDir = optionalString(
-    commandInputOptionalStringSchema.safeParse(record.workingDir),
-    "workingDir",
-  );
-
-  return workingDir ? { workspaceId, targetBranch, workingDir } : { workspaceId, targetBranch };
 };
 
 export const parseGitSwitchBranchInput = (input: HostCommandArgs): GitSwitchBranchInput => {
@@ -273,31 +253,6 @@ export const parseGitAbortConflictInput = (input: HostCommandArgs): GitAbortConf
   );
 
   return workingDir ? { workspaceId, operation, workingDir } : { workspaceId, operation };
-};
-
-export const parseGitDiffInput = (input: HostCommandArgs): GitDiffInput => {
-  const record = requireRecord(commandInputRecordSchema.safeParse(input), "Git diff input");
-  const workspaceId = requireString(
-    commandInputStringSchema.safeParse(record.workspaceId),
-    "workspaceId",
-  );
-  const targetBranch = optionalString(
-    commandInputOptionalStringSchema.safeParse(record.targetBranch),
-    "targetBranch",
-  );
-  const workingDir = optionalString(
-    commandInputOptionalStringSchema.safeParse(record.workingDir),
-    "workingDir",
-  );
-
-  const result: GitDiffInput = { workspaceId };
-  if (targetBranch) {
-    result.targetBranch = targetBranch;
-  }
-  if (workingDir) {
-    result.workingDir = workingDir;
-  }
-  return result;
 };
 
 export const parseGitWorktreeStatusInput = (input: HostCommandArgs): GitWorktreeStatusInput => {

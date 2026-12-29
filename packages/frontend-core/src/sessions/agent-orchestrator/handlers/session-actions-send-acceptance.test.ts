@@ -7,7 +7,6 @@ import {
   agentSessionIdentityKey,
   toAgentSessionIdentity,
 } from "../../../lib/agent-session-identity";
-import { createFeedbackFake } from "../../../test-support/feedback-fake";
 import { sessionMessagesToArray } from "../../../test-support/session-message-test-helpers";
 import { createAgentSessionTranscriptEventConsumer } from "../events/session-transcript-events";
 import { createSessionTurnState } from "../support/session-turn-state";
@@ -35,7 +34,6 @@ describe("agent-orchestrator/handlers/session-actions send acceptance", () => {
     const sessionTurnState = createSessionTurnState();
     const consumer = createAgentSessionTranscriptEventConsumer(
       {
-        feedback: createFeedbackFake(),
         readSession: sessions.getSessionSnapshot,
         updateSession: sessions.updateSession,
         updateSessionTodos: () => {},

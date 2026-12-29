@@ -59,8 +59,6 @@ export type AgentChatMessageMeta =
       fileDiffs?: FileDiff[];
       fileContent?: FileContent[];
       computerUse?: AgentComputerUse;
-      /** @deprecated Use fileDiffs. Kept only for already-persisted transcript messages. */
-      fileChanges?: FileDiff[];
       metadata?: AgentToolData;
       /** A policy denied the call without asking the user. */
       denial?: AgentToolDenial;

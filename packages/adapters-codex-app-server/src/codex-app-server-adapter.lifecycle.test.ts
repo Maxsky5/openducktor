@@ -9,11 +9,9 @@ import {
   codexSessionRef,
   codexSessionRuntimeRef,
   codexStartSessionInput,
-  codexTurnFixture,
   codexUserMessageInput,
   createAdapterWithTransport,
   createHarness,
-  createRuntimeStreamSubscription,
   defaultCodexRuntimeConfig,
   flushCodexAdapterWork,
   RecordingTransport,
@@ -515,54 +513,6 @@ describe("CodexAppServerAdapter lifecycle", () => {
       expect.objectContaining({ messageId: "msg-1", text: "Hello from history" }),
       expect.objectContaining({ messageId: "msg-commentary-1", text: "Later commentary" }),
     ]);
-    await expect(adapter.loadSessionDiff(codexSessionRef("thread-saved"))).rejects.toThrow(
-      "has not streamed a turn/diff/updated notification",
-    );
-  });
-
-  test("loads the latest turn diff from the supported runtime notification flow", async () => {
-    const runtimeStream = createRuntimeStreamSubscription();
-    const { adapter } = createHarness({
-      subscribeEvents: runtimeStream.subscribeEvents,
-    });
-    const diff =
-      'diff --git "a/src/my\\040file.ts" "b/src/my\\040file.ts"\n--- "a/src/my\\040file.ts"\n+++ "b/src/my\\040file.ts"\n@@ -1 +1 @@\n-old\n+new';
-
-    await adapter.startSession(codexStartSessionInput());
-    runtimeStream.emitNotification({
-      method: "turn/diff/updated",
-      params: {
-        threadId: "thread/start-runtime-live",
-        turnId: "turn-1",
-        diff,
-      },
-    });
-    await flushCodexAdapterWork();
-
-    await expect(
-      adapter.loadSessionDiff({ ...codexSessionRef(), runtimeHistoryAnchor: "turn-1" }),
-    ).resolves.toEqual([
-      {
-        file: "src/my file.ts",
-        type: "modified",
-        additions: 1,
-        deletions: 1,
-        diff: `${diff}\n`,
-      },
-    ]);
-
-    runtimeStream.emitNotification({
-      method: "turn/started",
-      params: {
-        threadId: "thread/start-runtime-live",
-        turn: codexTurnFixture({ id: "turn-2", items: [], status: "inProgress" }),
-      },
-    });
-    await flushCodexAdapterWork();
-
-    await expect(
-      adapter.loadSessionDiff({ ...codexSessionRef(), runtimeHistoryAnchor: "turn-2" }),
-    ).resolves.toEqual([]);
   });
 
   test("releases a Codex session by clearing only local adapter state", async () => {
@@ -651,18 +601,5 @@ describe("CodexAppServerAdapter lifecycle", () => {
         model: "gpt-5",
       },
     });
-  });
-
-  test("throws unsupported errors for unimplemented surfaces", () => {
-    const { adapter } = createHarness();
-
-    expect(() =>
-      adapter.loadFileStatus({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-      }),
-    ).toThrow("does not support loadFileStatus");
   });
 });

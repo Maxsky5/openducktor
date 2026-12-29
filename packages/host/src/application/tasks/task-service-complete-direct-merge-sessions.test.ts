@@ -65,7 +65,7 @@ const createHarness = ({
 }: {
   countLiveSessions?: TaskActivityGuardPort["countLiveSessions"];
   ensureNoUnresolvedHandoff?: TaskActivityGuardPort["ensureNoUnresolvedHandoff"];
-  sync?: ReturnType<MachineGitPort["commitsAheadBehind"]>;
+  sync?: Effect.Effect<{ ahead: number; behind: number }>;
   cleanup?: Effect.Effect<void, TerminalServiceError>;
   status?: TaskCard["status"];
   gitOverrides?: Partial<MachineGitPort>;
@@ -104,7 +104,6 @@ const createHarness = ({
         },
       }),
       {
-        commitsAheadBehind: () => sync,
         inspectPublication: (target) =>
           sync.pipe(
             Effect.map(({ ahead, behind }) =>

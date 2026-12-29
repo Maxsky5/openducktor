@@ -18,7 +18,6 @@ import { useSelectedSessionHistoryLoad } from "@openducktor/frontend-core/sessio
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 import { applyLoadedSessionHistory } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-history-page-messages";
 import { createSessionTurnState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-turn-state";
-import { createFeedbackFake } from "@openducktor/frontend-core/test-support/feedback-fake";
 import { createAnimationFrameTestDriver } from "@openducktor/frontend-core/test-support/animation-frame-test-driver";
 import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
@@ -43,7 +42,6 @@ test.each([
       updateSession: store.updateSession,
       updateSessionTodos: () => {},
       sessionTurnState: createSessionTurnState(),
-      feedback: createFeedbackFake(),
     },
     { batchWindowMs: 60_000 },
   );
@@ -163,7 +161,6 @@ test.each([
         updateSession: store.updateSession,
         updateSessionTodos: () => {},
         sessionTurnState: createSessionTurnState(),
-        feedback: createFeedbackFake(),
       },
       { batchWindowMs: 60_000 },
     );

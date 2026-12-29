@@ -62,7 +62,6 @@ import { createTaskWorktreeOwnersUseCase } from "./use-cases/get-task-worktree-o
 import type { CreateTaskServiceInput, TaskServiceUseCaseInput } from "./task-dependencies";
 import { createTaskWorktreeUseCases } from "./use-cases/manage-task-worktree";
 import type {
-  AgentSessionDeleteInput,
   AgentSessionUpdateModelInput,
   AgentSessionUpsertInput,
   CloseTaskInput,
@@ -172,7 +171,6 @@ export type TaskService = {
   agentSessionUpdateModel(
     input: AgentSessionUpdateModelInput,
   ): Effect.Effect<boolean, TaskServiceError>;
-  agentSessionDelete(input: AgentSessionDeleteInput): Effect.Effect<boolean, TaskServiceError>;
   getApprovalContext(
     input: TaskIdInput,
   ): Effect.Effect<TaskApprovalContextLoadResult, TaskServiceError>;
@@ -321,7 +319,6 @@ export const createTaskServiceWithMutationProgress = (
     renameTaskArtifact: (input) => mapTaskServiceErrors(service.renameTaskArtifact(input)),
     replaceTaskArtifact: (input) => mapTaskServiceErrors(service.replaceTaskArtifact(input)),
     deleteTaskArtifact: (input) => mapTaskServiceErrors(service.deleteTaskArtifact(input)),
-    agentSessionDelete: (input) => mapTaskServiceErrors(service.agentSessionDelete(input)),
     agentSessionUpdateModel: (input) =>
       mapTaskServiceErrors(service.agentSessionUpdateModel(input)),
     agentSessionsList: (input) => mapTaskServiceErrors(service.agentSessionsList(input)),

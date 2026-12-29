@@ -92,7 +92,17 @@ const createFakeGitPort = ({
   directories?: string[];
   worktreeDirectories?: string[];
 } = {}): Parameters<typeof createWorkspaceFilesService>[1] => ({
-  getFileTreeContext: () => Effect.die("Unexpected getFileTreeContext"),
+  getFileTreeContext: (rootPath, targetBranch) =>
+    Effect.succeed({
+      rootPath,
+      gitDirectory: posix.join(rootPath, ".git"),
+      branch: "main",
+      head: "initial",
+      targetBranch: targetBranch ?? null,
+      targetRevision: targetBranch ? "base" : null,
+      indexVersion: "unchanged",
+      sparsePolicy: "",
+    }),
   listFileRegions: () => Effect.die("Unexpected listFileRegions"),
   readCheckout: () =>
     Effect.succeed(
@@ -117,16 +127,26 @@ const createFakeGitPort = ({
     Effect.succeed(changedFiles ?? diffs.map((diff) => ({ path: diff.file, status: diff.type }))),
 });
 
-/** Reads the tree of a root whose Git state is `git`. */
+const fullTree = async (
+  service: ReturnType<typeof createWorkspaceFilesService>,
+  input: { rootPath: string; targetBranch?: string },
+) => {
+  const result = await Effect.runPromise(
+    service.refreshTree({ ...input, runnerId: TEST_RUNNER_ID, mode: "full", refreshId: "read" }),
+  );
+  if (result.kind !== "snapshot") throw new Error("Expected a full tree snapshot.");
+  return result;
+};
 const readTree = (
   git: Parameters<typeof createFakeGitPort>[0],
   input: { rootPath: string; targetBranch?: string } = { rootPath: "/repo" },
 ) =>
-  Effect.runPromise(
+  fullTree(
     createWorkspaceFilesService(
       createFakeFilesystem({ stats: { [input.rootPath]: { isDirectory: true } } }),
       createFakeGitPort(git),
-    ).listTree(input),
+    ),
+    input,
   );
 
 const encoder = new TextEncoder();
@@ -147,7 +167,7 @@ describe("createWorkspaceFilesService", () => {
       }),
     );
 
-    const tree = await Effect.runPromise(service.listTree({ rootPath: "/repo" }));
+    const tree = await fullTree(service, { rootPath: "/repo" });
 
     expect(tree.entries).toContainEqual({
       path: "src",
@@ -419,7 +439,7 @@ describe("createWorkspaceFilesService", () => {
       );
 
       const input = readInput(relativePath);
-      const tree = await Effect.runPromise(service.listTree({ rootPath: input.rootPath }));
+      const tree = await fullTree(service, { rootPath: input.rootPath });
       expect(tree.entries.map((entry) => entry.path)).toEqual(["secrets"]);
       await expect(Effect.runPromise(service.readTextFile(input))).resolves.toMatchObject({
         kind: "text",

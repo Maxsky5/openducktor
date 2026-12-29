@@ -102,12 +102,6 @@ export const extractAllFileEditData = (
     return meta.fileDiffs.map((fileDiff) => buildFileDiffEditData(fileDiff, workingDirectory));
   }
 
-  if (meta.fileChanges && meta.fileChanges.length > 0) {
-    return meta.fileChanges.map((fileChange) =>
-      buildFileDiffEditData(fileChange, workingDirectory),
-    );
-  }
-
   if (meta.fileContent && meta.fileContent.length > 0) {
     return meta.fileContent.map((fileContent) =>
       buildFileContentEditData(fileContent, workingDirectory, meta.detailsOmitted?.output),

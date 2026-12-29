@@ -20,9 +20,7 @@ import type {
   AgentSessionControlUpdateTitleInput,
   AgentSessionLiveAttachInput,
   AgentSessionLiveEnvelope,
-  AgentSessionLiveListInput,
   AgentSessionLiveLoadContextInput,
-  AgentSessionLiveLoadDiffInput,
   AgentSessionLiveReadInput,
   AgentSessionLiveReadResult,
   AgentSessionLiveRef,
@@ -33,7 +31,6 @@ import type {
   AgentSessionLiveReplyQuestionInput,
   AgentSessionLiveSnapshot,
   AgentSessionLiveSnapshotEnvelope,
-  FileDiff,
   RunnerWorkspaceRef,
   RuntimeProfileId,
   SessionMcpNotice,
@@ -209,7 +206,7 @@ export type AgentSessionLiveStateService = {
   /** Rereads durable roots and runtime sessions, then publishes a snapshot to every observer. */
   readonly refresh: (input: AgentSessionLiveRefreshInput) => Effect.Effect<void, HostError>;
   readonly list: (
-    input: AgentSessionLiveListInput,
+    input: RunnerWorkspaceRef,
   ) => Effect.Effect<ReadonlyArray<AgentSessionLiveSnapshot>, HostError>;
   /** Lists sessions affected by runtime lifecycle actions across all repositories. */
   readonly listRuntimeSessions: (
@@ -221,9 +218,6 @@ export type AgentSessionLiveStateService = {
   readonly loadContext: (
     input: WithRuntimeSessionScope<AgentSessionLiveLoadContextInput>,
   ) => Effect.Effect<AgentSessionContextUsage | null, HostError>;
-  readonly loadSessionDiff: (
-    input: AgentSessionLiveLoadDiffInput,
-  ) => Effect.Effect<ReadonlyArray<FileDiff>, HostError>;
   readonly replyApproval: (
     input: AgentSessionLiveReplyApprovalInput,
     options?: ApprovalReplyOptions,

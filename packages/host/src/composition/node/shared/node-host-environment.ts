@@ -37,8 +37,6 @@ export type CreateNodeHostEnvironmentInput = {
   systemCommands: SystemCommandPort;
   toolDiscovery: ToolDiscoveryPort;
   providedToolPaths: Partial<Record<ToolDiscoveryId, string>>;
-  /** The folders of the runtime CLIs that a package ships. No package ships one now. */
-  bundledToolBinDirs: Partial<Record<ToolDiscoveryId, string>>;
 }>;
 
 /**
@@ -48,7 +46,7 @@ export type CreateNodeHostEnvironmentInput = {
 export const createNodeCommandTools = (
   input: Pick<
     CreateNodeHostEnvironmentInput,
-    "systemCommands" | "toolDiscovery" | "providedToolPaths" | "bundledToolBinDirs"
+    "systemCommands" | "toolDiscovery" | "providedToolPaths"
   >,
   readEnv: () => NodeJS.ProcessEnv,
 ) => {
@@ -59,7 +57,6 @@ export const createNodeCommandTools = (
       readEnv,
       options: {
         providedToolPaths: input.providedToolPaths,
-        bundledToolBinDirs: input.bundledToolBinDirs,
       },
       systemCommands,
     });

@@ -227,9 +227,5 @@ export const createAgentRuntimeQueryService = (
       ),
     loadSessionMcpServers: (input) =>
       read("loadSessionMcpServers", input, () => dependencies.reads.loadSessionMcpServers(input)),
-    loadSessionDiff: (input) =>
-      read("loadSessionDiff", input, () => dependencies.reads.loadSessionDiff(input)),
-    loadFileStatus: (input) =>
-      read("loadFileStatus", input, () => dependencies.reads.loadFileStatus(input)),
   };
 };

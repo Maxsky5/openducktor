@@ -204,12 +204,7 @@ const createSessionRows = async (records: AgentSessionRecord[]) => {
 };
 
 describe("SQLite task session deletes", () => {
-  test.each([
-    ["delete", 1],
-    ["delete", 2],
-    ["clear", 1],
-    ["clear", 2],
-  ] as const)("%s removes only %i matching rows among 100 sessions", async (operation, matches) => {
+  test.each([1, 2])("clears only %i matching rows by role among 100 sessions", async (matches) => {
     const records = Array.from({ length: 100 }, (_, position) =>
       createAgentSessionRecord({ externalSessionId: `session-${position}` }),
     );
@@ -221,19 +216,9 @@ describe("SQLite task session deletes", () => {
         lastActivityAt: Date.parse("2026-06-10T11:01:00.000Z"),
       };
     const harness = await createSessionRows(records);
-    const { scope, store, taskId, identity, snapshot } = harness;
+    const { scope, store, taskId, snapshot } = harness;
     const input = { ...scope, taskId };
-    const mutate = () =>
-      operation === "delete"
-        ? store.deleteAgentSession({
-            ...input,
-            identity: {
-              ...identity,
-              externalSessionId: ` ${identity.externalSessionId} `,
-              workingDirectory: `${identity.workingDirectory}/`,
-            },
-          })
-        : store.clearAgentSessionsByRoles({ ...input, roles: [" qa ", "", "qa"] });
+    const mutate = () => store.clearAgentSessionsByRoles({ ...input, roles: [" qa ", "", "qa"] });
     try {
       const before = await snapshot();
       const metadataBefore = await Effect.runPromise(store.getTaskMetadata(input));
@@ -260,11 +245,11 @@ describe("SQLite task session deletes", () => {
 
       expect(await Effect.runPromise(mutate())).toBe(true);
       const missing = await snapshot();
-      expect(missing.changes - after.changes).toBe(operation === "clear" ? 1 : 0);
+      expect(missing.changes - after.changes).toBe(1);
       expect(missing.rows).toEqual(after.rows);
       expect(missing.taskRows).toEqual(
         after.taskRows.map((row) =>
-          operation === "clear" && row.workspaceId === scope.workspaceId && row.id === taskId
+          row.workspaceId === scope.workspaceId && row.id === taskId
             ? { ...row, updatedAt: new Date("2026-06-10T12:00:00.001Z") }
             : row,
         ),
@@ -279,11 +264,7 @@ describe("SQLite task session deletes", () => {
 
       const missingTaskInput = { ...input, taskId: "missing-task" };
       await expect(
-        Effect.runPromise(
-          operation === "delete"
-            ? store.deleteAgentSession({ ...missingTaskInput, identity })
-            : store.clearAgentSessionsByRoles({ ...missingTaskInput, roles: [] }),
-        ),
+        Effect.runPromise(store.clearAgentSessionsByRoles({ ...missingTaskInput, roles: [] })),
       ).rejects.toThrow("Task not found: missing-task");
       expect(await snapshot()).toEqual(empty);
     } finally {

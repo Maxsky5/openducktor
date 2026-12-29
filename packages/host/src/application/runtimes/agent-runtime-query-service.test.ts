@@ -595,7 +595,7 @@ const historyRef = {
   runtimePolicy: { kind: "opencode" },
 } as const;
 
-test.each(["history", "child ancestry", "diff", "import inspection"] as const)(
+test.each(["history", "child ancestry", "import inspection"] as const)(
   "OpenCode session reads finish under the host worktree guard: %s",
   async (operation) => {
     const h = await harness();
@@ -627,7 +627,6 @@ test.each(["history", "child ancestry", "diff", "import inspection"] as const)(
           ],
           cursor: { next: null, prev: null },
         });
-      if (path.endsWith("/diff")) return respond({ data: [] });
       if (path.endsWith("/inbox")) return respond({ data: [] });
       if (path.startsWith("/api/session/")) {
         const id = path.split("/").at(-1)!;
@@ -708,13 +707,7 @@ test.each(["history", "child ancestry", "diff", "import inspection"] as const)(
         connection,
       });
       Object.assign(h.adapter.queries, createRuntimeQueryAdapter(runtime.queries));
-      if (operation === "diff") {
-        expect(
-          await Effect.runPromise(
-            h.service.loadSessionDiff(historyRef).pipe(Effect.timeout("2 seconds")),
-          ),
-        ).toEqual([]);
-      } else if (operation === "import inspection") {
+      if (operation === "import inspection") {
         const importPort = runtime.sessionImport;
         const source = await Effect.runPromise(
           h.worktreeReads
@@ -996,11 +989,11 @@ test("rejects retained child ancestry without an ODT ownership record", async ()
 });
 
 test("reports unsupported operations without invoking the native query", async () => {
-  const h = await harness("claude");
+  const h = await harness("antigravity");
   expect(
     (
       await Effect.runPromise(
-        Effect.flip(h.service.loadSessionDiff({ ...historyRef, runtimeKind: "claude" })),
+        Effect.flip(h.service.loadSessionMcpServers({ ...historyRef, runtimeKind: "antigravity" })),
       )
     ).failure.code,
   ).toBe("unsupported_operation");

@@ -13,7 +13,6 @@ const createTaskServiceDefaults = () =>
     renameTaskArtifact: unexpectedTaskServiceCall("renameTaskArtifact"),
     replaceTaskArtifact: unexpectedTaskServiceCall("replaceTaskArtifact"),
     deleteTaskArtifact: unexpectedTaskServiceCall("deleteTaskArtifact"),
-    agentSessionDelete: unexpectedTaskServiceCall("agentSessionDelete"),
     agentSessionUpdateModel: unexpectedTaskServiceCall("agentSessionUpdateModel"),
     agentSessionUpsert: unexpectedTaskServiceCall("agentSessionUpsert"),
     agentSessionsList: unexpectedTaskServiceCall("agentSessionsList"),

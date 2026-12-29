@@ -37,14 +37,10 @@ export const forkClaudeReply = (options: {
 }): Effect.Effect<AgentSessionSummary, ClaudeAgentSdkServiceError> =>
   Effect.gen(function* () {
     const { input } = options;
-    if (
-      input.runtimeHistoryAnchor ||
-      parseClaudeTranscriptTarget(input.parentExternalSessionId).subpath
-    ) {
+    if (parseClaudeTranscriptTarget(input.parentExternalSessionId).subpath) {
       return yield* new HostValidationError({
         field: "forkPoint",
-        message:
-          "Select a completed reply in a root Claude session without a legacy history anchor.",
+        message: "Select a completed reply in a root Claude session.",
       });
     }
     const source = {

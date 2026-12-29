@@ -49,7 +49,7 @@ for (const runtimeKind of ["opencode", "claude", "codex"] as const) {
   });
 }
 
-test("requires a positive history limit and preserves prompt context and diff anchors", () => {
+test("requires a positive history limit and preserves prompt context", () => {
   const input = { ...ref, runtimeKind: "opencode", runtimePolicy: { kind: "opencode" } };
   for (const limit of [0, -1, 0.5])
     expect(
@@ -66,13 +66,6 @@ test("requires a positive history limit and preserves prompt context and diff an
   expect(
     AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistory.inputSchema.parse(history),
   ).toEqual(history);
-  expect(
-    AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionDiff.inputSchema.parse({
-      ...ref,
-      runtimeKind: "opencode",
-      runtimeHistoryAnchor: "turn",
-    }).runtimeHistoryAnchor,
-  ).toBe("turn");
 });
 
 test("reads compact history and one full tool part as host reads", () => {

@@ -243,11 +243,6 @@ export type AgentSessionRepository = {
     identity: AgentSessionIdentity;
     selectedModel: AgentSessionRecord["selectedModel"];
   }): Effect.Effect<boolean, TaskStoreError>;
-  deleteAgentSession(input: {
-    workspaceId: string;
-    taskId: string;
-    identity: AgentSessionIdentity;
-  }): Effect.Effect<boolean, TaskStoreError>;
 };
 type PullRequestRepository = {
   listPullRequestSyncCandidates(input: {

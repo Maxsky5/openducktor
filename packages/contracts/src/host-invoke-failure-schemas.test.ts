@@ -12,9 +12,9 @@ test.each(["worktree.name", "worktree.branchName"])("accepts validation for %s",
 test("workspace session confirmation only accepts stopping a session", () => {
   const failure = { kind: "workspace_session_confirmation", field: "confirmStop" };
   expect(hostInvokeFailureSchema.parse(failure)).toEqual(failure);
-  expect(
-    hostInvokeFailureSchema.safeParse({ ...failure, field: "confirmUncommittedChanges" }).success,
-  ).toBe(false);
+  expect(hostInvokeFailureSchema.safeParse({ ...failure, field: "otherField" }).success).toBe(
+    false,
+  );
 });
 
 describe("accepted-message failure", () => {

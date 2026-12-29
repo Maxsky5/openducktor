@@ -228,23 +228,6 @@ describe("createGitCliAdapter", () => {
     ]);
   });
 
-  test("preserves repository root whitespace while removing the line terminator", async () => {
-    const git = createGitCliAdapter({
-      runner: createRunner({
-        "rev-parse --show-toplevel": " /repo with spaces/ \r\n",
-      }),
-    });
-
-    await expect(Effect.runPromise(git.getRepositoryRoot(" /repo with spaces/ "))).resolves.toBe(
-      " /repo with spaces/ ",
-    );
-    const posixGit = createGitCliAdapter({
-      runner: createRunner({ "rev-parse --show-toplevel": "/repo\n" }),
-    });
-    await expect(Effect.runPromise(posixGit.getRepositoryRoot("/repo/nested"))).resolves.toBe(
-      "/repo",
-    );
-  });
   test("uses the destination path for NUL-delimited rename status rows", async () => {
     const git = createGitCliAdapter({
       runner: createRunner({
@@ -293,49 +276,6 @@ describe("createGitCliAdapter", () => {
     await expect(Effect.runPromise(git.listChangedFiles("/repo", "origin/main"))).resolves.toEqual([
       { path: "src/modified.ts", status: "modified" },
       { path: "src/new.ts", originalPath: "src/old.ts", status: "renamed" },
-    ]);
-  });
-  test("returns sorted file diffs with additions and deletions", async () => {
-    const fullDiff = [
-      "diff --git a/src/b.ts b/src/b.ts",
-      "index 123..456 100644",
-      "--- a/src/b.ts",
-      "+++ b/src/b.ts",
-      "@@ -1 +1,2 @@",
-      " old",
-      "+new",
-      "+line",
-      "diff --git a/src/a.ts b/src/a.ts",
-      "new file mode 100644",
-      "index 000..789",
-      "--- /dev/null",
-      "+++ b/src/a.ts",
-      "@@ -0,0 +1 @@",
-      "+first",
-      "",
-    ].join("\n");
-    const git = createGitCliAdapter({
-      runner: createRunner({
-        "diff --numstat -z --end-of-options HEAD": "2\t0\tsrc/b.ts\x001\t0\tsrc/a.ts\x00",
-        "diff --src-prefix=a/ --dst-prefix=b/ --end-of-options HEAD": fullDiff,
-        "status --porcelain=v1 -z --untracked-files=all --find-renames": "",
-      }),
-    });
-    await expect(Effect.runPromise(git.getDiff("/repo"))).resolves.toEqual([
-      {
-        file: "src/a.ts",
-        type: "added",
-        additions: 1,
-        deletions: 0,
-        diff: expect.stringContaining("new file mode"),
-      },
-      {
-        file: "src/b.ts",
-        type: "modified",
-        additions: 2,
-        deletions: 0,
-        diff: expect.stringContaining("@@ -1 +1,2 @@"),
-      },
     ]);
   });
   test("builds target-scoped worktree status from the branch diff base", async () => {
@@ -410,19 +350,6 @@ describe("createGitCliAdapter", () => {
       Effect.runPromise(git.getWorktreeStatusData("/repo", "origin/main", "target")),
     ).rejects.toThrow("diff failed");
     expect(calls.some((command) => command.startsWith("rev-list "))).toBe(false);
-  });
-  test("returns commit counts ahead and behind a target branch", async () => {
-    const git = createGitCliAdapter({
-      runner: createRunner({
-        "rev-list --count --left-right --end-of-options origin/main...HEAD": "2\t3\n",
-      }),
-    });
-    await expect(
-      Effect.runPromise(git.commitsAheadBehind("/repo", "origin/main")),
-    ).resolves.toEqual({
-      ahead: 3,
-      behind: 2,
-    });
   });
   test("checks branch ancestry with merge-base", async () => {
     const calls: string[] = [];

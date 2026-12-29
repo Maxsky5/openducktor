@@ -159,7 +159,6 @@ export const createLiveOperationHandlers = (
       runLiveCall(emit, request, () => live.read(ref)),
     "live.loadContext": ({ input }) => live.loadContext(input),
     "live.sideChatFork": ({ input }) => live.sideChatFork(input),
-    "live.loadSessionDiff": ({ input }) => live.loadSessionDiff(input),
     "live.readStartedRoots": ({ scope }) =>
       childStarts.run(
         scope.workspaceId,

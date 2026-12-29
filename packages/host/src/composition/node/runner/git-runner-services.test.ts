@@ -61,10 +61,10 @@ describe("Git runner services", () => {
   test("name a workspace that the runner has no checkout of with the server settings", async () => {
     const git = await openGit({});
 
-    expect(await git.failure("git_get_status", { workspaceId: "unknown" })).toMatchObject({
+    expect(await git.failure("git_get_branches", { workspaceId: "unknown" })).toMatchObject({
       message: "Workspace is not configured: unknown",
     });
-    expect(await git.failure("git_get_status", { workspaceId: "known" })).toMatchObject({
+    expect(await git.failure("git_get_branches", { workspaceId: "known" })).toMatchObject({
       message:
         "Workspace known has no checkout on the selected runner. Set up the repository under Runners before continuing.",
     });

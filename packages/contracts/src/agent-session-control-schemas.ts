@@ -199,14 +199,9 @@ export const agentSessionControlForkInputSchema = z
     parentExternalSessionId: nonEmptyStringSchema,
     sourceWorkingDirectory: nonEmptyStringSchema.optional(),
     forkPoint: agentSessionForkPointSchema.optional(),
-    runtimeHistoryAnchor: nonEmptyStringSchema.optional(),
     startup: startupOperationContextSchema.optional(),
   })
-  .strict()
-  .refine((input) => input.forkPoint === undefined || input.runtimeHistoryAnchor === undefined, {
-    path: ["forkPoint"],
-    message: "Choose either a completed reply or a runtime history anchor for the fork.",
-  });
+  .strict();
 export type AgentSessionControlForkInput = z.infer<typeof agentSessionControlForkInputSchema>;
 
 /** Rejects a message that combines a slash command with attachments. */

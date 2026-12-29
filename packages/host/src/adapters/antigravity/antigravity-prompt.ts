@@ -240,10 +240,7 @@ export const readAntigravityUserBlocks = (
           id: absolutePath,
           path: absolutePath,
           // Antigravity replays the staged file name, so the name drops its staging prefix.
-          name: readStagedAttachmentOriginalName({
-            path: absolutePath,
-            fileName: basenameForPath(absolutePath),
-          }),
+          name: readStagedAttachmentOriginalName(basenameForPath(absolutePath)),
           kind,
         };
         if (mime) attachment.mime = mime;

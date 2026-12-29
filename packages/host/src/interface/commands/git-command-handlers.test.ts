@@ -2,7 +2,6 @@ import {
   createTestHostCommandRouter,
   invokeHostCommand,
 } from "../../test-support/invoke-host-command";
-import type { GitFileDiff } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { GitService } from "../../application/git/git-service";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
@@ -59,30 +58,9 @@ const createRecordingGitService = () => {
       calls.push({ method: "getComparisonTarget", input });
       return Effect.succeed({ kind: "available", reference: "origin/main" });
     },
-    getStatus(input) {
-      return Effect.sync(() => {
-        calls.push({ method: "getStatus", input });
-        return [{ path: "src/main.ts", status: "modified", staged: false }];
-      });
-    },
     getFilePatch(input) {
       calls.push({ method: "getFilePatch", input });
       return Effect.succeed({ diff: "+line\n", hash: "a".repeat(64), truncated: false });
-    },
-    getDiff(input) {
-      return Effect.sync(() => {
-        calls.push({ method: "getDiff", input });
-        const diffs: GitFileDiff[] = [
-          {
-            file: "src/main.ts",
-            type: "modified",
-            additions: 2,
-            deletions: 1,
-            diff: "@@ -1 +1 @@\n-old\n+new\n",
-          },
-        ];
-        return diffs;
-      });
     },
     getWorktreeStatus(input) {
       return Effect.sync(() => {
@@ -123,12 +101,6 @@ const createRecordingGitService = () => {
       return Effect.sync(() => {
         calls.push({ method: "removeWorktree", input });
         return { ok: true };
-      });
-    },
-    commitsAheadBehind(input) {
-      return Effect.sync(() => {
-        calls.push({ method: "commitsAheadBehind", input });
-        return { ahead: 3, behind: 2 };
       });
     },
     fetchRemote(input) {
@@ -248,27 +220,6 @@ describe("createGitCommandHandlers", () => {
       }),
     ).resolves.toEqual({ kind: "available", reference: "origin/main" });
     await expect(
-      invokeHostCommand(router, "git_get_status", {
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-      }),
-    ).resolves.toEqual([{ path: "src/main.ts", status: "modified", staged: false }]);
-    await expect(
-      invokeHostCommand(router, "git_get_diff", {
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        targetBranch: "origin/main",
-      }),
-    ).resolves.toEqual([
-      {
-        file: "src/main.ts",
-        type: "modified",
-        additions: 2,
-        deletions: 1,
-        diff: "@@ -1 +1 @@\n-old\n+new\n",
-      },
-    ]);
-    await expect(
       invokeHostCommand(router, "git_get_worktree_status", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
@@ -278,13 +229,6 @@ describe("createGitCommandHandlers", () => {
       currentBranch: { name: "feature/electron" },
       fileDiffs: [{ file: "src/main.ts" }],
     });
-    await expect(
-      invokeHostCommand(router, "git_commits_ahead_behind", {
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        targetBranch: "origin/main",
-      }),
-    ).resolves.toEqual({ ahead: 3, behind: 2 });
     await expect(
       invokeHostCommand(router, "git_switch_branch", {
         runnerId: TEST_RUNNER_ID,
@@ -391,15 +335,9 @@ describe("createGitCommandHandlers", () => {
           target: { remote: "origin", branch: "main" },
         },
       },
-      { method: "getStatus", input: { workspaceId: "repo" } },
-      { method: "getDiff", input: { workspaceId: "repo", targetBranch: "origin/main" } },
       {
         method: "getWorktreeStatus",
         input: { workspaceId: "repo", targetBranch: "origin/main", diffScope: "target" },
-      },
-      {
-        method: "commitsAheadBehind",
-        input: { workspaceId: "repo", targetBranch: "origin/main" },
       },
       {
         method: "switchBranch",
@@ -518,7 +456,7 @@ describe("createGitCommandHandlers", () => {
       }),
     ).rejects.toThrow("diffScope must be either 'target' or 'uncommitted', got: all");
     await expect(
-      invokeHostCommand(router, "git_commits_ahead_behind", {
+      invokeHostCommand(router, "git_get_worktree_status", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         targetBranch: " ",

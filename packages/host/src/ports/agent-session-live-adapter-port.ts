@@ -30,7 +30,6 @@ import type {
   AgentSessionControlUpdateModelInput,
   AgentSessionControlUpdateTitleInput,
   AgentSessionLiveLoadContextInput,
-  AgentSessionLiveLoadDiffInput,
   AgentSessionLiveReadResult,
   AgentSessionLiveRef,
   AgentSessionAuthorizedRoot,
@@ -39,7 +38,6 @@ import type {
   AgentSessionLiveReplyQuestionInput,
   AgentSessionLiveSnapshot,
   AgentSessionTranscriptEvent,
-  FileDiff,
   RuntimeKind,
   RunnerWorkspaceRef,
   RuntimeProfileId,
@@ -237,9 +235,6 @@ type AgentSessionLiveAdapterBase = {
   readonly loadContext: (
     input: WithRuntimeSessionScope<AgentSessionLiveLoadContextInput>,
   ) => Effect.Effect<AgentSessionContextUsage | null, HostError>;
-  readonly loadSessionDiff?: (
-    input: AgentSessionLiveLoadDiffInput,
-  ) => Effect.Effect<ReadonlyArray<FileDiff>, HostError>;
   readonly replyApproval: (
     input: AgentSessionLiveReplyApprovalInput,
     options?: ApprovalReplyOptions,

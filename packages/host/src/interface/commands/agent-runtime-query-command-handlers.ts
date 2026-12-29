@@ -200,14 +200,6 @@ export const createAgentRuntimeQueryCommandHandlers = (
       AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionMcpServers,
       (input) => service.loadSessionMcpServers(input),
     ),
-    agent_runtime_load_session_diff: createQueryHandler(
-      AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionDiff,
-      (input) => service.loadSessionDiff(input),
-    ),
-    agent_runtime_file_status: createQueryHandler(
-      AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.fileStatus,
-      (input) => service.loadFileStatus(input),
-    ),
   }) satisfies HostCommandHandlerDefinitions;
 
 const identitySchema = z.object({

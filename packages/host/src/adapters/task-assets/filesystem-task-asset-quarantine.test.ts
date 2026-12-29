@@ -12,16 +12,16 @@ afterEach(async () => {
 });
 
 describe("createTaskAssetQuarantineFiles", () => {
-  test("removes an interrupted unpublished quarantine before listing recovery entries", async () => {
+  test("removes interrupted and empty quarantines before listing recovery entries", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "openducktor-quarantine-test-"));
     roots.push(root);
     const quarantineRoot = path.join(root, "quarantine");
     await mkdir(path.join(quarantineRoot, ".publishing-interrupted"), { recursive: true });
+    await mkdir(path.join(quarantineRoot, crypto.randomUUID()));
     const files = createTaskAssetQuarantineFiles({
       durableRoot: path.join(root, "durable"),
       fileChanges: createTaskAssetFileSafety({ configDir: root, configDirScope: "production" }),
       quarantineRoot,
-      reservedDirectoryNames: [],
     });
 
     await expect(files.list()).resolves.toEqual([]);

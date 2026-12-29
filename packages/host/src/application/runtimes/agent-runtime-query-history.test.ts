@@ -246,13 +246,11 @@ test("rejects a symlink in the removed session directory", async () => {
   expect(h.calls).toEqual([]);
 });
 
-test("keeps file search, session diff, file status, and todos strict after worktree removal", async () => {
+test("keeps file search and todos strict after worktree removal", async () => {
   const h = await historyHarness();
   await rm(h.input.workingDirectory, { recursive: true });
   const queries: Effect.Effect<unknown, RuntimeQueryError>[] = [
     h.service.searchFiles({ ...h.input, query: "src" }),
-    h.service.loadSessionDiff(h.input),
-    h.service.loadFileStatus(h.input),
     h.service.loadSessionTodos(h.input),
   ];
   for (const query of queries) {

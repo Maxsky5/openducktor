@@ -19,7 +19,6 @@ type ServerRoute =
 export const serverCommandRoutes = {
   agent_chat_handoff_check: "owner",
   agent_chat_handoff_send: "ownerWithReplay",
-  agent_session_delete: "server",
   agent_sessions_list: "server",
   agent_sessions_list_for_tasks: "server",
   autopilot_recovery_claim: "server",

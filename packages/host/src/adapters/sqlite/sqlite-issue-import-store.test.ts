@@ -16,7 +16,7 @@ afterEach(async () => {
 
 const sourceIssue = {
   providerId: "github",
-  scope: "github.com/example/repo",
+  scope: "github.com/@repository/123",
   sourceId: "42",
   number: "42",
   url: "https://github.com/example/repo/issues/42",
@@ -84,7 +84,7 @@ describe("SQLite Issue imports", () => {
     expect(edited.sourceIssue).toEqual(sourceIssue);
   });
 
-  test("moves a saved name-based GitHub link to the stable repository scope", async () => {
+  test("keeps the same issue number separate across repositories", async () => {
     const harness = await createSqliteTaskStoreHarness();
     cleanups.add(harness.cleanup);
     const store = createSqliteIssueImportStore({ contextProvider: harness.contextProvider });
@@ -104,20 +104,6 @@ describe("SQLite Issue imports", () => {
       }),
     );
     if (created.outcome !== "created") throw new Error("Expected an imported Task.");
-    const scope = "github.com/@repository/123";
-    const lookup = {
-      ...harness.scope,
-      providerId: "github",
-      scope,
-      sourceIds: ["42"],
-    };
-
-    expect(await Effect.runPromise(store.findSourceScopes(lookup))).toEqual([sourceIssue.scope]);
-    await Effect.runPromise(store.replaceSourceScope({ ...lookup, oldScope: sourceIssue.scope }));
-    expect(await Effect.runPromise(store.findSourceScopes(lookup))).toEqual([]);
-    expect(await Effect.runPromise(store.findLinkedTaskIds(lookup))).toEqual({
-      42: created.task.id,
-    });
     const other = await Effect.runPromise(
       store.createImportedTask({
         ...harness.scope,
@@ -140,7 +126,7 @@ describe("SQLite Issue imports", () => {
     expect(other.outcome).toBe("created");
     expect(
       await Effect.runPromise(store.getSourceIssue({ ...harness.scope, taskId: created.task.id })),
-    ).toMatchObject({ scope, url: sourceIssue.url });
+    ).toMatchObject(sourceIssue);
   });
 
   test("keeps old Task rows readable after the migration", async () => {

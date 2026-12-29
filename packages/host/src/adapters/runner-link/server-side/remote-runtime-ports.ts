@@ -77,8 +77,6 @@ export const createRemoteRuntimeQueryReads = (runner: RunnerPort): RuntimeQueryR
     loadSessionTodos: (input, access) =>
       query("runtimeQuery.loadSessionTodos", { input, access: accessJson(access) }, input),
     loadSessionMcpServers: (input) => query("runtimeQuery.loadSessionMcpServers", { input }, input),
-    loadSessionDiff: (input) => query("runtimeQuery.loadSessionDiff", { input }, input),
-    loadFileStatus: (input) => query("runtimeQuery.loadFileStatus", { input }, input),
   };
 };
 

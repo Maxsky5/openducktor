@@ -4,29 +4,24 @@ import { WORKSPACE_ID_PATTERN } from "@openducktor/contracts";
 import type { TaskAssetFileOwner } from "./filesystem-task-asset-ownership";
 import type { TaskAssetQuarantine } from "../../ports/task-asset-file-port";
 
-export type WorkspaceQuarantineFiles = {
+type WorkspaceQuarantineFiles = {
   list(): Promise<TaskAssetQuarantine[]>;
   purge(quarantineId: string): Promise<void>;
 };
 
 export const removeWorkspaceTaskAssetData = async ({
   durableRoot,
-  legacyQuarantineFiles,
   ownerState,
   quarantineFilesForRoot,
   workspaceId,
 }: {
   durableRoot: string;
-  legacyQuarantineFiles: WorkspaceQuarantineFiles;
   ownerState: {
     listAll(): Promise<TaskAssetFileOwner[]>;
     quarantineRootFor(instanceId: string): string;
     stagingRoot: string;
   };
-  quarantineFilesForRoot: (
-    quarantineRoot: string,
-    reservedDirectoryNames: readonly string[],
-  ) => WorkspaceQuarantineFiles;
+  quarantineFilesForRoot: (quarantineRoot: string) => WorkspaceQuarantineFiles;
   workspaceId: string;
 }): Promise<void> => {
   if (!WORKSPACE_ID_PATTERN.test(workspaceId)) {
@@ -39,12 +34,8 @@ export const removeWorkspaceTaskAssetData = async ({
       force: true,
       recursive: true,
     });
-  for (const files of [
-    legacyQuarantineFiles,
-    ...owners.map((owner) =>
-      quarantineFilesForRoot(ownerState.quarantineRootFor(owner.instanceId), []),
-    ),
-  ]) {
+  for (const { instanceId } of owners) {
+    const files = quarantineFilesForRoot(ownerState.quarantineRootFor(instanceId));
     for (const quarantine of await files.list()) {
       if (quarantine.workspaceId === workspaceId) {
         await files.purge(quarantine.id);

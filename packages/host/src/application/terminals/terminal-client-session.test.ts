@@ -13,7 +13,6 @@ import { createTerminalClientSession } from "./terminal-client-session";
 import type { TerminalListObserver, TerminalService } from "./terminal-service";
 import { TerminalServiceError } from "./terminal-service-error";
 import { TERMINAL_LIMITS } from "./terminal-limits";
-import { TerminalScreenState } from "./terminal-screen-state";
 
 const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -34,14 +33,13 @@ const createTerminalClientService = <Overrides extends Partial<TerminalClientSer
 });
 
 describe("TerminalClientSession", () => {
-  test("delivers a long retained output line and reports an oversized list update before releasing its observer", async () => {
-    const screen = new TerminalScreenState({ columns: 80, rows: 24 });
+  test("delivers a long label and reports an oversized list update before releasing its observer", async () => {
     const frames: ReturnType<typeof decodeTerminalProtocolFrame>[] = [];
     const active = new Set<TerminalListObserver>();
     let observer: TerminalListObserver | undefined;
     const summary: TerminalSummary = {
       terminalId: "long-output",
-      label: "Action",
+      label: "x".repeat(70_000),
       initialWorkingDir: "/repo",
       createdAt: "2026-10-04T12:00:00.000Z",
       lifecycle: "exited",
@@ -71,11 +69,6 @@ describe("TerminalClientSession", () => {
         frames.push(decodeTerminalProtocolFrame(encodeTerminalProtocolFrame({ message, payload }))),
     });
     try {
-      screen.write(new TextEncoder().encode("x".repeat(70_000)), () => {});
-      await screen.drained();
-      const outputTail = screen.outputTail(20);
-      expect(outputTail).toEqual(["x".repeat(70_000)]);
-      summary.initialCommandResult = { type: "exited", exitCode: 0, signal: null, outputTail };
       await Effect.runPromise(
         session.handle(
           {
@@ -98,12 +91,7 @@ describe("TerminalClientSession", () => {
       observer!.updated(
         {
           ...summary,
-          initialCommandResult: {
-            type: "exited",
-            exitCode: 0,
-            signal: null,
-            outputTail: ["x".repeat(8 * 1024 * 1024)],
-          },
+          label: "x".repeat(8 * 1024 * 1024),
         },
         2,
       );
@@ -117,7 +105,6 @@ describe("TerminalClientSession", () => {
       expect(active.size).toBe(0);
     } finally {
       await Effect.runPromise(session.close());
-      screen.dispose();
     }
   });
 

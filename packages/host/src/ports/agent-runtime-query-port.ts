@@ -3,7 +3,6 @@ import type {
   AgentCatalogPort,
   AgentSessionHistoryPort,
   AgentSessionMcpStatusPort,
-  AgentWorkspaceInspectionPort,
   UsageLimitRecovery,
   UsageLimitStop,
 } from "@openducktor/core";
@@ -12,8 +11,7 @@ import type { RuntimeQueryError } from "./runtime-query-error";
 
 export type NativeAgentRuntimeQueries = AgentCatalogPort &
   AgentSessionHistoryPort &
-  AgentSessionMcpStatusPort &
-  AgentWorkspaceInspectionPort;
+  AgentSessionMcpStatusPort;
 
 type NativeQueryResponse<Method extends keyof NativeAgentRuntimeQueries> = Awaited<
   ReturnType<NativeAgentRuntimeQueries[Method]>

@@ -1,18 +1,12 @@
 import { z } from "zod";
 import { runtimeKindSchema } from "../agent-runtime-schemas";
-import {
-  agentFileDiffsSchema,
-  agentFileStatusesSchema,
-  agentSessionHistorySchema,
-  agentSessionTodosSchema,
-} from "../agent-engine-schemas";
+import { agentSessionHistorySchema, agentSessionTodosSchema } from "../agent-engine-schemas";
 import { agentFileReferenceSchema } from "../agent-session-event-schemas";
 import {
   agentSessionLiveRefSchema,
   runtimeWorkingDirectoryRefSchema,
 } from "../agent-session-schemas";
 import {
-  agentRuntimeLoadSessionDiffInputSchema,
   agentRuntimeLoadSessionHistoryInputSchema,
   agentRuntimeSearchFilesInputSchema,
   policyBoundSessionRefSchema,
@@ -183,16 +177,6 @@ export const RUNTIME_QUERY_OPERATIONS = {
   "runtimeQuery.loadSessionMcpServers": {
     input: queryInput(z.object(agentSessionLiveRefSchema.shape)),
     result: sessionLiveMcpServersResponseSchema,
-    access: "read",
-  },
-  "runtimeQuery.loadSessionDiff": {
-    input: queryInput(z.object(agentRuntimeLoadSessionDiffInputSchema.shape)),
-    result: agentFileDiffsSchema,
-    access: "read",
-  },
-  "runtimeQuery.loadFileStatus": {
-    input: queryInput(z.object(runtimeWorkingDirectoryRefSchema.shape)),
-    result: agentFileStatusesSchema,
     access: "read",
   },
 } satisfies Record<string, RunnerLinkOperationSchema>;

@@ -49,10 +49,6 @@ const image = Buffer.from(
 );
 await writeFile(previewPath, image);
 const attachments = createLocalAttachmentService(createLocalAttachmentAdapter());
-const lookupName = `preview-${crypto.randomUUID()}.png`;
-const staged = await Effect.runPromise(
-  attachments.stage({ name: lookupName, base64Data: image.toString("base64") }),
-);
 const outsidePath = path.resolve(stage, "..", `${crypto.randomUUID()}.png`);
 await writeFile(outsidePath, image);
 const terminal = await makeService();
@@ -256,18 +252,13 @@ try {
     },
     new AbortController().signal,
   );
-  const previews = [];
-  for (const file of [previewPath, lookupName]) {
-    const before = requests;
-    previews.push(
-      await a.resolveLocalAttachmentPreview(
-        { runnerId: TEST_RUNNER_ID, path: file },
-        new AbortController().signal,
-      ),
-    );
-    assert.equal(requests - before, 1, "Each preview needs one remote request.");
-  }
-  for (const source of [asset, ...previews]) {
+  const before = requests;
+  const preview = await a.resolveLocalAttachmentPreview(
+    { runnerId: TEST_RUNNER_ID, path: previewPath },
+    new AbortController().signal,
+  );
+  assert.equal(requests - before, 1, "The preview needs one remote request.");
+  for (const source of [asset, preview]) {
     assert.equal(source.kind, "blob");
     if (source.kind !== "blob") throw new Error("Expected remote resource bytes.");
     const src = URL.createObjectURL(source.blob);
@@ -283,6 +274,7 @@ try {
   for (const [file, message] of [
     [path.join(stage, "missing.png"), LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE],
     [outsidePath, "Attachment path is not a staged local attachment."],
+    ["preview.png", "Attachment path is not a staged local attachment."],
   ] as const) {
     await assert.rejects(
       a.resolveLocalAttachmentPreview(
@@ -306,7 +298,6 @@ try {
   fetch.mockRestore();
   globalThis.WebSocket = NativeWebSocket;
   await rm(directory, { recursive: true, force: true });
-  await rm(staged.path, { force: true });
   await rm(outsidePath, { force: true });
   await removeFakeShell();
 }

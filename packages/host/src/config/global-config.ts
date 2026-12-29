@@ -1,7 +1,6 @@
 import {
   type GlobalConfig,
   globalConfigSchema,
-  parsePromptOverrideKey,
   promptOverrideKey,
   ROLE_INSTRUCTIONS_PROMPT_ID,
   HOST_PREFERENCE_FIELDS,
@@ -48,7 +47,6 @@ const LEGACY_WORKFLOW_PROMPT_IDS = new Map([
 
 /** The owner key of an override that legacy settings keyed by a global prompt ID. */
 const migratePromptOverrideKey = (key: string): string => {
-  if (parsePromptOverrideKey(key) !== null) return key;
   const role = LEGACY_ROLE_PROMPT_ID.exec(key)?.[1];
   if (role !== undefined)
     return promptOverrideKey({
@@ -96,26 +94,6 @@ const migrateReusablePrompts = (payload: PersistedConfigObject) => {
   };
 };
 
-const legacyAzureSettingsKeys = ["remoteMappings", "httpConsentCollectionUrl", "areaPath"] as const;
-
-const migrateAzureProviderSettings = (workspaceId: string, provider: JSONType): JSONType => {
-  if (!isPersistedConfigObject(provider) || provider.id !== "azure_devops") return provider;
-  const legacyKeys = legacyAzureSettingsKeys.filter((key) => Object.hasOwn(provider, key));
-  if (legacyKeys.length === 0) return provider;
-  if (Object.hasOwn(provider, "settings")) {
-    throw new HostValidationError({
-      message: `Repository "${workspaceId}" contains both nested and legacy Azure DevOps settings.`,
-    });
-  }
-  const migrated = { ...provider };
-  const settings: PersistedConfigObject = {};
-  for (const key of legacyKeys) {
-    settings[key] = migrated[key]!;
-    delete migrated[key];
-  }
-  return { ...migrated, settings };
-};
-
 const migrateRepositoryGitConfig = (workspaceId: string, workspace: JSONType): JSONType => {
   if (!isPersistedConfigObject(workspace) || !isPersistedConfigObject(workspace.git)) {
     return workspace;
@@ -146,13 +124,7 @@ const migrateRepositoryGitConfig = (workspaceId: string, workspace: JSONType): J
     }
   }
 
-  if (!Object.hasOwn(git, "provider")) {
-    return git === workspace.git ? workspace : { ...workspace, git };
-  }
-  const provider = migrateAzureProviderSettings(workspaceId, git.provider!);
-  return git === workspace.git && provider === git.provider
-    ? workspace
-    : { ...workspace, git: { ...git, provider } };
+  return git === workspace.git ? workspace : { ...workspace, git };
 };
 
 const migrateDefaultTargetBranch = (workspace: JSONType): JSONType => {
@@ -280,10 +252,7 @@ const migratePersistedConfig = (payload: PersistedConfigObject) => {
     migrated.autopilot = {
       ...migrated.autopilot,
       rules: migrated.autopilot.rules.map((rule) =>
-        isPersistedConfigObject(rule) &&
-        (rule.workflowId === undefined || rule.workflowId === "openducktor")
-          ? { ...rule, workflowId: LEGACY_SETTINGS_WORKFLOW_ID }
-          : rule,
+        isPersistedConfigObject(rule) ? { ...rule, workflowId: LEGACY_SETTINGS_WORKFLOW_ID } : rule,
       ),
     };
   }

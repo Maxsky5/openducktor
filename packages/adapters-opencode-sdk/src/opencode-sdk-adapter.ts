@@ -43,8 +43,6 @@ import {
   type LoadAgentSessionHistoryInput,
   type LoadAgentSessionTodosInput,
   type SearchAgentFilesInput,
-  type LoadAgentSessionDiffInput,
-  type LoadAgentFileStatusInput,
   type AgentSessionTitleUpdateResult,
   type AgentSessionHistoryMessage,
   type ContinueInterruptedAgentTurnInput,
@@ -582,14 +580,6 @@ export class OpencodeSdkAdapter {
       externalSessionId: input.parentExternalSessionId,
     };
     return this.request(sourceRef, "fork the conversation", async () => {
-      if (input.forkPoint && input.runtimeHistoryAnchor)
-        throw this.requester.operationError(
-          sourceRef,
-          "fork the conversation",
-          "unsupported_operation",
-          "A reply fork cannot also use a legacy history boundary.",
-          "Select one completed reply and fork again.",
-        );
       const source = await this.readSession(sourceRef, "verify the fork source");
       if (input.forkPoint && source.parentID)
         throw this.requester.operationError(
@@ -621,7 +611,6 @@ export class OpencodeSdkAdapter {
       const request: OpenCodeRequestDraft<Parameters<OpenCodeClient["session"]["fork"]>[0]> = {
         sessionID: source.id,
       };
-      if (input.runtimeHistoryAnchor) request.before = input.runtimeHistoryAnchor;
       if (boundary?.type === "before") request.before = boundary.messageID;
       assertAgentWorkStartCurrent(input);
       let detail = await this.client.session.fork(request);
@@ -1137,29 +1126,6 @@ export class OpencodeSdkAdapter {
             ? ("directory" as const)
             : detectAgentFileReferenceKind({ filePath: file.path }),
       })),
-    );
-  }
-  async loadSessionDiff(input: LoadAgentSessionDiffInput) {
-    await this.readNativeSession(input, "read session diff");
-    const request: OpenCodeRequestDraft<Parameters<OpenCodeClient["session"]["diff"]>[0]> = {
-      sessionID: input.externalSessionId,
-    };
-    if (input.runtimeHistoryAnchor) request.to = input.runtimeHistoryAnchor;
-    return this.request(input, "read session diff", async () =>
-      (await this.client.session.diff(request)).map((diff) => ({
-        file: diff.file,
-        type: diff.status,
-        additions: diff.additions,
-        deletions: diff.deletions,
-        diff: diff.patch,
-      })),
-    );
-  }
-  async loadFileStatus(input: LoadAgentFileStatusInput) {
-    return this.request(input, "read file status", async () =>
-      (await this.client.vcs.status({ location: { directory: input.workingDirectory } })).data.map(
-        (file) => ({ path: file.file, status: file.status, staged: false }),
-      ),
     );
   }
   async loadSessionMcpServers(input: SessionRef): Promise<SessionLiveMcpServersResponse> {

@@ -17,11 +17,7 @@ import {
 import { Effect } from "effect";
 import { z } from "zod";
 import type { ClaudeAgentSdkServiceError } from "../../application/runtimes/claude-agent-sdk-service";
-import {
-  HostOperationError,
-  HostValidationError,
-  toHostOperationError,
-} from "../../effect/host-errors";
+import { HostValidationError, toHostOperationError } from "../../effect/host-errors";
 import { toAgentSessionSendError } from "../../ports/agent-session-send-error";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
 import type { ClaudeSessionContext, ClaudeSessionInput } from "./claude-agent-sdk-types";
@@ -261,10 +257,3 @@ export const modelSelection = (model: string): AgentModelSelection => ({
   modelId: model,
   runtimeKind: "claude",
 });
-
-export const unsupported = (operation: string): never => {
-  throw new HostOperationError({
-    operation,
-    message: `Claude Agent SDK does not expose ${operation} through a stable request API.`,
-  });
-};

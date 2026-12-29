@@ -3,20 +3,9 @@ import type { HostDependencyError, HostValidationError } from "../effect/host-er
 
 export type ToolDiscoveryId = "antigravity" | "claude" | "codex" | "git" | "githubCli" | "opencode";
 
-export type ToolDiscoveryDetails = {
-  readonly directories?: readonly string[];
-  readonly requiredSource?: boolean;
-};
+export type ToolDiscoveryError = HostDependencyError | HostValidationError;
 
-export type ToolDiscoveryError =
-  | HostDependencyError<ToolDiscoveryDetails>
-  | HostValidationError<ToolDiscoveryDetails>;
-
-export type ToolDiscoverySourceCategory =
-  | "bundled_electron_resource"
-  | "environment_override"
-  | "provided_path"
-  | "system_path";
+export type ToolDiscoverySourceCategory = "environment_override" | "provided_path" | "system_path";
 
 export type ResolvedTool = {
   displayLabel: string;

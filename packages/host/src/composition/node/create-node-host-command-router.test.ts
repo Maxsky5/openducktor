@@ -247,12 +247,9 @@ describe("createNodeEffectHostCommandRouter", () => {
           }),
         );
       const staged = await stage(bytes.toString("base64"));
-      // A relative reference has only the name of the original file.
-      for (const name of [staged.path, "file.txt"]) {
-        const preview = await Effect.runPromise(router.previewAttachment(runnerId, name));
-        expect(Buffer.from(preview.bytes).equals(bytes)).toBe(true);
-        expect(preview.name).toEndWith("-file.txt");
-      }
+      const preview = await Effect.runPromise(router.previewAttachment(runnerId, staged.path));
+      expect(Buffer.from(preview.bytes).equals(bytes)).toBe(true);
+      expect(preview.name).toEndWith("-file.txt");
       await expect(stage("not base64")).rejects.toThrow("invalid base64");
       await expect(
         Effect.runPromise(router.previewAttachment(runnerId, import.meta.path)),

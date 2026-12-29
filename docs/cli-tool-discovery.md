@@ -17,7 +17,7 @@ Global config version 3 stores `enabled` and `executablePath` for OpenCode, Code
 
 The version 2 migration keeps the current enabled choice. It discovers paths once and saves an empty path for a missing runtime.
 
-Startup, version checks, and diagnostics use the saved path. If that path is invalid, they tell the user to fix it in Settings. They do not try an environment variable, bundled path, common path, or `PATH`.
+Startup, version checks, and diagnostics use the saved path. If that path is invalid, they tell the user to fix it in Settings. They do not try an environment variable, common path, or `PATH`.
 
 Onboarding and Settings call `runtime_executables_check`. The Check again action runs discovery and can replace saved paths. Normal startup does not repeat discovery.
 
@@ -44,7 +44,7 @@ Use `@openducktor/path-support` to parse a user path. Supply home directory and 
 
 1. `userEnvironment` from one asynchronous interactive login shell probe on POSIX, or from platform environment rules on Windows.
 2. `systemCommands` that read the current environment for each command.
-3. `toolDiscovery` from system commands, environment, shell paths, and bundled tool directories.
+3. `toolDiscovery` from system commands, environment, and shell paths.
 4. Adapters and services that use `toolDiscovery`.
 
 Electron, the published web package, and web workspace mode use this setup.
@@ -85,14 +85,7 @@ A shell can pass a path in `providedToolPaths`, keyed by `ToolDiscoveryId`. The 
 
 ### Descriptor directories
 
-A descriptor can list package-owned or common install directories such as `~/.opencode/bin`.
-
-| Policy | Result when the directory is missing |
-|---|---|
-| `candidate` | Continue to the next source. |
-| `required` | Return an error. |
-
-Use `required` only when the current distribution promises that path.
+A descriptor can list standard install directories such as `~/.opencode/bin`. If the host does not find the tool there, it checks the next source.
 
 ### Descriptor files
 
@@ -117,11 +110,11 @@ A descriptor can list exact files that do not fit a directory search. Codex uses
 | ID | Command | Environment variable | Extra sources | Main use |
 |---|---|---|---|---|
 | `antigravity` | `agy` | `OPENDUCKTOR_ANTIGRAVITY_BINARY` | `~/.local/bin` | Setup and rediscovery |
-| `codex` | `codex` | `OPENDUCKTOR_CODEX_BINARY` | Bundled directory and macOS app files | Setup and rediscovery |
+| `codex` | `codex` | `OPENDUCKTOR_CODEX_BINARY` | macOS app files | Setup and rediscovery |
 | `claude` | `claude` | `OPENDUCKTOR_CLAUDE_BINARY` | None | Setup and rediscovery |
 | `git` | `git` | `OPENDUCKTOR_GIT_PATH` | None | Git and diagnostics |
 | `githubCli` | `gh` | `OPENDUCKTOR_GH_PATH` | None | GitHub sign-in, repository search and pull requests |
-| `opencode` | `opencode` | `OPENDUCKTOR_OPENCODE_BINARY` | Bundled directory and `~/.opencode/bin` | Setup and rediscovery |
+| `opencode` | `opencode` | `OPENDUCKTOR_OPENCODE_BINARY` | `~/.opencode/bin` | Setup and rediscovery |
 
 Keep the released `*_BINARY` names. For a new general tool, use `OPENDUCKTOR_<TOOL>_PATH`.
 
@@ -129,7 +122,7 @@ Keep the released `*_BINARY` names. For a new general tool, use `OPENDUCKTOR_<TO
 
 ### Source mode
 
-Local development has the workspace root but no package-owned tool directories. Search the environment variable, shell path, descriptor paths, and `PATH`.
+Local development uses the workspace root. Search the environment variable, shell path, descriptor paths, and `PATH`.
 
 ### Electron package
 
@@ -141,7 +134,7 @@ All package paths must come from the active app resources. Never use a developme
 
 `npx @openducktor/web` runs with Node.js. Bun remains the package manager for repository development.
 
-The web package does not use Electron resources and has no bundled runtime CLI directory. It finds runtime CLIs through descriptor rules unless the shell supplies an exact path. A future bundled CLI must use an npm package path.
+The web package uses the same tool discovery rules as the desktop app.
 
 ## Errors
 
@@ -149,7 +142,6 @@ The web package does not use Electron resources and has no bundled runtime CLI d
 |---|---|---|
 | Explicit value is empty | `HostValidationError` | User config is invalid. |
 | Explicit file is missing or not executable | `HostValidationError` | User config must change. |
-| Required bundled source is missing | `HostDependencyError` | The package is incomplete. |
 | All sources miss the tool | `HostDependencyError` | The host dependency is absent. |
 
 A missing-tool error lists every checked source and the install hint.
@@ -172,31 +164,13 @@ Add a stable `ToolDiscoveryId` to `packages/host/src/ports/tool-discovery-port.t
 
 ### 3. Add the descriptor
 
-Add the descriptor to `packages/host/src/adapters/system/tool-discovery.ts`.
+Add the descriptor to `packages/host/src/adapters/system/tool-discovery-descriptors.ts`.
 
 ```ts
 const EXAMPLE_TOOL_DESCRIPTOR = commandTool({
   command: "example",
   displayName: "Example",
   overrideVariable: "OPENDUCKTOR_EXAMPLE_PATH",
-});
-```
-
-Add product-owned paths only when needed:
-
-```ts
-const EXAMPLE_TOOL_DESCRIPTOR = commandTool({
-  command: "example",
-  displayName: "Example",
-  overrideVariable: "OPENDUCKTOR_EXAMPLE_PATH",
-  sources: [
-    {
-      directories: (context) => [context.bundledToolBinDirs.example],
-      kind: "searchDirectories",
-      label: "bundled tool directory",
-      policy: "required",
-    },
-  ],
 });
 ```
 
@@ -216,18 +190,7 @@ Do not read the variable in the consumer. A workflow can cache one resolved comm
 
 Show the tool in runtime health, system diagnostics, or another relevant check when its absence blocks a user path. Diagnostics call `ToolDiscoveryPort` and do not copy descriptor rules.
 
-### 6. Add package paths
-
-If a shell owns a bundled tool:
-
-1. Put the file in that package build.
-2. Pass its directory in `bundledToolBinDirs` of the host input.
-3. Add a descriptor `searchDirectories` source for the tool ID.
-4. Test source and package modes.
-
-Electron paths come from app resources. Web paths come from the npm package. If the shell already knows an exact executable path, pass it through `providedToolPaths`.
-
-### 7. Test the tool
+### 6. Test the tool
 
 At minimum, test a valid environment path, an invalid environment path, a missing-tool error, Windows executable types, source and package modes, and source-layer error propagation.
 
@@ -242,4 +205,3 @@ The main test file is `packages/host/src/adapters/system/tool-discovery.test.ts`
 - Keep package mode independent from worktrees.
 - Keep web paths independent from Electron.
 - Share descriptor logic across diagnostics, runtimes, and workflows.
-- Treat a missing required bundled tool as a package error.

@@ -273,9 +273,6 @@ export const createOpenCodeSessionControlAdapter = ({
         systemPrompt: input.systemPrompt,
         parentExternalSessionId: input.parentExternalSessionId,
       };
-      if (input.runtimeHistoryAnchor) {
-        request.runtimeHistoryAnchor = input.runtimeHistoryAnchor;
-      }
       if (input.sourceWorkingDirectory !== undefined) {
         request.sourceWorkingDirectory = input.sourceWorkingDirectory;
       }

@@ -58,7 +58,7 @@ afterEach(async () => {
 });
 
 describe("createSqliteTaskRepository SQLite integration", () => {
-  test("keeps the task handoff chain on its first session and protects linked records", async () => {
+  test("keeps the task handoff chain on its first session", async () => {
     const { contextProvider, databasePath, repoPath, store, scope } =
       await createRepositoryHarness();
     const taskId = "fairnest-handoff";
@@ -142,19 +142,6 @@ describe("createSqliteTaskRepository SQLite integration", () => {
     });
     const other = await Effect.runPromise(store.getTaskMetadata({ ...scope, taskId: otherTaskId }));
     expect(other.agentSessions).toEqual([{ ...first, role, startedAt, selectedModel: null }]);
-    const deletion = await Effect.runPromise(
-      Effect.result(
-        store.deleteAgentSession({
-          ...scope,
-          taskId,
-          identity: second,
-        }),
-      ),
-    );
-    expect(deletion._tag).toBe("Failure");
-    expect(
-      (await Effect.runPromise(store.getTaskMetadata({ ...scope, taskId }))).agentSessions,
-    ).toEqual(records);
   });
 
   test("disables disk sync only on disposable fixture connections", async () => {

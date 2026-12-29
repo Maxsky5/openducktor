@@ -119,13 +119,6 @@ describe("agent session transcript event contract", () => {
       },
       { ...base, type: "question_resolved", requestId: "native-2" },
       { ...base, type: "session_status", status: { type: "busy", message: null } },
-      {
-        ...base,
-        type: "mcp_reconnect_started",
-        serverName: "openducktor",
-        workingDirectory: "/repo/worktree",
-        status: "connecting",
-      },
       { ...base, type: "turn_error", messageId: "result-1", message: "Turn failed" },
       { ...base, type: "session_error", message: "Failed" },
       { ...base, type: "session_idle" },

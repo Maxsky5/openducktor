@@ -52,12 +52,10 @@ export const createTaskAssetQuarantineFiles = ({
   durableRoot,
   fileChanges,
   quarantineRoot,
-  reservedDirectoryNames,
 }: {
   durableRoot: string;
   fileChanges: TaskAssetFileChanges;
   quarantineRoot: string;
-  reservedDirectoryNames: readonly string[];
 }) => {
   const root = (quarantineId: string) => path.join(quarantineRoot, quarantineId);
   const manifestPath = (quarantineId: string) => path.join(root(quarantineId), "manifest.json");
@@ -93,9 +91,6 @@ export const createTaskAssetQuarantineFiles = ({
       const entryPath = path.join(quarantineRoot, entry.name);
       if (entry.name.startsWith(PUBLICATION_PREFIX) && !ACTIVE_PUBLICATIONS.has(entryPath)) {
         await fileChanges.removeTree(entryPath);
-        continue;
-      }
-      if (reservedDirectoryNames.includes(entry.name)) {
         continue;
       }
       if (!entry.isDirectory() || !taskAssetIdSchema.safeParse(entry.name).success) {

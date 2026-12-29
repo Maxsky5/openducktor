@@ -160,7 +160,6 @@ describe("Workspace files scoped to chats", () => {
   const files: WorkspaceFilesService = {
     dispose: () => Effect.void,
     refreshTree: () => Effect.die(new Error("Unexpected tree refresh")),
-    listTree: () => Effect.die(new Error("Unexpected tree list")),
     readTextFile: () => Effect.die(new Error("Unexpected file read")),
     prepareDownload: () => Effect.die(new Error("Unexpected download")),
     writeTextFile: () => Effect.die(new Error("Unexpected file write")),

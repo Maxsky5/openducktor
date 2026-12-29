@@ -100,7 +100,6 @@ const setup = (
           received.push({ operation: "context", sessionScope: input.sessionScope });
           return null;
         }),
-      loadSessionDiff: unexpected,
       replyQuestion: (input) =>
         Effect.sync(() => {
           received.push({ operation: "question", sessionScope: input.sessionScope });

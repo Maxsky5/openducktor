@@ -12,7 +12,6 @@ import {
   getSession,
   getSessionMessages,
 } from "./session-events-test-harness";
-import { createFeedbackFake } from "../../../test-support/feedback-fake";
 import { createAgentSessionTranscriptEventConsumer } from "./session-transcript-events";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
@@ -32,7 +31,6 @@ const createHarness = () => {
   const updateSession = createSessionUpdater(sessionsRef);
   const consumer = createAgentSessionTranscriptEventConsumer(
     {
-      feedback: createFeedbackFake(),
       readSession: (identity) => getAgentSession(sessionsRef.current, identity),
       updateSession,
       updateSessionTodos: () => {},

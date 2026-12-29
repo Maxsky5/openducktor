@@ -92,6 +92,13 @@ const colorEvents = (terminal: Terminal) => {
 };
 
 describe("TerminalScreenState", () => {
+  test("joins wrapped rows into one output line", async () => {
+    const screen = new TerminalScreenState({ columns: 80, rows: 24 });
+    disposables.push(screen);
+    const line = "x".repeat(70_000);
+    await writeScreen(screen, encoder.encode(line));
+    expect(screen.outputTail(20)).toEqual([line]);
+  });
   test("restores indexed and default colors after old output is gone", async () => {
     const screen = new TerminalScreenState({ columns: 8, rows: 2 });
     const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
