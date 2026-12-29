@@ -432,23 +432,27 @@ describe("task service with a custom task workflow", () => {
     expect(delivery.directMerge).toBeUndefined();
   });
 
-  test("runs the worktree.reset effect of an event, then commits the target state of the event", async () => {
-    const { id, input } = await articleInApproval();
-    const placement = { ...input, runnerId: TEST_RUNNER_ID };
-    await Effect.runPromise(harness.store.reserveTaskRunner(placement));
-    await Effect.runPromise(harness.store.settleTaskRunner(placement, "prepared"));
-    expect(await status(id)).toBe("approval");
+  test.each([true, false])(
+    "runs the worktree.reset effect of an event, then commits its target state (runner: %s)",
+    async (hasRunner) => {
+      const { id, input } = await articleInApproval();
+      if (hasRunner) {
+        const placement = { ...input, runnerId: TEST_RUNNER_ID };
+        await Effect.runPromise(harness.store.reserveTaskRunner(placement));
+        await Effect.runPromise(harness.store.settleTaskRunner(placement, "prepared"));
+      }
 
-    const reset = await Effect.runPromise(
-      service().applyTaskEvent({ ...input, eventId: "drop-review" }),
-    );
+      const reset = await Effect.runPromise(
+        service().applyTaskEvent({ ...input, eventId: "drop-review" }),
+      );
 
-    // drop-review chooses "writing", not the state of a Spec, Plan, Build reset.
-    expect(reset.status).toBe("writing");
-    expect(reset.artifactSummary.review).toEqual({ present: false });
-    expect(reset.artifactSummary.draft).toMatchObject({ present: true });
-    expect(readArtifactRows(id).map(({ code }) => code)).toEqual(["draft"]);
-  });
+      // drop-review chooses "writing", not the state of a Spec, Plan, Build reset.
+      expect(reset.status).toBe("writing");
+      expect(reset.artifactSummary.review).toEqual({ present: false });
+      expect(reset.artifactSummary.draft).toMatchObject({ present: true });
+      expect(readArtifactRows(id).map(({ code }) => code)).toEqual(["draft"]);
+    },
+  );
 
   test("commits nothing when a host effect of the event fails", async () => {
     const { id, input } = await articleInApproval();
