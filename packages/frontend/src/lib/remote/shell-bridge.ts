@@ -78,11 +78,11 @@ export const createRemoteShellBridge = ({
       await waitForAdmission(signal);
       return { kind: "blob", blob: resourceBlob(await remote.readTaskAsset(context, signal)) };
     },
-    resolveLocalAttachmentPreview: async (path, signal) => {
+    resolveLocalAttachmentPreview: async (input, signal) => {
       await waitForAdmission(signal);
       return {
         kind: "blob",
-        blob: resourceBlob(await remote.readStagedPreview(path, signal)),
+        blob: resourceBlob(await remote.readStagedPreview(input, signal)),
       };
     },
     // The pages of browser tabs load on the host machine, so a remote client cannot show them.

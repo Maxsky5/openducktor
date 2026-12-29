@@ -8,7 +8,12 @@ import {
 } from "../../effect/host-errors";
 import type { SharedSettingsDatabase } from "../../ports/settings-config-port";
 import { applyHostSharedConfigEdits, readHostSharedConfig } from "./sqlite-host-settings-store";
-import { workspaces, workspaceRemovals } from "./sqlite-host-settings-schema";
+import {
+  workspaces,
+  workspaceRemovals,
+  workspaceRunners,
+  runners,
+} from "./sqlite-host-settings-schema";
 import {
   missingHostSettings,
   readHostAutopilotSettings,
@@ -25,6 +30,17 @@ const settingsError = (cause: unknown) =>
   cause instanceof HostValidationError || cause instanceof HostInvariantError
     ? cause
     : toHostOperationError(cause, operation);
+
+/** Tells the readers of the catalog that a workspace or one of its bindings changed. */
+export const bumpCatalogRevision = (session: HostDatabaseSession) =>
+  session.execute(
+    (db) =>
+      db
+        .update(hostMetadata)
+        .set({ catalogRevision: sql`${hostMetadata.catalogRevision} + 1` })
+        .where(eq(hostMetadata.singletonId, 1)),
+    operation,
+  );
 
 /**
  * The shared settings of the server database. They hold only server values, so no read or write
@@ -85,17 +101,12 @@ export const createSqliteSharedSettingsDatabase = (
       return { catalogRevision: first.catalogRevision, workspaces: workspacesInCatalog };
     });
 
-  const bumpCatalogRevision = (session: HostDatabaseSession) =>
-    session.execute(
-      (db) =>
-        db
-          .update(hostMetadata)
-          .set({ catalogRevision: sql`${hostMetadata.catalogRevision} + 1` })
-          .where(eq(hostMetadata.singletonId, 1)),
-      operation,
-    );
-
   return {
+    withPreferenceWrite: (change) =>
+      withDatabase(
+        (session) => session.transaction("hostSettings.preferences", () => change),
+        operation,
+      ),
     readGlobalConfig: () =>
       withDatabase((session) => session.readTransaction(readOperation, readHostGlobalConfig)),
     readAutopilotSettings: () => withDatabase(readHostAutopilotSettings),
@@ -110,7 +121,7 @@ export const createSqliteSharedSettingsDatabase = (
           readHostSharedConfig(transaction, workspaceIds),
         ),
       ),
-    updateConfig: (change, workspaceIds) =>
+    updateConfig: (change, workspaceIds, bind) =>
       withDatabase(
         (session) =>
           session.transaction(operation, (transaction) =>
@@ -127,8 +138,29 @@ export const createSqliteSharedSettingsDatabase = (
                 catch: settingsError,
               });
               const edits = yield* applyHostSharedConfigEdits(transaction, current, next);
-              if (edits.membershipChanged) yield* bumpCatalogRevision(transaction);
-              return { current, next, changed: edits.changed };
+              if (bind) {
+                const [owner] = yield* transaction.execute(
+                  (db) => db.select().from(runners).where(eq(runners.runnerId, bind.runnerId)),
+                  operation,
+                );
+                if (
+                  !owner ||
+                  owner.revokedAtMs !== null ||
+                  !next.workspaces[bind.workspaceId] ||
+                  next.workspaces[bind.workspaceId]?.removal
+                )
+                  return yield* new HostValidationError({
+                    field: "runnerId",
+                    message:
+                      "Cannot attach this checkout. Check the workspace and runner registration.",
+                  });
+                yield* transaction.execute(
+                  (db) => db.insert(workspaceRunners).values(bind).onConflictDoNothing(),
+                  operation,
+                );
+              }
+              if (edits.membershipChanged || bind) yield* bumpCatalogRevision(transaction);
+              return { current, next, changed: edits.changed || !!bind };
             }),
           ),
         operation,

@@ -1,14 +1,12 @@
+import type { RunnerNetwork } from "./runner-network";
 import type { TaskWorkflowVersionCache } from "../../ports/task-workflow-port";
 import type { BrowserService } from "../../application/browser/browser-service-types";
 import type { Effect } from "effect";
 import type { McpBridgeDiscoveryMode } from "../../adapters/mcp/mcp-bridge-discovery-file";
 import type { McpHostBridgeServer } from "../../adapters/mcp/mcp-host-bridge-server";
 import type { RuntimeStarterPort } from "../../ports/runtime-registry-port";
-import type { LocalAttachmentPort } from "../../ports/local-attachment-port";
-import type { LocalAttachmentService } from "../../application/attachments/local-attachment-service";
-import type { TerminalService } from "../../application/terminals/terminal-service";
 import type { CreateNodeHostDefaultPortsInput } from "./runner/node-machine-ports";
-import type { NodeServerCore, NodeServerCoreInput } from "./server/create-node-server-core";
+import type { NodeServerCore, NodeServerCoreInput } from "./server/node-server-core-types";
 
 export type CreateNodeHostCommandRouterInput = CreateNodeHostDefaultPortsInput &
   NodeServerCoreInput & {
@@ -26,12 +24,8 @@ export type CreateNodeHostCommandRouterInput = CreateNodeHostDefaultPortsInput &
     taskWorkflows?: TaskWorkflowVersionCache;
   };
 
-/** The host of the process: the server core and the runner parts that the transports reach. */
-export type EffectNodeHostCommandRouter = Omit<NodeServerCore, "side" | "closeHostEvents"> & {
-  readonly localAttachments: LocalAttachmentPort;
-  /** The staged attachments of the runner, for the attachment previews of the transports. */
-  readonly localAttachmentService: Pick<LocalAttachmentService, "resolve">;
-  /** The terminals of the runner, for the terminal streams of the transports. */
-  readonly terminalService: TerminalService;
+/** The shell uses the server for machine resources. Interactive browser tabs stay local. */
+export type EffectNodeHostCommandRouter = Omit<NodeServerCore, "createSide" | "runners"> & {
+  readonly runnerNetwork: RunnerNetwork;
   readonly browserService: BrowserService;
 };

@@ -28,15 +28,6 @@ const EFFORT_FILLS: readonly StepTrackSliderFill[] = [
 
 const LIVE_LOCKED_PROFILE_DESCRIPTION = "Start a new session to change the agent.";
 
-const resolveProfileSectionStatus = (
-  isCatalogLoading: boolean,
-  optionCount: number,
-): string | null => {
-  if (isCatalogLoading && optionCount === 0) return "Loading agents…";
-  if (optionCount === 0) return "No visible agents are available.";
-  return null;
-};
-
 const shouldUseEffortSlider = (
   options: readonly SelectOption[],
   value: string | undefined,
@@ -115,11 +106,9 @@ const toProfileComboboxOption = (option: SelectOption, disabled: boolean): Combo
 
 function ProfileSection({
   profile,
-  isCatalogLoading,
   lockedReason,
 }: {
   profile: ModelPickerProfileOptions;
-  isCatalogLoading: boolean;
   lockedReason: string | null;
 }): ReactElement {
   const labelId = useId();
@@ -135,7 +124,6 @@ function ProfileSection({
     lockedReason ??
     profile.disabledReason ??
     (allLiveLocked ? LIVE_LOCKED_PROFILE_DESCRIPTION : null);
-  const statusText = resolveProfileSectionStatus(isCatalogLoading, options.length);
   const comboboxOptions = useMemo(
     () =>
       options.map((option) =>
@@ -153,9 +141,9 @@ function ProfileSection({
         >
           Agent
         </span>
-        {statusText ? (
+        {!options.length ? (
           <p className="flex h-7 items-center text-xs text-muted-foreground" role="status">
-            {statusText}
+            No visible agents are available.
           </p>
         ) : (
           <div className="min-w-0 flex-1">
@@ -181,7 +169,7 @@ function ProfileSection({
           </div>
         )}
       </div>
-      {disabledReason && !statusText ? (
+      {disabledReason && options.length > 0 ? (
         <p id={descriptionId} className="pt-1 text-[11px] leading-snug text-muted-foreground">
           {disabledReason}
         </p>
@@ -221,12 +209,10 @@ export function ModelPickerOptionsPane({
           isSpeedOnly={isSpeedOnly}
         />
       ) : null}
-      {capabilities?.optionalSurfaces.supportsProfiles && options.profile ? (
-        <ProfileSection
-          profile={options.profile}
-          isCatalogLoading={selectedRuntime?.resource.status === "loading"}
-          lockedReason={lockedReason}
-        />
+      {capabilities?.optionalSurfaces.supportsProfiles &&
+      options.profile &&
+      selectedRuntime?.resource.status !== "loading" ? (
+        <ProfileSection profile={options.profile} lockedReason={lockedReason} />
       ) : null}
     </div>
   );

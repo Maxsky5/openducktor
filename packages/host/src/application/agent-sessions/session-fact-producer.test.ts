@@ -290,7 +290,13 @@ const setup = () => {
     externalSessionId: "session-1",
   };
   const facts: SessionFact[] = [];
-  const producer = createSessionFactProducer((fact) => facts.push(fact));
+  const producer = createSessionFactProducer(
+    (fact) =>
+      Effect.sync(() => {
+        facts.push(fact);
+      }),
+    () => true,
+  );
   const observe = (
     envelope: AgentSessionLiveEnvelope,
     provenance: "baseline" | "live" = "live",

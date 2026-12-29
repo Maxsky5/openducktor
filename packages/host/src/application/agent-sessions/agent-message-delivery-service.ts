@@ -1,4 +1,6 @@
 import { createQueueActions } from "./agent-message-queue-actions";
+import { acceptanceFact } from "./agent-session-turn-recorder";
+import { createSessionFactCommit } from "./session-fact-commit";
 import { createQueuedMessageDispatch } from "./agent-message-queue-dispatch";
 import {
   createQueuePersistence,
@@ -56,6 +58,7 @@ import {
   reconcileAcceptedOutcome,
 } from "./agent-message-send-outcome";
 import type { AgentSessionSendContent } from "./agent-session-operation-policy";
+import type { SubagentMessageDelivery } from "./subagent-message-delivery";
 
 export type AgentMessageDeliveryDependencies = {
   readonly submissionFingerprint: (input: AgentMessageSubmitInput) => string;
@@ -109,16 +112,24 @@ export type AgentMessageDeliveryService = {
   readonly manage: (
     input: AgentMessageQueueManageInput,
   ) => Effect.Effect<AgentMessageQueueManageResult, HostError>;
+  readonly commitFact: ReturnType<typeof createSessionFactCommit>;
+  readonly recordReceipt: (
+    target: AgentMessageTarget,
+    accepted: AcceptedAgentUserMessage,
+    side: Effect.Effect<void, HostError>,
+  ) => Effect.Effect<void, HostError>;
   readonly matchingSubmission: (
     ref: AgentSessionLiveRef,
-    message: AcceptedAgentUserMessage,
+    message: Pick<AcceptedAgentUserMessage, "messageId" | "submissionId">,
   ) => SubmittedContent | undefined;
   /** Lists the queues of one workspace checkout for a connection snapshot. */
   readonly listQueues: (scope: RunnerWorkspaceRef) => AgentMessageQueueSnapshot[];
   /** Reads live changes in their published order. A completed turn delivers the next message. */
   readonly observeChanges: (
     envelopes: ReadonlyArray<AgentSessionLiveEnvelope>,
+    journaled?: boolean,
   ) => Effect.Effect<void>;
+  readonly verifyRunner: (runnerId: string) => Effect.Effect<void, HostError>;
   readonly initialize: () => Effect.Effect<void, HostError>;
   /** Tells if the queue keeps a submission whose delivery started or has no known result. */
   readonly holdsSubmission: (ref: AgentSessionLiveRef, submissionId: string) => boolean;
@@ -128,53 +139,46 @@ export type AgentMessageDeliveryService = {
    * Pauses each waiting queue whose session runs a foreground turn, because the shutdown
    * interrupts that turn. Call it before the runtimes stop.
    */
-  readonly pauseInterruptedTurns: () => Effect.Effect<void>;
+  readonly pauseInterruptedTurns: (stoppingRunnerId?: string | null) => Effect.Effect<void>;
+  readonly holdRunner: (runnerId: string) => void;
   readonly evict: (cleared: ClearedQueues) => void;
   readonly evictWorkspace: (workspaceId: string) => void;
+  /** Drops the queues of a removed runner. Their files stay on its machine. */
+  readonly evictRunner: (runnerId: string) => void;
   /** A stop keeps the queue, but delivery waits until the user resumes it. */
   readonly pauseForStop: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
-};
-
-export type SubagentMessageDelivery = {
-  readonly sendNotice: (
-    input: AgentSessionControlSendInput,
-    options: SessionLaunchSendOptions,
-  ) => ReturnType<typeof sendOutcome>;
-  readonly canSteerNotice: (ref: AgentSessionLiveRef) => Effect.Effect<boolean, HostError>;
-  readonly noticePaused: (ref: AgentSessionLiveRef) => boolean;
-  readonly releaseQueue: (ref: AgentSessionLiveRef) => void;
-  readonly cancelQueue: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
 };
 
 export const createAgentMessageDeliveryService = (
   dependencies: AgentMessageDeliveryDependencies,
 ): AgentMessageDeliveryService & SubagentMessageDelivery => {
+  const conditions = createSessionConditions(dependencies.subagents?.hold);
   const registry = createQueueRegistry({
     publishSnapshot: (queue) => {
       dependencies.publish({ type: "message_queue_updated", queue });
       dependencies.subagents?.queueChanged(queue.target, !!queue.pause);
     },
+    onForgotten: conditions.forget,
     now: dependencies.now,
     isWorkspaceBlocked: dependencies.isWorkspaceBlocked,
   });
   const { publish, forgetIfUnused, queueFor } = registry;
-  const conditions = createSessionConditions(dependencies.subagents?.hold);
   const persistence = createQueuePersistence(registry, dependencies.persistence);
   const { mutate, mutateObserved, holdAfterWriteFailure } = persistence;
-  const { pause, observePause, pauseForStop, resume, releaseAfterCompletedTurn } =
-    createQueuePauses({
-      isBlockedOnInput: conditions.isBlockedOnInput,
-      registry,
-      mutate,
-      mutateObserved,
-      holdAfterWriteFailure,
-      commitQueueResume: dependencies.commitQueueResume,
-      ignorePause: (queue) =>
-        !!(
-          dependencies.isClosing?.() ||
-          dependencies.isWorkspaceBlocked?.(queue.target.sessionScope.workspaceId)
-        ),
-    });
+  const commitFact = createSessionFactCommit(persistence.reconcile, conditions.observeReplay);
+  const { pause, observePause, pauseForStop, resume, endUsageLimitPause } = createQueuePauses({
+    isBlockedOnInput: conditions.isBlockedOnInput,
+    registry,
+    mutate,
+    mutateObserved,
+    holdAfterWriteFailure,
+    commitQueueResume: dependencies.commitQueueResume,
+    ignorePause: (queue) =>
+      !!(
+        dependencies.isClosing?.() ||
+        dependencies.isWorkspaceBlocked?.(queue.target.sessionScope.workspaceId)
+      ),
+  });
   const submissions = createSubmissionReservations(dependencies.submissionFingerprint);
 
   const { release, settle, steer, steerEntry } = createQueuedMessageDispatch({
@@ -182,6 +186,7 @@ export const createAgentMessageDeliveryService = (
     registry,
     conditions,
     persistence,
+    observePause,
   });
 
   const enqueue = createMessageQueueAdmission({ persistence, registry, release });
@@ -196,7 +201,6 @@ export const createAgentMessageDeliveryService = (
       }
       queue.sendingNewTurn = true;
       return yield* Effect.gen(function* () {
-        const completedTurns = queue.completedTurns;
         const outcome = reconcileAcceptedOutcome(
           yield* sendOutcome(dependencies.send({ ...content, delivery: "new_turn" }, options)),
         );
@@ -205,12 +209,12 @@ export const createAgentMessageDeliveryService = (
             if (yield* mutate(queue, (draft) => Effect.sync(() => endPauseIfEmpty(draft, true))))
               publish(queue);
             queue.sendingNewTurn = false;
-            settle(queue, completedTurns, endsWithoutTurn(content.parts, outcome));
+            settle(queue, endsWithoutTurn(content.parts, outcome));
             return { kind: "accepted", acceptedMessage: outcome.acceptedMessage } as const;
           case "busy": {
             const queued = yield* enqueue(queue, content, "first", options);
             queue.sendingNewTurn = false;
-            settle(queue, completedTurns);
+            settle(queue);
             return queued;
           }
           case "unknown":
@@ -232,7 +236,7 @@ export const createAgentMessageDeliveryService = (
         if (yield* mutate(queue, (draft) => Effect.sync(() => endPauseIfEmpty(draft))))
           publish(queue);
         queue.sendingNewTurn = false;
-        settle(queue, completedTurns, outcome.kind === "refused" && queue.entries.length > 0);
+        settle(queue, outcome.kind === "refused" && queue.entries.length > 0);
         return yield* Effect.fail(outcome.error);
       }).pipe(
         Effect.ensuring(
@@ -281,6 +285,13 @@ export const createAgentMessageDeliveryService = (
       publish(queue);
     }
   };
+
+  const releaseAfterTurn = (queue: MessageQueue) =>
+    Effect.gen(function* () {
+      if (dependencies.isClosing?.()) return;
+      yield* endUsageLimitPause(queue);
+      release(queue);
+    });
 
   const resolveAccepted = (ref: AgentSessionLiveRef, acceptedMessage: AcceptedAgentUserMessage) =>
     Effect.gen(function* () {
@@ -379,6 +390,15 @@ export const createAgentMessageDeliveryService = (
       resume,
       steerEntry,
     }),
+    commitFact,
+    recordReceipt: (target, accepted, side) =>
+      Effect.gen(function* () {
+        const fact = acceptanceFact(target, accepted);
+        const publications = yield* commitFact(fact, side, (write) =>
+          dependencies.persistence.store.commitReceipt(fact, write),
+        );
+        for (const work of publications) yield* work;
+      }),
     matchingSubmission: (ref, message) => {
       const queue = registry.findFor(ref);
       return queue && findAcceptedEntry(queue, message)?.content;
@@ -396,19 +416,34 @@ export const createAgentMessageDeliveryService = (
       const key = agentSessionRefKey(ref);
       if (!conditions.attach(key)) return;
       const queue = registry.find(key);
-      if (queue) release(queue);
+      if (!queue) return;
+      // The replayed facts can already tell that the last turn completed.
+      if (conditions.isLastTurnConfirmed(key))
+        dependencies.runInBackground(releaseAfterTurn(queue));
+      else release(queue);
     },
-    pauseInterruptedTurns: () =>
+    holdRunner: (runnerId) => {
+      for (const queue of registry.all()) {
+        if (queue.target.runnerId !== runnerId) continue;
+        queue.runnerGeneration++;
+        conditions.recover(queue.key);
+      }
+    },
+    pauseInterruptedTurns: (stoppingRunnerId) =>
       Effect.forEach(
         registry
           .all()
           .filter(
             (queue) =>
-              queue.pause === null && queue.entries.length > 0 && conditions.isWorking(queue.key),
+              (stoppingRunnerId === undefined || queue.target.runnerId === stoppingRunnerId) &&
+              queue.pause === null &&
+              queue.entries.length > 0 &&
+              conditions.isWorking(queue.key),
           ),
         (queue) => observePause(queue.target, { cause: "turn_interrupted" }),
         { discard: true },
       ),
+    verifyRunner: persistence.verifyRunner,
     initialize: () =>
       persistence.initialize((queue) => {
         conditions.recover(queue.key);
@@ -418,6 +453,7 @@ export const createAgentMessageDeliveryService = (
       evictMatching((target) =>
         cleared.keys.some(
           (key) =>
+            key.runnerId === target.runnerId &&
             key.workspaceId === target.sessionScope.workspaceId &&
             key.runtimeKind === target.runtimeKind &&
             key.externalSessionId === target.externalSessionId &&
@@ -428,9 +464,10 @@ export const createAgentMessageDeliveryService = (
     },
     evictWorkspace: (workspaceId) =>
       evictMatching((target) => target.sessionScope.workspaceId === workspaceId),
-    observeChanges: (envelopes) =>
+    evictRunner: (runnerId) => evictMatching((target) => target.runnerId === runnerId),
+    observeChanges: (envelopes, journaled = false) =>
       Effect.gen(function* () {
-        const pendingTurnCompletions = new Set<MessageQueue>();
+        const completed = new Set<MessageQueue>();
         const ready = new Set<MessageQueue>();
         const changes = envelopes.flatMap((envelope) => [
           ...sessionChanges(envelope),
@@ -442,26 +479,17 @@ export const createAgentMessageDeliveryService = (
             const queue = registry.find(signal.sessionKey);
             if (queue) ready.add(queue);
           } else if (signal?.kind === "pause") {
-            yield* observePause(signal.ref, signal.pause);
+            yield* observePause(signal.ref, signal.pause, journaled);
           } else if (signal?.kind === "user_message") {
             yield* resolveAccepted(signal.ref, signal.acceptedMessage);
           } else if (signal?.kind === "turn_completed") {
             const queue = registry.findFor(signal.ref);
-            if (queue) pendingTurnCompletions.add(queue);
+            if (queue) completed.add(queue);
           }
         }
-        for (const queue of pendingTurnCompletions) {
-          queue.completedTurns += 1;
-          if (queue.pause?.cause === "usage_limit" && !dependencies.isClosing?.()) {
-            const changed = yield* mutateObserved(queue, (draft) =>
-              Effect.sync(() => {
-                releaseAfterCompletedTurn(draft);
-                return draft.pause !== queue.pause;
-              }),
-            );
-            if (changed) publish(queue);
-          }
-          ready.add(queue);
+        for (const queue of completed) {
+          ready.delete(queue);
+          yield* releaseAfterTurn(queue);
         }
         for (const queue of ready) release(queue);
       }),

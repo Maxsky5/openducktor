@@ -18,6 +18,7 @@ import {
 import { decideTaskTransition } from "../support/task-workflow-events";
 import { commitWorkflowEvent, enrichTask } from "../support/task-workflow-helpers";
 import { mapTaskMutationProgressErrors } from "../task-error-mapping";
+import { taskCleanupRunner } from "../worktrees/task-placement";
 import type { ApplyTaskEventInput } from "../task-inputs";
 import type { TaskServiceUseCaseInput, TaskServiceWithMutationProgress } from "../task-service";
 
@@ -96,10 +97,8 @@ export const createTaskEventUseCase = (
         const workflow = taskWorkflows.forTask(current);
         const admitted = yield* Effect.fromResult(decideEventAction(workflow, current, request));
         const effects = workflow.eventEffects(request.eventId);
-        if (
-          (yield* CurrentBackgroundOperation) &&
-          !effects.some((effect) => effect.id === "worktree.reset")
-        )
+        const resetsWorktree = effects.some((effect) => effect.id === "worktree.reset");
+        if ((yield* CurrentBackgroundOperation) && !resetsWorktree)
           return yield* new HostValidationError({
             field: "eventId",
             message: "This action does not reset the implementation. Refresh the task actions.",
@@ -120,10 +119,14 @@ export const createTaskEventUseCase = (
         );
         const { workspaceId, taskId, eventId } = request;
         const context = { input: { workspaceId, taskId }, eventId, artifactChanges };
-        const task = yield* effects.reduceRight(
+        const transition = effects.reduceRight(
           (next, effect) => hostEffects[effect.id]({ ...context, effect }, next),
           commit,
         );
+        const runnerId = resetsWorktree ? taskCleanupRunner(current) : null;
+        const task = yield* runnerId
+          ? input.onCheckout({ workspaceId, runnerId })(transition)
+          : transition;
         return { task, artifactChanges };
       }).pipe(Effect.scoped, mapTaskMutationProgressErrors);
     },

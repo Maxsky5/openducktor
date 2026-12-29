@@ -511,6 +511,8 @@ describe("BrowserTabContent page size", () => {
         viewport: { width: 1280, height: null },
       }),
     );
+    // The trigger gets the focus back and opens its tooltip. Wait for it, so its updates run in act.
+    await screen.findByRole("tooltip");
   });
 });
 

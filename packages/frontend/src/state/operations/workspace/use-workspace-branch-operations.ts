@@ -1,8 +1,10 @@
 import type { GitBranch, GitCurrentBranch } from "@openducktor/contracts";
+import { runnerWorkspaceKey } from "@openducktor/core";
 import { CancelledError, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { useAsyncActivityTracker } from "@openducktor/frontend-core/lib/use-async-activity-tracker";
 import {
   filesystemQueryKeys,
   invalidateWorkspaceFileQueries,
@@ -18,7 +20,7 @@ import {
 } from "@openducktor/frontend-core/queries/git";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import {
-  requireWorkspaceCheckoutRef,
+  WorkspaceCheckoutMissingError,
   type WorkspaceCheckoutRef,
 } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { ActiveWorkspace } from "@/types/state-slices";
@@ -26,7 +28,7 @@ import { shouldSkipBranchSwitch } from "./workspace-operations-model";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 
 type UseWorkspaceBranchOperationsArgs = {
-  activeWorkspace: Pick<ActiveWorkspace, "workspaceId" | "workspaceName" | "checkout"> | null;
+  activeWorkspace: Pick<ActiveWorkspace, "workspaceId" | "workspaceName" | "checkouts"> | null;
   updateBranchSyncDegradedForWorkspace: (workspaceId: string | null, value: boolean) => void;
 };
 
@@ -48,6 +50,7 @@ export function useWorkspaceBranchOperations({
   const hostClient = useHostClient();
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const activeCheckout = useWorkspaceCheckout(activeWorkspace);
+  const activeCheckoutKey = activeCheckout && runnerWorkspaceKey(activeCheckout);
   // These observers never fetch; a workspace without a checkout reads no cached data.
   const branchesQuery = useQuery({
     ...repoBranchesQueryOptions(activeCheckout),
@@ -57,29 +60,15 @@ export function useWorkspaceBranchOperations({
     ...currentBranchQueryOptions(activeCheckout),
     enabled: false,
   });
-  const [switchingBranchWorkspaceIds, setSwitchingBranchWorkspaceIds] = useState<
-    ReadonlySet<string>
-  >(() => new Set());
+  const { begin, hasInFlight, isActive } = useAsyncActivityTracker();
   const branchRequestVersionRef = useRef(0);
-  const latestSwitchRequestVersionByWorkspaceRef = useRef(new Map<string, number>());
   const currentWorkspaceIdRef = useRef(activeWorkspaceId);
+  const currentCheckoutKeyRef = useRef(activeCheckoutKey);
 
   useLayoutEffect(() => {
     currentWorkspaceIdRef.current = activeWorkspaceId;
-  }, [activeWorkspaceId]);
-
-  const isCurrentBranchRequest = useCallback(
-    (workspaceId: string, requestVersion: number): boolean =>
-      branchRequestVersionRef.current === requestVersion &&
-      currentWorkspaceIdRef.current === workspaceId,
-    [],
-  );
-
-  const isLatestSwitchRequest = useCallback(
-    (workspaceId: string, requestVersion: number): boolean =>
-      latestSwitchRequestVersionByWorkspaceRef.current.get(workspaceId) === requestVersion,
-    [],
-  );
+    currentCheckoutKeyRef.current = activeCheckoutKey;
+  }, [activeWorkspaceId, activeCheckoutKey]);
 
   const clearBranchData = useCallback(
     (workspaceId = currentWorkspaceIdRef.current): void => {
@@ -124,23 +113,26 @@ export function useWorkspaceBranchOperations({
         throw error;
       }
 
-      if (isCurrentBranchRequest(checkout.workspaceId, requestVersion)) {
+      if (
+        branchRequestVersionRef.current === requestVersion &&
+        currentCheckoutKeyRef.current === runnerWorkspaceKey(checkout)
+      ) {
         updateBranchSyncDegradedForWorkspace(checkout.workspaceId, false);
       }
     },
-    [isCurrentBranchRequest, queryClient, updateBranchSyncDegradedForWorkspace],
+    [queryClient, updateBranchSyncDegradedForWorkspace],
   );
 
   const refreshBranches = useCallback(
     async (force = true): Promise<void> => {
-      if (activeWorkspace === null) {
+      if (activeWorkspace === null || (!force && !activeCheckout)) {
         clearBranchData();
         return;
       }
 
       try {
-        // A workspace without a checkout reports that it needs its repository folder again.
-        await refreshBranchesForCheckout(requireWorkspaceCheckoutRef(activeWorkspace), force);
+        if (!activeCheckout) throw new WorkspaceCheckoutMissingError(activeWorkspace.workspaceName);
+        await refreshBranchesForCheckout(activeCheckout, force);
       } catch (error) {
         if (force) {
           toast.error("Branch data unavailable", {
@@ -150,7 +142,7 @@ export function useWorkspaceBranchOperations({
         throw error;
       }
     },
-    [activeWorkspace, clearBranchData, refreshBranchesForCheckout],
+    [activeWorkspace, activeCheckout, clearBranchData, refreshBranchesForCheckout],
   );
 
   const branches = branchesQuery.data ?? [];
@@ -158,9 +150,7 @@ export function useWorkspaceBranchOperations({
   const hasBranchData = branchesQuery.data !== undefined && currentBranchQuery.data !== undefined;
   const isLoadingBranches =
     !hasBranchData && (branchesQuery.isFetching || currentBranchQuery.isFetching);
-  const isSwitchingBranch = activeWorkspaceId
-    ? switchingBranchWorkspaceIds.has(activeWorkspaceId)
-    : false;
+  const isSwitchingBranch = activeCheckoutKey !== null && isActive(activeCheckoutKey);
 
   const switchBranch = useCallback(
     async (branchName: string, onSwitched?: () => void): Promise<void> => {
@@ -171,20 +161,20 @@ export function useWorkspaceBranchOperations({
 
       const checkout = activeCheckout;
       const { workspaceId } = checkout;
-      if (latestSwitchRequestVersionByWorkspaceRef.current.has(workspaceId)) {
+      const target = runnerWorkspaceKey(checkout);
+      if (hasInFlight(target)) {
         return;
       }
 
-      const cachedActiveBranch =
+      const previousBranch =
         queryClient.getQueryData<GitCurrentBranch>(gitQueryKeys.currentBranch(checkout)) ??
         activeBranch;
 
-      if (shouldSkipBranchSwitch(cachedActiveBranch, branchName)) {
+      if (shouldSkipBranchSwitch(previousBranch, branchName)) {
         return;
       }
 
-      const previousBranch = cachedActiveBranch;
-      const requestVersion = ++branchRequestVersionRef.current;
+      branchRequestVersionRef.current += 1;
       const cancelBranchQueries = async (): Promise<void> => {
         await Promise.all([
           queryClient.cancelQueries(
@@ -201,13 +191,7 @@ export function useWorkspaceBranchOperations({
           ),
         ]);
       };
-      latestSwitchRequestVersionByWorkspaceRef.current.set(workspaceId, requestVersion);
-      setSwitchingBranchWorkspaceIds((currentWorkspaceIds) => {
-        const nextWorkspaceIds = new Set(currentWorkspaceIds);
-        nextWorkspaceIds.add(workspaceId);
-        return nextWorkspaceIds;
-      });
-
+      const activity = begin(target);
       try {
         await cancelBranchQueries();
 
@@ -216,10 +200,7 @@ export function useWorkspaceBranchOperations({
         try {
           current = await hostClient.gitSwitchBranch(checkout, branchName);
         } catch (error) {
-          if (
-            isLatestSwitchRequest(workspaceId, requestVersion) &&
-            currentWorkspaceIdRef.current === workspaceId
-          ) {
+          if (currentCheckoutKeyRef.current === target) {
             queryClient.setQueryData(gitQueryKeys.currentBranch(checkout), previousBranch);
 
             toast.error("Failed to switch branch", {
@@ -229,27 +210,19 @@ export function useWorkspaceBranchOperations({
           return;
         }
 
-        if (!isLatestSwitchRequest(workspaceId, requestVersion)) {
-          return;
-        }
-
         await cancelBranchQueries();
-
-        if (!isLatestSwitchRequest(workspaceId, requestVersion)) {
-          return;
-        }
 
         // Old explorer observers still use the previous branch until React renders.
         queryClient.removeQueries({
           queryKey: filesystemQueryKeys.treeRoot(checkout.runnerId, checkout.repoPath),
         });
         queryClient.setQueryData(gitQueryKeys.currentBranch(checkout), current);
-        onSwitched?.();
+        if (currentCheckoutKeyRef.current === target) onSwitched?.();
         await Promise.all([
           invalidateGitWorkingDirectoryQueries(queryClient, checkout, checkout.repoPath),
           invalidateWorkspaceFileQueries(queryClient, checkout.runnerId, checkout.repoPath),
         ]);
-        if (currentWorkspaceIdRef.current === workspaceId) {
+        if (currentCheckoutKeyRef.current === target) {
           updateBranchSyncDegradedForWorkspace(workspaceId, false);
         }
 
@@ -257,32 +230,23 @@ export function useWorkspaceBranchOperations({
           await invalidateRepoBranchesQuery(queryClient, checkout);
           await loadRepoBranchesFromQuery(queryClient, checkout);
         } catch (error) {
-          if (isLatestSwitchRequest(workspaceId, requestVersion)) {
-            if (currentWorkspaceIdRef.current === workspaceId) {
-              toast.error("Branch switched, but failed to refresh branch list", {
-                description: errorMessage(error),
-              });
-            }
-
-            throw error;
+          if (currentCheckoutKeyRef.current === target) {
+            toast.error("Branch switched, but failed to refresh branch list", {
+              description: errorMessage(error),
+            });
           }
+          throw error;
         }
       } finally {
-        if (isLatestSwitchRequest(workspaceId, requestVersion)) {
-          latestSwitchRequestVersionByWorkspaceRef.current.delete(workspaceId);
-          setSwitchingBranchWorkspaceIds((currentWorkspaceIds) => {
-            const nextWorkspaceIds = new Set(currentWorkspaceIds);
-            nextWorkspaceIds.delete(workspaceId);
-            return nextWorkspaceIds;
-          });
-        }
+        activity.finish();
       }
     },
     [
       activeBranch,
       activeCheckout,
+      begin,
+      hasInFlight,
       hostClient,
-      isLatestSwitchRequest,
       queryClient,
       updateBranchSyncDegradedForWorkspace,
     ],

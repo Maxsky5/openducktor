@@ -112,8 +112,8 @@ describe("the copied model picker", () => {
       expect(picker).toContain(words);
     expect(picker).toContain('{ from: "#006aff", to: "#0059d4"');
     const defaults = await readProductWords([`${DEFAULTS}/repository-model-defaults-fields.tsx`]);
-    expect(defaults).toContain('"Agent defaults by role"');
-    expect(defaults).toContain('"Override the workspace default for specific roles."');
+    expect(defaults).toContain("> Agent defaults by role <");
+    expect(defaults).toContain("> Override the workspace default for specific roles. <");
     expect(defaults).toContain('"Use workspace default"');
     const start = await readProductWords([
       "packages/frontend/src/components/features/agents/session-start-modal.tsx",

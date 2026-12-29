@@ -1,7 +1,12 @@
 import { Effect } from "effect";
 import { changedTrustRecord } from "../application/workspaces/shared-files-trust";
 import { HostValidationError } from "../effect/host-errors";
-import type { RunnerSettingsPort, RunnerSettingsReadPort } from "../ports/runner-settings-port";
+import { inventoryOf } from "../application/workspaces/runner-settings-reads";
+import type {
+  RunnerSettingsPort,
+  RunnerSettingsReadPort,
+  ServerRunnerSettingsReadPort,
+} from "../ports/runner-settings-port";
 import type { MachinePathsPort } from "../ports/machine-paths-port";
 import { reportedCheckouts } from "../application/runner-steps/worktrees/worktree-locations";
 import { createTestWorktreeBases } from "./worktree-bases";
@@ -134,6 +139,24 @@ export const createRunnerSettingsTestDouble = (
         return { moved };
       }),
   };
+};
+
+/** The server settings reads over one test runner, which holds every binding that it reports. */
+export const withTestInventory = <Settings extends RunnerSettingsReadPort>(
+  settings: Settings,
+): Settings & ServerRunnerSettingsReadPort => {
+  const readInventory = () =>
+    settings.readValues().pipe(
+      Effect.map((values) => {
+        const { runnerId } = values;
+        const bindings = Array.from(values.checkouts.keys(), (workspaceId) => ({
+          workspaceId,
+          runnerId,
+        }));
+        return inventoryOf(bindings, [values], runnerId);
+      }),
+    );
+  return { ...settings, readInventory, viewInventory: readInventory };
 };
 
 /** An empty in-memory runner store of the test runner. */

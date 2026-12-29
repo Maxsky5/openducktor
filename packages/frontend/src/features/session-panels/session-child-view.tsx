@@ -1,7 +1,7 @@
 import { agentChatKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { childRef } from "@openducktor/frontend-core/sessions/side-chat-model";
 import { isSubagentChat } from "@openducktor/frontend-core/queries/subagents";
-import { formatSessionLink } from "@openducktor/contracts";
+import { checkoutForRunner, formatSessionLink } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -66,7 +66,7 @@ export function SessionChildView({ tab }: { tab: ChildPanelTab }) {
   return (
     <NativeTranscriptTab
       workspaceId={workspace.workspaceId}
-      workspaceRepoPath={workspace.checkout?.repoPath ?? null}
+      workspaceRepoPath={checkoutForRunner(workspace, tab.row.target.runnerId)?.repoPath ?? null}
       target={tab.row.target}
       onSelectFile={tabs.openFile}
     />
@@ -95,6 +95,7 @@ export function NativeTranscriptTab({
         Read-only transcript
         <SessionDetailsOverlay
           child
+          runnerId={target.runnerId}
           workingDirectory={target.workingDirectory}
           subagents={nativeRows(model.thread.transcript.session?.messages.items, target, {
             approvals: model.thread.subagentPendingApprovalCountBySessionKey ?? {},
@@ -194,6 +195,7 @@ function SideChatView({ row, children }: { row: SideChatRow; children: ReactNode
         </Button>
         <SessionDetailsOverlay
           child
+          runnerId={identity.runnerId}
           workingDirectory={identity.workingDirectory}
           externalSessionId={identity.externalSessionId}
           subagents={subagents}

@@ -27,7 +27,7 @@ const SECTION_ICON = <Workflow className="size-3.5" />;
 function RoleLane({ task, workspace }: { task: TaskCard; workspace: WorkspaceRef }): ReactElement {
   const workflowActions = useTaskWorkflowActions();
   const sessions = useQuery(agentSessionListQueryOptions(workspace, task.id));
-  const projection = useWorkspaceActivityProjection(workspace.workspaceId);
+  const projection = useWorkspaceActivityProjection(workspace.workspaceId, task.runnerId);
   const { steps, roleTargets } = useMemo(
     () => taskRoleLane(task, sessions.data ?? [], workspace.workspaceId, projection),
     [task, sessions.data, workspace.workspaceId, projection],

@@ -7,17 +7,18 @@ A host with an empty config dir opens on `/onboarding`. The user confirms the ag
 - Welcome step: `Configure coding agents` starts the flow.
 - Coding agents step: one region for each runtime (OpenCode, Codex, Claude, Antigravity) with an `Enabled` switch, an `Executable path` box, and `Browse`. `Scan for coding agents` detects the executables again.
 - Notifications step: `Allow notifications`, test buttons, sound, and delivery choices for each kind of agent activity.
-- Workspace step: a folder browser (`Open path`, `Load path`, `Choose This Folder`), the Git provider choice (`No provider`, GitHub, GitLab, Azure DevOps, or `Skip Git provider setup`), `Workspace name` and `Default target branch`, then the default models.
+- Workspace step: select a runner if there is a choice. Use `Existing folder` or `Clone`. The next step has the name, target branch and optional Git provider. The last step has the model defaults.
+- `Clone` has `Paste URL`, `GitHub`, `GitLab` and `Azure DevOps`. For `Azure DevOps`, check that no connection is selected and that no search runs before `Allow and search`, `Sign in with Microsoft` or `Save and validate PAT`. Do not connect a real account without the approval of the user.
 - Welcome tour: nine slides with `Next` and `Close`.
-- Later workspaces: the rail button `Open repository` opens the dialog `Open a repository`. It has `Choose repository folder`, then the same folder, provider, name, and model steps, and a list to reopen closed workspaces. `$V add-scratch <run>` drives it on a seeded run.
+- Later workspaces: the rail button `Open repository` opens `New workspace` with the same three steps. Use `Reopen a workspace` to return to a closed workspace. `$V add-scratch <run>` drives the creation flow on a seeded run.
 
 ## How to get to it (user POV)
 
 1. Start the app with an empty config dir. The page goes to `/onboarding`.
 2. Click `Configure coding agents`, `Continue to notifications`, and `Continue to workspace`.
-3. Type the repository folder in `Open path`, click `Load path`, then `Choose This Folder`.
-4. Click `Skip Git provider setup`, type a `Workspace name`, click `Continue to models`, then `Open repository`.
-5. Close the tour. The Kanban board shows.
+3. Type the repository folder in `Open path`, click `Load path`, then `Use this folder`.
+4. Enter a `Workspace name`, check the target branch, and click `Continue`. Leave `No provider` selected for the scratch repository.
+5. Click `Create workspace`. Close the tour. The Kanban board shows.
 
 ## Driving it with odt-verify
 
@@ -31,7 +32,7 @@ Evidence goes to `evidence/onboarding/`: `onboard-start.png` before the first st
 ## Gotchas
 
 - Onboarding saves its step. A second `onboard` on the same run starts in the middle and fails. Use a new run.
-- `Choose This Folder` stays disabled until `Load path` lists the folder.
+- `Use this folder` stays disabled until `Load path` lists the folder.
 - The workspace step fills `Workspace name` with the folder name shortly after it renders. A fill before that gives a merged name such as `repoverify-scratch`. Wait until the field has a value, then fill it.
 - The coding agents step shows the executables of the user's machine. The run starts every enabled runtime with the user's own configuration.
 - The models step can show `Select a model` for the default model. Then `Start <role>` dialogs also show `Select a model` until you pick one.

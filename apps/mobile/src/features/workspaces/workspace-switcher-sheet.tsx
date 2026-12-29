@@ -1,18 +1,28 @@
+import { runnerCaption } from "@openducktor/frontend-core/connection/runner-selection";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import {
+  linkableRunners,
+  workspaceCheckoutDetail,
+  workspaceCheckoutPaths,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { useWorkspaceActivity } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
-import { useNavigation } from "expo-router";
+import { useNavigation, useRouter } from "expo-router";
 import { memo, type ReactElement, useCallback, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
+import { routes } from "@/navigation/routes";
 import { SheetScreen } from "@/navigation/sheet-screen";
 import { StatusLabel } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { haptics } from "@/ui/haptics";
+import { Icon } from "@/ui/icon";
 import { Screen } from "@/ui/screen";
 import { SearchField } from "@/ui/search-field";
 import { ErrorState } from "@/ui/states";
 import { Callout } from "@/ui/callout";
+import { RunnerIcon } from "@/features/runners/runner-field";
 import { ListRow, ListSection } from "@/ui/surfaces";
 import { Text } from "@/ui/text";
 import { ListRefreshControl } from "@/ui/refresh-control";
@@ -32,6 +42,7 @@ const WorkspaceOption = memo(function WorkspaceOption({
   onSelect: (workspaceId: string) => void;
 }): ReactElement {
   const badges = workspaceBadgePresentations(useWorkspaceActivity(workspace.workspaceId));
+  const paths = workspaceCheckoutDetail(workspace);
   const badgeText = badges.map((badge) => badge.accessibilityLabel).join(", ");
   return (
     <ListRow
@@ -40,9 +51,14 @@ const WorkspaceOption = memo(function WorkspaceOption({
       leading={<WorkspaceTile workspace={workspace} size="lg" active={selected} />}
       meta={
         <>
-          {workspace.checkout ? (
-            <Text variant="monoSmall" numberOfLines={1} ellipsizeMode="middle" style={styles.path}>
-              {workspace.checkout.repoPath}
+          {paths ? (
+            <Text
+              variant={workspace.checkouts.length > 1 ? "footnote" : "monoSmall"}
+              numberOfLines={1}
+              ellipsizeMode="middle"
+              style={styles.path}
+            >
+              {paths}
             </Text>
           ) : null}
           {badges.length > 0 ? (
@@ -65,7 +81,7 @@ const WorkspaceOption = memo(function WorkspaceOption({
       onPress={() => onSelect(workspace.workspaceId)}
       accessibilityLabel={[
         workspace.workspaceName,
-        workspace.checkout?.repoPath,
+        paths,
         selected ? "Shown" : null,
         badgeText || null,
       ]
@@ -83,9 +99,42 @@ const SEARCH_THRESHOLD = 7;
 
 /** The desktop selector matches the workspace name and each folder of the repository path. */
 const matchesWorkspace = (workspace: WorkspaceRecord, term: string): boolean =>
-  [workspace.workspaceName, ...(workspace.checkout?.repoPath.split("/") ?? [])].some((keyword) =>
-    keyword.toLowerCase().includes(term),
+  [
+    workspace.workspaceName,
+    ...workspaceCheckoutPaths(workspace).flatMap((path) => path.split(/[\\/]/)),
+  ].some((keyword) => keyword.toLowerCase().includes(term));
+
+/** The runners of the selected workspace, as the desktop workspace menu shows them. */
+function WorkspaceRunners({ workspace }: { workspace: WorkspaceRecord }): ReactElement | null {
+  const router = useRouter();
+  const { options, runnerId, reason, list, select } = useRunnerSelection(workspace);
+  const choices = options.length > 1 ? options : [];
+  const canLink = linkableRunners(workspace, list?.runners ?? []).length > 0;
+  if (choices.length === 0 && !canLink) return null;
+  return (
+    <ListSection title={`Runner for ${workspace.workspaceName}`} footer={runnerId ? reason : null}>
+      {choices.map((option) => (
+        <ListRow
+          key={option.runnerId}
+          title={option.displayName}
+          accessibilityLabel={runnerCaption(option)}
+          leading={<RunnerIcon status={option.status} size={18} />}
+          selected={option.runnerId === runnerId}
+          accessory="none"
+          onPress={() => select(option.runnerId)}
+        />
+      ))}
+      {canLink ? (
+        <ListRow
+          title="Link another runner"
+          leading={<Icon name="link-2" size={18} color="secondaryLabel" />}
+          accessibilityHint="Choose a folder or clone the repository on another runner."
+          onPress={() => router.push(routes.linkRunner(workspace.workspaceId))}
+        />
+      ) : null}
+    </ListSection>
   );
+}
 
 function WorkspaceOptions(): ReactElement {
   const navigation = useNavigation();
@@ -160,6 +209,7 @@ function WorkspaceOptions(): ReactElement {
           ))}
         </ListSection>
       )}
+      {selectedWorkspace && !term ? <WorkspaceRunners workspace={selectedWorkspace} /> : null}
     </ScrollView>
   );
 }

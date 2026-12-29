@@ -1,12 +1,17 @@
 import { createMediaPreviews } from "./media-preview";
-import path from "node:path";
+import { MAX_NEGOTIATION_BYTES, NegotiationBodyTooLarge, readLimitedJson } from "./limited-json";
 import { WebHostRequestError } from "./effect/web-errors";
 import {
   type AgentModelFavorite,
+  runnerCommandCapability,
+  agentModelFavoriteEditSchema,
   HOST_COMMAND_NAMES,
   type HostCommandInputRecord,
   isDefaultRuntimeProfileId,
   REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_RUNNER_CAPABILITIES,
+  runnerSecretSchema,
+  runnerRegistrationSchema,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   compactTaskList,
   REMOTE_HISTORY_SUBAGENTS_CAPABILITY,
@@ -32,6 +37,7 @@ import {
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
   REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
+  REMOTE_THEME_READ_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
   MEDIA_PREVIEW_PATH,
   FILE_DOWNLOAD_CAPABILITY,
@@ -53,11 +59,7 @@ import {
   remoteConnectionTokenSchema,
   remoteFailure,
 } from "@openducktor/contracts";
-import {
-  hostCommandFailure,
-  hostErrorResponse,
-  type EffectNodeHostCommandRouter,
-} from "@openducktor/host";
+import { hostCommandFailure, type EffectNodeHostCommandRouter } from "@openducktor/host";
 import { Effect } from "effect";
 import { randomBytes } from "node:crypto";
 import type { RemoteAdmissionPort } from "./remote-admission";
@@ -78,29 +80,26 @@ export type RemoteHostServices = Pick<
   EffectNodeHostCommandRouter,
   | "dispatch"
   | "hostInstanceId"
-  | "runnerFeatures"
   | "hostSettings"
   | "taskEventStream"
   | "notificationStream"
-  | "terminalService"
+  | "openTerminalSession"
   | "taskAssetReadService"
-  | "localAttachments"
-  | "localAttachmentService"
+  | "previewAttachment"
+  | "streamMedia"
+  | "runnerNetwork"
 > & {
   eventBus: BufferedHostEventBus;
 };
 type Connection = {
   clientId: string;
   token: string;
-  mediaStreams: boolean;
-  fileDownloads: boolean;
   /**
    * The mobile app is a native client. Its socket can send the host origin, but its stream
    * requests send no `Origin`, so its leases use the native client rule.
    */
   nativeClient: boolean;
-  compactTaskLists: boolean;
-  modelFavoriteProfiles: boolean;
+  capabilities: ReadonlySet<string>;
   abort: AbortController;
   leases: TaskEventLeaseManager;
   activeStreams: number;
@@ -118,42 +117,8 @@ const defaultProfileFavoritesOnly = (
   });
 const MAX_CONNECTIONS = 128;
 const MAX_LEASES_PER_CONNECTION = 32;
-const MAX_NEGOTIATION_BYTES = 64 * 1024;
-class NegotiationBodyTooLarge extends Error {}
-
 const readNegotiationBody = async (request: Request): Promise<RemoteConnectionRequest> => {
-  if (Number(request.headers.get("content-length")) > MAX_NEGOTIATION_BYTES) {
-    await request.body?.cancel();
-    throw new NegotiationBodyTooLarge();
-  }
-  if (request.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") {
-    await request.body?.cancel();
-    throw new Error("Use application/json for remote requests.");
-  }
-  if (!request.body) throw new SyntaxError("The connection hello is empty.");
-  const reader = request.body.getReader();
-  const bytes = new Uint8Array(MAX_NEGOTIATION_BYTES);
-  let size = 0;
-  let done = false;
-  try {
-    while (true) {
-      const next = await reader.read();
-      if (next.done) {
-        done = true;
-        break;
-      }
-      if (next.value.byteLength > MAX_NEGOTIATION_BYTES - size) throw new NegotiationBodyTooLarge();
-      bytes.set(next.value, size);
-      size += next.value.byteLength;
-    }
-  } finally {
-    try {
-      if (!done) await reader.cancel();
-    } finally {
-      reader.releaseLock();
-    }
-  }
-  const body = JSON.parse(new TextDecoder().decode(bytes.subarray(0, size)));
+  const body = await readLimitedJson(request);
   const parsed = remoteConnectionRequestSchema.safeParse(body);
   if (parsed.success) return parsed.data;
   // Legacy hellos are read only to return the compatibility refusal, never for admission.
@@ -165,6 +130,10 @@ const readNegotiationBody = async (request: Request): Promise<RemoteConnectionRe
 
 const HOST_CAPABILITIES: readonly string[] = [
   ...REMOTE_BASELINE_CAPABILITIES,
+  ...REMOTE_RUNNER_CAPABILITIES,
+  REMOTE_SUBAGENTS_CAPABILITY,
+  REMOTE_MODEL_SELECTION_CAPABILITY,
+  REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
   REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
@@ -186,6 +155,7 @@ const HOST_CAPABILITIES: readonly string[] = [
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
   REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
+  REMOTE_THEME_READ_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
   FILE_DOWNLOAD_CAPABILITY,
   EXTERNAL_FILE_STREAMS_CAPABILITY,
@@ -197,8 +167,6 @@ const SHELL_COMMANDS = new Set([
   "open_external_url",
   "system_open_directory_in_tool",
   "system_open_file",
-  "workspace_process_stop",
-  "workspace_processes_list",
 ]);
 /** Network resources observe the supplied host. They never create or dispose it. */
 export const createRemoteWorkInterface = (
@@ -215,19 +183,20 @@ export const createRemoteWorkInterface = (
     reportFailure(cause: unknown): void;
     /** Checks saved access or a pairing code, in the host admission order. */
     admission: RemoteAdmissionPort;
+    operator?: Pick<
+      import("./remote-access-controller").RemoteAccessController,
+      "startPairing" | "stopPairing"
+    >;
     onClientsChanged?(clients: ReadonlySet<string>): void;
   },
 ) => {
   const capabilities = [...HOST_CAPABILITIES];
-  if (services.runnerFeatures.subagents) capabilities.push(REMOTE_SUBAGENTS_CAPABILITY);
-  if (services.runnerFeatures.modelSelection) capabilities.push(REMOTE_MODEL_SELECTION_CAPABILITY);
-  if (services.runnerFeatures.sessionDraftTools)
-    capabilities.push(REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY);
   const descriptor: RemoteHostDescriptor = {
     shell: options.shell,
     appVersion: options.appVersion,
     hostInstanceId: services.hostInstanceId,
     hostId: options.hostId,
+    serverId: services.runnerNetwork.serverId,
     accessPolicy: "pairing",
     protocols: [{ version: REMOTE_PROTOCOL_VERSION, capabilities }],
   };
@@ -245,7 +214,7 @@ export const createRemoteWorkInterface = (
     "file://",
     ...(options.frontendOrigins ?? []),
   ]);
-  const mediaPreviews = createMediaPreviews();
+  const mediaPreviews = createMediaPreviews(services.streamMedia);
   const connections = new Map<string, Connection>();
   let closed = false;
   const clientsChanged = () =>
@@ -289,7 +258,13 @@ export const createRemoteWorkInterface = (
     if (signal.aborted) detach();
     else clientsChanged();
   };
+  const runners = services.runnerNetwork.listen(
+    options.publicEndpoint,
+    options.reportFailure,
+    options.operator,
+  );
   const close = () => {
+    runners.close();
     closed = true;
     for (const id of connections.keys()) release(id, false);
     clientsChanged();
@@ -371,14 +346,11 @@ export const createRemoteWorkInterface = (
         const connection: Connection = {
           clientId: admitted.success.clientId,
           token: connectionToken,
-          mediaStreams: hello.optionalCapabilities.includes(MEDIA_PREVIEW_CAPABILITY),
-          fileDownloads: hello.optionalCapabilities.includes(FILE_DOWNLOAD_CAPABILITY),
           nativeClient: hello.clientKind === "mobile",
-          compactTaskLists: hello.optionalCapabilities.includes(
-            REMOTE_COMPACT_TASK_LIST_CAPABILITY,
-          ),
-          modelFavoriteProfiles: hello.optionalCapabilities.includes(
-            REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY,
+          capabilities: new Set(
+            [...hello.requiredCapabilities, ...hello.optionalCapabilities].filter((name) =>
+              capabilities.includes(name),
+            ),
           ),
           abort: new AbortController(),
           leases: createTaskEventLeaseManager({
@@ -408,10 +380,7 @@ export const createRemoteWorkInterface = (
     command: string,
     args: HostCommandInputRecord,
     signal: AbortSignal,
-    connectionCapabilities: Pick<
-      Connection,
-      "compactTaskLists" | "modelFavoriteProfiles" | "mediaStreams" | "fileDownloads"
-    >,
+    granted: ReadonlySet<string>,
   ): Promise<HostChannelReply> => {
     const refused = (code: RemoteFailure["code"], message: string, nextAction: string) => ({
       error: { kind: "refused" as const, failure: remoteFailure(code, message, nextAction) },
@@ -425,19 +394,27 @@ export const createRemoteWorkInterface = (
     if (
       command === "filesystem_read_text_file" &&
       args.mediaPreview === true &&
-      !connectionCapabilities.mediaStreams
+      !granted.has(MEDIA_PREVIEW_CAPABILITY)
     )
       return refused(
         "function_unavailable",
         "This connection did not request media streams.",
         "Reconnect with media preview support.",
       );
-    if (command === "filesystem_prepare_file_download" && !connectionCapabilities.fileDownloads)
+    if (command === "filesystem_prepare_file_download" && !granted.has(FILE_DOWNLOAD_CAPABILITY))
       return refused(
         "function_unavailable",
         "This connection did not request file downloads.",
         "Reconnect with file download support.",
       );
+    const capability = runnerCommandCapability(command, args);
+    if (capability && !granted.has(capability))
+      return refused(
+        "function_unavailable",
+        `This command requires ${capability}.`,
+        "Update the remote client and reconnect.",
+      );
+    const profiles = granted.has(REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY);
     if (command === "system_list_open_in_tools") {
       if (!systemListOpenInToolsRequestSchema.safeParse(args).success)
         return refused(
@@ -450,14 +427,11 @@ export const createRemoteWorkInterface = (
     }
     // Only a cancelled host read stops. Other accepted work outlives the socket and listener.
     try {
-      if (command === "tasks_list" && connectionCapabilities.compactTaskLists) {
+      if (command === "tasks_list" && granted.has(REMOTE_COMPACT_TASK_LIST_CAPABILITY)) {
         const cards = await Effect.runPromise(services.dispatch(command, args), { signal });
         return { result: compactTaskList(cards) };
       }
-      if (
-        command === "workspace_get_settings_snapshot" &&
-        !connectionCapabilities.modelFavoriteProfiles
-      ) {
+      if (command === "workspace_get_settings_snapshot" && !profiles) {
         const snapshot = await Effect.runPromise(services.dispatch(command, args), { signal });
         return {
           result: {
@@ -467,18 +441,31 @@ export const createRemoteWorkInterface = (
         };
       }
       if (command === "workspace_update_agent_model_favorites") {
-        const { preserveNamedProfiles: _ignored, ...clientArgs } = args;
-        const forwardedArgs = connectionCapabilities.modelFavoriteProfiles
-          ? clientArgs
-          : { ...clientArgs, preserveNamedProfiles: true };
-        return {
-          result: await Effect.runPromise(services.dispatch(command, forwardedArgs), { signal }),
-        };
+        const edit = agentModelFavoriteEditSchema.safeParse(args.change);
+        if (!edit.success || Object.keys(args).length !== 1)
+          return refused(
+            "invalid_protocol",
+            "Set one favorite at a time.",
+            "Update the remote client and reload Settings.",
+          );
+        if (!profiles && edit.data.target.runtimeProfileId !== undefined)
+          return refused(
+            "function_unavailable",
+            "This client cannot edit a named profile favorite.",
+            "Update the remote client before editing this profile.",
+          );
+        const saved = await Effect.runPromise(services.dispatch(command, args), { signal });
+        return { result: profiles ? saved : defaultProfileFavoritesOnly(saved) };
       }
       return { result: await Effect.runPromise(services.dispatch(command, args), { signal }) };
     } catch (cause) {
       return hostCommandFailure(cause);
     }
+  };
+  const runnerRefusal = (error: Error & { _tag: string }, message: string) => {
+    if (error._tag === "HostValidationError") return new Response(message, { status: 401 });
+    options.reportFailure(error);
+    return new Response("Runner admission is unavailable. Check the server log.", { status: 503 });
   };
   const handle = async (
     request: Request,
@@ -521,6 +508,43 @@ export const createRemoteWorkInterface = (
     url.pathname = route;
     try {
       if (route === "/" && request.method === "GET") return remoteJson(descriptor, 200, cors);
+      if (route === "/runner/register" || route === "/runner/link") {
+        const secret = readBearerToken(request.headers.get("authorization"), runnerSecretSchema);
+        if (
+          !secret ||
+          url.search ||
+          origin !== null ||
+          request.headers.has(REMOTE_CONNECTION_HEADER) ||
+          request.headers.has("sec-websocket-protocol")
+        )
+          return new Response("Use runner authorization on a direct runner connection.", {
+            status: 401,
+          });
+        if (route === "/runner/register") {
+          if (request.method !== "POST") return new Response(null, { status: 405 });
+          const registration = runnerRegistrationSchema.parse(await readLimitedJson(request));
+          const result = await Effect.runPromise(
+            Effect.result(runners.redeem(secret, registration)),
+          );
+          if (result._tag === "Failure")
+            return runnerRefusal(
+              result.failure,
+              "Registration refused. Check the token and the runner ID.",
+            );
+          return remoteJson(result.success, 201);
+        }
+        if (
+          request.method !== "GET" ||
+          request.headers.get("upgrade")?.toLowerCase() !== "websocket"
+        )
+          return new Response(null, { status: 426 });
+        const result = await Effect.runPromise(Effect.result(runners.admit(secret)));
+        if (result._tag === "Failure")
+          return runnerRefusal(result.failure, "Runner access refused. Check registration.");
+        if (!server.upgrade({ data: { kind: "runner", admission: result.success } }))
+          return new Response(null, { status: 426 });
+        return undefined;
+      }
       if (route === "/connections" && request.method === "POST") {
         const input = await readNegotiationBody(request);
         const result = await Effect.runPromise(
@@ -620,7 +644,8 @@ export const createRemoteWorkInterface = (
                   notifications: services.notificationStream,
                   leases: connection.leases,
                   maxLeases: MAX_LEASES_PER_CONNECTION,
-                  invoke: (command, args, signal) => invoke(command, args, signal, connection),
+                  invoke: (command, args, signal) =>
+                    invoke(command, args, signal, connection.capabilities),
                   maxReplyBytes: REMOTE_MAX_REPLY_BYTES,
                   refusal: () =>
                     closed || connection.abort.signal.aborted
@@ -635,7 +660,7 @@ export const createRemoteWorkInterface = (
                 })
               : createSocketData({
                   connectionId: crypto.randomUUID(),
-                  terminalService: services.terminalService,
+                  openTerminalSession: services.openTerminalSession,
                   logger: options.logger,
                   onBackgroundFailure: options.reportFailure,
                   remoteSignal: connection.abort.signal,
@@ -653,19 +678,13 @@ export const createRemoteWorkInterface = (
             );
       }
       if (route === "/local-attachment-preview" && request.method === "GET") {
-        const requested = url.searchParams.get("path");
-        if (requested && !path.isAbsolute(requested)) {
-          try {
-            const resolved = await Effect.runPromise(
-              services.localAttachmentService.resolve({ path: requested }),
-            );
-            url.searchParams.set("path", resolved.path);
-          } catch (cause) {
-            return remoteJson(hostErrorResponse(cause), 500, cors);
-          }
-        }
         return await Effect.runPromise(
-          localAttachmentPreviewResponse(new Request(url, scoped), services.localAttachments, cors),
+          localAttachmentPreviewResponse(
+            new Request(url, scoped),
+            services.previewAttachment,
+            cors,
+          ),
+          { signal },
         );
       }
       const resource = await Effect.runPromise(

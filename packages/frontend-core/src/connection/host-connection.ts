@@ -2,6 +2,7 @@ import type {
   AgentSessionLiveAttachInput,
   AgentSessionLiveEnvelope,
   HostEventPayload,
+  HostEventEnvelopeFor,
   SessionStartupProgressEvent,
   BackgroundOperationProgressEvent,
   NotificationCursor,
@@ -37,6 +38,13 @@ export type WorkspaceSessionUpdateListener = (
   payload: HostEventPayload<"openducktor://workspace-session-updated"> | ConnectionControlEvent,
 ) => void | Promise<void>;
 /** Host runtime lifecycle changes. Control events report stream loss and reconnects. */
+export type RunnerChangeListener = (
+  payload:
+    | HostEventEnvelopeFor<
+        "openducktor://runners-changed" | "openducktor://model-favorites-changed"
+      >
+    | ConnectionControlEvent,
+) => void | Promise<void>;
 export type RuntimeChangeListener = (
   payload: HostEventPayload<"openducktor://runtime-changed"> | ConnectionControlEvent,
 ) => void | Promise<void>;
@@ -94,6 +102,7 @@ export type HostConnection = {
   subscribeWorkspaceSessionUpdates: (
     listener: WorkspaceSessionUpdateListener,
   ) => Promise<() => void>;
+  subscribeRunnerChanges: (listener: RunnerChangeListener) => Promise<() => void>;
   subscribeRuntimeChanges: (listener: RuntimeChangeListener) => Promise<() => void>;
   subscribeTaskMergeStatusUpdates: (listener: TaskMergeStatusUpdateListener) => Promise<() => void>;
   subscribeUsageProgress: (listener: UsageProgressListener) => Promise<() => void>;

@@ -12,7 +12,8 @@ export type RuntimeSettingsServerRequestHandlers = OperationHandlers<typeof USAG
  */
 export const createRuntimeSettingsServerRequests = (
   runtime: Pick<HostRuntimeSettingsService, "latestProfileCommitSeq">,
+  runnerId: string,
 ): RuntimeSettingsServerRequestHandlers => ({
   "usage.profileCommitSeqRead": () =>
-    Effect.sync(() => ({ commitSeq: runtime.latestProfileCommitSeq() })),
+    Effect.sync(() => ({ commitSeq: runtime.latestProfileCommitSeq(runnerId) })),
 });

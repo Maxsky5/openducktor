@@ -49,6 +49,20 @@ const BROWSER_HELPERS = `<script>
     return Boolean(hit && el.contains(hit));
   };
   window.hasHorizontalOverflow = (el) => el.scrollWidth > el.clientWidth + 1;
+  // The scroll width of a dialog is not exact in Safari 18, so this reads what the user can see.
+  window.dialogOverflowsSideways = (dialog) => {
+    dialog.scrollLeft = 1000;
+    const moved = dialog.scrollLeft !== 0;
+    dialog.scrollLeft = 0;
+    const edge = dialog.getBoundingClientRect();
+    return (
+      moved ||
+      [...dialog.children].some((child) => {
+        const { left, right } = child.getBoundingClientRect();
+        return left < edge.left || right > edge.right || window.hasHorizontalOverflow(child);
+      })
+    );
+  };
   window.waitFrames = async (count) => {
     for (let i = 0; i < count; i += 1) {
       await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -301,19 +315,19 @@ test("padded bodies keep the same right inset with and without vertical overflow
     }
   }
 
-  // Real FolderPickerDialogSession keeps its 28 px desktop inset (and 24 px mobile inset)
+  // Real FolderPickerDialog keeps its 20 px desktop inset (and 16 px mobile inset)
   // aligned with its footer both when DialogBody fits and when a short viewport forces it to scroll.
   for (const { width, height, expectedInset, expectBodyOverflow } of [
-    { width: 1280, height: 480, expectedInset: 29, expectBodyOverflow: false },
-    { width: 1280, height: 300, expectedInset: 29, expectBodyOverflow: true },
-    { width: 390, height: 680, expectedInset: 25, expectBodyOverflow: false },
+    { width: 1280, height: 480, expectedInset: 21, expectBodyOverflow: false },
+    { width: 1280, height: 300, expectedInset: 21, expectBodyOverflow: true },
+    { width: 390, height: 680, expectedInset: 17, expectBodyOverflow: false },
   ]) {
     await openFixture("folder-picker", { theme: "light", width, height });
     const folder = await view.evaluate<{
       insetLeft: number;
       insetRight: number;
-      inputLeft: number;
-      loadRight: number;
+      fieldLeft: number;
+      fieldRight: number;
       footerLeft: number;
       footerRight: number;
       bodyOverflow: boolean;
@@ -321,22 +335,18 @@ test("padded bodies keep the same right inset with and without vertical overflow
     }>(`(() => {
       const body = document.querySelector('[data-slot="folder-picker-dialog-body"]');
       const dialog = body.closest('[data-slot="dialog-content"]');
-      const footer = dialog.querySelector('[data-slot="dialog-footer"] > div');
-      const input = body.querySelector('input');
-      const loadBtn = [...body.querySelectorAll('button')].find((b) =>
-        b.textContent.includes('Load path'),
-      );
+      const footer = [...dialog.querySelectorAll('[data-slot="dialog-footer"] button')];
+      const field = body.querySelector('form').getBoundingClientRect();
       const d = dialog.getBoundingClientRect();
-      const f = footer.getBoundingClientRect();
-      const inp = input.getBoundingClientRect();
-      const load = loadBtn.getBoundingClientRect();
+      const f = footer[0].getBoundingClientRect();
+      const confirm = footer.at(-1).getBoundingClientRect();
       return {
-        insetLeft: Math.round(inp.left - d.left),
-        insetRight: Math.round(d.right - load.right),
-        inputLeft: Math.round(inp.left),
-        loadRight: Math.round(load.right),
+        insetLeft: Math.round(field.left - d.left),
+        insetRight: Math.round(d.right - field.right),
+        fieldLeft: Math.round(field.left),
+        fieldRight: Math.round(field.right),
         footerLeft: Math.round(f.left),
-        footerRight: Math.round(f.right),
+        footerRight: Math.round(confirm.right),
         bodyOverflow: body.scrollHeight > body.clientHeight + 1,
         bodyHorizontalOverflow: window.hasHorizontalOverflow(body),
       };
@@ -345,8 +355,8 @@ test("padded bodies keep the same right inset with and without vertical overflow
     expect(folder.bodyHorizontalOverflow).toBe(false);
     expect(folder.insetLeft).toBe(expectedInset);
     expect(folder.insetRight).toBe(expectedInset);
-    expect(folder.inputLeft).toBe(folder.footerLeft);
-    expect(folder.loadRight).toBe(folder.footerRight);
+    expect(folder.fieldLeft).toBe(folder.footerLeft);
+    expect(folder.fieldRight).toBe(folder.footerRight);
   }
 
   // Real MediaPreviewDialog preserves its 20 px desktop / 16 px mobile insets via DialogBody bleed.
@@ -391,7 +401,7 @@ test("long unbroken paths and target branches wrap inside confirmation headers w
     const title = header.querySelector('h2');
     const close = dialog.querySelector(':scope > button');
     return {
-      dialogHorizontalOverflow: window.hasHorizontalOverflow(dialog),
+      dialogHorizontalOverflow: window.dialogOverflowsSideways(dialog),
       titleRight: title.getBoundingClientRect().right,
       headerRight: header.getBoundingClientRect().right,
       titleFits: !window.hasHorizontalOverflow(title),
@@ -415,7 +425,7 @@ test("long unbroken paths and target branches wrap inside confirmation headers w
     const desc = header.querySelector('p');
     const code = desc.querySelector('code');
     return {
-      dialogHorizontalOverflow: window.hasHorizontalOverflow(dialog),
+      dialogHorizontalOverflow: window.dialogOverflowsSideways(dialog),
       descFits: !window.hasHorizontalOverflow(desc),
       codeRight: code.getBoundingClientRect().right,
       headerRight: header.getBoundingClientRect().right,
@@ -457,7 +467,7 @@ async function measureFooterActions() {
       };
     });
     return {
-      dialogHorizontalOverflow: window.hasHorizontalOverflow(dialog),
+      dialogHorizontalOverflow: window.dialogOverflowsSideways(dialog),
       footerBottomInset: Math.round(dr.bottom - fr.bottom),
       bodyHeight: Math.round(body.clientHeight),
       closeHit: window.isHit(close),
@@ -498,7 +508,8 @@ const FOOTER_CASES: FooterCase[] = [
     targetBranch: "origin/feature/implement-custom-action-settings",
   },
   { variant: "git-conflict", width: 390, height: 680, singleRow: false, minBodyHeight: 100 },
-  { variant: "git-conflict", width: 320, height: 600, singleRow: false, minBodyHeight: 80 },
+  // The wider system font of macOS 15 wraps the title and the text once more, 48 px in total.
+  { variant: "git-conflict", width: 320, height: 600, singleRow: false, minBodyHeight: 50 },
   { variant: "discard-changes", width: 580, height: 480, singleRow: true, minBodyHeight: 20 },
   { variant: "discard-changes", width: 390, height: 680, singleRow: false, minBodyHeight: 20 },
   { variant: "discard-changes", width: 320, height: 600, singleRow: false, minBodyHeight: 20 },

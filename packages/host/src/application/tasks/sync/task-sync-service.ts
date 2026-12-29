@@ -31,11 +31,9 @@ import type {
   TaskMutationOperation,
 } from "../task-mutation-operation";
 import type { RepoPullRequestSyncResult, TaskService, TaskServiceError } from "../task-service";
+import { runnerSyncFailure } from "./runner-sync-failure";
 import { workspaceSyncSkip } from "./pull-request-sync-target";
-import type {
-  WorkspacePullRequestPass,
-  WorkspacePullRequestPassOpening,
-} from "../../pull-requests/workspace-pull-request-pass";
+import type { PullRequestSync, PullRequestSyncOpening } from "./pull-request-sync-target";
 import type { TaskMergeDetectionService } from "../merge-detection/task-merge-detection-service";
 import { syncedMergedTaskFailure } from "../support/close-synced-merged-task";
 import {
@@ -81,7 +79,7 @@ export type TaskSyncService = TaskSyncLoop & {
 type SkippedSync = Extract<RepoPullRequestSyncResult, { ran: false }>;
 /** The task step of a sync, with the pass that the session step uses next. */
 type SyncedTasks = Extract<RepoPullRequestSyncResult, { ran: true }> & {
-  pass: WorkspacePullRequestPass;
+  pass: PullRequestSync;
 };
 type TaskEventPublicationFailureBase = {
   operation: string;
@@ -100,7 +98,7 @@ export type TaskEventPublicationReporter = {
 };
 export type CreateTaskSyncServiceInput = Omit<
   CreateTaskSyncLoopInput,
-  "syncRepoPullRequests" | "workspaceSettingsService" | "mergeDetection"
+  "syncRepoPullRequests" | "settingsConfig" | "mergeDetection"
 > & {
   eventIdFactory?: () => string;
   acceptNotificationInput?: ((event: ExternalTaskSyncEvent) => void) | undefined;
@@ -112,20 +110,15 @@ export type CreateTaskSyncServiceInput = Omit<
   /** Reads the settings and the Git provider of one pull request sync of a workspace. */
   openPullRequestPass: (
     workspaceId: string,
-  ) => Effect.Effect<WorkspacePullRequestPassOpening, TaskServiceError>;
+  ) => Effect.Effect<PullRequestSyncOpening, TaskServiceError>;
   /** Links, refreshes, and archives the Workspace Sessions of the pass, after the tasks. */
-  syncSessionPullRequests: (
-    pass: WorkspacePullRequestPass,
-  ) => Effect.Effect<void, TaskServiceError>;
+  syncSessionPullRequests: (pass: PullRequestSync) => Effect.Effect<void, TaskServiceError>;
   observeStatusChanges?: CommittedTaskStatusChangeObserver | undefined;
   publicationReporter: TaskEventPublicationReporter;
   taskEventStream: TaskEventStreamPort;
   taskService: Pick<TaskService, "listTasks" | "repoPullRequestSyncDetailed">;
-  settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
-  workspaceSettingsService: Pick<
-    WorkspaceSettingsService,
-    "listWorkspaces" | "getWorkspaceCatalog"
-  >;
+  settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig" | "readWorkspaceCatalogSnapshot">;
+  workspaceSettingsService: Pick<WorkspaceSettingsService, "getWorkspaceCatalog">;
 };
 /**
  * The operations that take the cleanup gate, so they run one at a time in a workspace. Reset
@@ -370,7 +363,7 @@ export const createTaskSyncService = ({
           }),
       );
       if (!result.ran) return result;
-      const { pass, ...synced } = result;
+      const { pass, runnerFailures = [], ...synced } = result;
       // An archive can take long, so the session step runs outside the task gate. It runs also
       // when a merged task could not close.
       const sessions = yield* Effect.result(syncSessionPullRequests(pass));
@@ -378,10 +371,13 @@ export const createTaskSyncService = ({
       const blocked = yield* mergeDetection.recordAutoCloseFailures(
         workspace,
         autoCloseFailures.map(({ taskId, failure }) => ({ taskId, message: failure.message })),
+        synced.deferredTaskIds,
       );
       for (const failure of blocked) notifyAutoCloseBlocked?.(workspace, failure);
-      if (sessions._tag === "Failure") return yield* Effect.fail(sessions.failure);
-      const failure = syncedMergedTaskFailure(autoCloseFailures);
+      if (sessions._tag === "Failure") runnerFailures.push(sessions.failure);
+      const failure =
+        runnerSyncFailure("repo-pull-request-sync", runnerFailures) ??
+        syncedMergedTaskFailure(autoCloseFailures);
       if (failure) return yield* Effect.fail(failure);
       return synced;
     });
@@ -398,7 +394,7 @@ export const createTaskSyncService = ({
       mergeDetection,
       onBackgroundFailure,
       syncRepoPullRequests,
-      workspaceSettingsService,
+      settingsConfig,
     }),
   };
 };

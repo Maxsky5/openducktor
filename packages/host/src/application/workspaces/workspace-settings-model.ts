@@ -1,5 +1,7 @@
 import {
+  checkoutBinding,
   type AgentModelFavorite,
+  type AgentModelFavoriteEdit,
   type CustomAgentRole,
   type CustomAgentRoleInput,
   DEFAULT_BRANCH_PREFIX,
@@ -57,7 +59,7 @@ type RequiredRepoConfigDraftKey =
   | "workspaceName";
 /** A new workspace: its server settings and the folder of its checkout on the runner. */
 export type RepoConfigDraft = Pick<RepoConfig, RequiredRepoConfigDraftKey> &
-  Partial<Omit<RepoConfig, RequiredRepoConfigDraftKey | "checkout">> & {
+  Partial<Omit<RepoConfig, RequiredRepoConfigDraftKey | "checkouts">> & {
     repoPath: string;
     worktreeBasePath?: string | undefined;
   };
@@ -67,11 +69,6 @@ export type WorkspaceSettingsError =
   | HostInvariantErrorAggregate
   | HostValidationErrorAggregate
   | SettingsConfigError;
-
-type UpdateAgentModelFavoritesOptions = {
-  /** Keeps existing named-profile favorites untouched for remote clients without profile favorite support. */
-  readonly preserveNamedProfiles?: boolean;
-};
 
 export type WorkspaceSettingsService = {
   readRemoteAccessSettings(): Effect.Effect<RemoteAccessSettings, WorkspaceSettingsError>;
@@ -133,11 +130,13 @@ export type WorkspaceSettingsService = {
    */
   getEffectiveRepoConfig(
     workspace: string | WorkspaceRef,
+    source?: "server" | "checkout",
   ): Effect.Effect<EffectiveRepoConfig, WorkspaceSettingsError>;
   /** Changes the trust of the shared files of the workspace of `scope`. */
   changeSharedFilesTrust(
     scope: WorkspaceRef,
     change: SharedFilesTrustChange,
+    expectedRepoPath: string,
   ): Effect.Effect<void, WorkspaceSettingsError>;
   /**
    * The saved identity and paths, for callers that use no shared setting. It reads no file. With a
@@ -179,8 +178,7 @@ export type WorkspaceSettingsService = {
     ) => Effect.Effect<A, E>,
   ): Effect.Effect<A, E | WorkspaceSettingsError>;
   updateAgentModelFavorites(
-    favorites: AgentModelFavorite[],
-    options?: UpdateAgentModelFavoritesOptions,
+    change: AgentModelFavoriteEdit,
   ): Effect.Effect<AgentModelFavorite[], WorkspaceSettingsError>;
   updateKanbanTaskCardView(
     taskCardView: KanbanTaskCardView,
@@ -188,6 +186,8 @@ export type WorkspaceSettingsService = {
   updateSidebarSessionGrouping(
     grouping: SidebarSessionGrouping,
   ): Effect.Effect<SidebarSessionGrouping, WorkspaceSettingsError>;
+  /** Reads only the server settings, so it never waits for a runner. */
+  getTheme(): Effect.Effect<ThemePreference, WorkspaceSettingsError>;
   setTheme(theme: ThemePreference): Effect.Effect<void, WorkspaceSettingsError>;
 };
 export type SettingsWriteResult = SettingsConfigPersistence & {
@@ -198,7 +198,7 @@ export type PreparedSettingsSnapshot = {
   readonly edits: SettingsSnapshotSaveInput;
   readonly current: GlobalConfig;
   readonly next: GlobalConfig;
-  readonly profilePlan: RuntimeProfilePlan;
+  readonly profilePlan: RuntimeProfilePlan | null;
   /**
    * The runner part of the save: the profile edit, which the runner plans again, the machine
    * settings, and the checkouts. It is null when the save changes nothing on the runner.
@@ -241,7 +241,7 @@ const normalizeRepoConfigInput = (input: RepoConfigDraft, runnerId: string): Rep
   const rawBranchPrefix = input.branchPrefix?.trim() || DEFAULT_BRANCH_PREFIX;
   return repoConfigSchema.parse({
     ...fields,
-    checkout: { runnerId, repoPath, worktreeBasePath: rawWorktreeBasePath },
+    checkouts: [{ runnerId, checkout: { repoPath, worktreeBasePath: rawWorktreeBasePath } }],
     branchPrefix: rawBranchPrefix,
     hooks: input.hooks === undefined ? undefined : normalizeHooks(input.hooks),
     worktreeCopyPaths:
@@ -352,13 +352,17 @@ export const validateAndNormalizeRepoConfig = (
     });
   });
 export const ensureRepoPathAvailable = (
-  config: { workspaces: Record<string, Pick<RepoConfig, "checkout">> },
+  config: { workspaces: Record<string, Pick<RepoConfig, "checkouts">> },
   repoPath: string,
   currentWorkspaceId?: string,
+  runnerId?: string,
 ): void => {
   const conflict = Object.entries(config.workspaces).find(
     ([workspaceId, workspace]) =>
-      workspace.checkout?.repoPath === repoPath && workspaceId !== currentWorkspaceId,
+      workspace.checkouts.some(
+        (binding) =>
+          (!runnerId || binding.runnerId === runnerId) && binding.checkout?.repoPath === repoPath,
+      ) && workspaceId !== currentWorkspaceId,
   );
   if (conflict) {
     throw new HostValidationError({
@@ -369,9 +373,10 @@ export const ensureRepoPathAvailable = (
 };
 /** Fails when the catalog has the workspace ID, or another workspace with the repository path. */
 export const requireRegistrable = (
-  catalog: readonly Pick<RepoConfig, "workspaceId" | "checkout">[],
+  catalog: readonly Pick<RepoConfig, "workspaceId" | "checkouts">[],
   workspaceId: string,
   repoPath: string,
+  runnerId: string,
 ): void => {
   if (catalog.some((workspace) => workspace.workspaceId === workspaceId))
     throw new HostValidationError({
@@ -385,6 +390,8 @@ export const requireRegistrable = (
       ),
     },
     repoPath,
+    undefined,
+    runnerId,
   );
 };
 /**
@@ -397,11 +404,13 @@ export const saveAndReturnWorkspaceRecord = (
   workspaceId: string,
   checkout: WorkspaceCatalogCheckout | null,
   onRegistered?: (workspace: WorkspaceRecord) => void,
+  bind?: import("@openducktor/contracts").RunnerWorkspaceRef,
 ) =>
   Effect.gen(function* () {
     const result = yield* settingsConfig.applyConfigChange(
       (current, catalog) => serverConfigSchema.parse(change(current, catalog)),
       [workspaceId],
+      bind,
     );
     const saved = result.config.workspaces[workspaceId];
     // The server committed the workspace. Report it before a failed preferences step, so that
@@ -409,7 +418,9 @@ export const saveAndReturnWorkspaceRecord = (
     const record = workspaceRecordForId(
       {
         ...result.config,
-        workspaces: saved ? { [workspaceId]: { ...saved, checkout } } : {},
+        workspaces: saved
+          ? { [workspaceId]: { ...saved, checkouts: checkout ? [checkoutBinding(checkout)] : [] } }
+          : {},
       },
       workspaceId,
     );

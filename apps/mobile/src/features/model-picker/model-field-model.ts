@@ -82,7 +82,7 @@ export const effortPlaceholder = ({
   loading: boolean;
   hasModel: boolean;
 }): string => {
-  if (loading) return "Loading models…";
+  if (loading) return "Select effort";
   if (!hasModel) return "Select model first";
   return "Not supported";
 };

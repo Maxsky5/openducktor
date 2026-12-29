@@ -31,14 +31,14 @@ import { createCitationNavigator } from "@/features/chat-citations/citation-navi
 const WORKSPACE = {
   workspaceId: "ws-1",
   workspaceName: "Repo",
-  checkout: testWorkspaceRecordCheckout("/repo"),
+  checkouts: testWorkspaceRecordCheckouts("/repo"),
 };
 import { createMessageCardElement } from "./agent-chat-message-card-test-harness";
 import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat-runtime-presentation";
 import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createAssistantMessage = (content: string): AgentChatMessage => ({

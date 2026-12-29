@@ -111,6 +111,12 @@ export const gitlabProblemSchema = z.enum([
 ]);
 export type GitlabProblem = z.infer<typeof gitlabProblemSchema>;
 
+/** The reason of a refused read that only a new sign-in or token of its GitLab account fixes. */
+export const GITLAB_ACCOUNT_REFUSED_REASON = "gitlab_account_refused" as const;
+export const gitlabAccountRefusedDetailsSchema = z.strictObject({
+  reason: z.literal(GITLAB_ACCOUNT_REFUSED_REASON),
+});
+
 export const gitlabFixActionSchema = z.enum([
   "replace_token",
   "sign_in_again",
@@ -156,7 +162,8 @@ export const gitlabSignInPollResultSchema = z.discriminatedUnion("status", [
 export type GitlabSignInPollResult = z.infer<typeof gitlabSignInPollResultSchema>;
 
 export const gitlabAccountsListInputSchema = z.strictObject({
-  instanceUrl: gitlabInstanceUrlSchema,
+  /** Without it, the host lists the saved accounts of every instance. */
+  instanceUrl: gitlabInstanceUrlSchema.optional(),
 });
 export type GitlabAccountsListInput = z.infer<typeof gitlabAccountsListInputSchema>;
 export const gitlabAccountsListResultSchema = z.array(gitlabAccountSchema);

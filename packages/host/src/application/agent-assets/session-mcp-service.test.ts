@@ -37,7 +37,8 @@ const createHarness = (runtimeOptions: SessionMcpRuntimeOptions) => {
           repoConfigSchema.parse({
             workspaceId: workspace.workspaceId,
             workspaceName: "Repo",
-            checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+            environment: {},
+            checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
             defaultTargetBranch: { remote: "origin", branch: "main" },
           }),
         ),

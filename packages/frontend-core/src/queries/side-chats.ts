@@ -15,7 +15,9 @@ type RecordChange = Pick<
   "workspaceId" | "id" | "record"
 >;
 const { sessionQueryOptions, retainUpdate } = createSessionListQueries<RecordChange>();
-const inventoryKey = ({ workspaceId }: WorkspaceRef) => ["side-chats", workspaceId] as const;
+export const sideChatQueryKeys = { all: ["side-chats"] as const };
+const inventoryKey = ({ workspaceId }: WorkspaceRef) =>
+  [...sideChatQueryKeys.all, workspaceId] as const;
 const EMPTY: SideChat[] = [];
 
 function applyChange(records: SideChat[], { id, record }: RecordChange) {

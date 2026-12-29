@@ -1,3 +1,4 @@
+import { requireSelectedRunner } from "@openducktor/frontend-core/queries/runners";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import {
   useClientConnection,
@@ -129,6 +130,7 @@ export function useOpenWorkspaceChat(): OpenWorkspaceChat {
       setPendingRecordId(record.id);
       setFailure(null);
       try {
+        await requireSelectedRunner(queryClient, undefined, record);
         const started = await startWorkspaceChat({ host, store, queryClient, workspace, record });
         // The user can open another screen while the start runs. The started chat then waits in
         // its row, so it does not cover that screen.

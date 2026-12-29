@@ -33,7 +33,6 @@ type WorkspaceSessionComposerPicker = Pick<
   | "selection"
   | "speed"
   | "selectedModelEntry"
-  | "isLoading"
   | "supportsProfiles"
   | "agentProfileOptions"
   | "variantOptions"
@@ -96,7 +95,6 @@ function buildComposerCatalogFields(
     selectedModelSelection: picker.selection,
     speed: picker.speed,
     selectedModelDescriptor: picker.selectedModelEntry,
-    isSelectionCatalogLoading: picker.isLoading,
     supportsProfiles: picker.supportsProfiles,
     supportsAttachments: support.supportsAttachments,
     supportsFileSearch: support.supportsFileSearch,
@@ -167,7 +165,6 @@ export function useNewDraftComposerModel({
     selection,
     speed,
     selectedModelEntry,
-    isLoading,
     supportsProfiles,
     agentProfileOptions,
     variantOptions,
@@ -213,7 +210,6 @@ export function useNewDraftComposerModel({
           selection,
           speed,
           selectedModelEntry,
-          isLoading,
           supportsProfiles,
           agentProfileOptions,
           variantOptions,
@@ -223,6 +219,7 @@ export function useNewDraftComposerModel({
         },
         { support, slashCommands, skills, subagents, refreshCatalogIfStale, searchFiles },
       ),
+      supportsAttachments: !runtimeKind || support.supportsAttachments,
       sessionMentionScope,
       accentColor: resolveAgentSessionAccentColor({ runtimeKind }),
       contextUsage: null,
@@ -244,7 +241,6 @@ export function useNewDraftComposerModel({
       draftPersistence,
       handleSelectAgentProfile,
       handleSelectVariant,
-      isLoading,
       isStarting,
       modelPicker,
       onSend,
@@ -341,7 +337,6 @@ export function useWorkspaceSessionComposer({
     selection,
     speed,
     selectedModelEntry,
-    isLoading,
     supportsProfiles,
     agentProfileOptions,
     variantOptions,
@@ -383,7 +378,6 @@ export function useWorkspaceSessionComposer({
           selection,
           speed,
           selectedModelEntry,
-          isLoading,
           supportsProfiles,
           agentProfileOptions,
           variantOptions,
@@ -411,7 +405,6 @@ export function useWorkspaceSessionComposer({
       handleSelectAgentProfile,
       handleSelectVariant,
       identity,
-      isLoading,
       isReadOnly,
       isResumingSession,
       isStarting,

@@ -1,3 +1,4 @@
+import { runnerQueryKeys } from "../../queries/runner-keys";
 import {
   defaultRuntimeProfileId,
   type AgentSessionLiveEnvelope,
@@ -6,6 +7,8 @@ import {
   type StartupPreparedHandoff,
   type RunnerWorkspaceRef,
   type RuntimeProfileId,
+  runnerIdSchema,
+  type RunnersListResult,
 } from "@openducktor/contracts";
 import { agentSessionRefKey, runnerWorkspaceKey } from "@openducktor/core";
 import type { QueryClient } from "@tanstack/react-query";
@@ -54,7 +57,7 @@ const handoffProfileId = (
   )?.id;
   if (fromStatus) return fromStatus;
   return (
-    owner.profileByRuntimeId.get(handoff.runtimeId) ??
+    owner.profileByRuntimeId.get(JSON.stringify([handoff.ref.runnerId, handoff.runtimeId])) ??
     defaultRuntimeProfileId(handoff.ref.runtimeKind)
   );
 };
@@ -143,7 +146,7 @@ export async function adoptStartupPreparedHandoff(
   await new Promise<void>((resolve, reject) => {
     const check = () => {
       const status = queryClient.getQueryData<HostStatusSnapshot>(
-        hostRuntimeStatusQueryKeys.snapshot,
+        hostRuntimeStatusQueryKeys.snapshot(handoff.ref.runnerId),
       );
       const profileId = handoffProfileId(owner, status, handoff);
       if (
@@ -151,7 +154,8 @@ export async function adoptStartupPreparedHandoff(
         evidence.closed ||
         owner.attempts.get(snapshot.context.startupAttemptId) !== attempt ||
         attempt.epoch !== evidence.epoch ||
-        (attempt.runtimes.get(profileId) ?? 0) !== (owner.runtimeEpochs.get(profileId) ?? 0) ||
+        (attempt.runtimes.get(JSON.stringify([handoff.ref.runnerId, profileId])) ?? 0) !==
+          (owner.runtimeEpochs.get(JSON.stringify([handoff.ref.runnerId, profileId])) ?? 0) ||
         (evidence.removed.get(key) ?? -1) >= handoff.liveStateSequence ||
         (evidence.baseline >= handoff.liveStateSequence && !evidence.targets.has(key))
       ) {
@@ -167,8 +171,9 @@ export async function adoptStartupPreparedHandoff(
           (item) => item.id === profileId,
         );
         const runtime = profileEntry?.status ?? null;
+        const server = queryClient.getQueryData<RunnersListResult>(runnerQueryKeys.list);
         if (
-          (status && status.hostInstanceId !== snapshot.hostInstanceId) ||
+          (server && server.hostInstanceId !== snapshot.hostInstanceId) ||
           (profileEntry?.removed ?? false) ||
           (runtime && (runtime.state !== "ready" || runtime.runtimeId !== handoff.runtimeId))
         ) {
@@ -211,13 +216,16 @@ export function isStartupPreparedHandoffCurrent(
   const evidence = owner?.repositories.get(runnerWorkspaceKey(handoff.ref));
   const receipt = owner?.receipts.get(agentSessionRefKey(handoff.ref));
   if (!owner || !attempt || !evidence || !receipt) return false;
-  const status = queryClient.getQueryData<HostStatusSnapshot>(hostRuntimeStatusQueryKeys.snapshot);
+  const status = queryClient.getQueryData<HostStatusSnapshot>(
+    hostRuntimeStatusQueryKeys.snapshot(handoff.ref.runnerId),
+  );
   const profileId = handoffProfileId(owner, status, handoff);
   return (
     attempt.scopeKey === runnerWorkspaceKey(handoff.ref) &&
     attempt.epoch === evidence.epoch &&
     receipt.epoch === evidence.epoch &&
-    (attempt.runtimes.get(profileId) ?? 0) === (owner.runtimeEpochs.get(profileId) ?? 0) &&
+    (attempt.runtimes.get(JSON.stringify([handoff.ref.runnerId, profileId])) ?? 0) ===
+      (owner.runtimeEpochs.get(JSON.stringify([handoff.ref.runnerId, profileId])) ?? 0) &&
     receipt.handoff.runtimeId === handoff.runtimeId &&
     isCovered(evidence, handoff)
   );
@@ -244,21 +252,22 @@ export function releaseStartupPreparationAttempt(
   notify(owner);
 }
 
-export function retainStartupPreparationWorkspaces(
+/** A new checkout stream starts a new sequence even when the workspace stays open. */
+export function releaseStartupPreparationCheckout(
   queryClient: QueryClient,
-  workspaceIds: readonly string[],
+  scope: RunnerWorkspaceRef,
 ): void {
   const owner = owners.get(queryClient);
-  if (!owner) return;
-  const retained = new Set(workspaceIds);
-  for (const [scopeKey, evidence] of owner.repositories) {
-    if (retained.has(evidence.scope.workspaceId)) continue;
-    evidence.closed = true;
-    evidence.stop?.();
-    owner.repositories.delete(scopeKey);
-    for (const [key, receipt] of owner.receipts)
-      if (runnerWorkspaceKey(receipt.handoff.ref) === scopeKey) owner.receipts.delete(key);
-  }
+  const scopeKey = runnerWorkspaceKey(scope);
+  const evidence = owner?.repositories.get(scopeKey);
+  if (!owner || !evidence) return;
+  evidence.closed = true;
+  evidence.stop?.();
+  owner.repositories.delete(scopeKey);
+  for (const [id, attempt] of owner.attempts)
+    if (attempt.scopeKey === scopeKey) owner.attempts.delete(id);
+  for (const [key, receipt] of owner.receipts)
+    if (runnerWorkspaceKey(receipt.handoff.ref) === scopeKey) owner.receipts.delete(key);
   notify(owner);
 }
 
@@ -293,34 +302,40 @@ function ownerFor(queryClient: QueryClient): Owner {
     stopRuntime: () => {},
     released: false,
   };
-  entry.stopRuntime = queryClient.getQueryCache().subscribe(() => {
+  entry.stopRuntime = queryClient.getQueryCache().subscribe(({ query }) => {
+    const [group, target] = query.queryKey;
+    if (group !== "host-runtime-status") return;
+    const runnerId = runnerIdSchema.safeParse(target).data;
+    if (!runnerId) return;
     const status = queryClient.getQueryData<HostStatusSnapshot>(
-      hostRuntimeStatusQueryKeys.snapshot,
+      hostRuntimeStatusQueryKeys.snapshot(runnerId),
     );
     if (!status) return;
     const profiles = runtimeProfilesOfSnapshot(status);
     const profilesById = new Map(profiles.map((profile) => [profile.id, profile]));
     let changed = false;
     for (const profile of profiles) {
+      const runtimeKey = JSON.stringify([runnerId, profile.id]);
       const runtime = profile.status;
       if (runtime?.runtimeId) {
-        entry.profileByRuntimeId.set(runtime.runtimeId, profile.id);
+        entry.profileByRuntimeId.set(JSON.stringify([runnerId, runtime.runtimeId]), profile.id);
       }
       const nextState = runtime
         ? { state: runtime.state, runtimeId: runtime.runtimeId }
         : { state: "removed", runtimeId: null };
-      const previous = entry.runtimeStates.get(profile.id);
+      const previous = entry.runtimeStates.get(runtimeKey);
       if (
         previous &&
         (previous.runtimeId !== nextState.runtimeId ||
           (previous.state === "ready" && nextState.state !== "ready"))
       ) {
-        entry.runtimeEpochs.set(profile.id, (entry.runtimeEpochs.get(profile.id) ?? 0) + 1);
+        entry.runtimeEpochs.set(runtimeKey, (entry.runtimeEpochs.get(runtimeKey) ?? 0) + 1);
         changed = true;
       }
-      entry.runtimeStates.set(profile.id, nextState);
+      entry.runtimeStates.set(runtimeKey, nextState);
     }
     for (const [key, receipt] of entry.receipts) {
+      if (receipt.handoff.ref.runnerId !== runnerId) continue;
       const profileId = handoffProfileId(entry, status, receipt.handoff);
       const profile = profilesById.get(profileId);
       const runtime = profile?.status;

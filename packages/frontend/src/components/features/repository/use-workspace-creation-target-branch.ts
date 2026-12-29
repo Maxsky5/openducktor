@@ -3,7 +3,7 @@ import { useHostConnection } from "@openducktor/frontend-core/connection/client-
 import { setupTargetBranchesOptions } from "@openducktor/frontend-core/queries/workspace-provider-setup";
 import { useQuery } from "@tanstack/react-query";
 
-export type WorkspaceCreationTargetBranches = {
+type WorkspaceCreationTargetBranches = {
   branches: GitBranch[];
   /** Why Git cannot tell the default branch, while the user has not chosen one. */
   unknownReason: string | null;

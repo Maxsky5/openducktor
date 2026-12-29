@@ -22,7 +22,7 @@ import {
   useSessionMcpOptions,
 } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
 import { readTerminalText } from "@openducktor/frontend-core/sessions/messages/terminal-text";
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import type { WorkspaceRunnerRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import {
   AlertCircle,
   ArrowUpRight,
@@ -56,8 +56,8 @@ type SessionMcpTriggerVariant = "bar" | "header";
 
 type EditableSessionMcpControlProps = {
   mode: "editable";
-  /** The checkout of the workspace on the runner that runs the session. */
-  workspace: WorkspaceCheckoutRef | null;
+  /** The workspace on the runner that runs the session. */
+  workspace: WorkspaceRunnerRef | null;
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget | null;
@@ -380,7 +380,7 @@ const renderEditableMcpTrigger = ({
         </span>
       ) : null}
       {!isHeader ? (
-        <ChevronsUpDown className="size-3 shrink-0 opacity-50" aria-hidden="true" />
+        <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       ) : null}
     </Button>
   );

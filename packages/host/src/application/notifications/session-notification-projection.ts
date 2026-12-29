@@ -4,6 +4,7 @@ import type {
   AgentSessionScope,
   AgentSessionTranscriptEvent,
 } from "@openducktor/contracts";
+import { agentSessionRefKey } from "@openducktor/core";
 import type { SessionNotificationOccurrence } from "./session-notification-builder";
 import { pendingInputIdentity } from "./pending-input-identity";
 
@@ -57,6 +58,25 @@ export const clearDeferred = (projection: Projection): void => {
   projection.unownedInputs = null;
   projection.unownedTerminals.clear();
   projection.childQuestions.clear();
+};
+
+/** The closest ancestor session that has an owner, for the alerts of a native child session. */
+export const findOwnedAncestor = (
+  sessions: ReadonlyMap<string, Projection>,
+  snapshot: AgentSessionLiveSnapshot,
+): Projection | null => {
+  let parentExternalSessionId = snapshot.parentExternalSessionId;
+  const visited = new Set([snapshot.ref.externalSessionId]);
+  while (parentExternalSessionId && !visited.has(parentExternalSessionId)) {
+    visited.add(parentExternalSessionId);
+    const parent = sessions.get(
+      agentSessionRefKey({ ...snapshot.ref, externalSessionId: parentExternalSessionId }),
+    );
+    if (!parent) return null;
+    if (parent.association) return parent;
+    parentExternalSessionId = parent.snapshot.parentExternalSessionId;
+  }
+  return null;
 };
 
 export const requireEpisodeId = (projection: Projection): string => {

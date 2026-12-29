@@ -142,7 +142,7 @@ describe("effortControlKind", () => {
 
 describe("effortPlaceholder", () => {
   test("waits for the catalog, then for a model, then says the model has no effort", () => {
-    expect(effortPlaceholder({ loading: true, hasModel: true })).toBe("Loading models…");
+    expect(effortPlaceholder({ loading: true, hasModel: true })).toBe("Select effort");
     expect(effortPlaceholder({ loading: false, hasModel: false })).toBe("Select model first");
     expect(effortPlaceholder({ loading: false, hasModel: true })).toBe("Not supported");
   });

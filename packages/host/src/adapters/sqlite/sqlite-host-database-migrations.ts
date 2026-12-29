@@ -1,4 +1,6 @@
+import { stat } from "node:fs/promises";
 import path from "node:path";
+import { prepareRemoteRunnerUpgrade, verifyLocalRunner } from "./sqlite-remote-runner-upgrade";
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { z } from "zod";
@@ -10,10 +12,25 @@ import { legacyWorktreeBasePath, readWorktreeBaseEntries } from "./task-worktree
 import { applyMigrations } from "./sqlite-migrations";
 import { prepareRunnerStore } from "./runner-store/sqlite-runner-store-connection";
 
-// These previews applied the same SQL before main used their original migration numbers.
+const REMOTE_RUNNERS_MIGRATION_INDEX = 20;
+// This preview rebuilt agent_session_turns before main added delegation. Migration 0018 adds it in place.
+const remoteRunnerPreview = {
+  originalIndex: 17,
+  originalDate: 1797195134587,
+  currentIndex: REMOTE_RUNNERS_MIGRATION_INDEX,
+  originalHash: "04f1b085b85a7cc7b39cd6aa0844c4def06b31f9f725c91b511ad7a20978beae",
+};
+const remoteRunnerPreviewAfterSubagents = {
+  originalIndex: 19,
+  originalDate: 1797782400000,
+  currentIndex: REMOTE_RUNNERS_MIGRATION_INDEX,
+  originalHash: "98b05a7ea6a8bea264085f444ed923c3b1586b87311f6aa9aced6ef629ff451a",
+};
 const reorderedMigrations = [
   { originalIndex: 5, originalDate: 1795306864035, currentIndex: 8 }, // runtime handoffs
   { originalIndex: 17, originalDate: 1797231124300, currentIndex: 18 }, // subagents
+  remoteRunnerPreview,
+  remoteRunnerPreviewAfterSubagents,
 ];
 
 /** The position of `0015_runner_split`, which moves the machine-local data to the runner store. */
@@ -41,10 +58,11 @@ const taskRowsSchema = z.array(
  * cannot read stops the migration. All hosts of the config root are stopped during an upgrade, so no
  * folder appears or goes during this read.
  */
-const createRunnerSplitDataStep = (configRoot: string) => ({
+const createRunnerSplitDataStep = (configRoot: string, fresh: () => boolean) => ({
   index: RUNNER_SPLIT_MIGRATION_INDEX,
   run: (transaction: HostDatabaseSession) =>
     Effect.gen(function* () {
+      yield* verifyLocalRunner(transaction, fresh());
       const workspaceRows = yield* transaction.execute(
         (db) => db.values(sql`SELECT workspace_id, worktree_base_path FROM workspaces`),
         "sqliteHost.runnerSplit.readWorkspaces",
@@ -119,12 +137,7 @@ export const withAttachedRunnerStore = <A, E>(
       ),
   );
 
-/**
- * Reports whether `0015` is not applied yet. Each applied migration has one history row, so `0015`
- * is pending while the history has at most `RUNNER_SPLIT_MIGRATION_INDEX` rows. The migration
- * transaction checks the full history again.
- */
-const isRunnerSplitPending = (session: HostDatabaseSession) =>
+const runnerMigrationState = (session: HostDatabaseSession) =>
   Effect.gen(function* () {
     const historyTables = yield* session.execute(
       (db) =>
@@ -133,36 +146,62 @@ const isRunnerSplitPending = (session: HostDatabaseSession) =>
         ),
       "sqliteHost.runnerSplit.readHistoryTable",
     );
-    if (historyTables.length === 0) return true;
+    if (historyTables.length === 0) return { count: 0, preview: false };
     const [row] = yield* session.execute(
-      (db) => db.values<[number]>(sql`SELECT COUNT(*) FROM __drizzle_migrations`),
+      (db) =>
+        db.values<[number, number]>(
+          sql`SELECT COUNT(*), COUNT(*) FILTER (WHERE
+            (hash = ${remoteRunnerPreview.originalHash} AND created_at = ${remoteRunnerPreview.originalDate})
+            OR (hash = ${remoteRunnerPreviewAfterSubagents.originalHash} AND created_at = ${remoteRunnerPreviewAfterSubagents.originalDate})
+          ) FROM __drizzle_migrations`,
+        ),
       "sqliteHost.runnerSplit.countHistory",
     );
-    return (row?.[0] ?? 0) <= RUNNER_SPLIT_MIGRATION_INDEX;
+    return { count: row?.[0] ?? 0, preview: row?.[1] === 1 };
   });
 
-/**
- * Applies the pending host migrations. Only `0015` uses the runner store at `runnerStorePath`. While
- * it is pending, the store is attached during the migration, so `0015` moves the machine-local data
- * in the same transaction: SQLite commits both files together in rollback journal mode, and a
- * failure rolls back both. After `0015`, only the legacy import of `importHostDatabase` attaches the
- * runner store, so that its checkouts commit in the import transaction.
- */
+/** Migrations 0015 and 0020 update the two databases together in rollback journal mode. */
 export const ensureSchema = (
   session: HostDatabaseSession,
   databasePath: string,
   runnerStorePath: string,
+  initializeHeadless = false,
 ): Effect.Effect<void, TaskStoreError> =>
   Effect.gen(function* () {
+    let fresh = false;
     const migrate = applyMigrations(
       session,
       hostMigrationsFolder,
       databasePath,
       "exact",
       reorderedMigrations,
-      [createRunnerSplitDataStep(path.dirname(databasePath))],
+      [
+        {
+          index: 0,
+          run: () =>
+            Effect.sync(() => {
+              fresh = true;
+            }),
+        },
+        createRunnerSplitDataStep(path.dirname(databasePath), () => fresh),
+        {
+          index: REMOTE_RUNNERS_MIGRATION_INDEX,
+          run: (tx) => prepareRemoteRunnerUpgrade(tx, fresh && initializeHeadless),
+        },
+      ],
     );
-    if (!(yield* isRunnerSplitPending(session))) return yield* migrate;
+    const { count, preview } = yield* runnerMigrationState(session);
+    if (preview || count > REMOTE_RUNNERS_MIGRATION_INDEX) return yield* migrate;
+    if (count > RUNNER_SPLIT_MIGRATION_INDEX)
+      yield* Effect.tryPromise({
+        try: () => stat(runnerStorePath),
+        catch: (cause) =>
+          new HostOperationError({
+            operation: "sqliteHost.originalRunner",
+            message: "Restore the runner.sqlite that belongs to this database before upgrading.",
+            cause,
+          }),
+      });
     yield* withAttachedRunnerStore(session, runnerStorePath, () =>
       migrate.pipe(
         Effect.onExit(() =>

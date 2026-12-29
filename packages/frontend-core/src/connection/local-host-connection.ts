@@ -52,6 +52,7 @@ export type LocalHostConnection = Pick<
   | "subscribeWorkspaceSessionUpdates"
   | "subscribeStartupProgress"
   | "subscribeBackgroundOperationProgress"
+  | "subscribeRunnerChanges"
   | "subscribeRuntimeChanges"
   | "subscribeTaskMergeStatusUpdates"
   | "subscribeUsageProgress"
@@ -212,6 +213,28 @@ export const createLocalHostConnection = ({
         },
         BACKGROUND_OPERATION_EVENT_STREAM_NAME,
       ),
+    subscribeRunnerChanges: async (listener) => {
+      const runners = await subscribeReady("openducktor://runners-changed", (event) => {
+        if (isConnectionControlEvent(event) || event.channel === "openducktor://runners-changed")
+          return listener(event);
+      });
+      try {
+        const favorites = await subscribeReady("openducktor://model-favorites-changed", (event) => {
+          if (
+            !isConnectionControlEvent(event) &&
+            event.channel === "openducktor://model-favorites-changed"
+          )
+            return listener(event);
+        });
+        return () => {
+          runners();
+          favorites();
+        };
+      } catch (cause) {
+        runners();
+        throw cause;
+      }
+    },
     subscribeRuntimeChanges: (listener) =>
       subscribeReady(RUNTIME_CHANGED_EVENT_CHANNEL, (event) => {
         if (isConnectionControlEvent(event)) return listener(event);

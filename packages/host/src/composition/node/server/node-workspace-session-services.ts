@@ -7,7 +7,7 @@ import {
   type WorkspaceSessionPullRequestSyncDependencies,
 } from "../../../application/workspaces/workspace-session-pull-request-sync";
 import type { NotificationService } from "../../../application/notifications/notification-service";
-import type { NodeServerCoreInput } from "./create-node-server-core";
+import type { NodeServerCoreInput } from "./node-server-core-types";
 import { createWorkspaceSessionCommandHandlers } from "../../../interface/commands/workspace-session-command-handlers";
 import { createWorkspaceSessionImportCommandHandlers } from "../../../interface/commands/workspace-session-import-command-handlers";
 import { createWorkspaceSessionLaunchCommandHandlers } from "../../../interface/commands/workspace-session-launch-command-handlers";
@@ -75,12 +75,15 @@ export const createNodeWorkspaceSessionServices = ({
     "openducktor://runtime-changed",
     (envelope) => {
       if (envelope.channel !== "openducktor://runtime-changed") return;
+      const { runnerId } = envelope.payload;
+      if (!runnerId) return;
       if (envelope.payload.type === "runtime_profile_changed") {
         const { profile } = envelope.payload;
         Effect.runFork(
           workspaceSessionImports.releaseRuntime(
             profile.id,
             profile.status?.state === "ready" ? profile.status.runtimeId : null,
+            runnerId,
           ),
         );
         return;
@@ -91,6 +94,7 @@ export const createNodeWorkspaceSessionServices = ({
         workspaceSessionImports.releaseRuntime(
           status.kind,
           status.state === "ready" ? status.runtimeId : null,
+          runnerId,
         ),
       );
     },

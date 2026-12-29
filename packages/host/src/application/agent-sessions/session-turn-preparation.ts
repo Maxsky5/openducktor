@@ -37,7 +37,7 @@ type PreparationTarget = Omit<AgentMessageTarget, "externalSessionId" | "session
 };
 
 export const createSessionTurnPreparation = (deps: {
-  supportsSubagents: boolean;
+  supportsSubagents: Effect.Effect<boolean, HostError>;
   settings: Pick<WorkspaceSettingsService, "readRepoSettings">;
   settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
   queries: Pick<AgentRuntimeQueryPort, "loadRuntimeCatalog">;
@@ -115,7 +115,7 @@ export const createSessionTurnPreparation = (deps: {
           });
         }
         return workflow.prompts.systemPrompt({
-          supportsSubagents: deps.supportsSubagents,
+          supportsSubagents: yield* deps.supportsSubagents,
           role: target.sessionScope.role,
           task: {
             taskId: task.id,

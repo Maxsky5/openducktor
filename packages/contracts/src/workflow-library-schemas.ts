@@ -4,6 +4,7 @@ import { workflowIdSchema } from "./workflow-condition-schemas";
 import { agentRoleDefinitionSchema, workflowDefinitionSchema } from "./workflow-definition-schemas";
 import { workflowIconSchema, workflowToneSchema } from "./workflow-display-schemas";
 import { sharedWorkflowFilePathSchema } from "./shared-workflow-file-paths";
+import { runnerIdSchema } from "./runner-id-schemas";
 import { workspaceRefSchema } from "./workspace-id-schemas";
 
 /** Where a workflow or a catalog role comes from. */
@@ -370,6 +371,7 @@ export const workflowLibraryInputSchemas = {
   workflow_default_set: z.strictObject({ workflowId: workflowIdSchema }),
   /** Writes the reviewed version when the destination still has the reviewed revision. */
   workflow_repository_save: z.strictObject({
+    runnerId: runnerIdSchema,
     scope: workspaceRefSchema,
     workflowId: workflowIdSchema,
     version: z.number().int().positive(),
@@ -379,6 +381,7 @@ export const workflowLibraryInputSchemas = {
   workflow_repository_versions: z.strictObject({ workflowId: workflowIdSchema }),
   /** Deletes a file of the shared workflow folder when it still has the reviewed revision. */
   workflow_repository_remove: z.strictObject({
+    runnerId: runnerIdSchema,
     scope: workspaceRefSchema,
     path: sharedWorkflowFilePathSchema,
     expectedRevision: z.string().min(1),

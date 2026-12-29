@@ -251,7 +251,7 @@ export function UsageFirstRead({
           <p className="text-sm text-muted-foreground">
             {summarizing
               ? "All history is read. Usage now sums it by day, model, and project."
-              : "Usage reads the history of this host once. Later visits read only new activity."}
+              : "Usage reads your history once. Later visits read only new activity."}
           </p>
         </div>
       </div>

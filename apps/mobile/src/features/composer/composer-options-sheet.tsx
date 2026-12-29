@@ -61,7 +61,7 @@ export function ComposerOptionsSheet(): ReactElement {
   const workspace = route.ok
     ? workspaces.find((entry) => entry.workspaceId === route.route.workspaceId)
     : undefined;
-  const checkout = useWorkspaceCheckout(workspace);
+  const checkout = useWorkspaceCheckout(workspace, route.ok ? route.route.identity.runnerId : null);
   if (!route.ok) {
     return (
       <SheetScreen title={TITLE} closeLabel="Done" draggable>
@@ -207,11 +207,13 @@ function SessionOptions({
 }): ReactElement {
   const identity = useStableAgentSessionIdentity(routeIdentity);
   const gate = useCommandGate();
-  const hostProfiles = useHostRuntimeProfiles();
-  const { allRuntimeDefinitions, loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext();
+  const hostProfiles = useHostRuntimeProfiles(routeIdentity.runnerId);
+  const { allRuntimeDefinitions, loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext(
+    routeIdentity.runnerId,
+  );
   const { updateAgentSessionModel } = useAgentOperationsContext();
   const facts = useSessionSelector(identity, selectOptionsFacts);
-  const { favorites } = useModelFavorites();
+  const { favorites } = useModelFavorites(routeIdentity.runnerId);
   const runtimeKind = routeIdentity.runtimeKind;
   const sessionProfileId = facts.runtimeProfileId ?? facts.selectedModel?.runtimeProfileId;
   const runtimeRef = useMemo<RuntimeCatalogRef>(() => {
@@ -344,9 +346,10 @@ function SessionOptions({
             </FormField>
           ) : null}
           <ModelField
+            runnerId={routeIdentity.runnerId}
             {...modelField}
             favorites={favorites}
-            placeholder={catalogQuery.isLoading ? "Loading models…" : "Model"}
+            placeholder="Model"
             disabled={disabled}
             pickerDisabled={disabled}
           />

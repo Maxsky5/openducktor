@@ -24,12 +24,14 @@ test("a staged chat handoff owner keeps the built-in role of its chat", () => {
       chat: chat("designer"),
       target: target("staged-designer", BUILTIN_WORKFLOW_DESIGNER_ROLE_ID),
     },
+    { chat: chat("remote"), target: { ...target("staged-custom"), runnerId: "other" } },
     { chat: chat("custom"), target: target("staged-custom", "role-1") },
     { chat: { ...chat("other"), workspaceId: "other" }, target: target("staged-other") },
   ];
   const owners = stagedHandoffOwners(
     { agentSessionCommandService: { handoff: { stagedOwners } } },
     "repo",
+    TEST_RUNNER_ID,
   );
   expect(owners).toEqual([
     {

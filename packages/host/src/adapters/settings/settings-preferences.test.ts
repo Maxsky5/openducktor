@@ -35,12 +35,12 @@ test("preference-only edits use scoped reads and do not notify shared-config obs
   config.workspaces.first = repoConfigFixture({
     workspaceId: "first",
     workspaceName: "First",
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/first" },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/first" } }],
   });
   config.workspaces.second = repoConfigFixture({
     workspaceId: "second",
     workspaceName: "Second",
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/second" },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/second" } }],
     closed: true,
   });
   const fixture = await createSharedSettingsFixture({ configPath, config });
@@ -70,7 +70,6 @@ test("preference-only edits use scoped reads and do not notify shared-config obs
     const service = createWorkspaceSettingsService(
       observed,
       {
-        runnerId: TEST_RUNNER_ID,
         checkouts: fixture.checkouts,
         runnerSettings: runner.runnerSettings,
         filesystem: createFilesystemAdapter(),

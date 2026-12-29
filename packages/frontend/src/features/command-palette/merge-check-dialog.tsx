@@ -63,7 +63,7 @@ export function MergeCheckDialog({
             icon={FolderGit2}
             label={workspace ? `Check workspace ${workspace.workspaceName}` : "Check workspace"}
             detail={workspaceScopeDetail(workspace)}
-            detailTitle={workspace?.checkout?.repoPath}
+            detailTitle={workspaceScopeDetail(workspace)}
             labelId={workspaceLabelId}
             detailId={workspacePathId}
             describedBy={workspaceHint ? `${workspacePathId} ${workspaceHintId}` : workspacePathId}

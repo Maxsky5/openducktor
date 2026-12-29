@@ -33,7 +33,11 @@ test("a tracked command finishes after its caller leaves and preserves evidence 
   const tracker = createNodeBackgroundOperationTracker({
     hostInstanceId: "host",
     settings: {
-      getLocalRepoConfig: () => Effect.succeed(repoConfigFixture(workspace)),
+      getEffectiveRepoConfig: () =>
+        Effect.succeed({
+          ...repoConfigFixture({ ...workspace, checkouts: [] }),
+          blockedSharedSettings: null,
+        }),
     },
     eventBus,
   });
@@ -115,7 +119,13 @@ test("a refusal before any work reports its reason without a progress step", asy
   const workspace = { workspaceId: "workspace", repoPath: "/repo" };
   const tracker = createNodeBackgroundOperationTracker({
     hostInstanceId: "host",
-    settings: { getLocalRepoConfig: () => Effect.succeed(repoConfigFixture(workspace)) },
+    settings: {
+      getEffectiveRepoConfig: () =>
+        Effect.succeed({
+          ...repoConfigFixture({ ...workspace, checkouts: [] }),
+          blockedSharedSettings: null,
+        }),
+    },
     eventBus: undefined,
   });
   const failure = new HostOperationError({

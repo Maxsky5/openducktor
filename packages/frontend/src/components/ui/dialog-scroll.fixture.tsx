@@ -6,9 +6,12 @@ import { createRoot } from "react-dom/client";
 import { createGitConflictActionsModel } from "@openducktor/frontend-core/git/conflicts/git-conflict-actions-model";
 import { directoryListingQueryOptions } from "@openducktor/frontend-core/queries/filesystem";
 import { runnersListQueryOptions } from "@openducktor/frontend-core/queries/runners";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { FolderPickerDialogSession } from "@/components/features/repository/folder-picker-dialog-session";
+import { FolderPickerDialog } from "@/components/features/repository/folder-picker-dialog";
 import { TaskCreateDiscardDialog } from "@/components/features/task-create/task-create-discard-dialog";
 import { Button } from "@/components/ui/button";
 import { MediaPreviewDialog } from "@/components/ui/media-preview-dialog";
@@ -73,9 +76,7 @@ function FolderPickerFixture() {
     const created = createTestClientConnection({
       client: { filesystemListDirectory: async () => listing },
     });
-    created.queryClient.setQueryData(runnersListQueryOptions().queryKey, {
-      runners: [{ runnerId: TEST_RUNNER_ID, embedded: true }],
-    });
+    created.queryClient.setQueryData(runnersListQueryOptions().queryKey, testRunnersList());
     created.queryClient.setQueryData(
       directoryListingQueryOptions(TEST_RUNNER_ID, "/Users/dev", false).queryKey,
       listing,
@@ -85,7 +86,8 @@ function FolderPickerFixture() {
 
   return (
     <QueryProvider connection={connection}>
-      <FolderPickerDialogSession
+      <FolderPickerDialog
+        runnerId={TEST_RUNNER_ID}
         open
         onOpenChange={() => {}}
         title="Open repository"

@@ -64,6 +64,7 @@ const icons = await importProduct<{
 const cardSource = (
   await Promise.all(
     [
+      "git-provider-options.ts",
       "git-provider-selector.tsx",
       "provider-setup-card.tsx",
       "gitlab-editor-card.tsx",

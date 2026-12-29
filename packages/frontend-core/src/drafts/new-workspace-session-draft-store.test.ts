@@ -1,3 +1,5 @@
+import { memoryDeviceFiles } from "../platform/device-file";
+import type { DraftDeviceFiles } from "./draft-files";
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { UPSTREAM_TARGET_BRANCH, type WorkspaceSessionRefInput } from "@openducktor/contracts";
 import { describe, expect, test } from "bun:test";
@@ -14,18 +16,16 @@ import {
   workspaceSessionDraftTitle,
 } from "./new-workspace-session-draft-store";
 
-const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
-
 const draftWithText = (text: string) => ({
   segments: [{ id: "t1", kind: "text" as const, text }],
   attachments: [],
 });
 
-const createStores = (options?: { storage?: ClientStorage }) => {
+const createStores = (options?: { storage?: ClientStorage; deviceFiles?: DraftDeviceFiles }) => {
   const storage = options?.storage ?? createMemoryClientStorage();
   const chatDrafts = createAgentChatDraftStore({
     storage,
-    stageAttachment: async () => "/staged/file",
+    ...(options?.deviceFiles && { deviceFiles: options.deviceFiles }),
     scheduleTask: () => () => {},
   });
   const store = createNewWorkspaceSessionDraftStore({ storage, chatDrafts });
@@ -33,6 +33,68 @@ const createStores = (options?: { storage?: ClientStorage }) => {
 };
 
 describe("NewWorkspaceSessionDraftStore", () => {
+  test("keeps restored bytes across a workspace round trip and a runner change", async () => {
+    const store = memoryDeviceFiles();
+    const stored = new Set<string>();
+    const deviceFiles: DraftDeviceFiles = {
+      serverId: async () => "solo",
+      store: {
+        async write(name, file) {
+          stored.add(name);
+          await store.write(name, file);
+        },
+        async read(name, metadata) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          return store.read(name, metadata);
+        },
+        async remove(name) {
+          stored.delete(name);
+          await store.remove(name);
+        },
+      },
+    };
+    const file = new File(["data"], "sun.png", { type: "image/png" });
+    const first = createStores({ deviceFiles });
+    const { storage } = first;
+    const { id } = first.store.createDraft("ws1");
+    first.store.updateComposer(id, {
+      ...draftWithText("See here"),
+      attachments: [{ id: "file", kind: "image", name: file.name, file }],
+    });
+    await first.chatDrafts.saveAll();
+    const originalFiles = new Set(stored);
+    const next = createStores({ storage, deviceFiles });
+    next.store.switchWorkspace(id, "ws2");
+    await next.chatDrafts.saveAll();
+    expect(stored.size).toBe(1);
+    expect(stored).not.toEqual(originalFiles);
+    next.store.switchWorkspace(id, "ws1");
+    await next.chatDrafts.saveAll();
+    expect(stored.size).toBe(1);
+    const workspaceFiles = new Set(stored);
+    next.store.updateOptions(id, {
+      targetBranch: { branch: "old" },
+      selectedModel: { runtimeKind: "codex", providerId: "acme", modelId: "old" },
+    });
+    next.store.switchRunner(id, TEST_RUNNER_ID);
+    await next.chatDrafts.saveAll();
+    const last = createStores({ storage, deviceFiles });
+    const restored = last.store.getDraft(id)!;
+    expect(restored.options).toMatchObject({
+      runnerId: TEST_RUNNER_ID,
+      selectedModel: null,
+      targetBranch: null,
+    });
+    expect(workspaceSessionDraftTitle(restored)).toBe("See here");
+    const image = await restored.composer.attachments?.[0]?.source?.read();
+    if (!(image instanceof File)) throw new Error("Missing image in the restored draft.");
+    expect(await image.text()).toBe("data");
+    expect(stored).toEqual(workspaceFiles);
+    last.store.discard(id);
+    await last.chatDrafts.saveAll();
+    expect(stored.size).toBe(0);
+  });
+
   test("keeps focus on open untouched draft and creates new independent drafts otherwise", () => {
     const { store } = createStores();
     const first = store.ensureDraftForNewSession("ws-1", null);
@@ -234,7 +296,7 @@ describe("NewWorkspaceSessionDraftStore", () => {
         record: {
           id: "saved-1",
           runtimeKind: "codex",
-          runnerId: RUNNER_ID,
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "native-1",
           executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
           roleSnapshot: null,
@@ -297,7 +359,7 @@ describe("NewWorkspaceSessionDraftStore", () => {
             record: {
               id: draft.id,
               runtimeKind: "codex",
-              runnerId: RUNNER_ID,
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: null,
               executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
               roleSnapshot: null,
@@ -395,7 +457,6 @@ describe("NewWorkspaceSessionDraftStore with session panels", () => {
     const clock = options?.clock ?? { time: Date.now() };
     const chatDrafts = createAgentChatDraftStore({
       storage,
-      stageAttachment: async () => "/staged/file",
       scheduleTask: () => () => {},
     });
     const released: WorkspaceSessionRefInput[] = [];

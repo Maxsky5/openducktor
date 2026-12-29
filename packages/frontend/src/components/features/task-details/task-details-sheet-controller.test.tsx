@@ -19,7 +19,7 @@ import type { TaskDetailsSheetControllerHandle } from "./task-details-sheet-cont
 
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 const render = (element: ReactElement) =>
   renderUi(element, {
     wrapper: ({ children }) => createElement(QueryProvider, null, children),
@@ -36,7 +36,7 @@ type TaskDetailsSheetControllerComponent =
 const activeWorkspace = {
   workspaceId: "workspace-a",
   workspaceName: "Workspace A",
-  checkout: testWorkspaceRecordCheckout("/repo-a"),
+  checkouts: testWorkspaceRecordCheckouts("/repo-a"),
 };
 
 const taskDetailsSheetRenderMock = mock((_props: TaskDetailsSheetRenderProps) => null);

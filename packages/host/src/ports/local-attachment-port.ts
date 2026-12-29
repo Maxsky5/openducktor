@@ -24,7 +24,7 @@ export type LocalAttachmentPort = {
   fileInfo(
     path: string,
   ): Effect.Effect<LocalFileInfo, HostPathAccessErrorAggregate | HostPathNotFoundErrorAggregate>;
-  readFile(path: string): Effect.Effect<Uint8Array, HostOperationErrorAggregate>;
+  readFile(path: string): Effect.Effect<Uint8Array<ArrayBuffer>, HostOperationErrorAggregate>;
 };
 
 type LocalFileInfo = { isFile: boolean; byteSize: number };

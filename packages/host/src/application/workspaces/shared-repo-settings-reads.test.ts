@@ -43,8 +43,8 @@ const readOf = (config: RepoConfig, trusted = true, repositoryFiles: RepositoryF
         checkouts: {
           readTrust: () =>
             Effect.succeed(
-              trusted && config.checkout
-                ? { repoPath: config.checkout.repoPath, commandsDigest: null }
+              trusted && config.checkouts[0]?.checkout
+                ? { repoPath: config.checkouts[0].checkout.repoPath, commandsDigest: null }
                 : null,
             ),
         },
@@ -57,7 +57,9 @@ const readOf = (config: RepoConfig, trusted = true, repositoryFiles: RepositoryF
 const brokenRead = async (overrides: string[] = []) =>
   readOf(
     repoConfigFixture({
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath: await checkout("{ not json") },
+      checkouts: [
+        { runnerId: TEST_RUNNER_ID, checkout: { repoPath: await checkout("{ not json") } },
+      ],
       sharedSettingOverrides: overrides,
     }),
   );
@@ -100,7 +102,7 @@ describe("readRepoSettingsOf", () => {
   test("a trusted checkout supplies the current file values", async () => {
     const repoPath = await checkout(JSON.stringify({ version: 1, worktreeCopyPaths: [".env"] }));
     const read = await readOf(
-      repoConfigFixture({ checkout: { runnerId: TEST_RUNNER_ID, repoPath } }),
+      repoConfigFixture({ checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }] }),
     );
     const config = await Effect.runPromise(requireShared(read, ["worktreeCopyPaths"]));
     expect(config.worktreeCopyPaths).toEqual([".env"]);
@@ -189,18 +191,18 @@ describe("requireShared", () => {
     const read = await brokenRead([sharedSettingKey({ name: "agentDefaults", entry: "build" })]);
     const error = await Effect.runPromise(Effect.flip(requireShared(read, ["agentDefaults"])));
     expect(error.message).toContain("needs agentDefaults.");
-    expect(error.message).toContain("fix the file or revoke trust in Repository Settings");
+    expect(error.message).toContain("fix the file or revoke trust under Runners");
     expect(error.message).not.toContain("set a local override");
   });
 
   test("an operation reads only the shared fields that it needs", async () => {
     const repoPath = await checkout(JSON.stringify({ version: 1 }));
     const read = await readOf(
-      repoConfigFixture({ checkout: { runnerId: TEST_RUNNER_ID, repoPath } }),
+      repoConfigFixture({ checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }] }),
     );
     const config = await Effect.runPromise(requireShared(read, ["actions"]));
     expect(config.actions.items).toEqual([]);
-    expect(config.checkout).toEqual(read.local.checkout);
+    expect(config.checkouts).toEqual(read.local.checkouts);
     // @ts-expect-error The operation did not name branchPrefix, so it cannot read it.
     expect(config.branchPrefix).toBeDefined();
   });

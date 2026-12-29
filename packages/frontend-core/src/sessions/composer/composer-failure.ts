@@ -1,6 +1,6 @@
 import { LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGES } from "@openducktor/contracts";
 import { HostInvokeError } from "@openducktor/host-client";
-import { isOutcomeUnknown } from "../../lib/command-outcome";
+import { unknownOutcomeDetails } from "../../lib/command-outcome";
 
 /** A failure of the user's own composer action, as the composer shows it. */
 export type ComposerFailure = {
@@ -16,21 +16,24 @@ export type ComposerFailure = {
 const MAX_CAUSE_DEPTH = 5;
 
 /** Finds the error that matches in the cause chain of `error`. Senders wrap host errors. */
-const findCause = <Match extends Error>(
+const findCause = <Match>(
   error: Error,
-  matches: (candidate: Error) => candidate is Match,
+  read: (candidate: Error) => Match | undefined,
 ): Match | null => {
   let current: Error | null = error;
   for (let depth = 0; current && depth < MAX_CAUSE_DEPTH; depth += 1) {
-    if (matches(current)) return current;
+    const match = read(current);
+    if (match !== undefined) return match;
     current = current.cause instanceof Error ? current.cause : null;
   }
   return null;
 };
 
-const isAttachmentUnavailable = (candidate: Error): candidate is HostInvokeError =>
+const unavailableAttachment = (candidate: Error) =>
   candidate instanceof HostInvokeError &&
-  LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGES.includes(candidate.message);
+  LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGES.includes(candidate.message)
+    ? candidate
+    : undefined;
 
 /**
  * Describes a failed send or queue action. A lost result shows "Result not confirmed" with the host
@@ -49,15 +52,15 @@ export const describeComposerFailure = (
     attachmentNames: readonly string[];
   },
 ): ComposerFailure => {
-  const lost = findCause(error, isOutcomeUnknown);
+  const lost = findCause(error, unknownOutcomeDetails);
   if (lost) {
     return {
       kind: "result_unknown",
       title: "Result not confirmed",
-      message: `${lost.failure.message} ${lost.failure.nextAction} Check the transcript before you send it again.`,
+      message: `${lost.message} ${lost.nextAction} Check the transcript before you send it again.`,
     };
   }
-  if (findCause(error, isAttachmentUnavailable)) {
+  if (findCause(error, unavailableAttachment)) {
     const [only] = attachmentNames;
     const subject =
       attachmentNames.length === 1 && only ? `${only} is` : "An attachment of this message is";

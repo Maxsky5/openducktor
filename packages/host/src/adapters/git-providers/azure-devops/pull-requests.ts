@@ -1,3 +1,4 @@
+import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 import {
   AZURE_DEVOPS_PROVIDER_DESCRIPTOR,
   type AzureDevOpsRepository,
@@ -39,9 +40,7 @@ export const createAzureDevOpsPullRequestPort = ({
   client: AzureDevOpsRestClient;
   repositoryPort: GitProviderRepositoryPort<AzureDevOpsRepository>;
 }): PullRequestProviderPort => {
-  const resolve = (
-    repoConfig: Parameters<PullRequestProviderPort["getByNumber"]>[0]["repoConfig"],
-  ) =>
+  const resolve = (repoConfig: GitProviderReadScope) =>
     Effect.gen(function* () {
       const configured = yield* repositoryPort.getRepository(repoConfig);
       if (configured.providerId !== PROVIDER_ID) {
@@ -243,11 +242,9 @@ export const createAzureDevOpsPullRequestPort = ({
   };
 };
 
-type RepoConfigInput = Parameters<PullRequestProviderPort["getByNumber"]>[0]["repoConfig"];
-
 const searchPullRequests = (
   client: AzureDevOpsRestClient,
-  repoConfig: RepoConfigInput,
+  repoConfig: GitProviderReadScope,
   repository: ResolvedAzureDevOpsRepository,
   query: PullRequestSearchQuery,
 ) =>
@@ -336,7 +333,7 @@ const toSearchItems = (
 
 const readPullRequestPages = (
   client: AzureDevOpsRestClient,
-  repoConfig: RepoConfigInput,
+  repoConfig: GitProviderReadScope,
   repository: ResolvedAzureDevOpsRepository,
   query: Record<string, string>,
 ) =>
@@ -348,7 +345,7 @@ const readPullRequestPages = (
 
 const listPullRequests = (
   client: AzureDevOpsRestClient,
-  repoConfig: RepoConfigInput,
+  repoConfig: GitProviderReadScope,
   repository: ResolvedAzureDevOpsRepository,
   sourceBranch: string,
   status: "active" | "completed",
@@ -367,7 +364,7 @@ const listPullRequests = (
 
 const getPullRequest = (
   client: AzureDevOpsRestClient,
-  repoConfig: Parameters<PullRequestProviderPort["getByNumber"]>[0]["repoConfig"],
+  repoConfig: GitProviderReadScope,
   repository: ResolvedAzureDevOpsRepository,
   number: number,
 ) =>

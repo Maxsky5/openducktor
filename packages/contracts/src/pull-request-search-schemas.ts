@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { gitPullRequestStateSchema } from "./git-schemas";
 import { pullRequestReferenceSchema } from "./pull-request-reference";
-import { workspaceRefSchema } from "./workspace-id-schemas";
+import { workspaceProviderScopeSchema } from "./workspace-id-schemas";
 
 /** The most rows that one pull request search returns. */
 export const PULL_REQUEST_SEARCH_LIMIT = 20;
@@ -24,7 +24,7 @@ export const pullRequestSearchQuerySchema = z.discriminatedUnion("kind", [
 export type PullRequestSearchQuery = z.infer<typeof pullRequestSearchQuerySchema>;
 
 export const pullRequestsSearchInputSchema = z.strictObject({
-  ...workspaceRefSchema.shape,
+  ...workspaceProviderScopeSchema.shape,
   query: pullRequestSearchQuerySchema,
 });
 export type PullRequestsSearchInput = z.infer<typeof pullRequestsSearchInputSchema>;

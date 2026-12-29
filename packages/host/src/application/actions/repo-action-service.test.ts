@@ -32,6 +32,7 @@ const makeService = (actions: RepoAction[]) => {
       repoConfigFixture({
         workspaceId: "workspace-1",
         workspaceName: "Workspace",
+        environment: { ODTTEST: "action" },
         actions: { items: actions, defaultActionId: actions[0]?.id ?? null },
       }),
     ),
@@ -97,6 +98,7 @@ describe("createRepoActionService", () => {
         workingDir: "/repo",
         label: "Checks",
         commandLines: ["bun install", "bun test"],
+        environment: { ODTTEST: "action" },
         startedBy: "user",
       },
     ]);

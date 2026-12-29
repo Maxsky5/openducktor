@@ -21,14 +21,18 @@ export const workspaceSessionCatalog = (scope: WorkspaceSessionStoreScope): Work
       abbreviation: null,
       tileColor: null,
       isActive: true,
-      checkout: {
-        runnerId: TEST_RUNNER_ID,
-        repoPath: "/repo",
-        hasConfig: true,
-        configuredWorktreeBasePath: null,
-        defaultWorktreeBasePath: null,
-        effectiveWorktreeBasePath: null,
-      },
+      checkouts: [
+        {
+          runnerId: TEST_RUNNER_ID,
+          checkout: {
+            repoPath: "/repo",
+            hasConfig: true,
+            configuredWorktreeBasePath: null,
+            defaultWorktreeBasePath: null,
+            effectiveWorktreeBasePath: null,
+          },
+        },
+      ],
     },
   ],
   closedWorkspaces: [],

@@ -24,10 +24,7 @@ export function ArchivedChatNotice({
   record: WorkspaceSession;
 }): ReactElement {
   const { feedback } = useClientConnection();
-  const restore = useRestoreWorkspaceSession({
-    runnerId: record.runnerId,
-    workspaceId: workspace.workspaceId,
-  });
+  const restore = useRestoreWorkspaceSession(workspace.workspaceId);
   const title = workspaceSessionTitle(record);
   // A second press before the next render must not send the command again.
   const running = useRef(false);
@@ -36,7 +33,7 @@ export function ArchivedChatNotice({
     if (running.current) return;
     running.current = true;
     // The notice unmounts when the restore succeeds, so the toast waits for the result itself.
-    void mutateAsync({ sessionId: record.id })
+    void mutateAsync({ sessionId: record.id, runnerId: record.runnerId })
       .then(
         () => feedback.show("success", "Session restored", { description: title }),
         // The notice shows the failure from the mutation state.
@@ -45,7 +42,7 @@ export function ArchivedChatNotice({
       .finally(() => {
         running.current = false;
       });
-  }, [feedback, mutateAsync, record.id, title]);
+  }, [feedback, mutateAsync, record, title]);
   const action = (
     <ComposerTextButton
       label="Restore Session"

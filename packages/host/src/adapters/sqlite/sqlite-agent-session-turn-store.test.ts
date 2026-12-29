@@ -11,10 +11,17 @@ import { createSqliteAgentSessionTurnStore } from "./sqlite-agent-session-turn-s
 import { importHostDatabase } from "./sqlite-host-database-import";
 import { workspaces } from "./sqlite-host-settings-schema";
 import { createSqliteHostDatabaseManager } from "./sqlite-task-repository-context";
-import { toLegacyGlobalConfig } from "./sqlite-task-store-test-support";
+import {
+  openHostDatabaseTestConnection,
+  toLegacyGlobalConfig,
+} from "./sqlite-task-store-test-support";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
-const session = { runtimeKind: "codex" as const, externalSessionId: "session-1" };
+const session = {
+  runnerId: TEST_RUNNER_ID,
+  runtimeKind: "codex" as const,
+  externalSessionId: "session-1",
+};
 
 const withStore = async (
   use: (input: {
@@ -25,10 +32,11 @@ const withStore = async (
 ) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "odt-session-turns-"));
   const repo = repoConfigFixture({
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: path.join(root, "repo") },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: path.join(root, "repo") } }],
   });
   const manager = createSqliteHostDatabaseManager({
     configDir: root,
+    openConnection: openHostDatabaseTestConnection,
     taskWorkflows: builtinTaskWorkflows,
   });
   try {
@@ -94,6 +102,45 @@ test("keeps the run and result relationships on a single native turn", async () 
         delegation: { runId: "p", resultOf: [a, b], terminal: "succeeded" },
       },
     ]);
+  });
+});
+
+test("lists the subagents of a runner with a result that no parent turn has", async () => {
+  await withStore(async ({ store, workspaceId }) => {
+    const relate = (
+      externalSessionId: string,
+      userMessageId: string,
+      relation: Parameters<typeof store.relateTurn>[1],
+    ) => {
+      const turn = { ...session, workspaceId, externalSessionId, userMessageId };
+      return Effect.runPromise(
+        store
+          .recordTurnStart({ ...turn, startedAt: "2026-11-22T10:00:00Z", userMessageHash: "" })
+          .pipe(Effect.andThen(store.relateTurn(turn, relation))),
+      );
+    };
+    await relate("read", "one", { runId: "a", terminal: "succeeded" });
+    await relate("working", "one", { runId: "b" });
+    await relate("working", "steer", { runId: "b" });
+    await relate("half-read", "one", { runId: "c", terminal: "succeeded" });
+    await relate("half-read", "two", { runId: "d", terminal: "failed" });
+    await relate("parent", "one", {
+      resultOf: [
+        { subagentId: "read", runId: "a" },
+        { subagentId: "half-read", runId: "c" },
+      ],
+    });
+    const list = (runnerId: string) =>
+      Effect.runPromise(store.listUnreportedSubagents({ runnerId, workspaceId }));
+    expect(
+      (await list(TEST_RUNNER_ID)).sort((a, b) =>
+        a.externalSessionId.localeCompare(b.externalSessionId),
+      ),
+    ).toEqual([
+      { ...session, externalSessionId: "half-read" },
+      { ...session, externalSessionId: "working" },
+    ]);
+    expect(await list("another-runner")).toEqual([]);
   });
 });
 

@@ -19,11 +19,11 @@ import {
   type PublicSessionEntry,
   type ReadSessionInput,
   type ReadSessionResult,
+  type RunnerWorkspaceRef,
   type SessionAddress,
   type SendSessionMessageInput,
   type SendSessionMessageResult,
   type SessionDirectoryEntry,
-  SESSION_WAIT_REPLY_MAX_CHARS,
   SESSION_WAIT_TIMEOUT_MS,
   TASK_CLOSED_STATE,
   type WaitSessionReplyInput,
@@ -32,7 +32,9 @@ import {
 } from "@openducktor/contracts";
 import { Clock, Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
+import { isInRunnerWorkspace } from "../agent-sessions/runner-workspace-scope";
 import { readSessionPage } from "./session-read-page";
+import { waitResultOf } from "./session-wait-result";
 import { sessionMessageParts, type SessionMessagePartsDependencies } from "./session-message-parts";
 import type { RuntimeSessionOwner } from "../../ports/workspace-session-store-port";
 import {
@@ -49,7 +51,6 @@ import {
   createSessionSendTracker,
   type SendCommand,
   sessionSendTargetKey,
-  type TrackedSend,
 } from "./session-send-tracker";
 
 /** A session that no client has open: its address and where its messages go. */
@@ -66,9 +67,13 @@ export type SessionToolsDependencies = SessionMessagePartsDependencies & {
   readonly findTaskStatus: (
     scope: WorkspaceRef & { taskId: string },
   ) => Effect.Effect<string | null, SessionDirectoryError>;
-  /** The live sessions of a workspace on its runners. */
+  /** Keep every step of the call on the same connection of the saved destination. */
+  readonly onTarget: <A, E>(
+    target: AgentMessageTarget,
+    work: Effect.Effect<A, E>,
+  ) => Effect.Effect<A, E | SessionDirectoryError>;
   readonly liveSnapshots: (
-    workspaceId: string,
+    target: AgentMessageTarget,
   ) => Effect.Effect<ReadonlyArray<AgentSessionLiveSnapshot>, SessionDirectoryError>;
   /** Prepares a session for messages, as opening its chat does. A ready session stays as it is. */
   readonly reattach: (session: SessionReattachTarget) => Effect.Effect<void, SessionDirectoryError>;
@@ -76,9 +81,11 @@ export type SessionToolsDependencies = SessionMessagePartsDependencies & {
     input: AgentMessageSubmitInput,
   ) => Effect.Effect<AgentMessageSubmitResult, SessionDirectoryError>;
   /** The message queues of a workspace on its runners. */
-  readonly queues: (workspaceId: string) => readonly AgentMessageQueueSnapshot[];
+  readonly queues: (target: AgentMessageTarget) => readonly AgentMessageQueueSnapshot[];
   /** The live session events of the host. Wait follows the run of each send through them. */
   readonly liveEvents: (listener: (envelope: AgentSessionLiveEnvelope) => void) => () => void;
+  /** Gives the registered runners after each change of their list. */
+  readonly runnerChanges: (listener: (runnerIds: ReadonlySet<string>) => void) => () => void;
   readonly newSendId: () => string;
 };
 
@@ -146,49 +153,6 @@ const unavailableError = (value: string, workspaceId: string) =>
       : `Workspace ${workspaceId} has no session ${value}. For a session of another workspace, pass its link from odt_list_sessions.`,
   });
 
-const statusOf = (
-  send: TrackedSend,
-  snapshot: AgentSessionLiveSnapshot | undefined,
-  queue: AgentMessageQueueSnapshot | undefined,
-): WaitSessionReplyResult => {
-  const maxChars = SESSION_WAIT_REPLY_MAX_CHARS;
-  switch (send.state) {
-    case "removed":
-      return { status: "removed", detail: "The message left the queue before the agent read it." };
-    case "ended": {
-      if (send.outcome === "failed")
-        return {
-          status: "failed",
-          detail: send.error ? `The session failed: ${send.error}` : "The turn failed.",
-        };
-      if (send.outcome === "interrupted") return { status: "stopped", detail: "The turn stopped." };
-      if (!send.reply) return { status: "completed" };
-      const { text, messageId } = send.reply;
-      // A cut reply names where its rest starts, as a cut message of a read does.
-      if (text.length <= maxChars) return { status: "completed", reply: { text } };
-      return {
-        status: "completed",
-        reply: { text: text.slice(0, maxChars), messageId, nextTextOffset: maxChars },
-        detail: "The reply is cut. Read the rest with odt_read_session.",
-      };
-    }
-    case "pending":
-    case "inbox":
-    case "accepted":
-      if (send.state !== "accepted" && queue?.pause)
-        return {
-          status: "queue_paused",
-          detail: `The queue of the session is paused: ${queue.pause.message}`,
-        };
-      if (liveStatus(snapshot) === "waiting_for_input")
-        return {
-          status: "waiting_for_input",
-          detail: "The session waits for an answer from the user.",
-        };
-      return { status: "still_working" };
-  }
-};
-
 /** The session tools that agents call: list, read, send, and wait. */
 export type SessionTools = {
   readonly list: (
@@ -210,14 +174,27 @@ export type SessionTools = {
   ) => Effect.Effect<WaitSessionReplyResult, SessionDirectoryError>;
 };
 
+/** What the server gives the sends after a link outage. */
+type SessionSendRecovery = {
+  /** The sessions with a send that has no end yet. */
+  readonly awaitedTargets: (scope: RunnerWorkspaceRef) => AgentMessageTarget[];
+  /** Reads a live change that the outage hid from the event bus. */
+  readonly observeMissed: (envelope: AgentSessionLiveEnvelope) => void;
+};
+
 /** A session ID to look up, and how the error names it when the session is not available. */
 type SessionRequest = { sessionId: string; shown: string };
 
-export const createSessionTools = (deps: SessionToolsDependencies): SessionTools => {
+export const createSessionTools = (
+  deps: SessionToolsDependencies,
+): SessionTools & SessionSendRecovery => {
   const { directory } = deps;
   // The tracker is an internal seam: it follows the live events that the host gives.
   const tracker = createSessionSendTracker();
   deps.liveEvents(tracker.observe);
+  deps.runnerChanges(tracker.retainRunners);
+  /** The sessions that got a send, by `sessionSendTargetKey`. */
+  const targets = new Map<string, AgentMessageTarget>();
 
   /**
    * The session that a tool input names. A link names its own workspace, which can be another one.
@@ -301,7 +278,7 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
 
   const liveSnapshotOf = (target: AgentMessageTarget) =>
     deps
-      .liveSnapshots(target.workspaceId)
+      .liveSnapshots(target)
       .pipe(
         Effect.map((snapshots) =>
           snapshots.find(({ ref }) => sessionSendTargetKey(ref) === sessionSendTargetKey(target)),
@@ -310,7 +287,7 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
 
   const queueOf = (target: AgentMessageTarget) =>
     deps
-      .queues(target.workspaceId)
+      .queues(target)
       .find((queue) => sessionSendTargetKey(queue.target) === sessionSendTargetKey(target));
 
   const list: SessionTools["list"] = (workspaceId, input) =>
@@ -326,7 +303,8 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
   const read: SessionTools["read"] = (workspaceId, input) =>
     Effect.gen(function* () {
       const { scope, entry } = yield* resolve(workspaceId, input.session);
-      const history = yield* deps.readHistory(messageTarget(scope, entry));
+      const ref = messageTarget(scope, entry);
+      const history = yield* deps.onTarget(ref, deps.readHistory(ref));
       return yield* readSessionPage(toPublicEntry(entry), history, input);
     });
 
@@ -374,67 +352,70 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
           });
       }
       const messageTargetRef = messageTarget(scope, target);
-      const snapshot = yield* liveSnapshotOf(messageTargetRef);
-      // A saved session has a live snapshot before its runtime is ready for messages, such as after
-      // a host restart, so every send reattaches it first, as opening the chat does. A session that
-      // is ready reattaches at once.
-      yield* deps.reattach({ address: target.address, target: messageTargetRef });
-      const messageParts = delegated
-        ? [{ kind: "text" as const, text: input.message }]
-        : yield* sessionMessageParts(deps, messageTargetRef, input.message);
-      // A command runs only at the start of a message, so a command message has no sender note.
-      const startsWithCommand = messageParts[0]?.kind === "slash_command";
-      if (startsWithCommand && input.mode === "steer")
-        return yield* new HostValidationError({
-          field: "mode",
-          message:
-            "A message that starts with a slash command cannot steer the running work. Send it with mode default.",
-        });
-      const parts =
-        startsWithCommand || delegated
-          ? messageParts
-          : formatMessageContextParts({
-              sender: sender ? { kind: "session", ...targetOf(sender) } : { kind: "tools" },
-              body: messageParts.map((part) =>
-                part.kind === "text" ? part : { kind: "opaque" as const, value: part },
-              ),
-            }).map((part) => (part.kind === "text" ? part : part.value));
-      const sendId = deps.newSendId();
-      tracker.track(
-        sendId,
-        sessionSendTargetKey(messageTargetRef),
-        startsWithCommand ? sendCommandOf(parts) : null,
+      return yield* deps.onTarget(
+        messageTargetRef,
+        Effect.gen(function* () {
+          const snapshot = yield* liveSnapshotOf(messageTargetRef);
+          // A saved session has a live snapshot before its runtime is ready for messages, such as after
+          // a host restart, so every send reattaches it first, as opening the chat does. A session that
+          // is ready reattaches at once.
+          yield* deps.reattach({ address: target.address, target: messageTargetRef });
+          const messageParts = delegated
+            ? [{ kind: "text" as const, text: input.message }]
+            : yield* sessionMessageParts(deps, messageTargetRef, input.message);
+          // A command runs only at the start of a message, so a command message has no sender note.
+          const startsWithCommand = messageParts[0]?.kind === "slash_command";
+          if (startsWithCommand && input.mode === "steer")
+            return yield* new HostValidationError({
+              field: "mode",
+              message:
+                "A message that starts with a slash command cannot steer the running work. Send it with mode default.",
+            });
+          const parts =
+            startsWithCommand || delegated
+              ? messageParts
+              : formatMessageContextParts({
+                  sender: sender ? { kind: "session", ...targetOf(sender) } : { kind: "tools" },
+                  body: messageParts.map((part) =>
+                    part.kind === "text" ? part : { kind: "opaque" as const, value: part },
+                  ),
+                }).map((part) => (part.kind === "text" ? part : part.value));
+          const sendId = deps.newSendId();
+          const targetKey = sessionSendTargetKey(messageTargetRef);
+          targets.set(targetKey, messageTargetRef);
+          tracker.track(sendId, targetKey, startsWithCommand ? sendCommandOf(parts) : null);
+          const result = yield* deps
+            .submit({
+              ...messageTargetRef,
+              submissionId: sendId,
+              mode: input.mode,
+              parts,
+            })
+            .pipe(Effect.tapError(() => Effect.sync(() => tracker.forget(sendId))));
+          let delivery: SendSessionMessageResult["delivery"];
+          // A steer to an idle session starts a new turn, as a user steer does.
+          const started =
+            input.mode === "steer" && liveStatus(snapshot) === "running" ? "steered" : "started";
+          if (result.kind === "accepted") {
+            if (result.acceptedMessage.type === "user_message")
+              tracker.accepted(
+                sendId,
+                result.acceptedMessage.messageId,
+                result.acceptedMessage.state === "read",
+              );
+            else tracker.commandAccepted(sendId);
+            delivery = started;
+          } else if (result.kind === "queued") delivery = "queued";
+          else delivery = result.outcome === "accepted" ? started : result.outcome;
+          const sent: SendSessionMessageResult = { sendId, delivery };
+          const pause = queueOf(messageTargetRef)?.pause;
+          if (pause) sent.queuePaused = pause.message;
+          else if (delegated && delivery !== "uncertain")
+            sent.note =
+              "The result arrives automatically. Skip odt_get_subagent and odt_wait_session_reply. End your turn or continue other work.";
+          return sent;
+        }),
       );
-      const result = yield* deps
-        .submit({
-          ...messageTargetRef,
-          submissionId: sendId,
-          mode: input.mode,
-          parts,
-        })
-        .pipe(Effect.tapError(() => Effect.sync(() => tracker.forget(sendId))));
-      let delivery: SendSessionMessageResult["delivery"];
-      // A steer to an idle session starts a new turn, as a user steer does.
-      const started =
-        input.mode === "steer" && liveStatus(snapshot) === "running" ? "steered" : "started";
-      if (result.kind === "accepted") {
-        if (result.acceptedMessage.type === "user_message")
-          tracker.accepted(
-            sendId,
-            result.acceptedMessage.messageId,
-            result.acceptedMessage.state === "read",
-          );
-        else tracker.commandAccepted(sendId);
-        delivery = started;
-      } else if (result.kind === "queued") delivery = "queued";
-      else delivery = result.outcome === "accepted" ? started : result.outcome;
-      const sent: SendSessionMessageResult = { sendId, delivery };
-      const pause = queueOf(messageTargetRef)?.pause;
-      if (pause) sent.queuePaused = pause.message;
-      else if (delegated && delivery !== "uncertain")
-        sent.note =
-          "The result arrives automatically. Skip odt_get_subagent and odt_wait_session_reply. End your turn or continue other work.";
-      return sent;
     });
 
   const wait: SessionTools["wait"] = (workspaceId, input) =>
@@ -455,7 +436,11 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
             field: "sendId",
             message: `Send ${input.sendId} went to another session. Pass the session that odt_send_session_message returned.`,
           });
-        const status = statusOf(send, yield* liveSnapshotOf(ref), queueOf(ref));
+        const status = waitResultOf(
+          send,
+          yield* deps.onTarget(ref, liveSnapshotOf(ref)),
+          queueOf(ref),
+        );
         const remaining = deadline - (yield* Clock.currentTimeMillis);
         if (status.status !== "still_working" || remaining <= 0) return status;
         // The next change of the target or the time limit, whichever comes first.
@@ -469,5 +454,10 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
       }
     });
 
-  return { list, read, send, wait };
+  const awaitedTargets: SessionSendRecovery["awaitedTargets"] = (scope) => {
+    for (const key of targets.keys()) if (!tracker.awaits(key)) targets.delete(key);
+    return [...targets.values()].filter((target) => isInRunnerWorkspace(target, scope));
+  };
+
+  return { list, read, send, wait, awaitedTargets, observeMissed: tracker.observe };
 };

@@ -1,5 +1,6 @@
 import {
   TEST_RUNNER_ID,
+  seedTestRunner,
   testWorkspaceCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { MemoryRouter } from "react-router";
@@ -155,7 +156,6 @@ const createBaseArgs = (): BuildArgs => {
       selectedModelSelection: null,
       speed: null,
       selectedModelDescriptor: null,
-      isSelectionCatalogLoading: false,
       supportsAttachments: true,
       supportsSlashCommands: true,
       supportsFileSearch: true,
@@ -181,6 +181,7 @@ const createBaseArgs = (): BuildArgs => {
       searchFiles: async () => [],
       agentProfileOptions: [],
       modelPicker: {
+        runnerId: null,
         runtimes: [],
         value: null,
         selectionPolicy: { kind: "editable" as const },
@@ -289,7 +290,6 @@ const createControllerArgs = (
     activeWorkspaceId: "workspace-repo",
     workspaceName: "Repo",
     workspaceCheckout: testWorkspaceCheckout("/repo", "workspace-repo"),
-    branches: [],
     runtimeDefinitions: [runtime],
     repoSettings: null,
     gitProviderContext: undefined,
@@ -598,6 +598,7 @@ describe("task workflow artifact loading", () => {
         },
         scheduleTask: () => () => {},
       });
+      seedTestRunner(connection.queryClient);
       const view = renderHook(useAgentStudioOrchestrationController, {
         initialProps: args,
         wrapper: ({ children }: PropsWithChildren) =>

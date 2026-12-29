@@ -71,7 +71,7 @@ describe("Workspace Session persistence through the shared command module", () =
       const config = repoConfigFixture({
         workspaceId: "fairnest",
         workspaceName: "Fairnest",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: database.repoPath } }],
       });
       const failure = () =>
         new HostOperationError({
@@ -570,16 +570,17 @@ describe("Workspace Session persistence through the shared command module", () =
     expect(saved.updatedAt).toBe(Date.parse(h.accepted().timestamp));
   });
 
-  test("still defers renames after a send fails during the runtime rename", async () => {
+  test("keeps later message text out of the journal after the first native rename fails", async () => {
     const h = await setup();
     h.state.failTitle = true;
     h.state.publishAcceptedMessageDuringSend = true;
     await expect(h.send("First accepted prompt")).rejects.toThrow("runtime title update failed");
     h.state.failTitle = false;
     await h.emit({ ...h.accepted("Second prompt"), sessionRef: h.ref });
-    await waitFor(() => h.titleAttempts.length === 2);
-    expect(h.titleAttempts).toEqual(["First accepted prompt", "Second prompt"]);
-    expect((await h.get()).generatedTitle).toBe("Second prompt");
+    expect((await h.get()).generatedTitle).toBeNull();
+    expect(h.titleAttempts).toEqual(["First accepted prompt"]);
+    await h.send("First accepted prompt");
+    expect((await h.get()).generatedTitle).toBe("First accepted prompt");
   });
 
   test("serializes an observed first message with a manual rename", async () => {
@@ -1024,7 +1025,7 @@ describe("Workspace Session persistence through the shared command module", () =
     const config = repoConfigFixture({
       workspaceId: "fairnest",
       workspaceName: "Fairnest",
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: database.repoPath } }],
     });
     const machine = {
       git: createGitPortTestDouble({
@@ -1323,9 +1324,9 @@ describe("Workspace Session persistence through the shared command module", () =
     };
     // The accepted message and the session activity are two facts. Each failed save is a fault.
     expect(h.events).toEqual([
+      fault,
+      fault,
       { type: "transcript_event", event, sequence: expect.any(Number) },
-      fault,
-      fault,
     ]);
     expect(await h.get()).toEqual(h.record);
     expect(h.titleAttempts).toEqual([]);

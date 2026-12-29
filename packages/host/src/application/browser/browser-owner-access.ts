@@ -11,6 +11,7 @@ import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-
 import { BrowserServiceError } from "./browser-service-error";
 
 export type BrowserOwnerAccessDependencies = {
+  runnerId: string;
   settings: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
   git: Pick<GitPort, "canonicalizePath">;
   tasks: Pick<TaskReader, "getTask">;
@@ -19,6 +20,7 @@ export type BrowserOwnerAccessDependencies = {
 
 /** Checks that the task or active Workspace Session of a tab owner exists in its workspace. */
 export const createBrowserOwnerAccess = ({
+  runnerId,
   settings,
   git,
   tasks,
@@ -55,12 +57,15 @@ export const createBrowserOwnerAccess = ({
           cause,
         });
       if (owner.kind === "task") {
-        yield* tasks
+        const task = yield* tasks
           .getTask({
             workspaceId: owner.workspaceId,
             taskId: owner.taskId,
           })
           .pipe(Effect.mapError(readFailure));
+        const ownerId = task.runnerId ?? task.pendingRunnerId;
+        if (ownerId && ownerId !== runnerId)
+          return yield* readFailure({ message: "The task belongs to another runner." });
         return;
       }
       const ref = { workspaceId: owner.workspaceId, sessionId: owner.sessionId };
@@ -69,6 +74,8 @@ export const createBrowserOwnerAccess = ({
             Effect.mapError(readFailure),
           )
         : (yield* sessionRecords.recordFor(ref).pipe(Effect.mapError(readFailure))).session;
+      if (session !== null && session.runnerId !== runnerId)
+        return yield* readFailure({ message: "The Workspace Session belongs to another runner." });
       if (session !== null && session.archivedAt !== null) {
         return yield* new BrowserServiceError({
           code: "browser_owner_unavailable",

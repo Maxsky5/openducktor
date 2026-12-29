@@ -27,13 +27,17 @@ import {
   createRunnerStoreTestPorts,
   createWorkspaceCheckoutsTestDouble,
 } from "../../../test-support/runner-store-test-doubles";
+import { createRunnerHostEventForwarder } from "../../../interface/runner-link/server/runner-host-events";
+import { createRunnerInputScope } from "../../../interface/runner-link/server/runner-input-scope";
+import { createTestRunnerRegistry } from "../../../test-support/runner-registry";
+import { runOnTestRunner } from "../../../test-support/test-runner";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import type { NodeRunnerLiveInputs } from "../../../adapters/runner-link/runner-side/server-live-inputs";
 import {
   createLiveServerRequests,
-  createRunnerHostEventForwarder,
   type LiveServerRequestsInput,
 } from "../../../interface/runner-link/server/live-server-requests";
+import { inMemoryQueuePersistence } from "../../../application/agent-sessions/test-support/in-memory-queue-persistence";
 import { withServerMessageQueues } from "../../../application/agent-sessions/server-message-queue-live";
 import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
 import {
@@ -69,6 +73,7 @@ describe("subagent persistence during shutdown", () => {
     await Effect.runPromise(coordinator.prepareSubagent(child));
     await Effect.runPromise(coordinator.shutdown());
     const forward = createRunnerHostEventForwarder({
+      scope: runnerInput(child.runnerId),
       publish: () => {},
       observeLive: () => {},
       reportFailure: report,
@@ -92,7 +97,7 @@ describe("subagent persistence during shutdown", () => {
     forward.close();
     expect(errors).toEqual([]);
     const recovered = createSubagentCoordinator(h.deps);
-    const current = await Effect.runPromise(
+    const current = await runOnTestRunner(
       recovered.tools.odt_get_subagent(h.caller, { subagentId: first.subagentId }),
     );
     expect(current.runId).not.toBe(first.runId);
@@ -105,6 +110,10 @@ afterEach(() => {
 });
 
 const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo" };
+const runnerInput = (runnerId = TEST_RUNNER_ID) => {
+  const { registry } = createTestRunnerRegistry([{ ...scope, runnerId }]);
+  return createRunnerInputScope(Effect.runSync(registry.resolve({ runnerId })), registry);
+};
 const ref = { ...scope, runtimeKind: "opencode" as const, workingDirectory: "/repo" };
 const queue: AgentMessageQueueSnapshot = {
   target: {
@@ -341,10 +350,67 @@ describe("live server requests", () => {
     expect(await start).toBe("started");
   });
 
-  test("match a late receipt before clients and queues see it", async () => {
-    const seen: AgentSessionLiveEnvelope[] = [];
-    const done = Promise.withResolvers<void>();
+  test("accepts only events owned by the remote runner and labels its runtime changes", async () => {
+    const runnerId = crypto.randomUUID();
+    const published: HostEventEnvelope[] = [];
+    const failures: string[] = [];
     const forward = createRunnerHostEventForwarder({
+      scope: runnerInput(runnerId),
+      publish: (event) => published.push(event),
+      messageQueues: { listQueues: () => [], observeChanges: () => Effect.void },
+      observeLive: () => {},
+      reportFailure: (failure) =>
+        Effect.sync(() => {
+          failures.push(failure.message);
+        }),
+    });
+    try {
+      forward.onHostEvent({
+        channel: "openducktor://agent-session-live-event",
+        payload: removed("owned-by-embedded-runner"),
+      });
+      forward.onHostEvent({
+        channel: "openducktor://agent-session-live-event",
+        payload: {
+          type: "message_queue_updated",
+          queue: { ...queue, target: { ...queue.target, runnerId } },
+        },
+      });
+      forward.onHostEvent({
+        channel: "openducktor://model-favorites-changed",
+        payload: { runnerId, favorites: [] },
+      });
+      forward.onHostEvent({
+        channel: "openducktor://browser-event",
+        payload: { type: "tabs_not_saved", message: "Remote browser" },
+      });
+      forward.onHostEvent({
+        channel: "openducktor://runtime-changed",
+        payload: { type: "runtime_impact_changed", runtimeKinds: ["opencode"] },
+      });
+      await Effect.runPromise(forward.flush());
+      expect(failures).toEqual([
+        expect.stringContaining("does not own this resource"),
+        expect.stringContaining("Only the server can publish queue"),
+        expect.stringContaining("cannot publish a server event"),
+      ]);
+      expect(published).toEqual([
+        {
+          channel: "openducktor://runtime-changed",
+          payload: { type: "runtime_impact_changed", runtimeKinds: ["opencode"], runnerId },
+        },
+      ]);
+    } finally {
+      forward.close();
+    }
+  });
+
+  test("match a late receipt before clients and queues see it", async () => {
+    const clients: AgentSessionLiveEnvelope[] = [];
+    const queues: AgentSessionLiveEnvelope[] = [];
+    const observer: AgentSessionLiveEnvelope[] = [];
+    const forward = createRunnerHostEventForwarder({
+      scope: runnerInput(),
       confirmQueued: (payload) => {
         if (payload.type !== "transcript_event" || payload.event.type !== "user_message")
           return Effect.die(new Error("Expected a user message."));
@@ -354,21 +420,19 @@ describe("live server requests", () => {
         });
       },
       publish: (event) => {
-        if (event.channel === "openducktor://agent-session-live-event") seen.push(event.payload);
+        if (event.channel === "openducktor://agent-session-live-event") clients.push(event.payload);
       },
       messageQueues: {
         listQueues: () => [],
         observeChanges: (items) =>
           Effect.sync(() => {
-            seen.push(...items);
-            done.resolve();
+            queues.push(...items);
           }),
       },
-      observeLive: (payload) => {
-        seen.push(payload);
-      },
+      observeLive: (payload) => observer.push(payload),
       reportFailure: (failure) => Effect.die(failure),
     });
+    links.push(forward);
     forward.onHostEvent({
       channel: "openducktor://agent-session-live-event",
       payload: {
@@ -385,72 +449,63 @@ describe("live server requests", () => {
         },
       },
     });
-    await done.promise;
-    forward.close();
-    expect(seen).toHaveLength(3);
-    for (const item of seen) expect(item).toMatchObject({ event: { submissionId: "question" } });
+    await Effect.runPromise(forward.flush());
+    const confirmed = [{ event: { submissionId: "question" } }];
+    expect(clients).toMatchObject(confirmed);
+    expect(queues).toMatchObject(confirmed);
+    expect(observer).toMatchObject(confirmed);
   });
 
-  test("pause the queue of a failed turn before the clients see it, in the order of the events", async () => {
-    const steps: string[] = [];
+  test("hold the failed turn and later events until the queue saves its pause", async () => {
+    const persistence = inMemoryQueuePersistence();
+    const delivery = createHarness(undefined, persistence);
+    delivery.outcomes.push("busy");
+    await delivery.submit("queued");
     const pauseStarted = Promise.withResolvers<void>();
     const pauseWrite = Promise.withResolvers<void>();
-    const { promise: done, resolve } = Promise.withResolvers<void>();
-    const nameOf = (envelope: AgentSessionLiveEnvelope) =>
-      envelope.type === "transcript_event" ? envelope.event.type : envelope.type;
-    const step = (name: string) => {
-      steps.push(name);
-      if (steps.length === 7) resolve();
-    };
+    persistence.store.write = ({ after }) =>
+      after.pause
+        ? Effect.promise(() => {
+            pauseStarted.resolve();
+            return pauseWrite.promise;
+          })
+        : Effect.void;
+    const published: HostEventEnvelope[] = [];
     const forward = createRunnerHostEventForwarder({
-      publish: (envelope) =>
-        step(
-          envelope.channel === "openducktor://agent-session-live-event"
-            ? `publish ${nameOf(envelope.payload)}`
-            : `publish ${envelope.channel}`,
-        ),
-      messageQueues: {
-        listQueues: () => [],
-        observeChanges: ([envelope]) =>
-          envelope && nameOf(envelope) === "session_turn_finished"
-            ? Effect.sync(() => {
-                step("pause");
-                pauseStarted.resolve();
-              }).pipe(Effect.andThen(Effect.promise(() => pauseWrite.promise)))
-            : Effect.sync(() => step(`observe ${envelope ? nameOf(envelope) : "none"}`)),
-      },
+      scope: runnerInput(),
+      publish: (event) => published.push(event),
+      messageQueues: delivery.service,
       observeLive: () => {},
       reportFailure: (failure) => Effect.die(failure),
     });
+    links.push(forward);
     const live = (payload: AgentSessionLiveEnvelope): HostEventEnvelope => ({
       channel: "openducktor://agent-session-live-event",
       payload,
     });
-
-    forward.onHostEvent(live(removed("a")));
-    forward.onHostEvent(live(foregroundEnd("failed")));
-    forward.onHostEvent({
-      channel: "openducktor://runtime-changed",
-      payload: { type: "runtime_impact_changed", runtimeKinds: ["opencode"] },
-    });
-    forward.onHostEvent(live(removed("b")));
+    const first = live(removed("a"));
+    const events: HostEventEnvelope[] = [
+      first,
+      live(foregroundEnd("failed")),
+      {
+        channel: "openducktor://runtime-changed",
+        payload: {
+          type: "runtime_impact_changed",
+          runtimeKinds: ["opencode"],
+          runnerId: TEST_RUNNER_ID,
+        },
+      },
+      live(removed("b")),
+    ];
+    for (const event of events) forward.onHostEvent(event);
     await pauseStarted.promise;
-    await Bun.sleep(5);
-
-    // The later events wait until the queue saved its pause.
-    expect(steps).toEqual(["publish session_removed", "observe session_removed", "pause"]);
-    pauseWrite.resolve();
-    await done;
-
-    expect(steps).toEqual([
-      "publish session_removed",
-      "observe session_removed",
-      "pause",
-      "publish session_turn_finished",
-      "publish openducktor://runtime-changed",
-      "publish session_removed",
-      "observe session_removed",
-    ]);
+    try {
+      expect(published).toEqual([first]);
+    } finally {
+      pauseWrite.resolve();
+    }
+    await Effect.runPromise(forward.flush());
+    expect(published).toEqual(events);
   });
 
   test("pause a queue before a release of the same runner batch, so no queued message starts", async () => {
@@ -461,6 +516,7 @@ describe("live server requests", () => {
     const published: string[] = [];
     const { promise: forwarded, resolve } = Promise.withResolvers<void>();
     const forward = createRunnerHostEventForwarder({
+      scope: runnerInput(),
       publish: (envelope) => {
         published.push(
           envelope.channel === "openducktor://agent-session-live-event"
@@ -480,6 +536,7 @@ describe("live server requests", () => {
       observeLive: () => {},
       reportFailure: (failure) => Effect.die(failure),
     });
+    links.push(forward);
     const { inputs } = await openLiveLink(
       { readSessionRootRefs: () => Effect.succeed([]) },
       { hostEvents: forward },
@@ -522,6 +579,7 @@ describe("live server requests", () => {
     const failures: string[] = [];
     const { promise: reported, resolve } = Promise.withResolvers<void>();
     const forward = createRunnerHostEventForwarder({
+      scope: runnerInput(),
       publish: (envelope) =>
         published.push(
           envelope.channel === "openducktor://agent-session-live-event"
@@ -554,7 +612,7 @@ describe("live server requests", () => {
       payload: removed("late"),
     });
     await reported;
-    await Bun.sleep(5);
+    await Effect.runPromise(forward.flush());
 
     expect(published).toEqual(["openducktor://runtime-changed"]);
     expect(failures).toEqual([expect.stringContaining("The queue pause failed.")]);
@@ -565,6 +623,7 @@ describe("live server requests", () => {
     const observed: string[] = [];
     const { promise: forwarded, resolve } = Promise.withResolvers<void>();
     const forward = createRunnerHostEventForwarder({
+      scope: runnerInput(),
       publish: (envelope) => {
         published.push(envelope);
         resolve();
@@ -573,6 +632,7 @@ describe("live server requests", () => {
       observeLive: (envelope) => observed.push(envelope.type),
       reportFailure: (failure) => Effect.die(failure),
     });
+    links.push(forward);
     const { link, inputs } = await openLiveLink(
       { readSessionRootRefs: () => Effect.succeed([]) },
       { hostEvents: forward },
@@ -588,7 +648,7 @@ describe("live server requests", () => {
         createRemoteAgentSessionLive(
           link.runner,
           createWorkStartGuardRelay(link.runner),
-          link.capabilities,
+          Effect.succeed(link.capabilities),
         ),
         () => ({ listQueues: () => [queue], observeAttached: () => {} }),
       ).attach(scope),

@@ -124,7 +124,8 @@ export type TaskCardModel = {
 export type TaskCardInputs = {
   task: TaskCard;
   taskSessions: readonly KanbanTaskSession[];
-  historicalSessions: readonly AgentSessionRecord[];
+  /** Undefined until the session list of the task loads. */
+  historicalSessions: readonly AgentSessionRecord[] | undefined;
   activeSessionRole: AgentRole | undefined;
   taskActivityState: KanbanTaskActivityState;
   /** The target that the task branch is merged into. Close Task then leads. */
@@ -279,7 +280,7 @@ export const buildTaskCardModel = ({
     `Priority ${priority.label}, ${priority.hint}`,
     taskReviewRejection(task)?.label ?? null,
     mergedTarget === undefined ? null : `Branch merged into ${mergedTarget}`,
-    autoCloseFailure ?? null,
+    autoCloseFailure ? "Automatic close failed" : null,
     labels.length > 0 ? `Labels ${labels.join(", ")}` : null,
     liveSession?.label ?? null,
   ].filter((part): part is string => part !== null);

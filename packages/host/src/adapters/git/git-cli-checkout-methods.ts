@@ -118,7 +118,7 @@ const confirmWorktree = async (
 };
 
 /**
- * The reads that check the directory of a Git request. Checkout and worktree list reads take
+ * Checks the directory of a Git request. Checkout and worktree list reads take
  * canonical paths, so one refresh shares them by path.
  */
 export const createGitCliCheckoutMethods = (runner: GitCommandRunner) => {

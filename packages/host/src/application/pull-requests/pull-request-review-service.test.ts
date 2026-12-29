@@ -15,7 +15,7 @@ import { GitProviderCapabilityError } from "../../ports/git-provider-errors";
 import type { GitProviderPort } from "../../ports/git-provider-port";
 import type { PullRequestReviewProviderPort } from "../../ports/pull-request-review-provider-port";
 import type { TaskReader } from "../../ports/task-repository-ports";
-import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-service";
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { createGitProviderResolver } from "../git/git-provider-resolver";
 import { createPullRequestReviewService } from "./pull-request-review-service";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
@@ -48,6 +48,7 @@ const makeTask = (pullRequest: PullRequest | undefined): StoredTaskCard => {
     priority: 2,
     issueType: "task",
     removeWorktreeOnClose: null,
+    pendingRunnerId: null,
     runnerId: null,
     workflow: specPlanBuildReference(),
     workflowSteps: [],
@@ -182,9 +183,7 @@ const makeService = ({
   const taskReader: Pick<TaskReader, "getTask"> = {
     getTask: () => Effect.succeed(makeTask(pullRequest)),
   };
-  const workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig"> = {
-    getLocalRepoConfig: () => Effect.succeed(makeRepoConfig(configuredProviderId)),
-  };
+  const workspaceSettingsService = savedRepoSettingsReads(makeRepoConfig(configuredProviderId));
   return createPullRequestReviewService({
     resolver: Effect.runSync(createGitProviderResolver(providers)),
     taskReader,
@@ -210,7 +209,11 @@ describe("createPullRequestReviewService", () => {
     );
 
     expect(context).toEqual(makeLoadedContext("gitlab"));
-    expect(gitlabReadContext).toHaveBeenCalledTimes(1);
+    expect(gitlabReadContext).toHaveBeenCalledWith(
+      expect.objectContaining({
+        repoConfig: expect.objectContaining({ workspaceId: "repo", repoPath: null }),
+      }),
+    );
     expect(githubReadContext).not.toHaveBeenCalled();
   });
 

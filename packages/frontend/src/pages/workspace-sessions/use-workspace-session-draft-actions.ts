@@ -4,73 +4,90 @@ import { useCallback, useState } from "react";
 import { useSessionMenu } from "@/components/layout/sidebar/session-menu-provider";
 import { readSessionDraftLosses } from "@/features/session-drafts/session-draft-losses";
 
+/** Moves the draft to another workspace or runner. Rejects when the draft cannot move. */
+type MoveDraft = (isBottomPanelOpen: boolean) => Promise<void>;
+
 /**
- * Discards the shown draft, or moves it to another workspace. The tabs of the draft close on a move,
- * so it asks first when a file has unsaved edits or a terminal runs a command.
+ * Discards the shown draft, or moves it to another workspace or runner. The tabs of the draft close
+ * on a move, so it asks first when a file has unsaved edits or a terminal runs a command.
  */
 export function useWorkspaceSessionDraftActions({
   workspaceId,
   draftId,
   isBottomPanelOpen,
-  onSwitch,
+  onMoveToWorkspace,
+  onMoveToRunner,
 }: {
   workspaceId: string;
   /** Null while the page shows no draft. */
   draftId: string | null;
   isBottomPanelOpen: boolean;
-  /** Rejects when the draft cannot move. */
-  onSwitch: (workspaceId: string, isBottomPanelOpen: boolean) => Promise<void>;
+  onMoveToWorkspace: (workspaceId: string, isBottomPanelOpen: boolean) => Promise<void>;
+  onMoveToRunner: (apply: () => void, isBottomPanelOpen: boolean) => Promise<void>;
 }) {
   const connection = useClientConnection();
   const { requestDiscardDraft } = useSessionMenu();
   const [question, setQuestion] = useState<{
-    workspaceId: string;
+    move: MoveDraft;
+    place: "workspace" | "runner";
     files: number;
     terminals: number;
   } | null>(null);
   const onDiscard = useCallback(() => {
     if (draftId !== null) requestDiscardDraft({ workspaceId, draftId });
   }, [draftId, requestDiscardDraft, workspaceId]);
-  const showSwitchFailure = useCallback(
-    (cause: unknown) =>
-      connection.feedback.show("error", "Could not move the draft to another workspace", {
+  const showFailure = useCallback(
+    (place: "workspace" | "runner", cause: unknown) =>
+      connection.feedback.show("error", `Could not move the draft to another ${place}`, {
         description: errorMessage(cause),
       }),
     [connection],
   );
-  const switchTo = useCallback(
-    (nextWorkspaceId: string) =>
-      void onSwitch(nextWorkspaceId, isBottomPanelOpen).catch(showSwitchFailure),
-    [isBottomPanelOpen, onSwitch, showSwitchFailure],
+  const runMove = useCallback(
+    (place: "workspace" | "runner", move: MoveDraft) =>
+      void move(isBottomPanelOpen).catch((cause: unknown) => showFailure(place, cause)),
+    [isBottomPanelOpen, showFailure],
+  );
+  const requestMove = useCallback(
+    (place: "workspace" | "runner", move: MoveDraft) => {
+      if (draftId === null) return;
+      readSessionDraftLosses(connection, { workspaceId, sessionId: draftId }).then(
+        ({ unsavedFiles, runningCommands }) => {
+          if (unsavedFiles + runningCommands === 0) runMove(place, move);
+          else setQuestion({ move, place, files: unsavedFiles, terminals: runningCommands });
+        },
+        (cause: unknown) => showFailure(place, cause),
+      );
+    },
+    [connection, draftId, runMove, showFailure, workspaceId],
   );
   const onSwitchWorkspace = useCallback(
     (nextWorkspaceId: string) => {
-      if (draftId === null || nextWorkspaceId === workspaceId) return;
-      readSessionDraftLosses(connection, { workspaceId, sessionId: draftId }).then(
-        ({ unsavedFiles, runningCommands }) => {
-          if (unsavedFiles + runningCommands === 0) switchTo(nextWorkspaceId);
-          else
-            setQuestion({
-              workspaceId: nextWorkspaceId,
-              files: unsavedFiles,
-              terminals: runningCommands,
-            });
-        },
-        showSwitchFailure,
-      );
+      if (nextWorkspaceId === workspaceId) return;
+      requestMove("workspace", (isOpen) => onMoveToWorkspace(nextWorkspaceId, isOpen));
     },
-    [connection, draftId, showSwitchFailure, switchTo, workspaceId],
+    [onMoveToWorkspace, requestMove, workspaceId],
+  );
+  const onSwitchRunner = useCallback(
+    (apply: () => void) => {
+      // A draft without panel items moves at once, also while its runner is offline.
+      if (draftId !== null && connection.drafts.newWorkspaceSessions.hasToolItems(draftId))
+        requestMove("runner", (isOpen) => onMoveToRunner(apply, isOpen));
+      else apply();
+    },
+    [connection, draftId, onMoveToRunner, requestMove],
   );
   return {
     onDiscard,
     onSwitchWorkspace,
+    onSwitchRunner,
     switchQuestion: {
       candidate: question,
       onCancel: () => setQuestion(null),
       onConfirm: () => {
         if (!question) return;
         setQuestion(null);
-        switchTo(question.workspaceId);
+        runMove(question.place, question.move);
       },
     },
   };

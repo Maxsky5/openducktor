@@ -1,3 +1,6 @@
+import { afterModalDialogs } from "@/components/ui/open-dialogs";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { RunnerTabs, RunnerStatus } from "@/components/features/runners/runner-picker";
 import { ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 import { RefreshCcw, ShieldCheck } from "lucide-react";
 import {
@@ -46,7 +49,8 @@ export function DiagnosticsPanelProvider({ children }: PropsWithChildren): React
     isLoadingRuntimeDefinitions,
     runtimeDefinitionsError,
   } = useRuntimeAvailabilityContext();
-  const runtimeStatus = useHostRuntimeStatusContext();
+  const runner = useRunnerSelection();
+  const runtimeStatus = useHostRuntimeStatusContext(runner.runnerId);
   const checks = useChecksState();
   const connectionLive = useHostConnectionState() === "connected";
   const autoOpenOwner = useDiagnosticsAutoOpenOwner();
@@ -55,6 +59,7 @@ export function DiagnosticsPanelProvider({ children }: PropsWithChildren): React
   const model = useMemo(
     () =>
       buildDiagnosticsPanelModel({
+        runner,
         connectionLive,
         runtimeDefinitions,
         isLoadingRuntimeDefinitions,
@@ -68,6 +73,7 @@ export function DiagnosticsPanelProvider({ children }: PropsWithChildren): React
       }),
     [
       activeWorkspace,
+      runner,
       checks,
       connectionLive,
       isLoadingRuntimeDefinitions,
@@ -80,10 +86,19 @@ export function DiagnosticsPanelProvider({ children }: PropsWithChildren): React
   const workspaceId = activeWorkspace?.workspaceId ?? null;
   const { hasHostBlockingFailure, hasWorkspaceBlockingFailure } = model;
   useEffect(() => {
-    if (autoOpenOwner.claim({ hasHostBlockingFailure, workspaceId, hasWorkspaceBlockingFailure })) {
-      setOpen(true);
+    if (!hasHostBlockingFailure && !hasWorkspaceBlockingFailure) return;
+    const failure = { hasHostBlockingFailure, workspaceId, hasWorkspaceBlockingFailure };
+    // The open sheet shows the failure already, so it does not open again after the user closes it.
+    if (isOpen) {
+      autoOpenOwner.claim(failure);
+      return;
     }
-  }, [autoOpenOwner, hasHostBlockingFailure, hasWorkspaceBlockingFailure, workspaceId]);
+    return afterModalDialogs(() => {
+      const opens = autoOpenOwner.claim(failure);
+      if (opens) setOpen(true);
+      return opens;
+    });
+  }, [autoOpenOwner, hasHostBlockingFailure, hasWorkspaceBlockingFailure, isOpen, workspaceId]);
 
   const openDiagnostics = useCallback(() => setOpen(true), []);
   const value = useMemo(() => ({ model, openDiagnostics }), [model, openDiagnostics]);
@@ -114,6 +129,11 @@ export function DiagnosticsPanelProvider({ children }: PropsWithChildren): React
             </div>
           </SheetHeader>
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+            {runner.options.length > 1 ? (
+              <RunnerTabs choice={runner} className="mb-5" />
+            ) : runner.showRunner && runner.runner ? (
+              <RunnerStatus runner={runner.runner} expanded className="mb-5" />
+            ) : null}
             <DiagnosticsPanelSections model={model} />
           </div>
         </SheetContent>

@@ -88,7 +88,7 @@ export const createGithubCli = ({
 
 export const runGithubApi = (
   githubCli: GithubCli,
-  repoPath: string,
+  repoPath: string | null,
   host: string,
   args: string[],
 ) =>

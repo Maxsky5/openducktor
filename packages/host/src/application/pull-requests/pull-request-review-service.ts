@@ -5,15 +5,12 @@ import {
   type PullRequestReviewContext,
   pullRequestReviewContextSchema,
 } from "@openducktor/contracts";
-import { gitProviderWorkspaceOf } from "../git/git-provider-workspace";
+import { readGitProviderScope, type ProviderSettings } from "../git/git-provider-workspace";
 import { Effect } from "effect";
 import { errorMessage, HostValidationError } from "../../effect/host-errors";
 import type { TaskReader } from "../../ports/task-repository-ports";
 import type { GitProviderResolver } from "../git/git-provider-resolver";
-import type {
-  WorkspaceSettingsError,
-  WorkspaceSettingsService,
-} from "../workspaces/workspace-settings-service";
+import type { WorkspaceSettingsError } from "../workspaces/workspace-settings-service";
 
 type PullRequestReviewContextInput = WorkspaceRef & {
   taskId?: string;
@@ -34,11 +31,11 @@ export const createPullRequestReviewService = ({
 }: {
   resolver: GitProviderResolver;
   taskReader: Pick<TaskReader, "getTask">;
-  workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
+  workspaceSettingsService: ProviderSettings;
 }): PullRequestReviewService => ({
   getContext(input) {
     return Effect.gen(function* () {
-      const localConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
+      const repoConfig = yield* readGitProviderScope(workspaceSettingsService, input);
       let pullRequest: PullRequest | null = null;
       if (input.taskId) {
         const taskResult = yield* Effect.result(
@@ -53,7 +50,6 @@ export const createPullRequestReviewService = ({
       if (!pullRequest) {
         return noPullRequest(input.taskId);
       }
-      const repoConfig = yield* gitProviderWorkspaceOf(localConfig);
 
       const providerId = pullRequest.providerId;
       const providerResult = yield* Effect.result(resolver.resolve(repoConfig));

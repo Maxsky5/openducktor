@@ -11,7 +11,9 @@ import type { TaskCleanupPort } from "../../../ports/task-cleanup-port";
 import {
   gitProviderTestDouble,
   pullRequestProviderTestDouble,
+  pullRequestSyncOf,
 } from "../../../test-support/pull-request-sync-test-doubles";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { openWorkspacePullRequestPass } from "../../pull-requests/workspace-pull-request-pass";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import {
@@ -45,6 +47,7 @@ import {
 } from "./task-sync-service.test-support";
 
 const WORKSPACE = { workspaceId: "repo" };
+const PLACED = { runnerId: TEST_RUNNER_ID, pendingRunnerId: null };
 const NEWER = "2026-05-10T00:00:00Z";
 const linkedTo = (number: number): PullRequest => ({
   providerId: "github",
@@ -175,7 +178,7 @@ const createRig = (
             status !== "closed" &&
             pullRequest &&
             (pullRequest.state === "open" || pullRequest.state === "draft")
-              ? [{ id, status, pullRequest, removeWorktreeOnClose: true }]
+              ? [{ id, status, pullRequest, removeWorktreeOnClose: true, ...PLACED }]
               : [],
           ),
         ),
@@ -183,7 +186,7 @@ const createRig = (
         Effect.sync(() =>
           [...tasks].flatMap(([id, { status, pullRequest }]) =>
             status !== "closed" && (!pullRequest || pullRequest.state === "closed_unmerged")
-              ? [{ id, targetBranch: null }]
+              ? [{ id, targetBranch: null, ...PLACED }]
               : [],
           ),
         ),
@@ -230,6 +233,10 @@ const createRig = (
           workspaceSettingsService,
         },
         workspaceId,
+      ).pipe(
+        Effect.map((opening) =>
+          opening.ran ? { ran: true as const, pass: pullRequestSyncOf(opening.pass) } : opening,
+        ),
       ),
     taskService: {
       ...service,
@@ -595,7 +602,11 @@ test("the session step is the only reader of the open list when no task needs it
       refresh: ({ linkedPullRequest }) =>
         Effect.sleep(2).pipe(Effect.as(provided(linkedPullRequest))),
     },
-    (pass) => pass.findOpenForBranch("odt/session", { branch: "main" }).pipe(Effect.asVoid),
+    ({ checkouts }) =>
+      checkouts.get(TEST_RUNNER_ID)!.read.pipe(
+        Effect.flatMap((pass) => pass.findOpenForBranch("odt/session", { branch: "main" })),
+        Effect.asVoid,
+      ),
   );
 
   expect(await rig.sync()).toMatchObject({ _tag: "Success" });

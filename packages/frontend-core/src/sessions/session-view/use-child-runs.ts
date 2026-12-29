@@ -56,6 +56,11 @@ export function useChildRuns(chat: SubagentChat) {
     () => childRuns(chat.subagentId, messages ?? [], runs),
     [chat.subagentId, messages, runs],
   );
-  const modelScope = useSessionMentionScope(scope.workspaceId, null, identity.workingDirectory);
+  const modelScope = useSessionMentionScope(
+    scope.workspaceId,
+    null,
+    identity.workingDirectory,
+    identity.runnerId,
+  );
   return { scope, details, modelScope };
 }

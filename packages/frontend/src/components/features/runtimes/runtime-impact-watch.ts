@@ -159,18 +159,20 @@ export const watchRuntimeImpact = ({
  * runtime status owner supplies the events.
  */
 export const useRuntimeImpactWatch = ({
+  runnerId,
   reviewKey,
   kinds,
   readImpact,
   paused,
 }: {
+  runnerId: string | null;
   reviewKey: number | null;
   kinds: ReadonlyArray<RuntimeKind>;
   readImpact: () => Promise<RuntimeLifecycleImpact>;
   /** True while the reviewed action runs. */
   paused: boolean;
 }): RuntimeImpactState & { replace: (impact: RuntimeLifecycleImpact) => void } => {
-  const { runtimeEvents } = useHostRuntimeStatusContext();
+  const { runtimeEvents } = useHostRuntimeStatusContext(runnerId);
   const [watched, setWatched] = useState<{ reviewKey: number; state: RuntimeImpactState } | null>(
     null,
   );

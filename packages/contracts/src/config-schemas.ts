@@ -1,4 +1,4 @@
-import { runnerIdSchema } from "./runner-id-schemas";
+import { runnerIdSchema, checkoutBindingsSchema } from "./runner-id-schemas";
 import {
   keyedSettingsEditsSchema,
   setOrClearSchema,
@@ -24,6 +24,7 @@ import {
   runtimeProfileIdSchema,
   runtimeProfileSettingsSchema,
   runtimeProfilesPatchSchema,
+  runtimeProfileVariableNameSchema,
 } from "./runtime-profile-schemas";
 import { usageSourceSchema } from "./usage-schemas";
 import { DEFAULT_REMOTE_ACCESS_SETTINGS, remoteAccessSettingsSchema } from "./remote-host-schemas";
@@ -710,6 +711,101 @@ export const repoCheckoutConfigSchema = z.object({
 });
 export type RepoCheckoutConfig = z.infer<typeof repoCheckoutConfigSchema>;
 
+/** Problems of a copy path that a path check can find without the file system. */
+export const copyPathProblem = (value: string): string | null => {
+  if (value.trim() !== value || value.length === 0) return "Use a path without spaces at its ends.";
+  if (value.startsWith("/") || value.startsWith("\\") || /^[a-zA-Z]:/u.test(value))
+    return "Use a path relative to the repository root.";
+  const segments = value.split(/[\\/]/u);
+  if (segments.some((segment) => segment === ".."))
+    return "Use a path inside the repository. Remove the .. segments.";
+  if (segments.some((segment) => segment.toLowerCase() === ".git"))
+    return "Git metadata cannot be copied. Remove the .git path.";
+  if (segments.every((segment) => segment === "" || segment === "."))
+    return "Name a file or folder inside the repository.";
+  return null;
+};
+
+export const sharedCopyPathSchema = z.string().superRefine((value, context) => {
+  const problem = copyPathProblem(value);
+  if (problem !== null) context.addIssue({ code: "custom", message: problem });
+});
+
+const workspaceVariableName = runtimeProfileVariableNameSchema.refine(
+  (name) =>
+    name !== "__proto__" &&
+    !/^(?:ODT_|OPENDUCKTOR_|OPENCODE_|CODEX_|CLAUDE_|CLAUDECODE$|ANTIGRAVITY_|GEMINI_|NODE_OPTIONS$|ELECTRON_|BUN_OPTIONS$)/iu.test(
+      name,
+    ),
+  "OpenDucktor and runtime control variables cannot be workspace settings.",
+);
+const workspaceVariableValue = z
+  .string()
+  .refine((value) => !value.includes("\0"), "Remove the null byte from the variable value.");
+export const workspaceEnvironmentSchema = z.record(workspaceVariableName, workspaceVariableValue);
+
+export const machineValuesSchema = z.strictObject({
+  actions: repoActionListSchema.optional(),
+  environment: workspaceEnvironmentSchema.optional(),
+  beforeWorktreeRemoval: z.array(z.string().trim().min(1)).optional(),
+  worktreeCopyPaths: z.array(z.string()).optional(),
+});
+export type MachineValues = z.infer<typeof machineValuesSchema>;
+
+const actionEditSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    id: z.string().min(1),
+    type: z.literal("set"),
+    value: repoActionSchema.strict(),
+  }),
+  z.strictObject({ id: z.string().min(1), type: z.literal("clear") }),
+]);
+const clearSchema = z.strictObject({ type: z.literal("clear") });
+/**
+ * Edits of the values that an upgrade kept on the original checkout, `LocalCheckoutValues`. No edit
+ * adds such a value.
+ */
+const localCheckoutEditsSchema = z.strictObject({
+  /** The IDs of the actions that stay, in their new order. */
+  actions: z
+    .array(z.string().min(1))
+    .refine((ids) => new Set(ids).size === ids.length, "Use each action ID once.")
+    .optional(),
+  beforeWorktreeRemoval: clearSchema.optional(),
+  worktreeCopyPaths: clearSchema.optional(),
+});
+export const machineEditsSchema = z.strictObject({
+  actions: z
+    .array(actionEditSchema)
+    .refine(
+      (edits) =>
+        new Set(edits.map((edit) => edit.id)).size === edits.length &&
+        edits.every((edit) => edit.type === "clear" || edit.id === edit.value.id),
+      "Use each action ID once and match the action ID to its edit.",
+    )
+    .optional(),
+  environment: z.record(workspaceVariableName, setOrClearSchema(workspaceVariableValue)).optional(),
+  beforeWorktreeRemoval: setOrClearSchema(z.array(z.string().trim().min(1))).optional(),
+  worktreeCopyPaths: setOrClearSchema(z.array(sharedCopyPathSchema)).optional(),
+  local: localCheckoutEditsSchema.optional(),
+});
+export type MachineEdits = z.infer<typeof machineEditsSchema>;
+
+export const localCheckoutValuesSchema = z.strictObject({
+  actions: z
+    .array(
+      z.strictObject({
+        position: z.number().int().nonnegative(),
+        action: repoActionSchema.strict(),
+      }),
+    )
+    .optional(),
+  defaultActionId: z.string().min(1).optional(),
+  beforeWorktreeRemoval: z.array(z.string()).optional(),
+  worktreeCopyPaths: z.array(z.string()).optional(),
+});
+export type LocalCheckoutValues = z.infer<typeof localCheckoutValuesSchema>;
+
 const repoConfigFields = {
   workspaceId: workspaceIdSchema,
   workspaceName: workspaceNameSchema,
@@ -735,8 +831,8 @@ const repoConfigFields = {
 
 export const repoConfigSchema = z.object({
   ...repoConfigFields,
-  /** The checkout of the runner of the workspace. Null after a removal forgot it. */
-  checkout: repoCheckoutConfigSchema.nullable(),
+  checkouts: checkoutBindingsSchema(repoCheckoutConfigSchema.omit({ runnerId: true })),
+  environment: workspaceEnvironmentSchema.default({}),
 });
 export type RepoConfig = z.infer<typeof repoConfigSchema>;
 
@@ -961,6 +1057,7 @@ const persistedAgentRuntimesV2Schema = z
 
 const agentModelFavoriteObjectSchema = z
   .object({
+    runnerId: runnerIdSchema,
     runtimeKind: runtimeKindSchema,
     runtimeProfileId: runtimeProfileIdSchema.optional(),
     providerId: trimmedRequiredString("Favorite provider id"),
@@ -968,6 +1065,10 @@ const agentModelFavoriteObjectSchema = z
   })
   .strict();
 
+/** Startup can check old favorites before the attached databases establish their owner. */
+export const unqualifiedModelFavoriteSchema = agentModelFavoriteObjectSchema.partial({
+  runnerId: true,
+});
 export type AgentModelFavorite = z.infer<typeof agentModelFavoriteObjectSchema>;
 
 export const agentModelFavoriteSchema = agentModelFavoriteObjectSchema
@@ -994,24 +1095,28 @@ export const agentModelFavoriteSchema = agentModelFavoriteObjectSchema
     return canonical;
   });
 
-export const agentModelFavoriteKey = (favorite: AgentModelFavorite): string => {
-  const profileId = resolveRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId);
-  return `${favorite.runtimeKind}\u0000${profileId}\u0000${favorite.providerId}\u0000${favorite.modelId}`;
+export type ModelProfileRef = Omit<AgentModelFavorite, "runnerId">;
+export const modelProfileKey = (model: ModelProfileRef): string => {
+  const profileId = resolveRuntimeProfileId(model.runtimeKind, model.runtimeProfileId);
+  return `${model.runtimeKind}\u0000${profileId}\u0000${model.providerId}\u0000${model.modelId}`;
 };
+
+export const agentModelFavoriteKey = (favorite: AgentModelFavorite): string =>
+  `${favorite.runnerId}\u0000${modelProfileKey(favorite)}`;
 
 export const isSameAgentModelFavorite = (
   left: AgentModelFavorite | null,
   right: AgentModelFavorite | null,
-): boolean => {
-  if (!left || !right) return left === right;
-  return (
-    left.runtimeKind === right.runtimeKind &&
-    left.providerId === right.providerId &&
-    left.modelId === right.modelId &&
-    resolveRuntimeProfileId(left.runtimeKind, left.runtimeProfileId) ===
-      resolveRuntimeProfileId(right.runtimeKind, right.runtimeProfileId)
-  );
-};
+): boolean =>
+  left && right
+    ? left.runnerId === right.runnerId && modelProfileKey(left) === modelProfileKey(right)
+    : left === right;
+
+export const agentModelFavoriteEditSchema = z.strictObject({
+  target: agentModelFavoriteSchema,
+  favorite: z.boolean(),
+});
+export type AgentModelFavoriteEdit = z.infer<typeof agentModelFavoriteEditSchema>;
 
 export const agentModelFavoritesSchema = z
   .array(agentModelFavoriteSchema)
@@ -1175,7 +1280,8 @@ export type SettingsSnapshot = ParsedSettingsSnapshot;
 // The patch schema below defines these fields with keyed edits or a nested model patch.
 const workspaceEditableFieldsSchema = settingsRepoConfigSchema.omit({
   workspaceId: true,
-  checkout: true,
+  checkouts: true,
+  environment: true,
   defaultModel: true,
   namingModel: true,
   promptOverrides: true,
@@ -1264,6 +1370,7 @@ export const modelDefaultPatchSchema = modelDefaultPatchBaseSchema.superRefine((
 export const workspaceCheckoutPatchSchema = z.strictObject({
   runnerId: runnerIdSchema,
   expectedRepoPath: trimmedRequiredString("Expected repository path"),
+  overrides: machineEditsSchema.optional(),
   repoPath: trimmedRequiredString("Repository path").optional(),
   worktreeBasePath: setOrClearSchema(z.string().min(1)).optional(),
 });
@@ -1271,8 +1378,11 @@ export type WorkspaceCheckoutPatch = z.infer<typeof workspaceCheckoutPatchSchema
 
 export const workspaceSettingsPatchSchema = z.strictObject({
   checkout: workspaceCheckoutPatchSchema.optional(),
+  environment: machineEditsSchema.shape.environment,
   ...settingsFieldsPatchSchema(workspaceEditableFieldsSchema).shape,
   actions: repoActionsSchema.optional(),
+  /** The default action alone. It can name an action of a runner or of the shared file. */
+  defaultActionId: z.string().min(1).optional(),
   defaultModel: setOrClearSchema(modelDefaultPatchSchema).optional(),
   namingModel: setOrClearSchema(
     modelDefaultPatchBaseSchema.omit({ profileId: true, speed: true }),
@@ -1340,3 +1450,18 @@ export type SettingsSnapshotSaveInput = Omit<
 > & {
   global?: GlobalSettingsPatch | undefined;
 };
+
+/** A server settings read may include the machine settings of one selected runner. */
+export const settingsRunnerInputSchema = z.strictObject({
+  targetRunnerId: runnerIdSchema.optional(),
+});
+export const settingsPreviewInputSchema = settingsRunnerInputSchema.extend({
+  snapshot: settingsSnapshotSaveInputSchema,
+});
+export const settingsCommitInputSchema = settingsPreviewInputSchema.extend({
+  runtimeConfirmation: z.string().trim().min(1).optional(),
+});
+export const workspaceConfigReadInputSchema = z.strictObject({
+  workspaceId: workspaceIdSchema,
+  targetRunnerId: runnerIdSchema.nullish(),
+});

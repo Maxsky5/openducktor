@@ -13,7 +13,7 @@ import { usePendingSendContext } from "@/features/agent-chat-composer/use-pendin
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import type { SessionMcpControlProps } from "@/components/features/agents/session-mcp/session-mcp-control";
 import type { ActiveWorkspace } from "@/types/state-slices";
-import { useRequiredWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { useWorkspaceDraftRunner } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-draft-runner";
 import { useCreateModelPickerProps } from "./use-workspace-session-model-picker";
 import { useNewDraftComposerModel } from "./workspace-session-chat-composer";
 
@@ -28,6 +28,11 @@ export type WorkspaceSessionDraftViewProps = {
   supportsTools: boolean;
   onDiscard: () => void;
   onSwitchWorkspace?: ((workspaceId: string) => void) | undefined;
+  /**
+   * Runs `apply`, which moves the draft to another runner. It first closes the terminals and the
+   * pages of the draft, and asks when the user would lose work.
+   */
+  onSwitchRunner: (apply: () => void) => void;
   onSavedRecord: (
     record: WorkspaceSession,
     startupAttemptId: string,
@@ -39,19 +44,32 @@ export function useWorkspaceSessionDraftController({
   workspace,
   draft,
   supportsTools,
+  onSwitchRunner,
   onSavedRecord,
 }: Pick<
   WorkspaceSessionDraftViewProps,
-  "workspace" | "draft" | "supportsTools" | "onSavedRecord"
+  "workspace" | "draft" | "supportsTools" | "onSwitchRunner" | "onSavedRecord"
 >) {
-  // The sessions page shows a draft only for a workspace with a checkout.
-  const checkout = useRequiredWorkspaceCheckout(workspace);
-  const core = useWorkspaceSessionDraftCore({ checkout, draft, reserveSessionId: supportsTools });
+  const { choice, selectRunner, checkout, target } = useWorkspaceDraftRunner(workspace, draft);
+  const core = useWorkspaceSessionDraftCore({
+    target,
+    draft,
+    runnerBlockedReason: choice.reason,
+    reserveSessionId: supportsTools,
+  });
   const { startupAttempts } = useClientConnection();
+  const { runnerId } = choice;
+  const switchRunner = useCallback(
+    (nextRunnerId: string) => {
+      if (nextRunnerId === runnerId) selectRunner(nextRunnerId);
+      else onSwitchRunner(() => selectRunner(nextRunnerId));
+    },
+    [onSwitchRunner, runnerId, selectRunner],
+  );
   const { chatSettings, chatSettingsError, retryChatSettingsLoad } = useWorkspaceChatSettings({
     hasWorkspace: true,
   });
-  const picker = useCreateModelPickerProps(core.model);
+  const picker = useCreateModelPickerProps(core.model, choice.reason);
 
   const { actions, composerPersistence, promptInput, startup, validation } = core;
 
@@ -84,7 +102,7 @@ export function useWorkspaceSessionDraftController({
     owner: commentOwner,
     // A draft has no transcript, so it has no citations.
     citationOwner: null,
-    workingDirectory: sessionDraftStartFolder(draft, checkout.repoPath),
+    workingDirectory: checkout && sessionDraftStartFolder(draft, checkout.repoPath),
     onSend: sendMessage,
     visibility: documentVisibility,
   });
@@ -96,24 +114,27 @@ export function useWorkspaceSessionDraftController({
   );
 
   const pullRequestSource = useMemo(
-    () => ({ workspace: { workspaceId: workspace.workspaceId } }),
-    [workspace.workspaceId],
+    () =>
+      checkout && {
+        workspace: { workspaceId: workspace.workspaceId, targetRunnerId: checkout.runnerId },
+      },
+    [workspace.workspaceId, checkout],
   );
   const draftMcpTarget = useMemo(() => resolveDraftMcpTarget(draft.options), [draft.options]);
   const { onChangeMcpServerOverrides, options: effectiveDraftOptions } = core.optionsModel;
   const mcpControl = useMemo<SessionMcpControlProps>(
     () => ({
       mode: "editable",
-      workspace: checkout,
+      workspace: target,
       runtimeKind: picker.runtimeKind,
       runtimeProfileId: core.model.runtimeProfileId ?? undefined,
       target: draftMcpTarget,
       overrides: effectiveDraftOptions.mcpServerOverrides,
       onChangeOverrides: onChangeMcpServerOverrides,
-      disabled: startup.isStarting || startup.showingTranscript,
+      disabled: !choice.ready || startup.isStarting || startup.showingTranscript,
     }),
     [
-      checkout,
+      choice.ready,
       core.model.runtimeProfileId,
       draftMcpTarget,
       effectiveDraftOptions.mcpServerOverrides,
@@ -121,6 +142,7 @@ export function useWorkspaceSessionDraftController({
       picker.runtimeKind,
       startup.isStarting,
       startup.showingTranscript,
+      target,
     ],
   );
   const composerModel = useNewDraftComposerModel({
@@ -143,6 +165,8 @@ export function useWorkspaceSessionDraftController({
 
   return {
     composerModel,
+    choice,
+    selectRunner: switchRunner,
     mcpControl,
     optionsModel: core.optionsModel,
     startup,
@@ -152,9 +176,8 @@ export function useWorkspaceSessionDraftController({
       onRetry: retryChatSettingsLoad,
     },
     banners: {
-      repoConfigError: core.optionsModel.repoConfig.isError
-        ? core.optionsModel.repoConfig.error
-        : null,
+      // The bar already tells that the runner is offline.
+      repoConfigError: choice.ready ? core.optionsModel.repoConfig.error : null,
       onRetryRepoConfig: retryRepoConfig,
       preSaveError: core.hostValidationError ? null : core.preSaveError,
     },

@@ -22,7 +22,7 @@ type WorkflowSheetProps = {
   id: string;
   title: string;
   /** The context under the title, such as the task title and ID. */
-  intro: ReactNode;
+  intro?: ReactNode;
   /** The fields of the form, as FormBody. */
   children: ReactNode;
   /** Why the primary action is disabled, or a hint about the step. */
@@ -60,7 +60,7 @@ export function WorkflowSheet({
           <X />
         </span>
       </header>
-      <div className="mob-fsheet-intro">{intro}</div>
+      {intro && <div className="mob-fsheet-intro">{intro}</div>}
       {loadingLabel && <SheetLoader label={loadingLabel} />}
       {progress && <div className="mob-fsheet-progress">{progress}</div>}
       <div className="mob-fsheet-scroll">

@@ -33,7 +33,7 @@ const STATUS_LOOK = {
   },
   shared: { label: "In repository", icon: FolderGit2, className: "text-info-muted" },
   override: {
-    label: "Local value",
+    label: "Server value",
     icon: LaptopMinimal,
     className: "text-muted-foreground hover:text-foreground",
   },

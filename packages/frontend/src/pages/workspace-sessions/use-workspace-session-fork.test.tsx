@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { act, fireEvent, render, renderHook } from "@testing-library/react";
@@ -50,7 +50,7 @@ test("keeps historical fork buttons idle for record updates and publishes change
   const workspace = {
     workspaceId: "workspace",
     workspaceName: "Workspace",
-    checkout: testWorkspaceRecordCheckout("/repo"),
+    checkouts: testWorkspaceRecordCheckouts("/repo"),
   };
   const point = { messageId: "reply" };
   let commits = 0;
@@ -167,7 +167,7 @@ test("closes the committed workspace fork dialog before navigation lets the chil
         workspace: {
           workspaceId: "workspace",
           workspaceName: "Workspace",
-          checkout: testWorkspaceRecordCheckout("/repo"),
+          checkouts: testWorkspaceRecordCheckouts("/repo"),
         },
         record: source,
         visible: true,

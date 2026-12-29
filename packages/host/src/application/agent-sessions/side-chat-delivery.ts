@@ -1,3 +1,10 @@
+import { sessionLiveRef } from "./agent-session-continuation-errors";
+import { CurrentRunner } from "../../ports/runner-registry-port";
+import { readRunnerFailure } from "../runners/runner-failure";
+import { UncommittedReceiptError } from "./agent-message-send-outcome";
+import { afterFactCommit } from "./session-fact-commit";
+import { acceptanceFact, type AcceptanceFact } from "./agent-session-turn-recorder";
+import { prepareSideChatAcceptance } from "./side-chat-acceptance";
 import {
   isAcceptedUserMessage,
   textAfterLeadingGoalCommand,
@@ -9,6 +16,7 @@ import {
   type AgentSessionLiveRef,
   type AgentSessionUserMessagePart,
   type HandoffContextPrefix,
+  type AgentSessionHistoryMessage,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import { Effect } from "effect";
@@ -29,7 +37,7 @@ import {
   type WorkspaceSessionNamingDependencies,
 } from "../workspaces/workspace-session-naming";
 import type { WorkspaceSessionRenameFailureReporter } from "../workspaces/workspace-session-persistence-callbacks";
-import { nativeMember, sideChatError, type createSideChatContext } from "./side-chat-context";
+import { sideChatError, type createSideChatContext } from "./side-chat-context";
 import {
   projectHandoffEnvelope,
   readFramedHandoffReceipt,
@@ -38,6 +46,10 @@ import {
 
 export type SideChatDeliveryServices = {
   store: SideChatStorePort;
+  readVerificationHistory: (
+    target: AgentMessageTarget,
+    profileId?: string,
+  ) => Effect.Effect<AgentSessionHistoryMessage[], HostError>;
   naming: WorkspaceSessionNamingDependencies;
   report: WorkspaceSessionRenameFailureReporter;
   runBackground: (effect: Effect.Effect<void, HostError>) => void;
@@ -48,7 +60,7 @@ export function createSideChatDelivery(
     Pick<import("./side-chat-commands").SideChatServices, "delivery"> &
     Pick<
       import("./runtime-handoff-command-types").RuntimeHandoffCommandDependencies,
-      "digestPrefix" | "admission" | "runtime"
+      "digestPrefix" | "admission" | "runtime" | "resolveOwner"
     >,
   context: ReturnType<typeof createSideChatContext>,
 ) {
@@ -66,27 +78,37 @@ export function createSideChatDelivery(
       if (!title) return;
       const ref = { workspaceId: row.workspaceId, id: row.id, action: "automatic" as const };
       yield* store.setTitle({ ...ref, title, expectedTitle: "Side chat" });
-      deps.runBackground(
-        Effect.gen(function* () {
-          const outcome = yield* generateChatTitle(
-            deps.naming,
-            row.workspaceId,
-            Effect.succeed(text),
-          );
-          if (outcome.status === "failed")
-            return yield* report(
-              target,
-              namingFailureNotice(outcome.message, "the shortened message as the title"),
-              "workspaceSession.naming",
-            );
-          if (outcome.status === "generated")
-            yield* store.setTitle({ ...ref, title: outcome.answer.title, expectedTitle: title });
-        }).pipe(
-          Effect.catch((cause) =>
-            report(
-              target,
-              `Could not save the side chat title. ${cause.message}`,
-              "workspaceSession.naming",
+      const connection = yield* CurrentRunner;
+      yield* afterFactCommit(
+        Effect.sync(() =>
+          deps.runBackground(
+            Effect.gen(function* () {
+              const outcome = yield* generateChatTitle(
+                deps.naming,
+                row.workspaceId,
+                Effect.succeed(text),
+              );
+              if (outcome.status === "failed")
+                return yield* report(
+                  target,
+                  namingFailureNotice(outcome.message, "the shortened message as the title"),
+                  "workspaceSession.naming",
+                );
+              if (outcome.status === "generated")
+                yield* store.setTitle({
+                  ...ref,
+                  title: outcome.answer.title,
+                  expectedTitle: title,
+                });
+            }).pipe(
+              Effect.provideService(CurrentRunner, connection),
+              Effect.catch((cause) =>
+                report(
+                  target,
+                  `Could not save the side chat title. ${cause.message}`,
+                  "workspaceSession.naming",
+                ),
+              ),
             ),
           ),
         ),
@@ -106,35 +128,25 @@ export function createSideChatDelivery(
       });
       if (!row || row.firstMessageId) return;
       const pending = context.pending.get(key);
-      let copy = pending?.transfer?.copy;
-      let recovered: HandoffContextPrefix | undefined;
-      if (row.copy && !copy && accepted.submissionId) {
-        const receipt = readFramedHandoffReceipt(accepted.message, deps.digestPrefix);
-        const key = JSON.stringify([row.id, accepted.submissionId]);
-        if (receipt && deps.admission.matches(target.runtimeKind, key, accepted.messageId)) {
-          recovered = receipt;
-          copy = {
-            partialHistory: row.copy.partialHistory,
-            context: {
-              member: nativeMember(target),
-              prefix: receipt,
-            },
-          };
-        }
-      }
+      const copy = pending?.transfer?.copy;
       const first = yield* store.accept({
         ...row.child,
         id: row.id,
         firstMessageId: accepted.messageId,
         copy,
       });
-      context.pending.delete(key);
+      yield* afterFactCommit(
+        Effect.sync(() => {
+          context.pending.delete(key);
+        }),
+      );
       if (first && !row.delegation) yield* name(row, target, parts);
-      return recovered;
     }).pipe(Effect.mapError(sideChatError));
 
   return {
     name,
+    prepareAcceptance: (fact: AcceptanceFact) =>
+      prepareSideChatAcceptance(deps, context, name, fact),
     confirmQueued: (
       envelope: AgentSessionLiveEnvelope,
     ): Effect.Effect<AgentSessionLiveEnvelope, HostError> =>
@@ -145,13 +157,20 @@ export function createSideChatDelivery(
         const pending = context.pending.get(agentSessionRefKey(event.sessionRef));
         const submission =
           pending &&
-          (pending.request.submissionId === event.submissionId ||
+          ((!!event.submissionId && pending.request.submissionId === event.submissionId) ||
             pending.transfer?.admissionId === event.messageId)
             ? pending.request
             : deps.delivery.matchingSubmission(event.sessionRef, event);
         if (!submission) return envelope;
         const confirmed = { ...event, submissionId: submission.submissionId };
-        const recovered = yield* accept(submission, confirmed, submission.parts);
+        const proof = yield* prepareSideChatAcceptance(
+          deps,
+          context,
+          name,
+          acceptanceFact(event.sessionRef, confirmed),
+          confirmed,
+        );
+        yield* deps.delivery.recordReceipt(submission, confirmed, proof);
         // The runner retained only the IDs it knew when it published this event.
         if (!event.submissionId && submission.submissionId) {
           yield* deps.runtime
@@ -167,11 +186,15 @@ export function createSideChatDelivery(
             .pipe(Effect.catch((cause) => report(event.sessionRef, cause.message)));
         }
         const output = { ...envelope, event: confirmed };
-        // A restarted server recovers this receipt after the runner has sent the raw message.
-        return recovered
+        if (!readFramedHandoffReceipt(event.message, deps.digestPrefix)) return output;
+        const row = yield* store
+          .findBySession(event.sessionRef)
+          .pipe(Effect.mapError(sideChatError));
+        const copy = row?.copy?.context;
+        return copy && "member" in copy
           ? yield* projectHandoffEnvelope(
               output,
-              () => Effect.succeed(recovered),
+              () => Effect.succeed(copy.prefix),
               deps.digestPrefix,
             )
           : output;
@@ -193,8 +216,8 @@ export function createSideChatDelivery(
         const row = yield* store
           .findBySession({ ...request, workspaceId: request.sessionScope.workspaceId })
           .pipe(Effect.mapError(sideChatError));
-        if (!row || row.firstMessageId) return yield* send(request, false);
-        const prepared = yield* context.prepareFirst(row, request);
+        const first = !!row && !row.firstMessageId;
+        const prepared = first ? yield* context.prepareFirst(row, request) : request;
         const visible = (message: AcceptedAgentUserMessage) => {
           const prefix = prepared.handoff?.historyPrefix;
           return prefix && message.message.startsWith(prefix)
@@ -207,16 +230,36 @@ export function createSideChatDelivery(
         };
         const recordAccepted = (message: AcceptedAgentUserMessage) => {
           const accepted = visible(message);
-          return accept(request, accepted, request.parts).pipe(
-            Effect.mapError(messageAcceptedFailure(request, accepted, "record_message")),
+          const confirmed = {
+            ...accepted,
+            submissionId: request.submissionId ?? accepted.submissionId,
+          };
+          if (!first && !deps.delivery.matchingSubmission(request, confirmed))
+            return Effect.succeed(accepted);
+          const side = first ? accept(request, confirmed, request.parts) : Effect.void;
+          return deps.delivery.recordReceipt(request, confirmed, side).pipe(
+            Effect.mapError(
+              (cause) =>
+                new UncommittedReceiptError(
+                  {
+                    sessionRef: sessionLiveRef(request),
+                    acceptedMessage: accepted,
+                    stage: "record_message",
+                  },
+                  cause,
+                ),
+            ),
             Effect.as(accepted),
           );
         };
-        const result = yield* Effect.result(send(prepared, true));
+        const result = yield* Effect.result(send(prepared, first));
         if (result._tag === "Failure") {
           const failure = result.failure;
           if (!(failure instanceof AgentSessionMessageAcceptedError)) {
-            if (!(failure instanceof AgentSessionAcceptanceUnknownError))
+            if (
+              !(failure instanceof AgentSessionAcceptanceUnknownError) &&
+              readRunnerFailure(failure)?.kind !== "outcome_unknown"
+            )
               context.pending.delete(agentSessionRefKey(request));
             return yield* Effect.fail(failure);
           }

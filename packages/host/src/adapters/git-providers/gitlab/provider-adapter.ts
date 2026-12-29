@@ -17,6 +17,7 @@ import type { PullRequestReviewProviderPort } from "../../../ports/pull-request-
 import { createGitlabHealthPort } from "./health";
 import type { GitlabHttp } from "./http";
 import { createGitlabIssueReader } from "./issues";
+import { createGitlabMemberProjects, type GitlabMemberProjects } from "./member-projects";
 import { createGitlabPullRequestPort } from "./pull-requests";
 import { createGitlabRepositoryAdapter } from "./repository";
 import { createGitlabRestClient } from "./rest-client";
@@ -28,6 +29,8 @@ export class GitlabProviderAdapter implements GitProviderPort {
   private readonly pullRequestsPort: PullRequestProviderPort;
   private readonly reviewPort: PullRequestReviewProviderPort;
   private readonly issueReaderPort: IssueReaderPort;
+  /** Lists the projects of a saved account, before a workspace exists. */
+  readonly memberProjects: GitlabMemberProjects;
 
   constructor({
     connection,
@@ -47,6 +50,7 @@ export class GitlabProviderAdapter implements GitProviderPort {
     });
     this.reviewPort = createGitlabReviewPort({ client });
     this.issueReaderPort = createGitlabIssueReader({ client });
+    this.memberProjects = createGitlabMemberProjects({ client, connection });
   }
 
   getDescriptor(): GitProviderDescriptor {

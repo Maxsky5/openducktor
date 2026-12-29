@@ -22,6 +22,7 @@ import {
   ACCEPTANCE_UNKNOWN_REASON,
   QUEUE_SETTLEMENT_WRITE_FAILED_REASON,
   SESSION_LEFT_RUNTIME_REASON,
+  isQueueMaintenance,
   actionError,
   changeEntry,
   findEntry,
@@ -75,6 +76,7 @@ export const createQueueActions = ({
           yield* dependencies.prepareQueueResume(head.content);
         }
         yield* resume(queue, hold);
+        conditions.confirmLastTurn(queue.key);
         return publishAndRelease(queue);
       }
       const { queue: owner, entry } = yield* findEntry(queue, action.submissionId);
@@ -103,16 +105,7 @@ export const createQueueActions = ({
       const target = input;
       const { action } = input;
       const queue = registry.findFor(target);
-      const maintenance =
-        action.kind === "dismiss" ||
-        action.kind === "remove" ||
-        action.kind === "begin_edit" ||
-        action.kind === "cancel_edit" ||
-        (action.kind === "resume" &&
-          queue &&
-          (queue.entries.length === 0 ||
-            queue.entries.some((entry) => entry.state === "acceptance_unknown")));
-      const run = maintenance
+      const run = isQueueMaintenance(action, queue)
         ? (dependencies.runQueueMaintenance ?? dependencies.runOperation)
         : dependencies.runOperation;
       return yield* run(

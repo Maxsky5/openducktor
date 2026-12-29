@@ -13,7 +13,7 @@ import {
 type TaskBranchRepoConfig = Pick<
   RepoConfig,
   | "workspaceId"
-  | "checkout"
+  | "checkouts"
   | "branchPrefix"
   | "defaultTargetBranch"
   | "namingModel"

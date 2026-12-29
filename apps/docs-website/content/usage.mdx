@@ -1,10 +1,10 @@
 ---
 icon: ChartSpline
 title: Usage
-description: See the tokens and the estimated API cost of each harness on your host, by model, project, and period.
+description: See the tokens and the estimated API cost of each harness, by model, project, and period.
 ---
 
-The Usage page shows how many tokens your enabled and configured harnesses used on this host, and what they would cost at API rates. It counts every session in the history of each enabled harness, including sessions that started outside OpenDucktor, and skips disabled or unconfigured harnesses.
+The Usage page shows how many tokens your enabled and configured harnesses used, and what they would cost at API rates. If you connected other computers as [runners](/settings-reference/#runners), the page adds their usage. It counts every session in the history of each enabled harness, including sessions that started outside OpenDucktor, and skips disabled or unconfigured harnesses.
 
 <ProductDemo id="usage" />
 
@@ -15,7 +15,7 @@ The Usage page shows how many tokens your enabled and configured harnesses used 
 <Step>Wait for the first read. The page shows the progress of each harness.</Step>
 </Steps>
 
-The first visit reads all the history of the host. On a large history, it can take about one minute. Later visits read only the new activity.
+The first visit reads all the history of each computer. On a large history, it can take about one minute. Later visits read only the new activity.
 
 ## Filter the page [#filters]
 
@@ -43,7 +43,7 @@ A value with a warning mark leaves out some usage, for example history that Usag
 
 ## Where the data comes from [#sources]
 
-Usage reads the history files of each enabled runtime profile on the host. Claude Code and Codex profiles with different login folders appear as separate usage sources, while profiles that share a folder share one source. It opens them read-only and sends no path or transcript to the page.
+Usage reads the history files of each enabled runtime profile, on each runner that is online. Claude Code and Codex profiles with different login folders appear as separate usage sources, while profiles that share a folder share one source. It opens them read-only and sends no path or transcript to the page.
 
 | Harness | History that Usage reads |
 |---|---|

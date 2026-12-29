@@ -1,4 +1,6 @@
+import { readRunnerFailure } from "../../application/runners/runner-failure";
 import {
+  gitlabAccountRefusedDetailsSchema,
   hostInvokeFailureSchema,
   workflowDraftStaleDetailsSchema,
   workflowNotFoundDetailsSchema,
@@ -7,6 +9,7 @@ import {
   type HostErrorResponse,
   type HostInvokeFailure,
 } from "@openducktor/contracts";
+import { z } from "zod";
 import { backgroundOperationFailureProgress } from "../../application/operation-progress/background-operation-progress";
 import { RuntimeQueryError } from "../../ports/runtime-query-error";
 import {
@@ -37,7 +40,11 @@ import { WorkflowIntentRejectedError } from "../../ports/workflow-intent-rejecte
 import { startupFailureProgress } from "../../application/agent-sessions/session-startup-progress";
 
 /** The validation details that clients act on. Other details stay on the host. */
-const clientErrorDetailsSchema = workflowDraftStaleDetailsSchema.or(workflowNotFoundDetailsSchema);
+const clientErrorDetailsSchema = z.discriminatedUnion("reason", [
+  workflowDraftStaleDetailsSchema,
+  workflowNotFoundDetailsSchema,
+  gitlabAccountRefusedDetailsSchema,
+]);
 
 /**
  * The error response of the other end of a runner link that a failure carries: the failure
@@ -60,7 +67,10 @@ export const hostErrorDetailsFromError = (cause: unknown): HostErrorDetails | un
 export const hostInvokeFailureFromError = (cause: unknown): HostInvokeFailure | undefined => {
   const runnerResponse = runnerResponseOf(cause);
   if (runnerResponse) return runnerResponse.failure;
-  const failure = mapHostInvokeFailure(cause);
+  const runnerFailure = readRunnerFailure(cause);
+  const failure: HostInvokeFailure | undefined = runnerFailure
+    ? { kind: "runner", runnerFailure }
+    : mapHostInvokeFailure(cause);
   const startupProgress = startupFailureProgress(cause);
   if (!startupProgress) return failure;
   return failure ? { ...failure, startupProgress } : { kind: "session_startup", startupProgress };

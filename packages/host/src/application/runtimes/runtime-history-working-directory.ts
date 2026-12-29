@@ -34,7 +34,7 @@ export const requireManagedHistoryDirectoryOf = (
     RuntimeHistoryWorkingDirectoryDependencies,
     "filesystem" | "worktreeBases" | "worktreeFiles"
   >,
-  repoConfig: Pick<RepoConfig, "workspaceId" | "checkout">,
+  repoConfig: Pick<RepoConfig, "workspaceId" | "checkouts">,
   input: RuntimeWorkingDirectoryInput,
 ) =>
   Effect.gen(function* () {

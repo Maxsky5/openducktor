@@ -10,7 +10,6 @@ import {
 } from "../../test-support/service-test-doubles";
 import { createTestRunnerProfileSettings } from "../../test-support/runtime-profile-test-support";
 import { createWorkspaceSettingsService } from "./workspace-settings-service";
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import {
   createRunnerSettingsTestDouble,
   createWorkspaceCheckoutsTestDouble,
@@ -34,7 +33,6 @@ const setup = () => {
   const service = createWorkspaceSettingsService(
     settingsConfig,
     {
-      runnerId: TEST_RUNNER_ID,
       checkouts,
       runnerSettings: runner.runnerSettings,
       filesystem: createFilesystemPortTestDouble({}),

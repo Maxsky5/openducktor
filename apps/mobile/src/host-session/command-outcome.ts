@@ -16,7 +16,7 @@ export type CommandFailure =
 export const toCommandFailure = (cause: unknown, failureTitle: string): CommandFailure => {
   if (isOutcomeUnknown(cause)) {
     // The error message joins the host failure message and its next action.
-    return { kind: "unknown", title: RESULT_UNKNOWN_TITLE, message: cause.message };
+    return { kind: "unknown", title: RESULT_UNKNOWN_TITLE, message: errorMessage(cause) };
   }
   return { kind: "failed", title: failureTitle, message: errorMessage(cause) };
 };

@@ -73,6 +73,9 @@ export type RuntimeSessionScope = (AgentSessionWorkflowScope | RuntimeSessionRep
 /** Task and workspace records supply this root; do not store it separately. */
 export type AgentSessionAuthorizedRoot = AgentSessionLiveRef & {
   sessionScope: RuntimeSessionScope;
+  sideChat?:
+    | { id: string; parent: import("./agent-chat-handoff-schemas").AgentChatRef }
+    | undefined;
 };
 
 export const agentSessionUnboundAssociationSchema = z

@@ -1,4 +1,4 @@
-import { testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "../../test-support/runner-fixture";
 /** The shared render harness of the New task and Edit task controller tests. */
 import {
   createTasksStateFixture,
@@ -32,13 +32,13 @@ type TestImage = { name: string; type: string; size: number };
 export const activeWorkspace: ActiveWorkspace = {
   workspaceId: "workspace-1",
   workspaceName: "Workspace",
-  checkout: testWorkspaceRecordCheckout("/repo"),
+  checkouts: testWorkspaceRecordCheckouts("/repo"),
 };
 
 export const otherWorkspace: ActiveWorkspace = {
   workspaceId: "workspace-2",
   workspaceName: "Other workspace",
-  checkout: testWorkspaceRecordCheckout("/other-repo"),
+  checkouts: testWorkspaceRecordCheckouts("/other-repo"),
 };
 export const openWorkspaces: WorkspaceRecord[] = [activeWorkspace, otherWorkspace].map(
   (workspace) => createWorkspaceRecordFixture(workspace),

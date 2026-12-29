@@ -17,13 +17,8 @@ import {
   sessionSendTargetKey,
   type TrackedSend,
 } from "../session-directory/session-send-tracker";
-import {
-  inlineReceipt,
-  openCodeWaitReceipts,
-  promptPreview,
-  type Outcome,
-  runKey,
-} from "./subagent-results";
+import { createEarlierReceipts } from "./subagent-earlier-receipts";
+import { inlineReceipts, promptPreview, type Outcome, runKey } from "./subagent-results";
 import {
   type Conversation,
   type Delegation,
@@ -109,6 +104,10 @@ export function createSubagentEvents(deps: {
     if (results.length)
       deps.relate(ref, messageId, { resultOf: results.map((run) => runKey(run.view)) });
   };
+  const receipts = createEarlierReceipts({
+    runs,
+    received: (ref, messageId, run) => relate(ref, messageId, [run]),
+  });
   const track = (
     run: Run,
     ref: AgentSessionLiveRef,
@@ -151,7 +150,7 @@ export function createSubagentEvents(deps: {
       }
       if (observed && source === "receipt" && pending?.ended)
         settleTurn(ref, pending.ended.run, pending.ended.outcome);
-    }
+    } else if (event.state === "read") receipts.readNotice(ref, event.messageId, event.message);
     const session = runs.byRef(ref);
     if (session && !session.firstMessageId) {
       session.firstMessageId = event.messageId;
@@ -299,9 +298,9 @@ export function createSubagentEvents(deps: {
       pending.ended = { run, outcome };
     settleTurn(ref, run, outcome);
   };
-  const inline = (ref: AgentSessionLiveRef, run: Run | undefined) => {
+  const inline = (ref: AgentSessionLiveRef, run: Run) => {
     if (
-      !run?.inline ||
+      !run.inline ||
       !agentSessionRefsEqual(run.session.parent.target, ref) ||
       (run.view.delivery !== "sending" &&
         run.view.delivery !== "unknown" &&
@@ -398,11 +397,9 @@ export function createSubagentEvents(deps: {
       if (event.type === "assistant_part") {
         const { part } = event;
         if (part.kind !== "tool") continue;
-        if (ref.runtimeKind === "opencode" && part.tool === "execute") {
-          for (const child of openCodeWaitReceipts(part, runs.lookup)) inline(ref, child);
-        } else {
-          const key = inlineReceipt(part);
-          if (key) inline(ref, runs.lookup(key));
+        for (const child of inlineReceipts(ref.runtimeKind, part, runs.lookup)) {
+          inline(ref, child);
+          receipts.readResult(ref, parentTurns.get(agentSessionRefKey(ref)), child);
         }
         continue;
       }
@@ -428,17 +425,23 @@ export function createSubagentEvents(deps: {
       }
     }
   };
+  /** Follows the turn of a saved run again. It can finish without another user message. */
+  const follow = (ref: AgentSessionLiveRef, run: Run) => {
+    delete run.historical;
+    if (!run.lastMessageId) return;
+    const { problem: _, ...view } = run.view;
+    run.view = { ...view, status: "active" };
+    track(run, ref, { messageId: run.lastMessageId, state: "read" });
+  };
   return {
     observe,
+    follow,
+    readParent: receipts.readParent,
     continued: (ref: AgentSessionLiveRef) => {
       const run = runForInput(runs.byRef(ref));
       if (!run?.historical || !run.lastMessageId) return;
-      // A continuation can finish without another user message.
-      delete run.historical;
       run.continuedMessageId = run.lastMessageId;
-      const { problem: _, ...view } = run.view;
-      run.view = { ...view, status: "active" };
-      track(run, ref, { messageId: run.lastMessageId, state: "read" });
+      follow(ref, run);
       runs.changed(run);
     },
     receipt: (ref: AgentSessionLiveRef, event: AcceptedAgentUserMessage) =>

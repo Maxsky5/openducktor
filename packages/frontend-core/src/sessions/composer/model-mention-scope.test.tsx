@@ -1,4 +1,5 @@
 import "../../test-support/dom-environment";
+import { seedTestRunner } from "../../test-support/runner-fixture";
 import { expect, mock, test } from "bun:test";
 import {
   REMOTE_SESSION_MENTIONS_CAPABILITY,
@@ -73,6 +74,7 @@ const setup = (capabilities: string[]) => {
       client: { agentRuntimeLoadCatalog: load, sessionDirectoryList: directory },
     }),
   });
+  seedTestRunner(connection.queryClient);
   let status = createHostRuntimeStatusContextValue({
     snapshot: null,
     statusByKind: {},

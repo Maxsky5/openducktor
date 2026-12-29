@@ -7,19 +7,22 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { repoActionsOf } from "@openducktor/frontend-core/terminals/repo-actions";
-import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/workspace";
+import { repoConfigQueryOptionsOrSkip } from "@openducktor/frontend-core/queries/workspace";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { RepoActionsSplitButton } from "./repo-actions-split-button";
 
 type Props = {
+  runnerId: string | null;
   workspace: Pick<ActiveWorkspace, "workspaceId">;
   terminal: { startBlockedReason: string | null; onRunAction: (action: RepoAction) => void };
 };
 
 /** The session top bar control that runs repository actions in new terminals. */
-export function SessionRepoActions({ workspace, terminal }: Props): ReactElement | null {
+export function SessionRepoActions({ runnerId, workspace, terminal }: Props): ReactElement | null {
   // A settings save invalidates this query, so new actions show without a reload.
-  const { data: repoConfig, error } = useQuery(repoConfigQueryOptions(workspace.workspaceId));
+  const { data: repoConfig, error } = useQuery(
+    repoConfigQueryOptionsOrSkip(runnerId ? workspace.workspaceId : null, runnerId),
+  );
   const { openSettings } = useSettingsModal();
   const { workspaceId } = workspace;
   const manageActions = useCallback(

@@ -67,7 +67,7 @@ OPENDUCKTOR_CHANNEL=dev OPENDUCKTOR_DEV_INSTANCE=<instance-id> bunx @openducktor
 
 ## Runner and server
 
-The embedded runner of the host serves the bridge. The server of the host runs the task, session, and workflow tools. They talk only through the runner link.
+Each embedded or standalone runner serves its own loopback bridge. A headless server has no local MCP bridge. The server of the host runs the task, session, and workflow tools. They talk only through the runner link.
 
 | Command or tool | Runs on | Caller |
 |---|---|---|
@@ -77,13 +77,14 @@ The embedded runner of the host serves the bridge. The server of the host runs t
 | `odt_search_tasks`, `odt_read_task`, `odt_read_task_assets`, `odt_read_task_artifacts` | Server, through `mcp.toolInvoke` | None |
 | `odt_create_task`, `odt_update_task`, `odt_set_pull_request`, `odt_set_task_artifact`, `odt_delete_task_artifact`, `odt_apply_workflow_event` | Server, through `mcp.toolInvoke` | Required for managed sessions |
 | [Subagent tools](#subagent-tools) | Server, through `mcp.toolInvoke` | One active managed owner on this runner |
-| `odt_list_sessions`, `odt_read_session`, `odt_send_session_message`, `odt_wait_session_reply` | Server, through `mcp.toolInvoke`. The server reads the live state, the history, the catalog, and the files of a session from its runner | Caller chain, rejected caller, or none. Only a send uses it |
+| `odt_list_sessions`, `odt_read_session`, `odt_send_session_message`, `odt_wait_session_reply` | Server, through `mcp.toolInvoke`. The server reads the live state, the history, the catalog, and the files of a session from its runner | Caller chain, rejected caller, or none. A send and a managed list of another workspace use it |
 | Workflow designer tools | Server, through `mcp.toolInvoke` | Required |
 
 - The runner reads the calling session and its live parent sessions into a caller chain. The server finds the saved owner in the chain.
-- The server checks the tool input before the caller, so an input error comes first.
+- The server checks the tool input and the calling runner's binding to the workspace of the call. The target of a session tool can be in another workspace and on another runner, because its Session Link names its workspace. The server uses the target's saved runner for machine work. An unavailable target cannot move to the caller's machine.
 - The runner sends the error payload of the server to the client unchanged.
-- If the runner cannot reach the server, a forwarded tool fails with `The OpenDucktor server is not reachable` and the cause.
+- If the runner cannot send a call to the server, the forwarded tool fails with `The OpenDucktor server is not reachable` and the cause. The tool did not run, so the agent can call it again.
+- If the link ends after the runner sent the call, the tool fails with `The result of <tool> is unknown` and the cause. The server may have run it. The agent must read the current task or session before it calls the tool again.
 - When the client closes its request, the runner stops the server work of the call.
 - The runner consumes the one-time approval of an OpenCode approval tool before it forwards the call. A call that the server then refuses has used its approval.
 
@@ -182,6 +183,8 @@ The results hold what the agent can use, so a long list or read does not fill it
 
 A sent message starts with a sender note: the agent of the named session sent it, or it came through OpenDucktor tools. The [Message Context](../CONTEXT.md) codec in `packages/contracts/src/message-context.ts` writes and reads this note. The target acts with its own role, model, permissions, and working directory. A send never changes the task status or the workflow artifacts.
 
+A wait fails while the runner of the target is offline. After the runner reconnects, a wait returns the reply of a turn that ended during the outage.
+
 The server keeps each `sendId` in memory. A server restart forgets it, and a wait then tells the agent to read the target with `odt_read_session`. The wait call uses the bridge time limit of browser tools.
 
 ## Subagent tools
@@ -229,6 +232,7 @@ This example requests a separate review. Use the actual provider and model IDs o
 - The user sees the child's question. Do not ask it again. Answer only a current, ordinary question when the task or the user already gives the answer. Leave decisions, private input, and approvals to the user. A message cannot answer a request.
 - In `answers`, send one array per question in the order received. Use the option's `value` when present. Otherwise use its `label`. For example, `[["s"], ["Blue"]]` selects the value `s` for the first question and the label `Blue` for the second.
 - The parent receives a completed wait result inline. Otherwise the server groups pending results in completion order and sends them when the parent can take input. Use `odt_read_session` with the supplied message ID and offset for a long answer.
+- If the runner loses its link or the server restarts, the parent gets the results and the questions of its children after the reconnect. A run fails with the cause if no saved turn confirms its result. A question keeps its `requestId`.
 - After a timeout, a question reply or a follow-up, continue other work or end the turn. The result wakes the parent. Do not poll. A child send includes a reminder in `note` unless the queue is paused or delivery is uncertain.
 - Use `odt_wait_session_reply` for messages to other sessions with a `sendId` from `odt_send_session_message`. A subagent `runId` cannot identify a send.
 - The host never repeats an issued delivery automatically. After an uncertain or failed delivery, the user can check both transcripts and request a resend of one result. A resend can duplicate an accepted result.

@@ -3,9 +3,11 @@ import { describe, expect, test } from "bun:test";
 import type { SettingsSnapshot } from "@openducktor/contracts";
 import { useState } from "react";
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
-import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
+import {
+  createRepoSettingsConfigFixture,
+  createSettingsSnapshotFixture,
+} from "@/test-utils/shared-test-fixtures";
 import { useSettingsModalDraftActions } from "./use-settings-modal-draft-actions";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HarnessArgs = {
   selectedWorkspaceId: string | null;
@@ -16,9 +18,7 @@ const createInitialSnapshot = (): SettingsSnapshot =>
   createSettingsSnapshotFixture({
     workspaces: {
       "repo-a": {
-        workspaceId: "repo-a",
-        workspaceName: "Repo A",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-a", worktreeBasePath: "/tmp/a" },
+        ...createRepoSettingsConfigFixture("repo-a", "/repo-a"),
         branchPrefix: "obp",
         defaultModel: {
           runtimeKind: "opencode",
@@ -27,14 +27,6 @@ const createInitialSnapshot = (): SettingsSnapshot =>
           variant: "",
           profileId: "",
         },
-        defaultTargetBranch: { remote: "origin", branch: "main" },
-        git: {},
-        hooks: { beforeWorktreeRemoval: [] },
-        actions: { items: [], defaultActionId: null },
-        worktreeCopyPaths: [],
-        promptOverrides: {},
-        promptAppends: {},
-        agentDefaults: {},
       },
     },
   });

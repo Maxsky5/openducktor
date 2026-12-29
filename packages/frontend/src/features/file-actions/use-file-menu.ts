@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { getOpenInToolLabel } from "@/components/features/agents/agent-studio-git-panel/open-in-tool-metadata-model";
 import { useOpenInTools } from "@/components/features/agents/agent-studio-git-panel/use-open-in-tools";
 import { useShellPlatform } from "@/lib/shell-platform";
+import { useLocalRunner } from "@/lib/use-local-runner";
 import { copyWithToast } from "@/lib/use-copy-to-clipboard";
 import type { FileActionTarget, FileMenuSource } from "./file-action-target";
 import { downloadFile } from "./file-download";
@@ -67,18 +68,19 @@ const withTarget = async (
  * the menu opens at once. The actions act on the saved file on disk, never on an unsaved draft.
  */
 export function useFileMenu(source: FileMenuSource) {
-  const { remoteConnection, resolveMediaSource } = useShellPlatform();
+  const { resolveMediaSource } = useShellPlatform();
   // A remote host refuses commands that open an app on its machine.
-  const opensLocalApps = !remoteConnection;
+  const runnerId = source.kind === "file" ? source.target.runnerId : source.runnerId;
+  const opensLocalApps = useLocalRunner()?.runnerId === runnerId;
   const host = useHostClient();
-  const tools = useOpenInTools({ enabled: opensLocalApps });
+  const tools = useOpenInTools({ runnerId, enabled: opensLocalApps });
   // The header of each file tab holds this hook, so it watches only the one setting that it reads.
   const preferredToolId = useQuery({
     ...settingsSnapshotQueryOptions(),
     enabled: opensLocalApps,
     select: (settings) => settings.system.preferredOpenInToolId,
   }).data;
-  const platform = useQuery({ ...platformQueryOptions(), enabled: opensLocalApps });
+  const platform = useQuery({ ...platformQueryOptions(runnerId), enabled: opensLocalApps });
   const canDownload = useFileDownloadSupport();
 
   const deleted = source.kind === "file" && source.deleted === true;

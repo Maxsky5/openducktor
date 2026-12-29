@@ -1,6 +1,11 @@
 import type { TaskWorkflowRole } from "@openducktor/workflows";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import type { AgentSessionRecord, WorkspaceRecord, WorkspaceSession } from "@openducktor/contracts";
+import type {
+  AgentSessionRecord,
+  RunnerSummary,
+  WorkspaceRecord,
+  WorkspaceSession,
+} from "@openducktor/contracts";
 import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inline-comment-owner";
 import {
   type AgentSessionIdentityLike,
@@ -9,15 +14,12 @@ import {
 } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { normalizeWorkingDirectory } from "@openducktor/frontend-core/lib/working-directory";
+import type { RunnerChoice } from "@openducktor/frontend-core/queries/runners";
 import {
   workspaceSessionIdentity,
   workspaceSessionTitle,
 } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
-import {
-  type WorkspaceCheckoutRef,
-  workspaceCheckoutRef,
-} from "@openducktor/frontend-core/workspaces/workspace-runner";
-import { workspaceCheckoutMissingFailure } from "@/features/workspaces/workspace-checkout-missing";
+import { workspaceCheckoutMissingMessage } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { SessionRouteParams } from "@/navigation/routes";
 import type { CheckedOutWorkOwner, WorkOwner } from "./work-owner-context";
 import type { WorkOwnerRef } from "./work-owner-params";
@@ -37,10 +39,20 @@ export type OwnerRead<Data> = {
   isPending: boolean;
 };
 
+/** The runner of an owner, as the client selects it. */
+export type OwnerRunner = Pick<RunnerChoice, "runnerId" | "runner" | "reason" | "isPending">;
+
 /** An owner resolution that still loads or that failed. */
 export type PendingOwnerResolution =
   | { status: "loading"; label: string }
-  | { status: "error"; title: string; message: string; canRetry: boolean };
+  | {
+      status: "error";
+      title: string;
+      message: string;
+      canRetry: boolean;
+      /** The runner to reconnect. */
+      offlineRunner?: RunnerSummary;
+    };
 
 /** The state of an owner resolution. A ready owner has all of its records. */
 export type OwnerResolution<Owner> = PendingOwnerResolution | { status: "ready"; owner: Owner };
@@ -55,8 +67,6 @@ export type ResolvedTaskOwner = {
 export type ResolvedChatOwner = {
   kind: "chat";
   workspace: WorkspaceRecord;
-  /** The Git views of a chat read the workspace checkout, so a chat owner needs one. */
-  checkout: WorkspaceCheckoutRef;
   record: WorkspaceSession;
   commentOwner: InlineCommentOwner;
 };
@@ -88,14 +98,41 @@ const workspaceResolution = (
   return { status: "ready", owner: workspace };
 };
 
-/** The work views that need the repository folder of a workspace show this failure without it. */
-const checkoutMissingResolution = (
-  workspace: Pick<WorkspaceRecord, "workspaceName">,
-): PendingOwnerResolution => ({
-  status: "error",
-  ...workspaceCheckoutMissingFailure(workspace.workspaceName),
-  canRetry: true,
-});
+/**
+ * Why the work views of an owner have no repository folder to read. A linked runner that is not
+ * online reports no folder, so the views name the runner. A read of the workspaces can find only a
+ * folder that an online runner reports.
+ */
+export const checkoutUnavailable = (
+  workspace: Pick<WorkspaceRecord, "workspaceName" | "checkouts">,
+  { runnerId, runner, reason, isPending }: OwnerRunner,
+): PendingOwnerResolution => {
+  if (isPending) return { status: "loading", label: "Loading the runner" };
+  const linked = workspace.checkouts.some((row) => row.runnerId === runnerId);
+  if (!linked || !reason) {
+    return {
+      status: "error",
+      title: "Repository Folder Missing",
+      message: workspaceCheckoutMissingMessage(workspace.workspaceName),
+      canRetry: true,
+    };
+  }
+  if (runner?.status === "offline") {
+    return {
+      status: "error",
+      title: `${runner.displayName} is offline`,
+      message: "Reconnect the runner to open this view.",
+      canRetry: false,
+      offlineRunner: runner,
+    };
+  }
+  return {
+    status: "error",
+    title: "Repository Folder Unavailable",
+    message: reason,
+    canRetry: runner?.status === "online",
+  };
+};
 
 /** Finds the workspace and task of a task owner. */
 export const resolveTaskOwner = (
@@ -180,14 +217,11 @@ export const resolveChatOwner = (
       canRetry: true,
     };
   }
-  const checkout = workspaceCheckoutRef(workspace.owner);
-  if (!checkout) return checkoutMissingResolution(workspace.owner);
   return {
     status: "ready",
     owner: {
       kind: "chat",
       workspace: workspace.owner,
-      checkout,
       record,
       commentOwner: {
         kind: "workspace_session",

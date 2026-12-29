@@ -1,5 +1,5 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { expect, mock, test } from "bun:test";
 import type { RepositoryGitProviderContext, WorkspaceRecord } from "@openducktor/contracts";
@@ -33,7 +33,7 @@ test.each([false, true])(
       createWorkspaceRecordFixture({
         workspaceId: `workspace-${index}`,
         workspaceName: `Workspace ${index}`,
-        checkout: testWorkspaceRecordCheckout(`/repo-${index}`),
+        checkouts: testWorkspaceRecordCheckouts(`/repo-${index}`),
       }),
     );
     const read = Promise.withResolvers<RepositoryGitProviderContext>();
@@ -120,13 +120,13 @@ test.each(["closed", "identity replaced"] as const)(
     const captured = createWorkspaceRecordFixture({
       workspaceId: "chosen",
       workspaceName: "Chosen workspace",
-      checkout: testWorkspaceRecordCheckout("/chosen"),
+      checkouts: testWorkspaceRecordCheckouts("/chosen"),
       isActive: false,
     });
     const active = createWorkspaceRecordFixture({
       workspaceId: "active",
       workspaceName: "Active workspace",
-      checkout: testWorkspaceRecordCheckout("/active"),
+      checkouts: testWorkspaceRecordCheckouts("/active"),
     });
     const sync = mock(async () => ({ ok: true as const }));
     const connection = createTestClientConnection({ client: { repoPullRequestSync: sync } });
@@ -235,7 +235,7 @@ test.each([
     const workspace = createWorkspaceRecordFixture({
       workspaceId: "chosen",
       workspaceName: "Chosen workspace",
-      checkout: testWorkspaceRecordCheckout("/chosen"),
+      checkouts: testWorkspaceRecordCheckouts("/chosen"),
     });
     const read = Promise.withResolvers<RepositoryGitProviderContext>();
     const sync = mock(async () => ({ ok: true as const }));

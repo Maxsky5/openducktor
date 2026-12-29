@@ -1,3 +1,4 @@
+import { selectedRunnerId } from "../../../ports/runner-registry-port";
 import { digestHandoffPrefix } from "../shared/handoff-prefix-digest";
 import { nativeHandoffAdmission } from "./native-handoff-admission";
 import {
@@ -49,9 +50,10 @@ export const stagedHandoffOwners = (
       }
     | undefined,
   workspaceId: string,
+  runnerId: string,
 ): import("../../../ports/workspace-session-store-port").RuntimeSessionOwner[] =>
   (sessions?.agentSessionCommandService.handoff?.stagedOwners() ?? [])
-    .filter(({ chat }) => chat.workspaceId === workspaceId)
+    .filter(({ chat, target }) => chat.workspaceId === workspaceId && target.runnerId === runnerId)
     .map(({ chat, target }) => ({
       ...(target.sessionScope.subagent && { delegated: true as const }),
       runtimeKind: target.runtimeKind,
@@ -74,8 +76,6 @@ export const stagedHandoffOwners = (
     }));
 
 export const composeRuntimeHandoff = (deps: {
-  /** The embedded runner, which runs both sessions of a handoff. */
-  runnerId: string;
   sideChatServices: SideChatServices;
   subagents: NonNullable<CommandDependencies["subagents"]>;
   assets: Pick<NodeTaskAssetServices, "workspaceSessionStore" | "runtimeHandoffs" | "taskStore">;
@@ -167,7 +167,8 @@ export const composeRuntimeHandoff = (deps: {
         Effect.gen(function* () {
           if (chat.kind === "workspace_session") {
             const record = yield* workspaceSessionStore.get(chat);
-            if (!record.externalSessionId) return yield* noOwner();
+            if (!record.externalSessionId || record.runnerId !== (yield* selectedRunnerId))
+              return yield* noOwner();
             const requireWritable = Effect.gen(function* () {
               if (record.archivedAt !== null) return yield* noOwner();
               if (
@@ -202,13 +203,15 @@ export const composeRuntimeHandoff = (deps: {
             };
           }
           const { agentSessions } = yield* taskStore.getTaskMetadata(chat);
+          const runnerId = yield* selectedRunnerId;
           const equal = (ref: HandoffNativeSession) =>
             agentSessionRefsEqual(
-              { ...ref, runnerId: deps.runnerId, workspaceId: chat.workspaceId },
-              { ...chat.first, runnerId: deps.runnerId, workspaceId: chat.workspaceId },
+              { ...ref, runnerId, workspaceId: chat.workspaceId },
+              { ...chat.first, runnerId, workspaceId: chat.workspaceId },
             );
           const record = agentSessions.find(
-            (session) => session.role === chat.role && equal(session),
+            (session) =>
+              session.runnerId === runnerId && session.role === chat.role && equal(session),
           );
           if (
             !record ||
@@ -239,7 +242,7 @@ export const composeRuntimeHandoff = (deps: {
           const prepareSend = Effect.gen(function* () {
             const prompt = yield* deps.taskPrompt({
               ...active,
-              runnerId: deps.runnerId,
+              runnerId,
               workspaceId: chat.workspaceId,
               sessionScope: scope,
             });
@@ -300,6 +303,7 @@ export const composeRuntimeHandoff = (deps: {
                   (yield* workspaceSessionStore.listRuntimeOwners({
                     ...identity,
                     filter: {
+                      runnerId: target.runnerId,
                       runtimeKind: target.runtimeKind,
                       externalSessionIds: [target.externalSessionId],
                     },

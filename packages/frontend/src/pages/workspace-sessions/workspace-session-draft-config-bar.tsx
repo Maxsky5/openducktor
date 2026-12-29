@@ -1,3 +1,6 @@
+import type { RunnerChoice } from "@openducktor/frontend-core/queries/runners";
+import { runnerPickerHint } from "@openducktor/frontend-core/connection/runner-selection";
+import { RunnerPicker } from "@/components/features/runners/runner-picker";
 import type { WorkspaceSessionLocation } from "@openducktor/contracts";
 import { Bot, Folder, FolderGit2, GitBranch as GitBranchIcon, Settings2 } from "lucide-react";
 import { type ReactElement, use, useMemo, useState } from "react";
@@ -53,7 +56,6 @@ const isWorkspaceSessionLocation = (value: string): value is WorkspaceSessionLoc
 
 type DraftConfigurationBarProps = {
   optionsModel: WorkspaceSessionDraftOptionsModel;
-  mcpControl?: SessionMcpControlProps | null | undefined;
   disabled: boolean;
 };
 
@@ -166,6 +168,7 @@ function DraftRolePicker({ optionsModel, disabled }: DraftConfigurationBarProps)
   const [open, setOpen] = useState(false);
   const settingsModal = use(SettingsModalContext);
   const { options, roles, roleChoices, onSelectRole } = optionsModel;
+  const pickerDisabled = disabled || roles.isPending || roles.isError;
   const roleOptions = useMemo<ComboboxOption[]>(
     () => roleChoices ?? FALLBACK_ROLE_OPTIONS,
     [roleChoices],
@@ -176,9 +179,12 @@ function DraftRolePicker({ optionsModel, disabled }: DraftConfigurationBarProps)
       <Label id="draft-custom-role-label" className="sr-only">
         Role
       </Label>
-      <div className="relative max-w-[12rem]">
+      <div className="relative min-w-0 max-w-[12rem]">
         <Bot
-          className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+          className={cn(
+            "pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground",
+            pickerDisabled && "opacity-50",
+          )}
           aria-hidden="true"
         />
         <Combobox
@@ -187,10 +193,10 @@ function DraftRolePicker({ optionsModel, disabled }: DraftConfigurationBarProps)
           triggerAriaLabelledBy="draft-custom-role-label"
           value={options.customAgentRoleId ?? NO_CUSTOM_AGENT_ROLE}
           options={roleOptions}
-          disabled={disabled || roles.isPending || roles.isError}
+          disabled={pickerDisabled}
           className="w-80"
           triggerClassName={cn(
-            "h-8 w-full rounded-lg border-transparent bg-transparent pl-7 pr-2 text-xs font-medium hover:bg-muted/70",
+            "h-8 w-full gap-1 rounded-lg border-transparent bg-transparent pl-7 pr-1 disabled:bg-transparent text-xs font-medium hover:bg-muted/70 [&>span]:pr-0",
             COMPOSER_QUIET_CONTROL_CLASS_NAME,
           )}
           onValueChange={onSelectRole}
@@ -217,101 +223,135 @@ function DraftRolePicker({ optionsModel, disabled }: DraftConfigurationBarProps)
   );
 }
 
-export function DraftConfigurationBar({
+const LOCATION_TRIGGER = cn(
+  "h-8 w-auto max-w-full gap-1 rounded-lg border-transparent bg-transparent px-1.5 disabled:bg-transparent text-xs font-medium hover:bg-muted/70 [&>span]:pr-0",
+  "@max-[20rem]/session-options:gap-0.5 @max-[20rem]/session-options:px-0.5",
+  COMPOSER_QUIET_CONTROL_CLASS_NAME,
+);
+
+function DraftLocationPicker({ optionsModel, disabled }: DraftConfigurationBarProps) {
+  const { options, onSelectLocation } = optionsModel;
+  return (
+    <div className="flex min-w-0 items-center">
+      <Label id="draft-work-location-label" className="sr-only">
+        Work location
+      </Label>
+      <Combobox
+        triggerAriaLabelledBy="draft-work-location-label"
+        value={options.location}
+        options={LOCATION_OPTIONS}
+        searchable={false}
+        disabled={disabled}
+        className="w-72"
+        triggerClassName={LOCATION_TRIGGER}
+        onValueChange={(next) => {
+          if (isWorkspaceSessionLocation(next)) {
+            onSelectLocation(next);
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+function DraftWorktreePicker({ optionsModel, disabled }: DraftConfigurationBarProps) {
+  const { location } = optionsModel.options;
+  if (location === "local_repo_root") return null;
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      <span className="mx-0.5 h-3.5 w-px shrink-0 bg-border/70" aria-hidden="true" />
+      {location === "local_worktree" ? (
+        <DraftNewWorktreePopover optionsModel={optionsModel} disabled={disabled} />
+      ) : (
+        <DraftExistingWorktreePicker optionsModel={optionsModel} disabled={disabled} />
+      )}
+    </div>
+  );
+}
+
+function DraftSessionOptions({
   optionsModel,
   mcpControl,
   disabled,
-}: DraftConfigurationBarProps): ReactElement {
-  const {
-    options,
-    branches,
-    effectiveTargetBranch,
-    targetBranchChoices,
-    onSelectLocation,
-    onSelectTargetBranch,
-  } = optionsModel;
-
+}: DraftConfigurationBarProps & { mcpControl: SessionMcpControlProps }) {
+  const { branches, effectiveTargetBranch, targetBranchChoices, onSelectTargetBranch } =
+    optionsModel;
   return (
-    <section aria-label="Session options" className="flex flex-col gap-2 text-xs">
-      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <div className="flex min-w-0 items-center gap-1">
-          <div className="flex shrink-0 items-center">
-            <Label id="draft-work-location-label" className="sr-only">
-              Work location
-            </Label>
-            <Combobox
-              triggerAriaLabelledBy="draft-work-location-label"
-              value={options.location}
-              options={LOCATION_OPTIONS}
-              searchable={false}
-              disabled={disabled}
-              className="w-72"
-              triggerClassName={cn(
-                "h-8 w-auto rounded-lg border-transparent bg-transparent px-2 text-xs font-medium hover:bg-muted/70",
-                COMPOSER_QUIET_CONTROL_CLASS_NAME,
-              )}
-              onValueChange={(next) => {
-                if (isWorkspaceSessionLocation(next)) {
-                  onSelectLocation(next);
-                }
-              }}
-            />
-          </div>
-
-          {options.location === "local_worktree" ? (
-            <>
-              <span className="mx-0.5 h-3.5 w-px shrink-0 bg-border/70" aria-hidden="true" />
-              <DraftNewWorktreePopover optionsModel={optionsModel} disabled={disabled} />
-            </>
-          ) : null}
-
-          {options.location === "existing_worktree" ? (
-            <>
-              <span className="mx-0.5 h-3.5 w-px shrink-0 bg-border/70" aria-hidden="true" />
-              <DraftExistingWorktreePicker optionsModel={optionsModel} disabled={disabled} />
-            </>
-          ) : null}
-        </div>
-
-        <div className="flex min-w-0 flex-wrap items-center gap-1">
-          <div className="flex min-w-0 items-center">
-            <Label id="draft-target-branch-label" className="sr-only">
-              Target branch
-            </Label>
-            <div className="max-w-[13rem]">
-              <BranchSelector
-                triggerAriaLabelledBy="draft-target-branch-label"
-                value={
-                  effectiveTargetBranch ? targetBranchSelectionValue(effectiveTargetBranch) : ""
-                }
-                options={targetBranchChoices ?? []}
-                placeholder={branches.isPending ? "Loading…" : "Target branch"}
-                disabled={disabled}
-                popoverClassName="w-64"
-                triggerClassName={cn(
-                  "h-8 rounded-lg border-transparent bg-transparent pl-7 pr-2 text-xs font-medium hover:bg-muted/70",
-                  COMPOSER_QUIET_CONTROL_CLASS_NAME,
-                )}
-                onValueChange={(selection) =>
-                  onSelectTargetBranch(targetBranchFromSelection(selection))
-                }
-              />
-            </div>
-          </div>
-
-          <DraftRolePicker optionsModel={optionsModel} disabled={disabled} />
-          {mcpControl ? (
-            <SessionMcpControl
-              {...mcpControl}
-              variant="bar"
-              popoverSide="bottom"
-              popoverAlign="end"
-            />
-          ) : null}
+    <div className="ml-auto flex min-w-0 items-center justify-end gap-1">
+      <div className="flex min-w-0 items-center">
+        <Label id="draft-target-branch-label" className="sr-only">
+          Target branch
+        </Label>
+        <div className="min-w-0 max-w-[13rem]">
+          <BranchSelector
+            triggerAriaLabelledBy="draft-target-branch-label"
+            value={effectiveTargetBranch ? targetBranchSelectionValue(effectiveTargetBranch) : ""}
+            options={targetBranchChoices ?? []}
+            placeholder={branches.isLoading ? "Loading…" : "Target branch"}
+            disabled={disabled}
+            popoverClassName="w-64"
+            triggerClassName={cn(
+              "h-8 gap-1 rounded-lg border-transparent bg-transparent pl-7 pr-1 disabled:bg-transparent text-xs font-medium hover:bg-muted/70 [&>span]:pr-0",
+              COMPOSER_QUIET_CONTROL_CLASS_NAME,
+            )}
+            onValueChange={(selection) =>
+              onSelectTargetBranch(targetBranchFromSelection(selection))
+            }
+          />
         </div>
       </div>
 
-      <DraftConfigurationFeedback optionsModel={optionsModel} disabled={disabled} />
+      <DraftRolePicker optionsModel={optionsModel} disabled={disabled} />
+      <SessionMcpControl {...mcpControl} variant="bar" popoverSide="bottom" popoverAlign="end" />
+    </div>
+  );
+}
+
+/** Every control keeps its place for each runner. An offline runner only disables them. */
+export function DraftConfigurationBar({
+  choice,
+  onSelectRunner,
+  optionsModel,
+  mcpControl,
+  disabled,
+}: DraftConfigurationBarProps & {
+  choice: RunnerChoice;
+  onSelectRunner: (runnerId: string) => void;
+  mcpControl: SessionMcpControlProps;
+}): ReactElement {
+  const blocked = disabled || !choice.ready;
+  return (
+    <section
+      aria-label="Session options"
+      className="@container/session-options flex min-w-0 flex-col gap-1 text-xs"
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <div className="flex min-w-0 items-center gap-1">
+          <RunnerPicker
+            choice={choice}
+            onSelect={onSelectRunner}
+            disabled={disabled}
+            showReason={false}
+            className="max-w-48 @min-[42rem]/session-options:max-w-72"
+            triggerClassName={LOCATION_TRIGGER}
+          />
+          <DraftLocationPicker optionsModel={optionsModel} disabled={blocked} />
+        </div>
+        <DraftWorktreePicker optionsModel={optionsModel} disabled={blocked} />
+        <DraftSessionOptions
+          optionsModel={optionsModel}
+          mcpControl={mcpControl}
+          disabled={blocked}
+        />
+      </div>
+      {choice.ready && (
+        <DraftConfigurationFeedback optionsModel={optionsModel} disabled={disabled} />
+      )}
+      {runnerPickerHint(choice.reason) && (
+        <p role="status" className="px-2 text-xs text-muted-foreground">
+          {choice.reason}
+        </p>
+      )}
     </section>
   );
 }

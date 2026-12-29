@@ -8,7 +8,8 @@ import {
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { createHostClient } from "@openducktor/host-client";
 import { QueryObserver } from "@tanstack/react-query";
-import { connectionHost, createClientConnection } from "./connection/client-connection";
+import { connectionHost } from "./connection/client-connection";
+import { createClientConnection } from "./connection/create-client-connection";
 import { createClientQueryClient } from "./connection/client-query-client";
 import { draftHasMeaningfulContent } from "./drafts/agent-chat-composer-message-parts";
 import { errorMessage } from "./lib/errors";

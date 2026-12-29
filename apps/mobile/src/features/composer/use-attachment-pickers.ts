@@ -1,3 +1,4 @@
+import type { AgentModelAttachmentSupport } from "@openducktor/core";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import type { AgentChatComposerAttachment } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -12,10 +13,14 @@ import { type AttachmentPickers, intakePickedFiles } from "./composer-attachment
  */
 export function useAttachmentPickers({
   pickers,
+  support,
+  steerSupport,
   enabled,
   onAdd,
 }: {
   pickers: AttachmentPickers;
+  support: AgentModelAttachmentSupport | null | undefined;
+  steerSupport: AgentModelAttachmentSupport | undefined;
   enabled: boolean;
   onAdd: (attachments: AgentChatComposerAttachment[]) => void;
 }) {
@@ -26,7 +31,7 @@ export function useAttachmentPickers({
       if (!enabled || isPicking) return;
       setPicking(true);
       try {
-        const { attachments, rejected } = intakePickedFiles(await pick());
+        const { attachments, rejected } = intakePickedFiles(await pick(), support, steerSupport);
         onAdd(attachments);
         for (const file of rejected) {
           feedback.show("error", "Could not attach file", { description: file.reason });
@@ -36,7 +41,7 @@ export function useAttachmentPickers({
       }
       setPicking(false);
     },
-    [enabled, feedback, isPicking, onAdd],
+    [enabled, feedback, isPicking, onAdd, support, steerSupport],
   );
   const { documentTypes } = pickers;
   const pickPhotos = useCallback(() => run(() => pickLibraryImages({ multiple: true })), [run]);

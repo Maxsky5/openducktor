@@ -105,7 +105,7 @@ export const SubagentRow = memo(function SubagentRow({
     useSessionSelector(target?.subagentId ? null : target, (child) => child?.title?.trim()) ||
     subagent.name;
   const runtime = meta.managed?.run?.model ?? meta.sourceSession ?? parentSession;
-  const profiles = useHostRuntimeProfiles();
+  const profiles = useHostRuntimeProfiles(parentSession.runnerId);
   const profile = resolveSessionProfileBadge({
     runtimeKind: runtime.runtimeKind,
     runtimeProfileId: runtime.runtimeProfileId,
@@ -237,8 +237,8 @@ function RunPreview({
   status: string;
   popover: PopoverView;
 }) {
-  const { workspaceId, workingDirectory } = useTranscriptRows();
-  const scope = useSessionMentionScope(workspaceId, null, workingDirectory);
+  const { workspaceId, workingDirectory, parentSession } = useTranscriptRows();
+  const scope = useSessionMentionScope(workspaceId, null, workingDirectory, parentSession.runnerId);
   return <SubagentRunDetails run={run} status={status} modelScope={scope} popover={popover} />;
 }
 

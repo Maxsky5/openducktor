@@ -25,7 +25,7 @@ import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-f
 import { TEST_RUNNER_ID, testRunnerWorkspace } from "../test-support/runner-fixture";
 import {
   registerStartupLiveSource,
-  retainStartupPreparationWorkspaces,
+  releaseStartupPreparationCheckout,
 } from "./startup/startup-prepared-handoff";
 
 const connections: ReturnType<typeof createTestClientConnection>[] = [];
@@ -273,7 +273,7 @@ describe("session forks", () => {
     expect(attempt?.ownership.state).toBe("saved");
     expect(attempt?.recoveryActions?.map((action) => action.kind)).toEqual(["repair"]);
     close();
-    retainStartupPreparationWorkspaces(connection.queryClient, []);
+    releaseStartupPreparationCheckout(connection.queryClient, testRunnerWorkspace());
     const repair = attempt!.recoveryActions![0]!.run;
     const first = repair();
     await new Promise((resolve) => setTimeout(resolve, 0));

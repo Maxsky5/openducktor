@@ -29,12 +29,10 @@ export type { RuntimeSessionOwner };
 
 export type WorkspaceRuntimeSessionOwner = RuntimeSessionOwner & { workspaceId: string };
 
-export type RuntimeOwnerFilter = {
-  runtimeKind: RuntimeKind;
-  externalSessionIds: readonly string[];
-  /** Keeps only the owners whose session rows name this runner. */
-  runnerId?: string;
-};
+export type RuntimeOwnerFilter = { runnerId?: string } & (
+  | { runtimeKind: RuntimeKind; externalSessionIds: readonly string[] }
+  | { runnerId: string; runtimeKind?: never; externalSessionIds?: never }
+);
 
 /** The saved chat columns that decide if a chat needs a worktree. */
 export type WorktreeOwnershipChat = Pick<
@@ -46,6 +44,7 @@ export type RuntimeSessionMatch = WorkspaceSessionStoreScope & { session: Worksp
 
 /** A native conversation that an active chat or an open task owns. */
 export type LiveSessionRoot = {
+  runnerId: string;
   sessionScope: RuntimeSessionScope;
   runtimeKind: RuntimeKind;
   runtimeProfileId: RuntimeProfileId;
@@ -77,13 +76,19 @@ export type WorkspaceSessionStorePort = {
   listIds(input: WorkspaceSessionStoreScope): Result<string[]>;
   listActive(input: WorkspaceSessionStoreScope): Result<WorkspaceSession[]>;
   /** Reads all saved chats without an archive limit. Allows closed workspaces and unavailable roots. */
-  listForWorktreeOwnership(input: WorkspaceSessionStoreScopes): Result<WorktreeOwnershipChat[]>;
+  listForWorktreeOwnership(
+    input: WorkspaceSessionStoreScopes & { runnerId?: string | undefined },
+  ): Result<WorktreeOwnershipChat[]>;
   /** Reads the native conversations of active chats and open tasks. */
   listLiveSessionRoots(input: WorkspaceSessionStoreScopes): Result<LiveSessionRoot[]>;
   listArchived(input: WorkspaceSessionStoreScope): Result<WorkspaceSession[]>;
   /** Reads the saved chats of one native conversation, at most one in each workspace. */
   findByRuntimeSession(
-    input: WorkspaceSessionStoreScopes & { runtimeKind: RuntimeKind; externalSessionId: string },
+    input: WorkspaceSessionStoreScopes & {
+      runnerId: string;
+      runtimeKind: RuntimeKind;
+      externalSessionId: string;
+    },
   ): Result<RuntimeSessionMatch[]>;
   create(
     input: WorkspaceSessionStoreScope & {

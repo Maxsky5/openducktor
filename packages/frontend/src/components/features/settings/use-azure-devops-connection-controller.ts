@@ -1,8 +1,4 @@
-import type {
-  AzureDevOpsConnectionState,
-  AzureDevOpsRepository,
-  WorkspaceRef,
-} from "@openducktor/contracts";
+import type { AzureDevOpsConnectionState } from "@openducktor/contracts";
 import {
   azureDevOpsConnectionConfigurationFingerprint,
   isAzureDevOpsRepository,
@@ -21,11 +17,7 @@ import {
   connectionHost,
   connectionOf,
 } from "@openducktor/frontend-core/connection/client-connection";
-import type { HostClient } from "@openducktor/host-client";
-
-export type AzureDevOpsConnectionInput = WorkspaceRef & {
-  repository: AzureDevOpsRepository;
-};
+import type { AzureDevOpsConnectionInput, HostClient } from "@openducktor/host-client";
 
 type UseAzureDevOpsConnectionControllerInput = {
   workspaceId: string;
@@ -40,14 +32,16 @@ const disconnectedConnectionState: AzureDevOpsConnectionState = {
   status: "disconnected",
 };
 
-const connectionKey = (configurationFingerprint: string | null) => [
+const connectionKey = (configurationFingerprint: string | null, targetRunnerId?: string) => [
   "azure-devops-connection",
   configurationFingerprint ?? "missing",
+  targetRunnerId ?? null,
 ];
 
 const useAzureDevOpsConnectionUpdates = ({
   activeAttemptIdRef,
   configurationFingerprint,
+  targetRunnerId,
   invalidateProviderContext,
   queryClient,
   setActionError,
@@ -55,6 +49,7 @@ const useAzureDevOpsConnectionUpdates = ({
 }: {
   activeAttemptIdRef: RefObject<string | null>;
   configurationFingerprint: string | null;
+  targetRunnerId: string | undefined;
   invalidateProviderContext: () => Promise<void>;
   queryClient: QueryClient;
   setActionError: (message: string | null) => void;
@@ -74,7 +69,10 @@ const useAzureDevOpsConnectionUpdates = ({
             attemptId: activeAttemptIdRef.current,
           })
         ) {
-          queryClient.setQueryData(connectionKey(configurationFingerprint), event.state);
+          queryClient.setQueryData(
+            connectionKey(configurationFingerprint, targetRunnerId),
+            event.state,
+          );
           if (event.state.status !== "pending") {
             activeAttemptIdRef.current = null;
             void invalidateProviderContext();
@@ -89,7 +87,7 @@ const useAzureDevOpsConnectionUpdates = ({
         unsubscribe = stop;
         setUpdatesReady(true);
         void queryClient.invalidateQueries({
-          queryKey: connectionKey(configurationFingerprint),
+          queryKey: connectionKey(configurationFingerprint, targetRunnerId),
           exact: true,
         });
       })
@@ -105,6 +103,7 @@ const useAzureDevOpsConnectionUpdates = ({
   }, [
     activeAttemptIdRef,
     configurationFingerprint,
+    targetRunnerId,
     invalidateProviderContext,
     queryClient,
     setActionError,
@@ -221,8 +220,9 @@ export const useAzureDevOpsConnectionController = ({
   const httpConsentSaved =
     httpCollectionUrl === null ||
     persistedProvider?.settings?.httpConsentCollectionUrl === httpCollectionUrl;
+  const targetRunnerId = connectionInput?.targetRunnerId;
   const connectionQuery = useQuery({
-    queryKey: connectionKey(configurationFingerprint),
+    queryKey: connectionKey(configurationFingerprint, targetRunnerId),
     enabled: canManageConnection && connectionInput !== null,
     queryFn: ({ client }) =>
       connectionHost(client).workspaceGetAzureDevOpsConnection(connectionInput!),
@@ -247,6 +247,7 @@ export const useAzureDevOpsConnectionController = ({
   const updatesReady = useAzureDevOpsConnectionUpdates({
     activeAttemptIdRef,
     configurationFingerprint,
+    targetRunnerId,
     invalidateProviderContext,
     queryClient,
     setActionError,
@@ -265,7 +266,9 @@ export const useAzureDevOpsConnectionController = ({
         onResult?.(result);
         // A slow connection read must not keep an old provider failure on the screen.
         await Promise.all([
-          queryClient.invalidateQueries({ queryKey: connectionKey(configurationFingerprint) }),
+          queryClient.invalidateQueries({
+            queryKey: connectionKey(configurationFingerprint, targetRunnerId),
+          }),
           invalidateProviderContext(),
         ]);
       } catch (error) {
@@ -299,7 +302,7 @@ export const useAzureDevOpsConnectionController = ({
       pat,
       runMutation,
       setConnectionState: (state) =>
-        queryClient.setQueryData(connectionKey(configurationFingerprint), state),
+        queryClient.setQueryData(connectionKey(configurationFingerprint, targetRunnerId), state),
       setPat,
       updatesReady,
     }),

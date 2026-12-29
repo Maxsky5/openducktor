@@ -1,5 +1,6 @@
 import {
   type AgentModelFavorite,
+  isSameAgentModelFavorite,
   type AgentRuntimeCatalog,
   CLAUDE_RUNTIME_DESCRIPTOR,
   CODEX_RUNTIME_DESCRIPTOR,
@@ -107,8 +108,18 @@ export const createDemoWorkspaceHandlers = (world: DemoWorld) => {
   const { clock } = world;
   const startedAt = clock.agoIso(3 * 3_600_000);
   let favorites: AgentModelFavorite[] = [
-    { runtimeKind: "opencode", providerId: "vega", modelId: "vega-2-pro" },
-    { runtimeKind: "claude", providerId: "claude", modelId: "claude-lyra-3" },
+    {
+      runnerId: DEMO_RUNNER_ID,
+      runtimeKind: "opencode",
+      providerId: "vega",
+      modelId: "vega-2-pro",
+    },
+    {
+      runnerId: DEMO_RUNNER_ID,
+      runtimeKind: "claude",
+      providerId: "claude",
+      modelId: "claude-lyra-3",
+    },
   ];
 
   const settings = (): SettingsSnapshot =>
@@ -151,7 +162,23 @@ export const createDemoWorkspaceHandlers = (world: DemoWorld) => {
 
   return {
     runtimeDefinitionsList: async () => Object.values(RUNTIME_DESCRIPTORS_BY_KIND),
-    runnersList: async () => ({ runners: [{ runnerId: DEMO_RUNNER_ID, embedded: true }] }),
+    runnersList: async () => ({
+      serverId: "0d3e0000-0000-4000-8000-000000000002",
+      hostInstanceId: DEMO_HOST_INSTANCE_ID,
+      revision: 0,
+      runners: [
+        {
+          runnerId: DEMO_RUNNER_ID,
+          kind: "embedded",
+          displayName: "Demo computer",
+          status: "online",
+          platform: "darwin",
+          appVersion: "demo",
+          instanceId: DEMO_HOST_INSTANCE_ID,
+          capabilities: [],
+        },
+      ],
+    }),
     runtimeStatus: async () => ({
       hostInstanceId: DEMO_HOST_INSTANCE_ID,
       runtimes: DEMO_RUNTIME_KINDS.map(runtimeStatus),
@@ -165,7 +192,8 @@ export const createDemoWorkspaceHandlers = (world: DemoWorld) => {
     }),
     workspaceGetSettingsSnapshot: async () => settings(),
     workspaceUpdateAgentModelFavorites: async (next) => {
-      favorites = [...next];
+      favorites = favorites.filter((item) => !isSameAgentModelFavorite(item, next.target));
+      if (next.favorite) favorites.push(next.target);
       return favorites;
     },
     workspaceList: async () => workspaces(),

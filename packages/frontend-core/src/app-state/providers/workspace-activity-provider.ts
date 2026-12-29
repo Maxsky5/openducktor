@@ -1,8 +1,10 @@
 import { refreshSubagentInventory, updateSubagentLink } from "../../queries/subagents";
 import { subagentLive } from "../../sessions/subagent-live";
+import { useRunners } from "../../queries/runners";
 import { observeSideChatDelivery } from "../../sessions/side-chat-start";
 import { refreshSideChatInventory, updateSideChat } from "../../queries/side-chats";
 import { refreshSessionSnoozes, updateSessionSnooze } from "../../queries/session-snoozes";
+import { runnerWorkspaceKey } from "@openducktor/core";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   createElement,
@@ -10,6 +12,8 @@ import {
   type ReactElement,
   useEffect,
   useMemo,
+  useLayoutEffect,
+  useRef,
 } from "react";
 import { createWorkspaceActivityObserver } from "../../workspace-activity/workspace-activity-observer";
 import { useClientConnection } from "../../connection/client-connection-react";
@@ -28,7 +32,7 @@ import {
 } from "../../workspace-activity/workspace-session-live-source";
 import {
   registerStartupLiveSource,
-  retainStartupPreparationWorkspaces,
+  releaseStartupPreparationCheckout,
 } from "../../sessions/startup/startup-prepared-handoff";
 
 /** Keeps one live stream per open workspace for activity and session readers. */
@@ -36,19 +40,23 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
   const queryClient = useQueryClient();
   const connection = useClientConnection();
   const { host } = connection;
+  const { data: registry } = useRunners();
   const { workspaces } = useRequiredContext(WorkspaceScopeContext, "WorkspaceActivityProvider");
+  /** The checkouts whose server changes this client could miss while no stream covered them. */
+  const missedRef = useRef(new Set<string>());
   const liveSource = useMemo(
     () =>
       createWorkspaceSessionLiveSource(
         async (input, listener) => {
-          let attached = false;
           const updateLists = createAgentSessionListLiveSync(queryClient);
           const git = createAgentTurnGitSync(queryClient);
           const history = getSessionHistoryFreshnessTracker(queryClient).observeWorkspace(input);
+          let attached = false;
           try {
             const stop = await host.observeAgentSessionLive(input, (envelope) => {
               if (envelope.type === "snapshot" && envelope.isConnectionSnapshot) {
-                if (attached || envelope.historyReplayGap) {
+                const missed = missedRef.current.delete(runnerWorkspaceKey(input));
+                if (attached || missed || envelope.historyReplayGap) {
                   void refreshSideChatInventory(queryClient, envelope.workspaceId);
                   void refreshSessionSnoozes(queryClient, envelope.workspaceId);
                   void refreshSubagentInventory(queryClient, envelope.workspaceId);
@@ -69,6 +77,7 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
               listener(envelope);
             });
             return () => {
+              missedRef.current.add(runnerWorkspaceKey(input));
               // No stream covers a closed workspace. Read its inventory again when it opens.
               void refreshSideChatInventory(queryClient, input.workspaceId, "none");
               void refreshSessionSnoozes(queryClient, input.workspaceId, "none");
@@ -98,10 +107,16 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
   const observer = useMemo(
     () =>
       createWorkspaceActivityObserver({
-        observe: liveSource.observeWorkspace,
+        observe: (scope, listener) => {
+          const stop = liveSource.observeWorkspace(scope, listener);
+          return () => {
+            releaseStartupPreparationCheckout(queryClient, scope);
+            stop();
+          };
+        },
         archivedSessions,
       }),
-    [archivedSessions, liveSource],
+    [archivedSessions, liveSource, queryClient],
   );
 
   // Merge detection events keep the merge status of each workspace current without polling.
@@ -119,13 +134,24 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
     [observer, queryClient],
   );
 
-  useEffect(() => {
-    retainStartupPreparationWorkspaces(
-      queryClient,
-      workspaces.map((workspace) => workspace.workspaceId),
+  // Usually replaces the stream before the session controllers attach, which saves them one read.
+  // A controller that attaches first moves to the new stream.
+  useLayoutEffect(() => {
+    observer.syncWorkspaces(workspaces, registry);
+    const missed = missedRef.current;
+    const checkouts = workspaces.flatMap(({ workspaceId, checkouts }) =>
+      checkouts.map(({ runnerId }) => ({ runnerId, workspaceId })),
     );
-    observer.syncWorkspaces(workspaces);
-  }, [observer, workspaces, queryClient]);
+    // A closed workspace reads its lists when it opens again.
+    const known = new Set(checkouts.map(runnerWorkspaceKey));
+    for (const key of missed) if (!known.has(key)) missed.delete(key);
+    if (!registry) return;
+    const online = new Set(
+      registry.runners.filter((row) => row.status === "online").map((row) => row.runnerId),
+    );
+    for (const checkout of checkouts)
+      if (!online.has(checkout.runnerId)) missed.add(runnerWorkspaceKey(checkout));
+  }, [observer, workspaces, registry]);
 
   useEffect(() => () => observer.dispose(), [observer]);
 

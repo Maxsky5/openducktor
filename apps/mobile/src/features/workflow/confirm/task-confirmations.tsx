@@ -74,6 +74,7 @@ function RequestedCloseConfirm({
     id: request.taskId,
     title: "",
     removeWorktreeOnClose: null,
+    pendingRunnerId: null,
     runnerId: null,
   };
   const run = useMemo(

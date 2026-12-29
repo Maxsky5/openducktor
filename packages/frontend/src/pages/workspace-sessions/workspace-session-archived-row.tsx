@@ -1,3 +1,4 @@
+import { RunnerOwner } from "@/components/features/runners/runner-owner";
 import {
   effectiveWorkspaceSessionTargetBranch,
   type GitBranch,
@@ -28,10 +29,12 @@ export const ArchivedSessionRow = memo(function ArchivedSessionRow({
   record,
   defaultTarget,
   branches,
+  blocked,
   restoringId,
   onRestore,
 }: {
   record: WorkspaceSession;
+  blocked: string | null;
   defaultTarget: GitTargetBranch | null;
   branches: GitBranch[];
   /** The session whose restore runs, or null. One restore runs at a time. */
@@ -51,7 +54,7 @@ export const ArchivedSessionRow = memo(function ArchivedSessionRow({
     {
       id: "chat-restore" as const,
       run: () => onRestore(record),
-      disabledReason: busy ? "Restore is pending." : null,
+      disabledReason: blocked ?? (busy ? "Restore is pending." : null),
       localOnly: true,
     },
   ]);
@@ -66,7 +69,13 @@ export const ArchivedSessionRow = memo(function ArchivedSessionRow({
           <p className="truncate text-sm font-medium" title={title}>
             {title}
           </p>
-          <ArchivedSessionSummary record={record} worktreeSource={needsWorktree ? target : null} />
+          <div className="flex items-center gap-2">
+            <RunnerOwner runnerId={record.runnerId} />
+            <ArchivedSessionSummary
+              record={record}
+              worktreeSource={needsWorktree ? target : null}
+            />
+          </div>
         </div>
         <div className="flex shrink-0 items-center">
           <ShortcutButton
@@ -74,7 +83,7 @@ export const ArchivedSessionRow = memo(function ArchivedSessionRow({
             size="sm"
             variant="outline"
             className={cn("h-7 gap-1.5 px-2.5 shadow-none", needsWorktree && "rounded-r-none")}
-            disabled={busy}
+            disabled={busy || !!blocked}
             aria-label={`Restore ${title}`}
             onClick={() => onRestore(record)}
           >
@@ -91,7 +100,7 @@ export const ArchivedSessionRow = memo(function ArchivedSessionRow({
               target={target}
               defaultTarget={defaultTarget}
               branches={branches}
-              disabled={busy}
+              disabled={busy || !!blocked}
               onRestore={(targetBranch) => onRestore(record, targetBranch)}
             />
           ) : null}

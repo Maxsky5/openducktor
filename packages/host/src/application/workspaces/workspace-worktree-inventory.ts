@@ -1,4 +1,5 @@
-import type { RepoConfig, WorkspaceRecord } from "@openducktor/contracts";
+import { CurrentRunner } from "../../ports/runner-registry-port";
+import { checkoutForRunner, type RepoConfig, type WorkspaceRecord } from "@openducktor/contracts";
 import { pathStartsWith } from "@openducktor/path-support";
 import { Effect } from "effect";
 import { normalizePathForComparison } from "../../domain/path-comparison";
@@ -59,8 +60,8 @@ export const collectWorkspaceTaskWorktreePaths = (
 ) =>
   Effect.gen(function* () {
     const { workspaceId } = repoConfig;
-    const { repoPath } = yield* requireCheckout(repoConfig);
-    const taskIds = yield* dependencies.taskStore.listTaskIds({ workspaceId });
+    const { repoPath, runnerId } = yield* requireCheckout(repoConfig);
+    const taskIds = yield* dependencies.taskStore.listTaskIds({ workspaceId, runnerId });
     const claimsByTask = new Map(
       (yield* dependencies.branchClaims.list({ workspaceId })).map(({ taskId, branchClaims }) => [
         taskId,
@@ -93,9 +94,10 @@ export const collectWorkspaceTaskWorktreePaths = (
       ...catalog.incompleteRemovals.map((removal) => removal.workspace),
     ].filter((workspace) => workspace.workspaceId !== workspaceId);
     // Workspaces without a checkout have no folder on this runner.
-    const otherCheckouts = otherWorkspaces.flatMap((workspace) =>
-      workspace.checkout ? [{ workspace, checkout: workspace.checkout }] : [],
-    );
+    const otherCheckouts = otherWorkspaces.flatMap((workspace) => {
+      const checkout = checkoutForRunner(workspace, runnerId);
+      return checkout ? [{ workspace, checkout }] : [];
+    });
     const otherWorkspacePaths = new Set(
       otherCheckouts.map(({ checkout }) => normalizePathForComparison(checkout.repoPath)),
     );
@@ -253,6 +255,7 @@ const collectWorkspaceClaims = (
   Effect.gen(function* () {
     const claims = new Set<string>();
     const tasks = yield* dependencies.taskOwnership.listTaskDirectoriesForWorktreeOwnership({
+      runnerId: (yield* CurrentRunner)?.authority.runnerId,
       workspaces,
     });
     // These workspaces share the worktree base, so each task worktree is in it.

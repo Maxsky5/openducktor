@@ -1,4 +1,4 @@
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ComponentProps } from "react";
@@ -15,7 +15,7 @@ function renderShell(overrides: Partial<ComponentProps<typeof AgentsPageShell>> 
       activeWorkspace={{
         workspaceId: "repo-1",
         workspaceName: "repo",
-        checkout: testWorkspaceRecordCheckout(),
+        checkouts: testWorkspaceRecordCheckouts(),
       }}
       navigationPersistenceOperation="load"
       navigationPersistenceError={null}

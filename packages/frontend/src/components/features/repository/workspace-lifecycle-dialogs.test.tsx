@@ -1,8 +1,11 @@
 import { afterAll, expect, mock, spyOn, test } from "bun:test";
-import type { WorkspaceRecord } from "@openducktor/contracts";
+import { checkoutBinding, type WorkspaceRecord } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import * as appStateProvider from "@/state/app-state-provider";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const workspace: WorkspaceRecord = {
   workspaceId: "workspace-1",
@@ -10,14 +13,18 @@ const workspace: WorkspaceRecord = {
   abbreviation: null,
   tileColor: null,
   isActive: true,
-  checkout: {
-    runnerId: TEST_RUNNER_ID,
-    repoPath: "/repos/openducktor",
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: "/worktrees",
-    effectiveWorktreeBasePath: "/worktrees",
-  },
+  checkouts: [
+    {
+      runnerId: TEST_RUNNER_ID,
+      checkout: {
+        repoPath: "/repos/openducktor",
+        hasConfig: true,
+        configuredWorktreeBasePath: null,
+        defaultWorktreeBasePath: "/worktrees",
+        effectiveWorktreeBasePath: "/worktrees",
+      },
+    },
+  ],
 };
 
 // SAFETY: These dialogs read only the two workspace actions in this test.
@@ -71,6 +78,18 @@ test("workspace removal uses the destructive layout and trash icon", () => {
 
   const removeButton = within(dialog).getByRole("button", { name: "Remove workspace" });
   expect(removeButton.querySelector(".lucide-trash-2")).not.toBeNull();
+});
+
+test.each([
+  ["close", WorkspaceCloseDialog],
+  ["remove", WorkspaceRemoveDialog],
+] as const)("workspace %s names the folder on every linked runner", (_, Dialog) => {
+  const checkouts = ["/repos/openducktor", "/studio/openducktor"].map((repoPath) =>
+    checkoutBinding({ ...testWorkspaceRecordCheckout(repoPath), runnerId: crypto.randomUUID() }),
+  );
+  render(<Dialog workspace={{ ...workspace, checkouts }} onOpenChange={() => {}} />);
+  screen.getByText("/repos/openducktor");
+  screen.getByText("/studio/openducktor");
 });
 
 test("workspace removal waits for one preview choice before it can run", () => {

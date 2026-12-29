@@ -1,7 +1,7 @@
 import { handoffNativeSessionOf } from "@openducktor/frontend-core/lib/agent-session-identity";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
   testWorkspaceCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { sideChatRow } from "@openducktor/frontend-core/sessions/side-chat-model";
@@ -453,7 +453,7 @@ describe("session view targets", () => {
   const workspace = createWorkspaceRecordFixture({
     workspaceId: "ws-1",
     workspaceName: "Repo",
-    checkout: testWorkspaceRecordCheckout("/repo"),
+    checkouts: testWorkspaceRecordCheckouts("/repo"),
   });
   const target = (owner: SessionTarget["owner"]): SessionTarget => ({
     workspace,

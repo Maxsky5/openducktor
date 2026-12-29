@@ -27,7 +27,8 @@ const codexCatalog: AgentModelCatalog = {
 const repoConfig: SettingsRepoConfig = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -51,6 +52,7 @@ describe("RepositoryAgentsSection", () => {
   test("renders the repository Default Model with the saved selection", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryAgentsSection, {
+        runnerId: null,
         selectedRepoConfig: {
           ...repoConfig,
           defaultModel: {
@@ -86,8 +88,6 @@ describe("RepositoryAgentsSection", () => {
           retryMutation: () => {},
         },
         loadingState: {
-          isLoadingRuntimeDefinitions: false,
-          isLoadingCatalog: false,
           isLoadingSettings: false,
           isSaving: false,
         },
@@ -138,6 +138,7 @@ describe("RepositoryAgentsSection", () => {
   test("renders one unified model picker per card with warnings when runtime profiles are unsupported", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryAgentsSection, {
+        runnerId: null,
         selectedRepoConfig: repoConfig,
         availableRuntimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
         catalogResources: [
@@ -164,8 +165,6 @@ describe("RepositoryAgentsSection", () => {
           retryMutation: () => {},
         },
         loadingState: {
-          isLoadingRuntimeDefinitions: false,
-          isLoadingCatalog: false,
           isLoadingSettings: false,
           isSaving: false,
         },

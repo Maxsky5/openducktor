@@ -99,14 +99,15 @@ const workingDirectoryDependencies = {
             ? {
                 workspaceId,
                 workspaceName: "Other",
-                checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/other-repo" },
+                checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/other-repo" } }],
               }
             : {
-                checkout: {
-                  runnerId: TEST_RUNNER_ID,
-                  repoPath: "/repo",
-                  worktreeBasePath: "/worktrees/repo",
-                },
+                checkouts: [
+                  {
+                    runnerId: TEST_RUNNER_ID,
+                    checkout: { repoPath: "/repo", worktreeBasePath: "/worktrees/repo" },
+                  },
+                ],
               },
         ),
       ),

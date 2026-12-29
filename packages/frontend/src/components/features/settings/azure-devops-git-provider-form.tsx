@@ -13,6 +13,7 @@ import type { GitProviderState } from "./use-repository-git-section-model";
 
 type AzureDevOpsGitProviderFormProps = {
   selectedRepoPath: string;
+  targetRunnerId: string | null;
   selectedRepoConfig: SettingsRepoConfig;
   providerState: GitProviderState;
   disabled: boolean;
@@ -34,6 +35,11 @@ export function AzureDevOpsGitProviderForm({
     selectedRepoPath,
   });
   const repositoryReady = controller.connectionInput !== null;
+  const needsCheckout = input.targetRunnerId === null;
+  const connectionReadOnly =
+    needsCheckout &&
+    controller.canManageConnection &&
+    controller.connectionState.status !== "pending";
   let readiness = azureProviderReadiness({
     enabled: controller.providerEnabled,
     hasRepository: repositoryReady,
@@ -55,13 +61,13 @@ export function AzureDevOpsGitProviderForm({
       <AzureDevOpsRepositorySettings
         controller={controller}
         disabled={disabled}
-        repoPath={selectedRepoPath}
+        repoPath={needsCheckout ? null : selectedRepoPath}
         workspaceName={selectedRepoConfig.workspaceName}
       />
       {repositoryReady ? (
         <AzureDevOpsConnectionSettings
           controller={controller}
-          disabled={disabled}
+          disabled={disabled || connectionReadOnly}
           onSaveSettings={onSaveSettings}
         />
       ) : null}

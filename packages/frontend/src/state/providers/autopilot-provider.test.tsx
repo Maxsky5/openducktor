@@ -24,18 +24,18 @@ import { taskWorktreeQueryKeys } from "@openducktor/frontend-core/queries/build-
 import { AutopilotProvider } from "./autopilot-provider";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 
 const alpha = createWorkspaceRecordFixture({
   workspaceId: "alpha",
-  checkout: testWorkspaceRecordCheckout("/repos/alpha"),
+  checkouts: testWorkspaceRecordCheckouts("/repos/alpha"),
 });
 const beta = createWorkspaceRecordFixture({
   workspaceId: "beta",
   workspaceName: "Beta",
-  checkout: testWorkspaceRecordCheckout("/repos/beta"),
+  checkouts: testWorkspaceRecordCheckouts("/repos/beta"),
   isActive: false,
 });
 
@@ -203,7 +203,7 @@ describe("AutopilotProvider", () => {
   test("subscribes before it reads the held outcomes of every open workspace, and shows each once", async () => {
     const gamma = createWorkspaceRecordFixture({
       workspaceId: "gamma",
-      checkout: testWorkspaceRecordCheckout("/repos/gamma"),
+      checkouts: testWorkspaceRecordCheckouts("/repos/gamma"),
       isActive: false,
     });
     const provider = await renderProvider({

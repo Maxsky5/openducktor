@@ -27,7 +27,7 @@ import type {
   AgentSessionIdentity,
   AgentSessionState,
 } from "./agent-orchestrator";
-import type { AgentSessionReadModelLoadState } from "./agent-session-read-model";
+import type { SessionReadModelLoadStates } from "./agent-session-read-model";
 import type { AgentSessionTransientFault } from "./agent-session-transient-fault";
 import type {
   HostRuntimeProfileEntryMap,
@@ -36,7 +36,7 @@ import type {
   HostStatusSnapshot,
 } from "./diagnostics";
 
-export type ActiveWorkspace = Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkout">;
+export type ActiveWorkspace = Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkouts">;
 
 export type RepoAgentDefaultInput = {
   runtimeKind?: RuntimeKind | null;
@@ -81,7 +81,11 @@ export type HostRuntimeEvents = {
   getStreamHealth: () => HostRuntimeStreamHealth;
 };
 
-export type HostRuntimeStatusContextValue = {
+export type HostRuntimeStatusContextValue = RunnerRuntimeStatus & {
+  forRunner: (runnerId: string) => RunnerRuntimeStatus;
+};
+
+export type RunnerRuntimeStatus = {
   snapshot: HostStatusSnapshot | null;
   statusByKind: HostRuntimeStatusMap;
   statusByProfileId?: HostRuntimeProfileStatusMap | undefined;
@@ -96,10 +100,9 @@ export type HostRuntimeStatusContextValue = {
   runtimeEvents: HostRuntimeEvents;
 };
 
-export type AgentSessionReadModelStateContextValue = {
-  sessionReadModelLoadState: AgentSessionReadModelLoadState;
+export type AgentSessionReadModelStateContextValue = SessionReadModelLoadStates & {
   workspaceSessionRecordsError: string | null;
-  reloadSessionReadModel: () => void;
+  reloadSessionReadModel: (runnerId?: string) => void;
   getSessionFault: (session: AgentSessionIdentity | null) => AgentSessionTransientFault | null;
 };
 

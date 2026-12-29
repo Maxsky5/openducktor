@@ -141,14 +141,18 @@ export const seedDemo = ({ world, engine, outcomes, terminals }: DemoSeedModules
       tileColor: null,
       iconDataUrl: null,
       isActive,
-      checkout: {
-        runnerId: DEMO_RUNNER_ID,
-        repoPath,
-        hasConfig: true,
-        configuredWorktreeBasePath: null,
-        defaultWorktreeBasePath: worktreeRootOf(name),
-        effectiveWorktreeBasePath: worktreeRootOf(name),
-      },
+      checkouts: [
+        {
+          runnerId: DEMO_RUNNER_ID,
+          checkout: {
+            repoPath,
+            hasConfig: true,
+            configuredWorktreeBasePath: null,
+            defaultWorktreeBasePath: worktreeRootOf(name),
+            effectiveWorktreeBasePath: worktreeRootOf(name),
+          },
+        },
+      ],
     };
     const { actions, output } = actionsConfig();
     const defaultTargetBranch = { remote: "origin", branch: "main" };
@@ -158,7 +162,8 @@ export const seedDemo = ({ world, engine, outcomes, terminals }: DemoSeedModules
         workspaceId: name,
         workspaceName: name,
         abbreviation: tile,
-        checkout: { runnerId: DEMO_RUNNER_ID, repoPath },
+        environment: {},
+        checkouts: [{ runnerId: DEMO_RUNNER_ID, checkout: { repoPath } }],
         defaultModel: MODELS.vega,
         defaultTargetBranch,
         actions,

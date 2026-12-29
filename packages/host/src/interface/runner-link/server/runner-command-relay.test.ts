@@ -2,6 +2,8 @@ import { invokeHostCommand } from "../../../test-support/invoke-host-command";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { HostCommandInputRecord } from "@openducktor/contracts";
 import { Deferred, Effect } from "effect";
+import { tabSummary } from "../../../application/browser/test-support/browser-service-harness";
+import { readRunnerFailure } from "../../../application/runners/runner-failure";
 import { TerminalServiceError } from "../../../application/terminals/terminal-service-error";
 import { HostValidationError } from "../../../effect/host-errors";
 import { hostErrorResponse } from "../../router/host-invoke-failure";
@@ -53,11 +55,7 @@ const openRelay = async (runnerHandlers: Handlers) => {
   const link = await openLink(runnerHandlers);
   return createEffectHostCommandRouter({
     runnerId: TEST_RUNNER_ID,
-    handlers: createRunnerCommandRelay(link.serverEnd, [
-      "system_get_platform",
-      "terminal_list",
-      "usage_report_read",
-    ]),
+    handlers: createRunnerCommandRelay(link.serverEnd, ["system_get_platform", "terminal_list"]),
   });
 };
 
@@ -107,7 +105,7 @@ describe("runner command relay", () => {
     const started = Deferred.makeUnsafe<void>();
     const interrupted = Deferred.makeUnsafe<void>();
     const server = await openRelay({
-      usage_report_read: () =>
+      system_get_platform: () =>
         Deferred.succeed(started, undefined).pipe(
           Effect.andThen(Effect.never),
           Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
@@ -116,10 +114,8 @@ describe("runner command relay", () => {
     const controller = new AbortController();
 
     const read = Effect.runPromise(
-      invokeHostCommand(server, "usage_report_read", {
+      invokeHostCommand(server, "system_get_platform", {
         runnerId: TEST_RUNNER_ID,
-        range: { kind: "all_time" },
-        runtime: null,
       }),
       {
         signal: controller.signal,
@@ -150,7 +146,7 @@ describe("runner command relay", () => {
   test("a runner skips a field of a newer server and still checks the known fields", async () => {
     const link = await openLink({
       ...createSystemPlatformCommandHandlers(() => "linux"),
-      usage_report_read: () => Effect.die(new Error("The runner must not run the command.")),
+      terminal_list: () => Effect.die(new Error("The runner must not run the command.")),
     });
     const relay = (command: string, args: HostCommandInputRecord) =>
       Effect.runPromise(Effect.result(link.serverEnd.relayCommand(command, args)));
@@ -159,25 +155,67 @@ describe("runner command relay", () => {
       runnerId: TEST_RUNNER_ID,
       newerField: true,
     });
-    const wrongField = await relay("usage_report_read", {
+    const wrongField = await relay("terminal_list", { runnerId: TEST_RUNNER_ID, filter: 42 });
+    const newerValue = await relay("terminal_list", {
       runnerId: TEST_RUNNER_ID,
-      range: { kind: "last_7_days" },
-      runtime: null,
-      usageSourceId: 42,
+      filter: { kind: "newer-filter" },
     });
-    const newerValue = await relay("usage_report_read", {
-      runnerId: TEST_RUNNER_ID,
-      range: { kind: "last_7_days" },
-      runtime: "newer-runtime",
-    });
-
     expect(extraField._tag === "Success" && extraField.success).toBe("linux");
     expect(wrongField._tag === "Failure" && wrongField.failure.message).toContain(
-      "The runner link sent invalid input for usage_report_read",
+      "The runner link sent invalid input for terminal_list",
     );
     expect(newerValue._tag === "Failure" && newerValue.failure.message).toBe(
-      "The runner link sent input for usage_report_read with a value that this OpenDucktor version does not know. Update the server and the runner to the same OpenDucktor version.",
+      "The runner link sent input for terminal_list with a value that this OpenDucktor version does not know. Update the server and the runner to the same OpenDucktor version.",
     );
+  });
+
+  const ref = {
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "ws",
+    runtimeKind: "codex" as const,
+    workingDirectory: "/repo",
+    externalSessionId: "external",
+  };
+
+  test("reads a relayed result from a newer runner without exposing extra fields", async () => {
+    const relay = createRunnerCommandRelay(
+      { relayCommand: () => Effect.succeed({ type: "missing", ref, newer: true }) },
+      ["agent_session_live_read"],
+    );
+    const result = await Effect.runPromise(relay.agent_session_live_read(ref));
+    expect(result).toEqual({ type: "missing", ref });
+  });
+
+  test("rejects a session, a browser tab or a restart impact of a different runner", async () => {
+    const runnerId = crypto.randomUUID();
+    const replies = {
+      agent_session_live_read: { type: "missing", ref: { ...ref, runnerId } },
+      browser_tabs_list: { tabs: [tabSummary({ runnerId })] },
+      runtime_restart: {
+        type: "impact_changed",
+        impact: {
+          confirmation: "changed",
+          kinds: [],
+          workspaces: [{ runnerId, workspaceId: "ws", workspaceName: null, sessions: [] }],
+        },
+      },
+    };
+    const relay = createRunnerCommandRelay(
+      // SAFETY: the relay calls only the commands of `replies`, and each reply is JSON data.
+      { relayCommand: (command) => Effect.succeed(replies[command as keyof typeof replies]) },
+      ["agent_session_live_read", "browser_tabs_list", "runtime_restart"],
+    );
+    const target = { runnerId: TEST_RUNNER_ID };
+    for (const failure of [
+      await Effect.runPromise(Effect.flip(relay.agent_session_live_read(ref))),
+      await Effect.runPromise(Effect.flip(relay.browser_tabs_list(target))),
+      await Effect.runPromise(
+        Effect.flip(
+          relay.runtime_restart({ ...target, runtimeKind: "codex", confirmation: "old" }),
+        ),
+      ),
+    ])
+      expect(readRunnerFailure(failure)?.kind).toBe("runner_mismatch");
   });
 
   test("the server refuses a client field that its contract does not know", async () => {

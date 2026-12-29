@@ -77,6 +77,7 @@ export function WorkflowPicker({
   defaultWorkflowId,
   issueType,
   selectedWorkflowId,
+  reservedRows = 0,
   onSelect,
   onContinue,
 }: {
@@ -84,6 +85,8 @@ export function WorkflowPicker({
   defaultWorkflowId: string | undefined;
   issueType: IssueType;
   selectedWorkflowId: string | undefined;
+  /** The rows that the list keeps room for, so another list does not resize the dialog. */
+  reservedRows?: number | undefined;
   onSelect: (workflowId: string) => void;
   onContinue: () => void;
 }): ReactElement {
@@ -97,7 +100,8 @@ export function WorkflowPicker({
       aria-label="Workflows"
       value={selectedWorkflowId ?? ""}
       onValueChange={onSelect}
-      className="mt-5 mb-5 flex flex-col gap-2.5"
+      className="flex flex-col gap-2.5"
+      style={{ minHeight: `calc(${reservedRows} * 6rem - 0.625rem)` }}
     >
       {options.map(({ workflow, track, isDefault, isRepository }) => (
         <WorkflowOption

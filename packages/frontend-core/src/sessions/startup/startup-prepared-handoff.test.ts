@@ -13,7 +13,7 @@ import {
   registerStartupLiveSource,
   releaseStartupPreparationAttempt,
   releaseStartupPreparations,
-  retainStartupPreparationWorkspaces,
+  releaseStartupPreparationCheckout,
 } from "./startup-prepared-handoff";
 import { hostRuntimeStatusQueryKeys } from "../../queries/host-runtime-status";
 import type { HostStatusSnapshot } from "../../types/diagnostics";
@@ -147,7 +147,7 @@ test("an old observation failure preserves a replacement for the same repository
   const failedObservation = observeStartupPreparation(client, scope, "failed-attempt").catch(
     (cause: unknown) => cause,
   );
-  retainStartupPreparationWorkspaces(client, []);
+  releaseStartupPreparationCheckout(client, scope);
   await observeStartupPreparation(client, scope, "attempt");
   firstReadiness.reject(new Error("Connection unavailable"));
   expect(await failedObservation).toMatchObject({ message: "Connection unavailable" });
@@ -160,7 +160,10 @@ test.each(["continuous", "gap", "removed", "runtime"] as const)(
   "a newer receipt for the same session preserves only valid attempts after %s coverage",
   async (change) => {
     const h = await setup();
-    h.client.setQueryData(hostRuntimeStatusQueryKeys.snapshot, runtimeStatus("runtime", 1));
+    h.client.setQueryData(
+      hostRuntimeStatusQueryKeys.snapshot(TEST_RUNNER_ID),
+      runtimeStatus("runtime", 1),
+    );
     const old = progress();
     h.send({ type: "session_upsert", sequence: 10, session: live });
     await adoptStartupPreparedHandoff(h.client, old);
@@ -176,7 +179,10 @@ test.each(["continuous", "gap", "removed", "runtime"] as const)(
       });
     else if (change === "removed") h.send({ type: "session_removed", sequence: 11, ref });
     else if (change === "runtime")
-      h.client.setQueryData(hostRuntimeStatusQueryKeys.snapshot, runtimeStatus("replacement", 2));
+      h.client.setQueryData(
+        hostRuntimeStatusQueryKeys.snapshot(TEST_RUNNER_ID),
+        runtimeStatus("replacement", 2),
+      );
     await observeStartupPreparation(h.client, scope, "new-attempt");
     h.send({ type: "session_upsert", sequence: 12, session: live });
     const next: StartupOperationSnapshot = {
@@ -280,7 +286,7 @@ test.each(["attempt", "repository", "owner"] as const)(
       (cause: unknown) => cause,
     );
     if (release === "attempt") releaseStartupPreparationAttempt(client, "attempt");
-    else if (release === "repository") retainStartupPreparationWorkspaces(client, []);
+    else if (release === "repository") releaseStartupPreparationCheckout(client, scope);
     else releaseStartupPreparations(client);
     readiness.resolve(() => {});
     expect(await observation).toMatchObject({
@@ -305,7 +311,10 @@ test("a new observation captures the ready source baseline and runtime", async (
       return readiness.promise;
     },
   });
-  client.setQueryData(hostRuntimeStatusQueryKeys.snapshot, runtimeStatus("old-runtime", 1));
+  client.setQueryData(
+    hostRuntimeStatusQueryKeys.snapshot(TEST_RUNNER_ID),
+    runtimeStatus("old-runtime", 1),
+  );
   const observation = observeStartupPreparation(client, scope, "attempt");
   receive({
     type: "snapshot",
@@ -315,7 +324,10 @@ test("a new observation captures the ready source baseline and runtime", async (
     messageQueues: [],
     historyReplayGap: true,
   });
-  client.setQueryData(hostRuntimeStatusQueryKeys.snapshot, runtimeStatus("runtime", 2));
+  client.setQueryData(
+    hostRuntimeStatusQueryKeys.snapshot(TEST_RUNNER_ID),
+    runtimeStatus("runtime", 2),
+  );
   readiness.resolve(() => {});
   await observation;
   await adoptStartupPreparedHandoff(client, progress());

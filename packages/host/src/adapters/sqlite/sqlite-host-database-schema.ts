@@ -204,7 +204,9 @@ export const runtimeHandoffs = sqliteTable(
     contextPrefix: text("context_prefix", { mode: "json" }),
   },
   (table) => [
-    primaryKey({ columns: [table.workspaceId, table.targetRuntime, table.targetSessionId] }),
+    primaryKey({
+      columns: [table.runnerId, table.workspaceId, table.targetRuntime, table.targetSessionId],
+    }),
     foreignKey({
       columns: [table.workspaceId, table.workspaceSessionId],
       foreignColumns: [workspaceSessions.workspaceId, workspaceSessions.id],

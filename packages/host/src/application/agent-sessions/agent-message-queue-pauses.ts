@@ -22,7 +22,7 @@ const stopSignal = (pause: QueuePause): UsageLimitStopSignal => {
 };
 
 /** The usage-limit pause after a new pause signal. The same pause means no change. */
-const followUsageLimitPause = (current: UsageLimitPause, next: QueuePause): QueuePause => {
+export const followUsageLimitPause = (current: UsageLimitPause, next: QueuePause): QueuePause => {
   switch (nextUsageLimitStop(current, stopSignal(next))) {
     case "same_stop":
       return current;
@@ -72,10 +72,21 @@ export const createQueuePauses = ({
       queue: MessageQueue,
       apply: (draft: MessageQueue) => Effect.Effect<boolean>,
     ) => Effect.Effect<boolean | undefined, E>,
+    journaled = false,
   ) =>
     Effect.gen(function* () {
       const queue = registry.findFor(ref);
       if (!queue || ignorePause(queue)) return;
+      // The journal applies this turn end to saved queues. A second end would make
+      // the failed turn of a usage stop look like a failed resume.
+      if (
+        journaled &&
+        queue.durable &&
+        queue.entries.length &&
+        queue.pause?.cause === "usage_limit" &&
+        (cause.cause === "turn_failed" || cause.cause === "turn_interrupted")
+      )
+        return;
       const hold = { blocksDelivery: true, writeFailed: queue.pauseHold?.writeFailed ?? false };
       queue.pauseHold = hold;
       const changed = yield* write(queue, (draft) =>
@@ -97,8 +108,8 @@ export const createQueuePauses = ({
     );
   return {
     pause,
-    observePause: (ref: AgentSessionLiveRef, cause: QueuePause) =>
-      writePause(ref, cause, mutateObserved),
+    observePause: (ref: AgentSessionLiveRef, cause: QueuePause, journaled = false) =>
+      writePause(ref, cause, mutateObserved, journaled),
     pauseForStop: (ref: AgentSessionLiveRef) => pause(ref, { cause: "stopped" }),
     resume: (queue: MessageQueue, hold: MessageQueue["pauseHold"]) =>
       Effect.gen(function* () {
@@ -117,11 +128,20 @@ export const createQueuePauses = ({
           hold.writeFailed = false;
         }
       }),
-    releaseAfterCompletedTurn: (queue: MessageQueue): void => {
-      if (queue.pause?.cause !== "usage_limit" || !queue.pause.turnEnded) return;
-      if (queue.entries.some((entry) => entry.state === "acceptance_unknown")) return;
-      if (isBlockedOnInput(queue.key)) return;
-      queue.pause = null;
-    },
+    /** A completed turn ends a usage-limit pause, with the guards of Resume queue. */
+    endUsageLimitPause: (queue: MessageQueue) =>
+      Effect.gen(function* () {
+        if (queue.pause?.cause !== "usage_limit") return;
+        const ended = yield* mutateObserved(queue, (draft) =>
+          Effect.sync(() => {
+            if (draft.pause?.cause !== "usage_limit" || !draft.pause.turnEnded) return false;
+            if (draft.entries.some((entry) => entry.state === "acceptance_unknown")) return false;
+            if (isBlockedOnInput(draft.key)) return false;
+            draft.pause = null;
+            return true;
+          }),
+        );
+        if (ended) registry.publish(queue);
+      }),
   };
 };

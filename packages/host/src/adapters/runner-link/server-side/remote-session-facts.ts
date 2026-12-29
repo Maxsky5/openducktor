@@ -1,3 +1,4 @@
+import { VerifyingJournalEvidence } from "../../../ports/journal-store-port";
 import { Effect } from "effect";
 import type { SessionFactConsumerDependencies } from "../../../application/agent-sessions/session-fact-consumer";
 import { HOST_ERRORS, type HostError, type HostOperationError } from "../../../effect/host-errors";
@@ -13,7 +14,7 @@ type AwaitJournalApplied = (cursor: number) => Effect.Effect<void, HostOperation
  * the turn reads that see every journaled turn, and the journal drain of the host shutdown.
  */
 export const createRemoteSessionFacts = (
-  runner: Pick<RunnerPort, "runnerId" | "invoke">,
+  runner: Pick<RunnerPort, "invoke">,
   awaitJournalApplied: AwaitJournalApplied,
 ) => {
   const invoke = runnerCaller(runner, HOST_ERRORS);
@@ -34,7 +35,12 @@ export const createRemoteSessionFacts = (
       store: Store,
     ): Store => ({
       ...store,
-      listTurns: (session) => awaitJournal().pipe(Effect.andThen(store.listTurns(session))),
+      listTurns: (session) =>
+        Effect.flatMap(VerifyingJournalEvidence, (checking) =>
+          checking
+            ? store.listTurns(session)
+            : awaitJournal().pipe(Effect.andThen(store.listTurns(session))),
+        ),
     }),
     /**
      * Seals the journal of the runner after its runtimes stopped, and waits until the server

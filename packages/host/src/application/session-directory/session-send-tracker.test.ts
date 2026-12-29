@@ -232,6 +232,20 @@ describe("session send tracker", () => {
     expect(calls).toBe(1);
   });
 
+  test("forgets the sends of a removed runner and wakes their waiters", () => {
+    const tracker = createSessionSendTracker();
+    const removed = sessionSendTargetKey({ ...sessionRef, runnerId: crypto.randomUUID() });
+    tracker.track("kept", target, null);
+    tracker.track("lost", removed, null);
+    const woken: string[] = [];
+    tracker.onNextChange(target, () => woken.push("kept"));
+    tracker.onNextChange(removed, () => woken.push("lost"));
+    tracker.retainRunners(new Set([TEST_RUNNER_ID]));
+    expect(tracker.get("lost")).toBeUndefined();
+    expect(tracker.get("kept")).toMatchObject({ state: "pending" });
+    expect(woken).toEqual(["lost"]);
+  });
+
   test("keeps at most its limit of sends", () => {
     const tracker = createSessionSendTracker(2);
     tracker.track("a", target, null);

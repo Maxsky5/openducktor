@@ -167,13 +167,21 @@ describe("groupTaskSessions", () => {
     });
   });
 
-  test("shows plain Running without the Background style while the live stream is down", () => {
+  test("shows plain Running when this runner's stream fails and the workspace is ready", () => {
     const live = observeAgentSessionSummaries(
       {
-        kind: "failed",
-        workspaceId: "ws-1",
-        message: "Live stream ended",
-        source: "live-stream",
+        sessionReadModelLoadState: { kind: "ready", workspaceId: "ws-1" },
+        runnerLoadStates: new Map([
+          [
+            TEST_RUNNER_ID,
+            {
+              kind: "failed",
+              workspaceId: "ws-1",
+              message: "Live stream ended",
+              source: "live-stream",
+            },
+          ],
+        ]),
       },
       [summary("b-1", "build", "running", "TASK-1", true)],
     );

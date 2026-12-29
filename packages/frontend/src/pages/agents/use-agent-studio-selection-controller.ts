@@ -65,7 +65,9 @@ export function useAgentStudioSelectionController({
   repoSettings,
   isLoadingRepoSettings,
 }: UseAgentStudioSelectionControllerArgs): AgentStudioSelectionControllerResult {
-  const { sessionReadModelLoadState } = useAgentSessionReadModelState();
+  const { sessionReadModelLoadState } = useAgentSessionReadModelState(
+    selectionState.taskId === taskIdParam ? selectionState.sessionIdentity?.runnerId : null,
+  );
   const selectedTaskIsListed = tasks.some(({ id }) => id === selectionState.taskId);
   const retainedTask = useTaskWorkflowContextQuery(
     activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null,

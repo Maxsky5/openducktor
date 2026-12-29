@@ -26,24 +26,28 @@ const RUNTIME_KIND_MATCHERS: ReadonlyArray<(key: QueryKey, runtimeKind: RuntimeK
   agentAssetQueryKeys.matchesRuntimeKind,
 ];
 
-/** Discard stale choices before a new read. Preview reads do not call the live runtime. */
+/**
+ * Discards the models that a settings change can exclude, before a new read. A runtime that
+ * restarts, or stops with its runner, keeps its live models: they name the model of each session
+ * until the new runtime answers. Preview reads do not call the live runtime.
+ */
 export function resetProfileModelCatalogs(
   queryClient: QueryClient,
   runnerId: string,
   entry: RuntimeProfileEntry,
-  refreshLive: boolean,
+  settingsChanged: boolean,
 ) {
+  // A runner that shuts down also gives its runtimes the state `disabled`. Only `enabled` tells
+  // what the user chose.
+  const isDisabled = entry.removed || !entry.status?.enabled;
   const predicate = (query: Query) =>
-    runtimeCatalogQueryKeys.matchesModelCatalog(query.queryKey, runnerId, entry.id);
+    runtimeCatalogQueryKeys.matchesModelCatalog(query.queryKey, runnerId, entry.id) &&
+    (isDisabled ||
+      settingsChanged ||
+      !runtimeCatalogQueryKeys.matchesCatalogRuntimeProfile(query.queryKey, entry.id));
   for (const query of queryClient.getQueryCache().findAll({ predicate })) query.reset();
-  if (entry.removed || !entry.status || entry.status.state === "disabled") return;
-  void queryClient.refetchQueries({
-    type: "active",
-    predicate: (query) =>
-      predicate(query) &&
-      (refreshLive ||
-        !runtimeCatalogQueryKeys.matchesCatalogRuntimeProfile(query.queryKey, entry.id)),
-  });
+  if (isDisabled) return;
+  void queryClient.refetchQueries({ type: "active", predicate });
 }
 
 /**
@@ -57,30 +61,16 @@ export const invalidateRuntimeProfileQueries = async (
   runtimeKind: RuntimeKind,
   runtimeProfileId: RuntimeProfileId,
   state: "ready" | "stopped",
+  runnerId: string,
 ): Promise<void> => {
   const filters = {
     predicate: (query: { queryKey: QueryKey }) =>
-      runtimeCatalogQueryKeys.matchesCatalogRuntimeProfile(query.queryKey, runtimeProfileId) ||
-      workspaceSessionExternalQueryKeys.matchesRuntimeProfile(query.queryKey, runtimeProfileId) ||
-      agentSessionHistoryQueryKeys.matchesRuntimeKind(query.queryKey, runtimeKind) ||
-      agentSessionTodosQueryKeys.matchesRuntimeKind(query.queryKey, runtimeKind) ||
-      agentSessionContextQueryKeys.matchesRuntimeKind(query.queryKey, runtimeKind),
-  };
-  await queryClient.cancelQueries(filters);
-  await queryClient.invalidateQueries({
-    ...filters,
-    refetchType: state === "ready" ? "active" : "none",
-  });
-};
-
-export const invalidateRuntimeKindQueries = async (
-  queryClient: QueryClient,
-  runtimeKind: RuntimeKind,
-  state: "ready" | "stopped",
-): Promise<void> => {
-  const filters = {
-    predicate: (query: { queryKey: QueryKey }) =>
-      RUNTIME_KIND_MATCHERS.some((matches) => matches(query.queryKey, runtimeKind)),
+      query.queryKey.includes(runnerId) &&
+      (runtimeCatalogQueryKeys.matchesCatalogRuntimeProfile(query.queryKey, runtimeProfileId) ||
+        workspaceSessionExternalQueryKeys.matchesRuntimeProfile(query.queryKey, runtimeProfileId) ||
+        agentSessionHistoryQueryKeys.matchesRuntimeKind(query.queryKey, runtimeKind) ||
+        agentSessionTodosQueryKeys.matchesRuntimeKind(query.queryKey, runtimeKind) ||
+        agentSessionContextQueryKeys.matchesRuntimeKind(query.queryKey, runtimeKind)),
   };
   await queryClient.cancelQueries(filters);
   await queryClient.invalidateQueries({

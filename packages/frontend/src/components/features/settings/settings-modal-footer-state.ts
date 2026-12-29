@@ -5,6 +5,7 @@ type SettingsModalFooterSaveState = {
   isSaving: boolean;
   isLoadingSettings: boolean;
   hasSnapshotDraft: boolean;
+  hasUnsavedChanges: boolean;
   settingsError: string | null;
   isLoadingRuntimeConfiguration: boolean;
 };

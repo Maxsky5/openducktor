@@ -20,6 +20,7 @@ import { Clock, Deferred, Effect, Option } from "effect";
 import { handoffChatKey } from "../../domain/handoff-chat-key";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { AdmittedLaunch } from "../agent-sessions/session-launch-types";
+import { isInRunnerWorkspace } from "../agent-sessions/runner-workspace-scope";
 import type { SessionSendTracker } from "../session-directory/session-send-tracker";
 import {
   projectInputs,
@@ -51,6 +52,11 @@ export type Delegation = {
   usedByUser?: boolean;
 };
 type WaitOutcome = "completed" | "input" | "uncertain";
+const UNCONFIRMED: ReadonlySet<NonNullable<SubagentRun["delivery"]>> = new Set([
+  "sending",
+  "inbox",
+  "unknown",
+]);
 export type Run = {
   session: Delegation;
   view: SubagentRun;
@@ -68,6 +74,8 @@ export type Run = {
   /** The turn ended before input cleared or an inline tool result reached the stream. */
   pendingOutcome?: Outcome;
   historical?: boolean;
+  /** Set on a run of an earlier server: what its parent already read of it. */
+  received?: { result: boolean; questions: Set<string> };
   paused?: boolean;
 };
 
@@ -177,7 +185,7 @@ function updateWaiting(run: Run): void {
 export function createSubagentRuns(deps: {
   publish: (event: AgentSessionLiveEnvelope) => void;
   observeWork: (work: SubagentWork) => void;
-  newId: () => string;
+  questionId: (runId: string, request: QuestionOccurrence["request"]) => string;
   now: () => string;
   schedule: (parent: Conversation) => void;
   stopped: (ref: AgentSessionLiveRef) => boolean;
@@ -287,12 +295,15 @@ export function createSubagentRuns(deps: {
       }
     reportWork(session);
   };
-  const begin = (run: Run, wait = false) => {
-    const { session } = run;
-    if (wait) run.waiter = Deferred.makeUnsafe<WaitOutcome>();
-    session.runs.push(run);
-    open(session.parent.target)?.dependencies.add(run);
+  /** The open run of the parent cannot end before it reads the result of this run. */
+  const join = (run: Run) => {
+    open(run.session.parent.target)?.dependencies.add(run);
     changed(run);
+  };
+  const begin = (run: Run, wait = false) => {
+    if (wait) run.waiter = Deferred.makeUnsafe<WaitOutcome>();
+    run.session.runs.push(run);
+    join(run);
   };
   const link = (session: Delegation, child: Conversation) => {
     setChild(session, child);
@@ -303,6 +314,10 @@ export function createSubagentRuns(deps: {
   const notify = (run: Run, why: WaitOutcome) => {
     if (run.waiter) Deferred.doneUnsafe(run.waiter, Effect.succeed(why));
     else deps.schedule(run.session.parent);
+  };
+  const deliveryOf = (run: Run): NonNullable<SubagentRun["delivery"]> => {
+    if (run.historical || deps.stopped(run.session.parent.target)) return "suppressed";
+    return run.received?.result ? "delivered" : "pending";
   };
   const finish = (run: Run, outcome: Outcome) => {
     if (run.outcome) return;
@@ -317,8 +332,7 @@ export function createSubagentRuns(deps: {
       status: outcome.status,
       pendingInput: [],
       waitingFor: [],
-      delivery:
-        run.historical || deps.stopped(run.session.parent.target) ? "suppressed" : "pending",
+      delivery: deliveryOf(run),
       problem: outcome.status === "failed" ? outcome.problem : undefined,
       deliveryProblem: undefined,
       ...(outcome.status === "succeeded" &&
@@ -377,7 +391,12 @@ export function createSubagentRuns(deps: {
   const updateInputs = (run: Run, session: AgentSessionLiveSnapshot) => {
     if (run.outcome || run.session.stopping || session.statusUnavailableReason) return;
     const previous = run.view.pendingInput;
-    const requests = updateQuestions(run.questions, session, deps.newId);
+    const requests = updateQuestions(
+      run.questions,
+      session,
+      (request) => deps.questionId(run.view.runId, request),
+      run.received?.questions,
+    );
     const changedRequest = [...requests.values()].some(
       ({ id, request }) => id !== run.questions.get(request.requestId)?.id,
     );
@@ -413,12 +432,20 @@ export function createSubagentRuns(deps: {
     changed,
     register,
     remove,
+    join,
     begin,
     link,
     finish,
     wait,
     updateInputs,
     markDelivery,
+    /** Gives a saved result to the parent, which could not read it before the server stopped. */
+    requeue: (run: Run) => {
+      delete run.historical;
+      run.order = ++order;
+      markDelivery(run, "pending");
+      deps.schedule(run.session.parent);
+    },
     interruptWait: (run: Run) => notify(run, "uncertain"),
     receipt: (parent: AgentChatRef, id: string) =>
       reservations.get(JSON.stringify([handoffChatKey(parent), id])),
@@ -438,6 +465,17 @@ export function createSubagentRuns(deps: {
         (runId ? session.runs.find((run) => run.view.runId === runId) : latestRun(session))
       );
     },
+    /** The children that still run, and the parents that did not confirm a result. */
+    awaitedTargets: (scope: RunnerWorkspaceRef): AgentMessageTarget[] =>
+      [...sessions.values()].flatMap(({ parent, child, runs }) => {
+        if (!isInRunnerWorkspace(parent.target, scope)) return [];
+        const live = runs.filter((run) => !run.historical);
+        const targets: AgentMessageTarget[] = [];
+        if (child && live.some((run) => !isTerminal(run.view))) targets.push(child.target);
+        if (live.some(({ view }) => view.delivery && UNCONFIRMED.has(view.delivery)))
+          targets.push(parent.target);
+        return targets;
+      }),
     list: (scope: RunnerWorkspaceRef): LiveSubagentRun[] => {
       const results: LiveSubagentRun[] = [];
       for (const { parent, runs } of sessions.values()) {

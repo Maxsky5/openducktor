@@ -17,6 +17,7 @@ export type SessionStartModalIntent = {
   source: SessionStartModalSource;
   requestId?: string;
   kickoff?: SessionStartKickoffInput;
+  placement?: import("../../connection/runner-selection").TaskPlacement;
   taskId: string;
   role: AgentRole;
   launchActionId: SessionLaunchActionId;
@@ -32,5 +33,4 @@ export type SessionStartModalIntent = {
   requestedRuntimeProfileId?: RuntimeProfileId | null;
   selectedModel?: AgentModelSelection | null;
   title: string;
-  description?: string;
 };

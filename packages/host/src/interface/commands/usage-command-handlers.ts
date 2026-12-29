@@ -1,8 +1,12 @@
 import { usageReportReadInputSchema } from "@openducktor/contracts";
-import type { UsageReportService } from "../../application/usage/usage-report-service";
+import { readServerUsage } from "../../application/usage/server-usage";
+import type { RunnerRegistryPort } from "../../ports/runner-registry-port";
 import { type HostCommandArgs, parseCommandInput } from "./command-inputs";
 
-export const createUsageCommandHandlers = (usage: Pick<UsageReportService, "read">) => ({
+export const createUsageCommandHandlers = (registry: RunnerRegistryPort) => ({
   usage_report_read: (args: HostCommandArgs) =>
-    usage.read(parseCommandInput(usageReportReadInputSchema, args, "usage_report_read")),
+    readServerUsage(
+      registry,
+      parseCommandInput(usageReportReadInputSchema, args, "usage_report_read"),
+    ),
 });

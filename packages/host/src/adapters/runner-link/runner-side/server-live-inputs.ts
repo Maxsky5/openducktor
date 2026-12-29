@@ -29,7 +29,6 @@ import type { ServerLinkPort } from "../../../ports/server-request-port";
 import type { RunnerWorkspaceCheckoutsPort } from "../../../ports/workspace-checkouts-port";
 import type { AgentSessionPersistencePort } from "../../../ports/agent-session-persistence-port";
 import type { ProcessStartAdmissionPort } from "../../../ports/process-start-admission-port";
-import type { projectHandoffEnvelope } from "../../../application/agent-sessions/runtime-handoff-history";
 
 /**
  * The server data and reports of the live sessions of the runner. Each one is a server request or
@@ -72,8 +71,6 @@ export type NodeRunnerLiveInputs = {
   readonly readComposerPredictionsEnabled: () => Effect.Effect<boolean, HostError>;
   /** The workspace checkouts of the open workspaces. */
   readonly listOpenWorkspaceScopes: () => Effect.Effect<RunnerWorkspaceRef[], HostError>;
-  /** The saved receipt of a handoff user message, which the live state reads before it publishes. */
-  readonly readHandoffReceipt: Parameters<typeof projectHandoffEnvelope>[1];
 };
 
 /** A Claude subagent transcript belongs to the profile of its session. */
@@ -199,7 +196,5 @@ export const createRunnerLiveInputs = (
           );
         }),
       ),
-    readHandoffReceipt: ({ sessionRef, messageId, message }) =>
-      request("handoff.receiptRead", { sessionRef, messageId, message }),
   };
 };

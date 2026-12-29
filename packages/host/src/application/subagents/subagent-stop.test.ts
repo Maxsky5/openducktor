@@ -9,9 +9,10 @@ import {
   transcript,
   request,
 } from "./test-support/coordinator";
+import { runOnTestRunner } from "../../test-support/test-runner";
 
 const fixture = setupSubagentTests();
-const run = Effect.runPromise;
+const run = runOnTestRunner;
 
 test("Stop from an active child view waits for confirmation from the native session", async () => {
   const h = await fixture();
@@ -310,6 +311,22 @@ test("removing one workspace clears its live cards and unsettled receipts only",
   expect(h.host.ownsNotice(h.parent, id)).toBe(false);
   expect((await run(h.host.family(h.parent))).length).toBe(2);
   expect(h.host.listRuns(h.scope)).toEqual([]);
+});
+
+test("a removed runner takes its live cards and unsettled receipts with it", async () => {
+  const h = await fixture();
+  h.control.noticeUnknown = true;
+  const first = await h.start();
+  if (first.returned !== "started") throw new Error("Missing admission");
+  await h.flush();
+  await h.end(h.child(first.subagentId), "Saved reply");
+  await h.flush();
+  const id = h.notices[0]!.submissionId!;
+  h.host.evict({ runnerId: crypto.randomUUID() });
+  expect(h.host.listRuns(h.scope)).toHaveLength(1);
+  h.host.evict({ runnerId: h.scope.runnerId });
+  expect(h.host.listRuns(h.scope)).toHaveLength(0);
+  expect(h.host.ownsNotice(h.parent, id)).toBe(false);
 });
 
 test("a failed stop identifies the session and leaves the wait unconfirmed until a deliberate stop", async () => {

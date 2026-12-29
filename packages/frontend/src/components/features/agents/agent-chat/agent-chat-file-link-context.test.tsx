@@ -6,7 +6,11 @@ import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { taskWorktreeQueryOptions } from "@openducktor/frontend-core/queries/build-runtime";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { SentFeedbackRow } from "@/features/feedback/sent-feedback-row";
 import { ChatFileLinkProvider } from "./agent-chat-file-link-provider";
 import { toast } from "sonner";
 import type { ChatFileLinkOwner } from "./agent-chat-file-link-context";
@@ -19,6 +23,57 @@ const defaultHost: Partial<HostClient> = {
   gitCanonicalizePath: async (_runnerId, path) => path,
   filesystemResolvePath: async (_runnerId, path) => path,
 };
+
+test("a passage quote reads its screenshot on the chat runner even when another runner is selected", async () => {
+  const list = testRunnersList();
+  const runnerId = "00000000-0000-4000-8000-000000000002";
+  list.runners.push({ ...list.runners[0]!, runnerId, kind: "remote", displayName: "Laptop" });
+  const localImageRead = mock(async () => ({
+    mediaType: "image/png" as const,
+    bytesBase64: "AAAA",
+  }));
+  const connection = createTestClientConnection({
+    client: { runnersList: async () => list, localImageRead },
+  });
+  connection.runnerSelection.select(null, TEST_RUNNER_ID);
+  const view = render(
+    <ClientConnectionProvider connection={connection}>
+      <ChatFileLinkProvider
+        owner={{
+          workspaceId: "workspace-1",
+          runnerId,
+          repoPath: "/repo",
+          taskId: "a",
+          ownerKey: "main",
+          onSelectFile: () => {},
+        }}
+      >
+        <SentFeedbackRow
+          citations={[
+            {
+              source: { kind: "reply", messageId: "msg-1", textIndex: 0 },
+              selector: { quote: "Before.\n\nAfter.", occurrence: 0 },
+              markdown: "Before.\n\n![Shot](/tmp/shot.png)\n\nAfter.",
+              comment: "Check the screenshot.",
+            },
+          ]}
+        />
+      </ChatFileLinkProvider>
+    </ClientConnectionProvider>,
+  );
+  try {
+    fireEvent.click(view.getByRole("button", { name: /Comment on Agent message/ }));
+    await view.findByRole("img", { name: "Shot" });
+    expect(localImageRead).toHaveBeenCalledTimes(1);
+    expect(localImageRead).toHaveBeenCalledWith(
+      { runnerId, path: "/tmp/shot.png" },
+      { signal: expect.any(AbortSignal) },
+    );
+  } finally {
+    view.unmount();
+    await connection.dispose();
+  }
+});
 
 test.each([
   { root: "/repo", relativePath: "src\\Dockerfile", typeIcon: null },

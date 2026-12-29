@@ -1,59 +1,57 @@
-import type { WorkspaceRef } from "@openducktor/contracts";
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import type { HostClient } from "@openducktor/host-client";
+import { describe, expect, mock, test } from "bun:test";
 import {
   DEFAULT_AGENT_RUNTIMES,
   diffSettingsSnapshot,
-  workspaceRefSchema,
+  type EffectiveRepoConfig,
   type RepositoryGitProviderContext,
   type SettingsSnapshot,
-  type SettingsSnapshotSaveInput,
   type SettingsSnapshotSaveResult,
   type RepoActions,
   type WorkspaceRecord,
 } from "@openducktor/contracts";
-import { type QueryClient, QueryObserver, useQueryClient } from "@tanstack/react-query";
-import type { PropsWithChildren, ReactElement } from "react";
-import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
-import {
-  createTestClientConnection,
-  createTestHostConnection,
-} from "@openducktor/frontend-core/test-support/test-client-connection";
-import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
+import { QueryObserver } from "@tanstack/react-query";
+import { renderHook } from "@testing-library/react";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { QueryProvider } from "@/test-utils/query-provider";
+import { restoreAfterTestBody } from "@/test-utils/restore-after-test-body";
 import {
   createGitProviderConfigFixture,
   createGitProviderContextFixture,
   createRepoSettingsConfigFixture,
   createSettingsSnapshotFixture,
+  createWorkspaceRecordFixture,
   createWireTaskCardFixture,
   toWireTaskCard,
 } from "@/test-utils/shared-test-fixtures";
 import { checksQueryKeys } from "@openducktor/frontend-core/queries/checks";
-import { repositoryGitProviderContextQueryKeys } from "@openducktor/frontend-core/queries/git-provider-context";
+import {
+  repositoryGitProviderContextQueryKeys,
+  repositoryGitProviderContextQueryOptions,
+} from "@openducktor/frontend-core/queries/git-provider-context";
 import { gitlabQueryKeys } from "@openducktor/frontend-core/queries/gitlab";
 import { runtimeQueryKeys } from "@openducktor/frontend-core/queries/runtime";
-import { usageReportQueryOptions } from "@openducktor/frontend-core/queries/usage";
+import {
+  usageReportQueryOptions,
+  usageSourcesQueryOptions,
+} from "@openducktor/frontend-core/queries/usage";
 import {
   repoTaskDataQueryOptions,
   type RepoTaskData,
   taskQueryKeys,
 } from "@openducktor/frontend-core/queries/tasks";
 import {
-  loadSettingsSnapshotFromQuery,
   repoConfigQueryOptions,
   settingsSnapshotQueryOptions,
   workspaceQueryKeys,
 } from "@openducktor/frontend-core/queries/workspace";
 import { customAgentRolesQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { useRepoSettingsOperations } from "./use-repo-settings-operations";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckouts,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { SPEC_PLAN_BUILD_PROMPT_OVERRIDE_KEYS } from "@openducktor/workflows/test-support";
-
-/**
- * The host of every harness in this file. Its commands fail until a test sets them. Each harness
- * gets its own connection and query cache.
- */
-const testHost = createTestHostConnection();
-const host = testHost.client;
 
 const savedResult = (workspaces: WorkspaceRecord[]): SettingsSnapshotSaveResult => ({
   type: "saved",
@@ -63,181 +61,89 @@ const savedResult = (workspaces: WorkspaceRecord[]): SettingsSnapshotSaveResult 
   runtimeApplications: [],
 });
 
-const reactActEnvironment: typeof globalThis & {
-  IS_REACT_ACT_ENVIRONMENT?: boolean;
-} = globalThis;
-reactActEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
+const workspace = (workspaceId = "repo-a", repoPath = `/${workspaceId}`) =>
+  createWorkspaceRecordFixture({
+    workspaceId,
+    workspaceName: workspaceId,
+    checkouts: testWorkspaceRecordCheckouts(repoPath),
+  });
 
-type HookArgs = Parameters<typeof useRepoSettingsOperations>[0];
-type HookResult = ReturnType<typeof useRepoSettingsOperations>;
-
-const createHookHarness = (initialArgs: HookArgs) => {
-  let latest: HookResult | null = null;
-  let queryClient: QueryClient | null = null;
-  const currentArgs = initialArgs;
-
-  const Harness = ({ args }: { args: HookArgs }) => {
-    latest = useRepoSettingsOperations(args);
-    return null;
-  };
-
-  const CaptureQueryClient = () => {
-    queryClient = useQueryClient();
-    return null;
-  };
-
-  const connection = createTestClientConnection({ host: testHost });
-  const wrapper = ({ children }: PropsWithChildren): ReactElement => (
-    <ClientConnectionProvider connection={connection}>
-      <CaptureQueryClient />
-      {children}
-    </ClientConnectionProvider>
+const mountOperations = (
+  client: Partial<HostClient>,
+  args: Partial<Parameters<typeof useRepoSettingsOperations>[0]> = {},
+) => {
+  const connection = createTestClientConnection({ client });
+  const view = renderHook(
+    () =>
+      useRepoSettingsOperations({
+        activeWorkspace: workspace(),
+        applyWorkspaceRecords: () => {},
+        ...args,
+      }),
+    {
+      wrapper: ({ children }) => <QueryProvider connection={connection}>{children}</QueryProvider>,
+    },
   );
-
-  const sharedHarness = createSharedHookHarness(Harness, { args: currentArgs }, { wrapper });
-
+  const unmount = restoreAfterTestBody(view.unmount);
   return {
-    mount: async () => {
-      await sharedHarness.mount();
-    },
-    run: async (fn: (value: HookResult) => Promise<void> | void) => {
-      const hook = latest;
-      if (!hook) {
-        throw new Error("Hook not mounted");
-      }
-      await sharedHarness.run(async () => {
-        await fn(hook);
-      });
-    },
-    getLatest: () => {
-      if (!latest) {
-        throw new Error("Hook not mounted");
-      }
-      return latest;
-    },
-    getQueryClient: () => {
-      if (!queryClient) {
-        throw new Error("Query client not mounted");
-      }
-      return queryClient;
-    },
-    unmount: async () => {
-      await sharedHarness.unmount();
+    ...view.result.current,
+    queryClient: connection.queryClient,
+    cleanup: async () => {
+      unmount();
+      await connection.dispose();
     },
   };
 };
 
-const createWorkspaceRecord = (path = "/repo-a") => ({
-  workspaceId: path.replace(/^\//, "").replaceAll("/", "-"),
-  workspaceName: path.split("/").filter(Boolean).at(-1) ?? "repo",
-  abbreviation: null,
-  tileColor: null,
-  isActive: true,
-  checkout: {
-    runnerId: TEST_RUNNER_ID,
-    repoPath: path,
-    hasConfig: true,
-    configuredWorktreeBasePath: "/tmp/worktrees",
-    defaultWorktreeBasePath: "/tmp/default-worktrees",
-    effectiveWorktreeBasePath: "/tmp/worktrees",
-  },
-});
+const settingsBeforeSave = () =>
+  createSettingsSnapshotFixture({
+    workspaces: {
+      "repo-a": createRepoSettingsConfigFixture("repo-a", "/repo-a"),
+      "repo-b": createRepoSettingsConfigFixture(
+        "repo-b",
+        "/repo-b",
+        createGitProviderConfigFixture({ name: "repo-b" }),
+      ),
+    },
+  });
 
-/** The workspace ID of a test repository folder, as `createWorkspaceRecord` names it. */
-const workspaceIdOf = (path: string): string => path.replace(/^\//, "").replaceAll("/", "-");
+const mountSettingsSave = (
+  before: SettingsSnapshot,
+  after: SettingsSnapshot,
+  client: Partial<HostClient> = {},
+) => {
+  const { queryClient, saveSettingsSnapshot, cleanup } = mountOperations({
+    workspaceSaveSettingsSnapshot: async () => savedResult([workspace()]),
+    workspaceGetSettingsSnapshot: async (id) => (id === TEST_RUNNER_ID ? after : before),
+    ...client,
+  });
+  const selected = workspaceQueryKeys.settingsSnapshot(TEST_RUNNER_ID);
+  const server = workspaceQueryKeys.settingsSnapshot();
+  const otherRunner = workspaceQueryKeys.settingsSnapshot(crypto.randomUUID());
+  for (const key of [selected, server, otherRunner]) queryClient.setQueryData(key, before);
 
-const createSettingsSnapshot = (): SettingsSnapshot => createSettingsSnapshotFixture();
-
-const isRepositoryGitProviderContextRepoFilter = (
-  filters: { queryKey?: unknown } | undefined,
-  repoPath: string,
-): boolean => {
-  if (!Array.isArray(filters?.queryKey)) return false;
-  const scope = workspaceRefSchema.safeParse(filters.queryKey[1]);
-  return (
-    filters.queryKey[0] === repositoryGitProviderContextQueryKeys.all[0] &&
-    scope.success &&
-    scope.data.workspaceId === workspaceIdOf(repoPath)
-  );
-};
-
-const startSettingsSave = async ({
-  previousSnapshot,
-  normalizedSnapshot,
-  gateProviderRefreshRepoPath,
-  seedProviderContextRepoPaths,
-  saveError,
-}: {
-  previousSnapshot: SettingsSnapshot;
-  normalizedSnapshot: SettingsSnapshot;
-  gateProviderRefreshRepoPath?: string;
-  seedProviderContextRepoPaths?: string[];
-  saveError?: Error;
-}) => {
-  const original = {
-    workspaceSaveSettingsSnapshot: host.workspaceSaveSettingsSnapshot,
-    workspaceGetSettingsSnapshot: host.workspaceGetSettingsSnapshot,
+  const reads = {
+    roles: customAgentRolesQueryOptions().queryKey,
+    repo: workspaceQueryKeys.repoConfig("repo-a", TEST_RUNNER_ID),
+    gitlab: gitlabQueryKeys.accounts("https://gitlab.example"),
+    checks: checksQueryKeys.git(TEST_RUNNER_ID),
+    definitions: runtimeQueryKeys.definitions(),
+    discovery: runtimeQueryKeys.discovery(TEST_RUNNER_ID),
   };
-  host.workspaceSaveSettingsSnapshot = mock(async () => {
-    if (saveError !== undefined) {
-      throw saveError;
-    }
-    return savedResult([createWorkspaceRecord()]);
-  });
-  host.workspaceGetSettingsSnapshot = mock(async () => normalizedSnapshot);
-  const applyWorkspaceRecords = mock(() => {});
-  const harness = createHookHarness({
-    activeWorkspace: createWorkspaceRecord(),
-    applyWorkspaceRecords,
-  });
-  const providerRefresh = Promise.withResolvers<void>();
-  const providerRefreshStarted = Promise.withResolvers<void>();
-
-  await harness.mount();
-  const queryClient = harness.getQueryClient();
-  const originalInvalidateQueries = queryClient.invalidateQueries.bind(queryClient);
-  const invalidateQueries = spyOn(queryClient, "invalidateQueries").mockImplementation(
-    async (filters, options) => {
-      await originalInvalidateQueries(filters, options);
-    },
-  );
-  const originalResetQueries = queryClient.resetQueries.bind(queryClient);
-  const resetQueries = spyOn(queryClient, "resetQueries").mockImplementation(
-    async (filters, options) => {
-      if (
-        gateProviderRefreshRepoPath !== undefined &&
-        isRepositoryGitProviderContextRepoFilter(filters, gateProviderRefreshRepoPath)
-      ) {
-        providerRefreshStarted.resolve();
-        await providerRefresh.promise;
-        return;
-      }
-      await originalResetQueries(filters, options);
-    },
-  );
-  queryClient.setQueryData(workspaceQueryKeys.settingsSnapshot(), previousSnapshot);
-  for (const repoPath of seedProviderContextRepoPaths ?? []) {
-    queryClient.setQueryData(
-      repositoryGitProviderContextQueryKeys.repo(createWorkspaceRecord(repoPath)),
-      createGitProviderContextFixture(),
-    );
-  }
-
+  for (const key of Object.values(reads)) queryClient.setQueryData(key, []);
   return {
     queryClient,
-    invalidateQueries,
-    resetQueries,
-    applyWorkspaceRecords,
-    save: harness
-      .getLatest()
-      .saveSettingsSnapshot(diffSettingsSnapshot(previousSnapshot, normalizedSnapshot)),
-    providerRefreshStarted,
-    cleanup: async (): Promise<void> => {
-      providerRefresh.resolve();
-      await harness.unmount();
-      host.workspaceSaveSettingsSnapshot = original.workspaceSaveSettingsSnapshot;
-      host.workspaceGetSettingsSnapshot = original.workspaceGetSettingsSnapshot;
+    selected,
+    server,
+    otherRunner,
+    expectStaleReads: (expected: string[]) => {
+      for (const [name, key] of Object.entries(reads)) {
+        expect(queryClient.getQueryState(key)?.isInvalidated, name).toBe(expected.includes(name));
+      }
     },
+    save: () =>
+      saveSettingsSnapshot(diffSettingsSnapshot(before, after), undefined, TEST_RUNNER_ID),
+    cleanup,
   };
 };
 
@@ -255,11 +161,12 @@ const createRepoActions = (): RepoActions => ({
   defaultActionId: "test",
 });
 
-const createRepoConfig = (): Awaited<ReturnType<typeof host.workspaceGetRepoConfig>> => ({
+const createRepoConfig = (): EffectiveRepoConfig => ({
   workspaceId: "repo-a",
   blockedSharedSettings: null,
   workspaceName: "repo-a",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-a" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo-a" } }],
   branchPrefix: "codex/",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -287,121 +194,51 @@ const createRepoConfig = (): Awaited<ReturnType<typeof host.workspaceGetRepoConf
 });
 
 describe("use-repo-settings-operations", () => {
-  test("saves agent model favorites without loading a settings snapshot", async () => {
-    const applyWorkspaceRecords = mock(() => {});
-    const initialSnapshot = createSettingsSnapshot();
-    const favorites = [
-      { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5" },
-    ];
-    const workspaceGetSettingsSnapshot = mock(async () => initialSnapshot);
-    const workspaceUpdateAgentModelFavorites = mock(async () => favorites);
-    const original = {
-      workspaceGetSettingsSnapshot: host.workspaceGetSettingsSnapshot,
-      workspaceUpdateAgentModelFavorites: host.workspaceUpdateAgentModelFavorites,
+  test("a favorite edit goes to its runner without loading settings and a failed edit preserves the cache", async () => {
+    const target = {
+      runnerId: crypto.randomUUID(),
+      runtimeKind: "opencode" as const,
+      providerId: "openai",
+      modelId: "gpt-5",
     };
-    host.workspaceGetSettingsSnapshot = workspaceGetSettingsSnapshot;
-    host.workspaceUpdateAgentModelFavorites = workspaceUpdateAgentModelFavorites;
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords,
+    const read = mock(async () => createSettingsSnapshotFixture());
+    const { saveAgentModelFavorites, queryClient, cleanup } = mountOperations({
+      workspaceGetSettingsSnapshot: read,
+      workspaceUpdateAgentModelFavorites: async (change) => {
+        if (!change.favorite) throw new Error("Could not save favorites");
+        return [change.target];
+      },
     });
-
     try {
-      await harness.mount();
-      await loadSettingsSnapshotFromQuery(harness.getQueryClient());
-      await expect(harness.getLatest().saveAgentModelFavorites(favorites)).resolves.toEqual(
-        favorites,
+      expect(await saveAgentModelFavorites({ target, favorite: true })).toEqual([target]);
+      const prior = createSettingsSnapshotFixture({ agentModelFavorites: [target] });
+      const key = workspaceQueryKeys.settingsSnapshot();
+      queryClient.setQueryData(key, prior);
+      await expect(saveAgentModelFavorites({ target, favorite: false })).rejects.toThrow(
+        "Could not save favorites",
       );
-      await expect(loadSettingsSnapshotFromQuery(harness.getQueryClient())).resolves.toEqual(
-        initialSnapshot,
-      );
-      expect(workspaceUpdateAgentModelFavorites).toHaveBeenCalledWith(favorites);
-      expect(workspaceGetSettingsSnapshot).toHaveBeenCalledTimes(1);
+      expect(queryClient.getQueryData(key)).toEqual(prior);
+      expect(read).not.toHaveBeenCalled();
     } finally {
-      await harness.unmount();
-      host.workspaceGetSettingsSnapshot = original.workspaceGetSettingsSnapshot;
-      host.workspaceUpdateAgentModelFavorites = original.workspaceUpdateAgentModelFavorites;
-    }
-  });
-
-  test("keeps the last cached favorites when the host write fails", async () => {
-    const applyWorkspaceRecords = mock(() => {});
-    const initialSnapshot = createSettingsSnapshotFixture({
-      agentModelFavorites: [
-        { runtimeKind: "claude", providerId: "anthropic", modelId: "claude-opus" },
-      ],
-    });
-    const workspaceGetSettingsSnapshot = mock(async () => initialSnapshot);
-    const workspaceUpdateAgentModelFavorites = mock(async () => {
-      throw new Error("Could not save favorites");
-    });
-    const original = {
-      workspaceGetSettingsSnapshot: host.workspaceGetSettingsSnapshot,
-      workspaceUpdateAgentModelFavorites: host.workspaceUpdateAgentModelFavorites,
-    };
-    host.workspaceGetSettingsSnapshot = workspaceGetSettingsSnapshot;
-    host.workspaceUpdateAgentModelFavorites = workspaceUpdateAgentModelFavorites;
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords,
-    });
-
-    try {
-      await harness.mount();
-      await loadSettingsSnapshotFromQuery(harness.getQueryClient());
-      await expect(
-        harness
-          .getLatest()
-          .saveAgentModelFavorites([
-            { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
-          ]),
-      ).rejects.toThrow("Could not save favorites");
-      await expect(loadSettingsSnapshotFromQuery(harness.getQueryClient())).resolves.toEqual(
-        initialSnapshot,
-      );
-    } finally {
-      await harness.unmount();
-      host.workspaceGetSettingsSnapshot = original.workspaceGetSettingsSnapshot;
-      host.workspaceUpdateAgentModelFavorites = original.workspaceUpdateAgentModelFavorites;
+      await cleanup();
     }
   });
 
   test("throws when loading without an active workspace", async () => {
-    const applyWorkspaceRecords = mock(() => {});
-    const harness = createHookHarness({
-      activeWorkspace: null,
-      applyWorkspaceRecords,
-    });
-
+    const { loadRepoSettings, cleanup } = mountOperations({}, { activeWorkspace: null });
     try {
-      await harness.mount();
-      await expect(harness.getLatest().loadRepoSettings()).rejects.toThrow(
-        "Select a workspace first.",
-      );
+      await expect(loadRepoSettings()).rejects.toThrow("Select a workspace first.");
     } finally {
-      await harness.unmount();
+      await cleanup();
     }
   });
 
-  test("loads repo settings into normalized form values", async () => {
-    const applyWorkspaceRecords = mock(() => {});
+  test("loads the selected runner's settings into normalized form values", async () => {
     const workspaceGetRepoConfig = mock(async () => createRepoConfig());
-
-    const original = {
-      workspaceGetRepoConfig: host.workspaceGetRepoConfig,
-    };
-    host.workspaceGetRepoConfig = workspaceGetRepoConfig;
-
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords,
-    });
-
+    const { loadRepoSettings, cleanup } = mountOperations({ workspaceGetRepoConfig });
     try {
-      await harness.mount();
-      const loaded = await harness.getLatest().loadRepoSettings();
-
-      expect(workspaceGetRepoConfig).toHaveBeenCalledWith("repo-a");
+      const loaded = await loadRepoSettings();
+      expect(workspaceGetRepoConfig).toHaveBeenCalledWith("repo-a", TEST_RUNNER_ID);
       expect(loaded).toEqual({
         worktreeBasePath: "",
         branchPrefix: "codex/",
@@ -436,985 +273,410 @@ describe("use-repo-settings-operations", () => {
         },
       });
     } finally {
-      await harness.unmount();
-      host.workspaceGetRepoConfig = original.workspaceGetRepoConfig;
+      await cleanup();
     }
   });
 
-  test("publishes a full-save preference change to mounted settings observers", async () => {
-    const initial = createSettingsSnapshot();
-    const saved = { ...initial, system: { preferredOpenInToolId: "zed" as const } };
-    const original = {
-      get: host.workspaceGetSettingsSnapshot,
-      save: host.workspaceSaveSettingsSnapshot,
-    };
-    host.workspaceGetSettingsSnapshot = async () => saved;
-    host.workspaceSaveSettingsSnapshot = async () => savedResult([]);
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords: () => {},
-    });
-    let unsubscribe = () => {};
-    try {
-      await harness.mount();
-      const queryClient = harness.getQueryClient();
-      queryClient.setQueryData(workspaceQueryKeys.settingsSnapshot(), initial);
-      const observer = new QueryObserver(queryClient, settingsSnapshotQueryOptions());
-      let observed = initial;
-      unsubscribe = observer.subscribe((result) => {
-        if (result.data) observed = result.data;
-      });
-      await harness.run(async (operations) => {
-        await operations.saveSettingsSnapshot(diffSettingsSnapshot(initial, saved));
-      });
-      expect(observed.system).toEqual(saved.system);
-    } finally {
-      unsubscribe();
-      await harness.unmount();
-      host.workspaceGetSettingsSnapshot = original.get;
-      host.workspaceSaveSettingsSnapshot = original.save;
-    }
-  });
-
-  test("saves settings snapshot atomically and refreshes normalized snapshot from the host", async () => {
+  test("saves prompt and checkout edits together and publishes the runner's normalized path", async () => {
+    const prompts = (scope: "global" | "repo") =>
+      Object.fromEntries(
+        SPEC_PLAN_BUILD_PROMPT_OVERRIDE_KEYS.map((id) => [
+          id,
+          { template: `${scope} ${id}`, baseVersion: 1, enabled: scope === "global" },
+        ]),
+      );
+    const before = settingsBeforeSave();
+    const draft = structuredClone(before);
+    draft.globalPromptOverrides = prompts("global");
+    draft.chat.steerMessagesByDefault = !before.chat.steerMessagesByDefault;
+    draft.chat.composerPredictions = !before.chat.composerPredictions;
+    draft.autopilot.alwaysStartQaReviewsFresh = !before.autopilot.alwaysStartQaReviewsFresh;
+    const repo = draft.workspaces["repo-a"]!;
+    repo.promptOverrides = prompts("repo");
+    repo.checkouts[0]!.checkout!.repoPath = "/repo-a-link";
+    const saved = structuredClone(draft);
+    saved.workspaces["repo-a"]!.checkouts[0]!.checkout!.repoPath = "/canonical-repo-a";
+    const workspaces = [workspace("repo-a", "/canonical-repo-a")];
     const applyWorkspaceRecords = mock(() => {});
-    const workspaceSaveSettingsSnapshot = mock(async (_snapshot: SettingsSnapshotSaveInput) =>
-      savedResult([createWorkspaceRecord()]),
+    const save = mock(async () => savedResult(workspaces));
+    const { queryClient, saveSettingsSnapshot, cleanup } = mountOperations(
+      {
+        workspaceSaveSettingsSnapshot: save,
+        workspaceGetSettingsSnapshot: async () => saved,
+      },
+      { applyWorkspaceRecords },
     );
-    const explicitChatSettings = {
-      steerMessagesByDefault: true,
-      showThinkingMessages: true,
-      groupToolCalls: false,
-      collapseFinishedToolCalls: false,
-      expandFileDiffsByDefault: false,
-      diffStyle: "unified" as const,
-      diffIndicators: "classic" as const,
-      diffHeight: "scroll" as const,
-      lineOverflow: "scroll" as const,
-      hunkSeparators: "metadata" as const,
-      showConversationMinimap: false,
-      autoResumeAfterUsageLimits: false,
-      composerPredictions: false,
-    };
-    const normalizedSnapshot: SettingsSnapshot = {
-      ...createSettingsSnapshot(),
-      kanban: {
-        ...createSettingsSnapshot().kanban,
-        doneVisibleDays: 7,
-      },
-      chat: explicitChatSettings,
-      autopilot: {
-        ...createSettingsSnapshot().autopilot,
-        alwaysStartQaReviewsFresh: true,
-      },
-      workspaces: {
-        "repo-a": {
-          ...createRepoConfig(),
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/canonical-repo-a" },
-        },
-      },
-    };
-    const workspaceGetSettingsSnapshot = mock(async () => ({
-      ...normalizedSnapshot,
-    }));
-    const tasksList = mock(async () => []);
-
-    const original = {
-      tasksList: host.tasksList,
-      workspaceSaveSettingsSnapshot: host.workspaceSaveSettingsSnapshot,
-      workspaceGetSettingsSnapshot: host.workspaceGetSettingsSnapshot,
-    };
-    host.tasksList = tasksList;
-    host.workspaceSaveSettingsSnapshot = workspaceSaveSettingsSnapshot;
-    host.workspaceGetSettingsSnapshot = workspaceGetSettingsSnapshot;
-
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords,
-    });
-    const snapshot: SettingsSnapshot = {
-      ...createSettingsSnapshot(),
-      kanban: {
-        ...createSettingsSnapshot().kanban,
-        doneVisibleDays: 7,
-      },
-      chat: explicitChatSettings,
-      autopilot: {
-        ...createSettingsSnapshot().autopilot,
-        alwaysStartQaReviewsFresh: true,
-      },
-      workspaces: {
-        "repo-a": {
-          ...createRepoConfig(),
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-a-link" },
-        },
-      },
-    };
-
     try {
-      await harness.mount();
-      harness
-        .getQueryClient()
-        .setQueryData(workspaceQueryKeys.settingsSnapshot(), createSettingsSnapshot());
-      harness
-        .getQueryClient()
-        .setQueryData(taskQueryKeys.repoData(createWorkspaceRecord("/repo-a")), { tasks: [] });
-      await harness
-        .getLatest()
-        .saveSettingsSnapshot(diffSettingsSnapshot(createSettingsSnapshot(), snapshot));
-      expect(workspaceSaveSettingsSnapshot).toHaveBeenCalledWith(
-        diffSettingsSnapshot(createSettingsSnapshot(), snapshot),
-        undefined,
+      const key = workspaceQueryKeys.settingsSnapshot(TEST_RUNNER_ID);
+      queryClient.setQueryData(key, before);
+      await saveSettingsSnapshot(diffSettingsSnapshot(before, draft), "reviewed", TEST_RUNNER_ID);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save).toHaveBeenCalledWith(
+        {
+          global: {
+            chat: {
+              steerMessagesByDefault: draft.chat.steerMessagesByDefault,
+              composerPredictions: draft.chat.composerPredictions,
+            },
+            globalPromptOverrides: { create: draft.globalPromptOverrides },
+          },
+          autopilot: { alwaysStartQaReviewsFresh: draft.autopilot.alwaysStartQaReviewsFresh },
+          workspaces: {
+            "repo-a": {
+              checkout: {
+                runnerId: TEST_RUNNER_ID,
+                expectedRepoPath: "/repo-a",
+                repoPath: "/repo-a-link",
+              },
+              promptOverrides: { create: repo.promptOverrides },
+            },
+          },
+        },
+        "reviewed",
+        TEST_RUNNER_ID,
       );
-      expect(workspaceSaveSettingsSnapshot.mock.calls[0]?.[0]?.global?.chat).toEqual(
-        explicitChatSettings,
-      );
-      expect(
-        workspaceSaveSettingsSnapshot.mock.calls[0]?.[0]?.autopilot?.alwaysStartQaReviewsFresh,
-      ).toBe(true);
-      expect(applyWorkspaceRecords).toHaveBeenCalledWith([createWorkspaceRecord()]);
-      await expect(loadSettingsSnapshotFromQuery(harness.getQueryClient())).resolves.toEqual(
-        normalizedSnapshot,
-      );
-      expect(
-        harness
-          .getQueryClient()
-          .getQueryData<SettingsSnapshot>(workspaceQueryKeys.settingsSnapshot())?.autopilot
-          .alwaysStartQaReviewsFresh,
-      ).toBe(true);
-      expect(workspaceGetSettingsSnapshot).toHaveBeenCalledTimes(1);
-      expect(tasksList).toHaveBeenCalledWith({ workspaceId: "repo-a" });
-      expect(
-        harness
-          .getQueryClient()
-          .getQueryState(taskQueryKeys.repoData(createWorkspaceRecord("/repo-a"))),
-      ).toMatchObject({
-        isInvalidated: false,
-        status: "success",
-      });
+      expect(applyWorkspaceRecords).toHaveBeenCalledWith(workspaces);
+      expect(queryClient.getQueryData(key)).toEqual(saved);
     } finally {
-      await harness.unmount();
-      host.tasksList = original.tasksList;
-      host.workspaceSaveSettingsSnapshot = original.workspaceSaveSettingsSnapshot;
-      host.workspaceGetSettingsSnapshot = original.workspaceGetSettingsSnapshot;
+      await cleanup();
     }
   });
 
-  test("replaces an in-flight task read after the retention setting changes", async () => {
-    const firstTaskRead = Promise.withResolvers<Awaited<ReturnType<typeof host.tasksList>>>();
-    const firstTaskReadStarted = Promise.withResolvers<void>();
+  test("a retention change replaces a pending task read and marks a closed workspace stale", async () => {
+    const started = Promise.withResolvers<void>();
+    const old = Promise.withResolvers<Awaited<ReturnType<HostClient["tasksList"]>>>();
     const refreshedTasks = [createWireTaskCardFixture({ title: "New retention" })];
-    const tasksList = mock(async () => {
-      if (tasksList.mock.calls.length === 1) {
-        firstTaskReadStarted.resolve();
-        return firstTaskRead.promise;
-      }
-      return refreshedTasks;
+    const tasksList = mock(async () => refreshedTasks).mockImplementationOnce(() => {
+      started.resolve();
+      return old.promise;
     });
-    const normalizedSnapshot = createSettingsSnapshotFixture({ kanban: { doneVisibleDays: 7 } });
-    const workspaceSaveSettingsSnapshot = mock(async () => savedResult([createWorkspaceRecord()]));
-    const workspaceGetSettingsSnapshot = mock(async () => normalizedSnapshot);
-    const original = {
-      tasksList: host.tasksList,
-      workspaceSaveSettingsSnapshot: host.workspaceSaveSettingsSnapshot,
-      workspaceGetSettingsSnapshot: host.workspaceGetSettingsSnapshot,
-    };
-    host.tasksList = tasksList;
-    host.workspaceSaveSettingsSnapshot = workspaceSaveSettingsSnapshot;
-    host.workspaceGetSettingsSnapshot = workspaceGetSettingsSnapshot;
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords: mock(() => {}),
-    });
-
+    const run = mountSettingsSave(
+      createSettingsSnapshotFixture(),
+      createSettingsSnapshotFixture({ kanban: { doneVisibleDays: 7 } }),
+      { tasksList },
+    );
+    const options = repoTaskDataQueryOptions({ workspaceId: "repo-a" });
+    const closed = taskQueryKeys.repoData({ workspaceId: "repo-b" });
+    const { queryClient } = run;
     try {
-      await harness.mount();
-      const queryClient = harness.getQueryClient();
-      queryClient.setQueryData(workspaceQueryKeys.settingsSnapshot(), createSettingsSnapshot());
-      queryClient.setQueryData(taskQueryKeys.repoData(createWorkspaceRecord("/repo-b")), {
-        tasks: [],
-      });
-      const pendingTaskRead = queryClient.fetchQuery(
-        repoTaskDataQueryOptions(createWorkspaceRecord("/repo-a")),
-      );
-      void pendingTaskRead.catch(() => {});
-      await firstTaskReadStarted.promise;
-
-      await harness
-        .getLatest()
-        .saveSettingsSnapshot(diffSettingsSnapshot(createSettingsSnapshot(), normalizedSnapshot));
-
-      expect(tasksList).toHaveBeenCalledTimes(2);
-      expect(
-        queryClient
-          .getQueryData<RepoTaskData>(taskQueryKeys.repoData(createWorkspaceRecord("/repo-a")))
-          ?.tasks.map(toWireTaskCard),
-      ).toEqual(refreshedTasks);
-      expect(
-        queryClient.getQueryState(taskQueryKeys.repoData(createWorkspaceRecord("/repo-b")))
-          ?.isInvalidated,
-      ).toBe(true);
-
-      firstTaskRead.resolve([createWireTaskCardFixture({ title: "Old retention" })]);
-      await Promise.allSettled([pendingTaskRead]);
-      expect(
-        queryClient
-          .getQueryData<RepoTaskData>(taskQueryKeys.repoData(createWorkspaceRecord("/repo-a")))
-          ?.tasks.map(toWireTaskCard),
-      ).toEqual(refreshedTasks);
+      queryClient.setQueryData(closed, { tasks: [] });
+      const pending = queryClient.prefetchQuery(options);
+      await started.promise;
+      await run.save();
+      const tasks = () =>
+        queryClient.getQueryData<RepoTaskData>(options.queryKey)?.tasks.map(toWireTaskCard);
+      expect(tasks()).toEqual(refreshedTasks);
+      expect(queryClient.getQueryState(closed)?.isInvalidated).toBe(true);
+      old.resolve([createWireTaskCardFixture({ title: "Old retention" })]);
+      await pending;
+      expect(tasks()).toEqual(refreshedTasks);
     } finally {
-      firstTaskRead.resolve([createWireTaskCardFixture({ title: "Old retention" })]);
-      await harness.unmount();
-      host.tasksList = original.tasksList;
-      host.workspaceSaveSettingsSnapshot = original.workspaceSaveSettingsSnapshot;
-      host.workspaceGetSettingsSnapshot = original.workspaceGetSettingsSnapshot;
+      old.resolve([]);
+      await run.cleanup();
     }
   });
 
-  test("keeps a committed settings save successful when the task refresh fails", async () => {
-    const taskRefreshFailure = new Error("task refresh failed");
-    const normalizedSnapshot = createSettingsSnapshotFixture({ kanban: { doneVisibleDays: 7 } });
-    const workspaceSaveSettingsSnapshot = mock(async () => savedResult([createWorkspaceRecord()]));
-    const workspaceGetSettingsSnapshot = mock(async () => normalizedSnapshot);
-    const tasksList = mock(async () => {
-      throw taskRefreshFailure;
+  test("a failed refresh on the rebound workspace preserves the save and refreshes the other open workspace", async () => {
+    const before = settingsBeforeSave();
+    const after = structuredClone(before);
+    after.kanban.doneVisibleDays = 7;
+    after.workspaces["repo-a"]!.checkouts[0]!.checkout!.repoPath = "/moved";
+    const open = [workspace("repo-a", "/moved"), { ...workspace("repo-b"), isActive: false }];
+    const refreshed = [createWireTaskCardFixture({ title: "New retention" })];
+    const run = mountSettingsSave(before, after, {
+      workspaceSaveSettingsSnapshot: async () => savedResult(open),
+      tasksList: async ({ workspaceId }) => {
+        if (workspaceId === "repo-a") throw new Error("Task refresh failed");
+        return refreshed;
+      },
     });
-    const original = {
-      tasksList: host.tasksList,
-      workspaceSaveSettingsSnapshot: host.workspaceSaveSettingsSnapshot,
-      workspaceGetSettingsSnapshot: host.workspaceGetSettingsSnapshot,
-    };
-    host.tasksList = tasksList;
-    host.workspaceSaveSettingsSnapshot = workspaceSaveSettingsSnapshot;
-    host.workspaceGetSettingsSnapshot = workspaceGetSettingsSnapshot;
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords: mock(() => {}),
-    });
-
     try {
-      await harness.mount();
-      const queryClient = harness.getQueryClient();
-      queryClient.setQueryData(workspaceQueryKeys.settingsSnapshot(), createSettingsSnapshot());
-      queryClient.setQueryData(taskQueryKeys.repoData(createWorkspaceRecord("/repo-a")), {
-        tasks: [],
-      });
-
-      await expect(
-        harness
-          .getLatest()
-          .saveSettingsSnapshot(diffSettingsSnapshot(createSettingsSnapshot(), normalizedSnapshot)),
-      ).resolves.toMatchObject({ type: "saved" });
-
-      expect(workspaceSaveSettingsSnapshot).toHaveBeenCalledTimes(1);
-      expect(
-        queryClient.getQueryData<SettingsSnapshot>(workspaceQueryKeys.settingsSnapshot())?.kanban
-          .doneVisibleDays,
-      ).toBe(7);
-      expect(
-        queryClient.getQueryState(taskQueryKeys.repoData(createWorkspaceRecord("/repo-a"))),
-      ).toMatchObject({
-        error: taskRefreshFailure,
+      const current = taskQueryKeys.repoData({ workspaceId: "repo-a" });
+      const other = taskQueryKeys.repoData({ workspaceId: "repo-b" });
+      run.queryClient.setQueryData(current, { tasks: [] });
+      run.queryClient.setQueryData(other, { tasks: [] });
+      const result = await run.save();
+      expect(result).toMatchObject({ type: "saved", refreshError: null });
+      expect(run.queryClient.getQueryData(run.selected)).toEqual(after);
+      expect(run.queryClient.getQueryState(current)).toMatchObject({
+        error: { message: "Task refresh failed" },
         status: "error",
       });
+      expect(run.queryClient.getQueryData<RepoTaskData>(other)?.tasks.map(toWireTaskCard)).toEqual(
+        refreshed,
+      );
     } finally {
-      await harness.unmount();
-      host.tasksList = original.tasksList;
-      host.workspaceSaveSettingsSnapshot = original.workspaceSaveSettingsSnapshot;
-      host.workspaceGetSettingsSnapshot = original.workspaceGetSettingsSnapshot;
+      await run.cleanup();
     }
   });
 
-  test.each([false, true])(
-    "marks the cached settings stale after a refresh failure, with cached snapshot %s",
-    async (hasSnapshot) => {
-      const workspaces = [createWorkspaceRecord()];
-      const workspaceSaveSettingsSnapshot = mock(async (): Promise<SettingsSnapshotSaveResult> => ({
-        type: "saved",
-        shared: "saved",
-        preferences: "saved",
-        workspaces,
-        runtimeApplications: [
-          { kind: "opencode", effect: "replace", outcome: "failed", message: "missing binary" },
-        ],
-      }));
-      const workspaceGetSettingsSnapshot = mock(async () => {
-        throw new Error("settings read failed");
-      });
+  test.each([
+    { type: "saved", cached: false },
+    { type: "saved", cached: true },
+    { type: "partial", cached: true },
+  ] as const)(
+    "reports a reload failure after a $type result and preserves the previous snapshot (cached $cached)",
+    async ({ type, cached }) => {
+      const workspaces = [workspace()];
       const applyWorkspaceRecords = mock(() => {});
-      const original = {
-        workspaceSaveSettingsSnapshot: host.workspaceSaveSettingsSnapshot,
-        workspaceGetSettingsSnapshot: host.workspaceGetSettingsSnapshot,
-      };
-      host.workspaceSaveSettingsSnapshot = workspaceSaveSettingsSnapshot;
-      host.workspaceGetSettingsSnapshot = workspaceGetSettingsSnapshot;
-      const harness = createHookHarness({
-        activeWorkspace: createWorkspaceRecord(),
-        applyWorkspaceRecords,
-      });
-
+      const { queryClient, saveSettingsSnapshot, cleanup } = mountOperations(
+        {
+          workspaceSaveSettingsSnapshot: async () => ({
+            ...(type === "saved"
+              ? { type, preferences: "saved" as const }
+              : { type, preferences: { message: "Preferences could not be written." } }),
+            shared: "saved",
+            workspaces,
+            runtimeApplications: [
+              { kind: "opencode", effect: "replace", outcome: "failed", message: "missing binary" },
+            ],
+          }),
+          workspaceGetSettingsSnapshot: async () => {
+            throw new Error("Settings could not reload.");
+          },
+        },
+        { applyWorkspaceRecords },
+      );
       try {
-        await harness.mount();
-        const initial = createSettingsSnapshot();
-        const saved = { ...initial, chat: { ...initial.chat, steerMessagesByDefault: true } };
-        const queryClient = harness.getQueryClient();
+        const initial = createSettingsSnapshotFixture();
         const key = workspaceQueryKeys.settingsSnapshot();
-        if (hasSnapshot) queryClient.setQueryData(key, initial);
-        const outcome = await harness
-          .getLatest()
-          .saveSettingsSnapshot(diffSettingsSnapshot(createSettingsSnapshot(), saved));
-
+        if (cached) queryClient.setQueryData(key, initial);
+        const outcome = await saveSettingsSnapshot({
+          global: { git: { defaultMergeMethod: "squash" }, chat: { steerMessagesByDefault: true } },
+        });
         expect(outcome).toMatchObject({
-          type: "saved",
-          refreshError: "settings read failed",
+          type,
+          refreshError: "Settings could not reload.",
           runtimeApplications: [{ kind: "opencode", outcome: "failed" }],
         });
+        if (type === "partial")
+          expect(outcome).toHaveProperty(
+            "preferences.message",
+            "Preferences could not be written.",
+          );
         expect(applyWorkspaceRecords).toHaveBeenCalledWith(workspaces);
-        expect(
-          harness.getQueryClient().getQueryData<WorkspaceRecord[]>(workspaceQueryKeys.list()),
-        ).toEqual(workspaces);
-        expect(queryClient.getQueryData<SettingsSnapshot>(key)).toEqual(
-          hasSnapshot ? initial : undefined,
-        );
+        expect(queryClient.getQueryData(workspaceQueryKeys.list())).toEqual(workspaces);
         expect(queryClient.getQueryState(key)).toMatchObject({
-          error: { message: "settings read failed" },
+          data: cached ? initial : undefined,
+          error: { message: "Settings could not reload." },
           isInvalidated: true,
         });
       } finally {
-        await harness.unmount();
-        host.workspaceSaveSettingsSnapshot = original.workspaceSaveSettingsSnapshot;
-        host.workspaceGetSettingsSnapshot = original.workspaceGetSettingsSnapshot;
+        await cleanup();
       }
     },
   );
 
-  test("a partial save returns its result and marks the cached settings stale after reload failure", async () => {
-    const initial = createSettingsSnapshot();
-    const original = {
-      save: host.workspaceSaveSettingsSnapshot,
-      get: host.workspaceGetSettingsSnapshot,
-    };
-    host.workspaceSaveSettingsSnapshot = async () => ({
-      type: "partial",
-      shared: "saved",
-      preferences: { message: "Preferences could not be written." },
-      workspaces: [],
-      runtimeApplications: [],
+  test("cancels the older read and publishes saved preferences to mounted observers", async () => {
+    const initial = createSettingsSnapshotFixture();
+    const saved = createSettingsSnapshotFixture({
+      chat: { steerMessagesByDefault: !initial.chat.steerMessagesByDefault },
+      system: { preferredOpenInToolId: "zed" },
     });
-    host.workspaceGetSettingsSnapshot = async () => {
-      throw new Error("Settings could not reload.");
-    };
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords: () => {},
-    });
-    try {
-      await harness.mount();
-      const queryClient = harness.getQueryClient();
-      const key = workspaceQueryKeys.settingsSnapshot();
-      queryClient.setQueryData(key, initial);
-      const result = await harness.getLatest().saveSettingsSnapshot({
-        global: { git: { defaultMergeMethod: "squash" }, chat: { steerMessagesByDefault: true } },
-      });
-      expect(result.type).toBe("partial");
-      expect(result).toHaveProperty("refreshError", "Settings could not reload.");
-      expect(queryClient.getQueryData<SettingsSnapshot>(key)).toBe(initial);
-      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
-    } finally {
-      await harness.unmount();
-      host.workspaceSaveSettingsSnapshot = original.save;
-      host.workspaceGetSettingsSnapshot = original.get;
-    }
-  });
-
-  test("cancels an older settings read and publishes the refreshed snapshot after a save", async () => {
-    const initial = createSettingsSnapshot();
-    const saved = { ...initial, chat: { ...initial.chat, steerMessagesByDefault: true } };
     const oldRead = Promise.withResolvers<SettingsSnapshot>();
     const refresh = Promise.withResolvers<SettingsSnapshot>();
     const refreshStarted = Promise.withResolvers<void>();
-    const original = {
-      get: host.workspaceGetSettingsSnapshot,
-      save: host.workspaceSaveSettingsSnapshot,
-    };
-    let reads = 0;
-    host.workspaceGetSettingsSnapshot = () => {
-      if (++reads === 1) return oldRead.promise;
-      refreshStarted.resolve();
-      return refresh.promise;
-    };
-    host.workspaceSaveSettingsSnapshot = async () => savedResult([]);
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords: () => {},
+    const { queryClient, saveSettingsSnapshot, cleanup } = mountOperations({
+      workspaceGetSettingsSnapshot: mock(() => {
+        refreshStarted.resolve();
+        return refresh.promise;
+      }).mockImplementationOnce(() => oldRead.promise),
+      workspaceSaveSettingsSnapshot: async () => savedResult([]),
     });
-    let unsubscribe = () => {};
+    const options = settingsSnapshotQueryOptions();
+    queryClient.setQueryData(options.queryKey, initial);
+    const observer = new QueryObserver(queryClient, options);
+    const unsubscribe = observer.subscribe(() => {});
     try {
-      await harness.mount();
-      const client = harness.getQueryClient();
-      const key = workspaceQueryKeys.settingsSnapshot();
-      client.setQueryData(key, initial);
-      const observer = new QueryObserver(client, settingsSnapshotQueryOptions());
-      let observed = initial;
-      unsubscribe = observer.subscribe((result) => {
-        if (result.data) observed = result.data;
-      });
-      const pendingRead = client
-        .fetchQuery({ ...settingsSnapshotQueryOptions(), staleTime: 0 })
-        .catch(() => undefined);
-      const save = harness
-        .getLatest()
-        .saveSettingsSnapshot(diffSettingsSnapshot(createSettingsSnapshot(), saved));
+      const pendingRead = queryClient.prefetchQuery({ ...options, staleTime: 0 });
+      const save = saveSettingsSnapshot(diffSettingsSnapshot(initial, saved));
       await refreshStarted.promise;
       oldRead.resolve({ ...initial, theme: "dark" });
       await pendingRead;
-      expect(client.getQueryData<SettingsSnapshot>(key)).toBe(initial);
+      expect(observer.getCurrentResult().data).toEqual(initial);
       refresh.resolve(saved);
       await save;
-      expect(observed.chat.steerMessagesByDefault).toBe(true);
-      expect(client.getQueryData<SettingsSnapshot>(key)).toEqual(saved);
+      expect(observer.getCurrentResult().data).toEqual(saved);
     } finally {
       oldRead.resolve(initial);
       refresh.resolve(saved);
       unsubscribe();
-      await harness.unmount();
-      host.workspaceGetSettingsSnapshot = original.get;
-      host.workspaceSaveSettingsSnapshot = original.save;
+      await cleanup();
     }
   });
 
-  test("does not publish Chat settings when runtime impact changes without a write", async () => {
-    const initial = createSettingsSnapshot();
-    const saved = { ...initial, chat: { ...initial.chat, steerMessagesByDefault: true } };
-    const original = host.workspaceSaveSettingsSnapshot;
-    host.workspaceSaveSettingsSnapshot = async () => ({
-      type: "runtime_impact_changed",
-      impact: { confirmation: "changed", kinds: [], workspaces: [] },
-    });
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords: () => {},
-    });
-    try {
-      await harness.mount();
-      const client = harness.getQueryClient();
-      const key = workspaceQueryKeys.settingsSnapshot();
-      client.setQueryData(key, initial);
-      const result = await harness
-        .getLatest()
-        .saveSettingsSnapshot(diffSettingsSnapshot(createSettingsSnapshot(), saved));
-      expect(result.type).toBe("runtime_impact_changed");
-      expect(client.getQueryData<SettingsSnapshot>(key)).toBe(initial);
-    } finally {
-      await harness.unmount();
-      host.workspaceSaveSettingsSnapshot = original;
-    }
-  });
-
-  test("reads the task lists of every open workspace after retention settings change", async () => {
-    const openWorkspaces = [
-      createWorkspaceRecord("/repo-a"),
-      { ...createWorkspaceRecord("/repo-b"), isActive: false },
-    ];
-    const normalizedSnapshot = createSettingsSnapshotFixture({ kanban: { doneVisibleDays: 7 } });
-    const workspaceSaveSettingsSnapshot = mock(async () => savedResult(openWorkspaces));
-    const workspaceGetSettingsSnapshot = mock(async () => normalizedSnapshot);
-    const tasksList = mock(async (_scope: WorkspaceRef) => []);
-    const original = {
-      tasksList: host.tasksList,
-      workspaceSaveSettingsSnapshot: host.workspaceSaveSettingsSnapshot,
-      workspaceGetSettingsSnapshot: host.workspaceGetSettingsSnapshot,
-    };
-    host.tasksList = tasksList;
-    host.workspaceSaveSettingsSnapshot = workspaceSaveSettingsSnapshot;
-    host.workspaceGetSettingsSnapshot = workspaceGetSettingsSnapshot;
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords: mock(() => {}),
-    });
-
-    try {
-      await harness.mount();
-      const queryClient = harness.getQueryClient();
-      queryClient.setQueryData(workspaceQueryKeys.settingsSnapshot(), createSettingsSnapshot());
-      queryClient.setQueryData(taskQueryKeys.repoData(createWorkspaceRecord("/repo-b")), {
-        tasks: [],
-      });
-
-      await expect(
-        harness
-          .getLatest()
-          .saveSettingsSnapshot(diffSettingsSnapshot(createSettingsSnapshot(), normalizedSnapshot)),
-      ).resolves.toMatchObject({ type: "saved" });
-
-      expect(tasksList.mock.calls).toEqual([
-        [{ workspaceId: "repo-a" }],
-        [{ workspaceId: "repo-b" }],
-      ]);
-      expect(
-        queryClient.getQueryState(taskQueryKeys.repoData(createWorkspaceRecord("/repo-b"))),
-      ).toMatchObject({
-        isInvalidated: false,
-        status: "success",
-      });
-    } finally {
-      await harness.unmount();
-      host.tasksList = original.tasksList;
-      host.workspaceSaveSettingsSnapshot = original.workspaceSaveSettingsSnapshot;
-      host.workspaceGetSettingsSnapshot = original.workspaceGetSettingsSnapshot;
-    }
-  });
-
-  test("refreshes the rebound active repository after retention settings change", async () => {
-    const taskRefreshFailure = new Error("task refresh failed");
-    const reboundWorkspace = {
-      ...createWorkspaceRecord("/repo-b"),
-      workspaceId: "repo-a",
-      workspaceName: "repo-a",
-    };
-    const normalizedSnapshot = createSettingsSnapshotFixture({
-      kanban: { doneVisibleDays: 7 },
-      workspaces: {
-        "repo-a": {
-          ...createRepoConfig(),
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: reboundWorkspace.checkout.repoPath },
-        },
-      },
-    });
-    const workspaceSaveSettingsSnapshot = mock(async () => savedResult([reboundWorkspace]));
-    const workspaceGetSettingsSnapshot = mock(async () => normalizedSnapshot);
-    const tasksList = mock(async () => {
-      throw taskRefreshFailure;
-    });
-    const original = {
-      tasksList: host.tasksList,
-      workspaceSaveSettingsSnapshot: host.workspaceSaveSettingsSnapshot,
-      workspaceGetSettingsSnapshot: host.workspaceGetSettingsSnapshot,
-    };
-    host.tasksList = tasksList;
-    host.workspaceSaveSettingsSnapshot = workspaceSaveSettingsSnapshot;
-    host.workspaceGetSettingsSnapshot = workspaceGetSettingsSnapshot;
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords: mock(() => {}),
-    });
-
-    try {
-      await harness.mount();
-      const queryClient = harness.getQueryClient();
-      queryClient.setQueryData(workspaceQueryKeys.settingsSnapshot(), createSettingsSnapshot());
-      queryClient.setQueryData(taskQueryKeys.repoData(createWorkspaceRecord("/repo-a")), {
-        tasks: [],
-      });
-
-      await expect(
-        harness
-          .getLatest()
-          .saveSettingsSnapshot(diffSettingsSnapshot(createSettingsSnapshot(), normalizedSnapshot)),
-      ).resolves.toMatchObject({ type: "saved" });
-
-      expect(tasksList).toHaveBeenCalledTimes(1);
-      expect(tasksList).toHaveBeenCalledWith({ workspaceId: "repo-a" });
-      expect(queryClient.getQueryState(taskQueryKeys.repoData(reboundWorkspace))).toMatchObject({
-        error: taskRefreshFailure,
-        status: "error",
-      });
-    } finally {
-      await harness.unmount();
-      host.tasksList = original.tasksList;
-      host.workspaceSaveSettingsSnapshot = original.workspaceSaveSettingsSnapshot;
-      host.workspaceGetSettingsSnapshot = original.workspaceGetSettingsSnapshot;
-    }
-  });
-
-  test("skips invalidations when the saved settings change nothing watched", async () => {
-    const snapshot = createSettingsSnapshotFixture({
-      workspaces: { "repo-a": createRepoSettingsConfigFixture("repo-a", "/repo-a") },
-    });
-    const run = await startSettingsSave({
-      previousSnapshot: snapshot,
-      normalizedSnapshot: snapshot,
-    });
-
-    try {
-      await run.save;
-
-      expect(run.invalidateQueries).not.toHaveBeenCalled();
-      expect(run.resetQueries).not.toHaveBeenCalled();
-      expect(run.applyWorkspaceRecords).toHaveBeenCalledTimes(1);
-    } finally {
-      await run.cleanup();
-    }
-  });
-
-  test("invalidates only the role catalog when custom roles change", async () => {
-    const run = await startSettingsSave({
-      previousSnapshot: createSettingsSnapshotFixture(),
-      normalizedSnapshot: createSettingsSnapshotFixture({
-        customAgentRoles: [{ id: "reviewer", name: "Reviewer", systemPrompt: "Review the code." }],
+  test("keeps the previous settings when a runtime change requires a new review", async () => {
+    const before = createSettingsSnapshotFixture();
+    const run = mountSettingsSave(
+      before,
+      createSettingsSnapshotFixture({
+        chat: { steerMessagesByDefault: !before.chat.steerMessagesByDefault },
       }),
-    });
-
+      {
+        workspaceSaveSettingsSnapshot: async () => ({
+          type: "runtime_impact_changed",
+          impact: { confirmation: "changed", kinds: [], workspaces: [] },
+        }),
+      },
+    );
     try {
-      await run.save;
-      expect(run.invalidateQueries.mock.calls).toEqual([
-        [{ queryKey: customAgentRolesQueryOptions().queryKey }],
-      ]);
-      expect(run.resetQueries).not.toHaveBeenCalled();
+      const result = await run.save();
+      expect(result).toMatchObject({
+        type: "runtime_impact_changed",
+        impact: { confirmation: "changed" },
+      });
+      expect(run.queryClient.getQueryData(run.selected)).toEqual(before);
+      expect(run.queryClient.getQueryState(run.server)?.isInvalidated).toBe(false);
     } finally {
       await run.cleanup();
     }
   });
 
-  test("invalidates repository config when a non-git workspace setting changed", async () => {
-    const previousSnapshot = createSettingsSnapshotFixture({
-      workspaces: { "repo-a": createRepoSettingsConfigFixture("repo-a", "/repo-a") },
-    });
-    const normalizedSnapshot = createSettingsSnapshotFixture({
-      workspaces: {
-        "repo-a": {
-          ...createRepoSettingsConfigFixture("repo-a", "/repo-a"),
-          hooks: { beforeWorktreeRemoval: ["bun run cleanup"] },
+  test.each([
+    { change: "theme", edit: { theme: "dark" }, stale: [] },
+    {
+      change: "custom roles",
+      edit: { customAgentRoles: [{ id: "reviewer", name: "Reviewer", systemPrompt: "Review." }] },
+      stale: ["roles"],
+    },
+    {
+      change: "agent runtimes",
+      edit: {
+        agentRuntimes: {
+          ...DEFAULT_AGENT_RUNTIMES,
+          codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: true },
         },
       },
+      stale: ["checks", "definitions"],
+    },
+  ] satisfies { change: string; edit: Partial<SettingsSnapshot>; stale: string[] }[])(
+    "saving $change refreshes only the selected snapshot and marks dependent reads stale",
+    async ({ edit, stale }) => {
+      const before = settingsBeforeSave();
+      const after = { ...before, ...edit };
+      const run = mountSettingsSave(before, after);
+      try {
+        await run.save();
+        expect(run.queryClient.getQueryData(run.selected)).toEqual(after);
+        expect(run.queryClient.getQueryState(run.selected)?.isInvalidated).toBe(false);
+        for (const key of [run.server, run.otherRunner]) {
+          expect(run.queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+        }
+        run.expectStaleReads(stale);
+      } finally {
+        await run.cleanup();
+      }
+    },
+  );
+
+  test("a save does not wait for the snapshot of another runner that hangs", async () => {
+    const before = settingsBeforeSave();
+    const after = { ...before, theme: "dark" as const };
+    const reads: (string | undefined)[] = [];
+    const run = mountSettingsSave(before, after, {
+      workspaceGetSettingsSnapshot: async (id) => {
+        reads.push(id);
+        if (id && id !== TEST_RUNNER_ID) return new Promise(() => {});
+        return after;
+      },
     });
-    const run = await startSettingsSave({ previousSnapshot, normalizedSnapshot });
-
+    const stops = [run.server, run.otherRunner].map((queryKey) =>
+      new QueryObserver(run.queryClient, {
+        ...settingsSnapshotQueryOptions(queryKey === run.server ? null : queryKey.at(-1)),
+        staleTime: Infinity,
+      }).subscribe(() => {}),
+    );
     try {
-      await run.save;
-
-      expect(run.invalidateQueries).toHaveBeenCalledWith({
-        queryKey: [...workspaceQueryKeys.all, "repo-config"],
-      });
-      expect(run.invalidateQueries).not.toHaveBeenCalledWith({ queryKey: gitlabQueryKeys.all });
-      expect(run.invalidateQueries).not.toHaveBeenCalledWith({ queryKey: checksQueryKeys.all });
-      expect(run.resetQueries).not.toHaveBeenCalled();
+      await run.save();
+      // The shell shows the saved settings when the save ends. The other runner reads on.
+      expect(run.queryClient.getQueryData(run.server)).toEqual(after);
+      expect(reads).toEqual([TEST_RUNNER_ID, undefined, run.otherRunner.at(-1)]);
     } finally {
+      for (const stop of stops) stop();
       await run.cleanup();
     }
   });
 
-  test("adding an action refreshes the mounted repository config", async () => {
-    const previousRepoA = createRepoSettingsConfigFixture("repo-a", "/repo-a");
-    const previousSnapshot = createSettingsSnapshotFixture({
-      workspaces: { "repo-a": previousRepoA },
-    });
-    const normalizedSnapshot = createSettingsSnapshotFixture({
-      workspaces: { "repo-a": { ...previousRepoA, actions: createRepoActions() } },
-    });
-    const savedConfig = createRepoConfig();
-    const original = {
-      getRepoConfig: host.workspaceGetRepoConfig,
-      save: host.workspaceSaveSettingsSnapshot,
-      getSnapshot: host.workspaceGetSettingsSnapshot,
-    };
-    host.workspaceGetRepoConfig = mock(async () => savedConfig);
-    host.workspaceSaveSettingsSnapshot = mock(async () => savedResult([createWorkspaceRecord()]));
-    host.workspaceGetSettingsSnapshot = mock(async () => normalizedSnapshot);
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords: mock(() => {}),
+  test("saving a repository action refreshes mounted config and keeps provider data", async () => {
+    const before = settingsBeforeSave();
+    const after = structuredClone(before);
+    after.workspaces["repo-a"]!.actions = createRepoActions();
+    const run = mountSettingsSave(before, after, {
+      workspaceGetRepoConfig: async () => createRepoConfig(),
     });
     const options = repoConfigQueryOptions("repo-a");
-    let unsubscribe = () => {};
-
+    const providerKey = repositoryGitProviderContextQueryKeys.repo({ workspaceId: "repo-a" });
+    const context = createGitProviderContextFixture();
+    run.queryClient.setQueryData(providerKey, context);
+    run.queryClient.setQueryData(options.queryKey, {
+      ...createRepoConfig(),
+      actions: { items: [], defaultActionId: null },
+    });
+    const observer = new QueryObserver(run.queryClient, options);
+    const unsubscribe = observer.subscribe(() => {});
     try {
-      await harness.mount();
-      const queryClient = harness.getQueryClient();
-      queryClient.setQueryData(workspaceQueryKeys.settingsSnapshot(), previousSnapshot);
-      queryClient.setQueryData(options.queryKey, {
-        ...savedConfig,
-        actions: { items: [], defaultActionId: null },
-      });
-      const observer = new QueryObserver(queryClient, options);
-      unsubscribe = observer.subscribe(() => {});
       expect(observer.getCurrentResult().data?.actions.items).toEqual([]);
-
-      await harness.run(async (operations) => {
-        await operations.saveSettingsSnapshot(
-          diffSettingsSnapshot(createSettingsSnapshot(), normalizedSnapshot),
-        );
-      });
-
+      await run.save();
       expect(observer.getCurrentResult().data?.actions).toEqual(createRepoActions());
-      expect(host.workspaceGetRepoConfig).toHaveBeenCalledWith("repo-a");
+      run.expectStaleReads(["repo"]);
+      expect(run.queryClient.getQueryData(providerKey)).toEqual(context);
     } finally {
       unsubscribe();
-      await harness.unmount();
-      host.workspaceGetRepoConfig = original.getRepoConfig;
-      host.workspaceSaveSettingsSnapshot = original.save;
-      host.workspaceGetSettingsSnapshot = original.getSnapshot;
-    }
-  });
-
-  test("invalidates only the repository whose git provider config changed", async () => {
-    const previousSnapshot = createSettingsSnapshotFixture({
-      workspaces: {
-        "repo-a": createRepoSettingsConfigFixture("repo-a", "/repo-a"),
-        "repo-b": createRepoSettingsConfigFixture(
-          "repo-b",
-          "/repo-b",
-          createGitProviderConfigFixture({ name: "repo-b" }),
-        ),
-      },
-    });
-    const normalizedSnapshot = createSettingsSnapshotFixture({
-      workspaces: {
-        "repo-a": createRepoSettingsConfigFixture("repo-a", "/repo-a"),
-        "repo-b": createRepoSettingsConfigFixture(
-          "repo-b",
-          "/repo-b",
-          createGitProviderConfigFixture({ name: "renamed" }),
-        ),
-      },
-    });
-    const run = await startSettingsSave({
-      previousSnapshot,
-      normalizedSnapshot,
-      seedProviderContextRepoPaths: ["/repo-a", "/repo-b"],
-    });
-
-    try {
-      await run.save;
-
-      expect(run.resetQueries).toHaveBeenCalledWith({
-        queryKey: repositoryGitProviderContextQueryKeys.repo(createWorkspaceRecord("/repo-b")),
-      });
-      expect(run.resetQueries).not.toHaveBeenCalledWith({
-        queryKey: repositoryGitProviderContextQueryKeys.repo(createWorkspaceRecord("/repo-a")),
-      });
-      expect(run.invalidateQueries).toHaveBeenCalledWith({
-        queryKey: [...workspaceQueryKeys.all, "repo-config"],
-      });
-      // A provider change can delete a GitLab account, so the account and status reads refresh.
-      expect(run.invalidateQueries).toHaveBeenCalledWith({ queryKey: gitlabQueryKeys.all });
-      expect(run.invalidateQueries).not.toHaveBeenCalledWith({ queryKey: checksQueryKeys.all });
-      expect(
-        run.queryClient.getQueryData(
-          repositoryGitProviderContextQueryKeys.repo(createWorkspaceRecord("/repo-b")),
-        ),
-      ).toBeUndefined();
-      expect(
-        run.queryClient.getQueryData<RepositoryGitProviderContext>(
-          repositoryGitProviderContextQueryKeys.repo(createWorkspaceRecord("/repo-a")),
-        ),
-      ).toEqual(createGitProviderContextFixture());
-    } finally {
       await run.cleanup();
     }
   });
 
-  test("invalidates runtime checks when the save changes agent runtimes", async () => {
-    const nextRuntimes = structuredClone(DEFAULT_AGENT_RUNTIMES);
-    nextRuntimes.codex.enabled = true;
-    const run = await startSettingsSave({
-      previousSnapshot: createSettingsSnapshot(),
-      normalizedSnapshot: createSettingsSnapshotFixture({ agentRuntimes: nextRuntimes }),
+  test("a provider change clears only the affected context and lets the save finish before its new read", async () => {
+    const before = settingsBeforeSave();
+    const after = structuredClone(before);
+    after.workspaces["repo-b"]!.git.provider = createGitProviderConfigFixture({ name: "renamed" });
+    const refresh = Promise.withResolvers<RepositoryGitProviderContext>();
+    const run = mountSettingsSave(before, after, {
+      workspaceGetGitProviderContext: () => refresh.promise,
     });
-
+    const context = createGitProviderContextFixture();
+    const unchanged = repositoryGitProviderContextQueryKeys.repo({ workspaceId: "repo-a" });
+    const changed = repositoryGitProviderContextQueryOptions({ workspaceId: "repo-b" });
+    run.queryClient.setQueryData(unchanged, context);
+    run.queryClient.setQueryData(changed.queryKey, context);
+    const observer = new QueryObserver(run.queryClient, changed);
+    const unsubscribe = observer.subscribe(() => {});
     try {
-      await run.save;
-
-      expect(run.invalidateQueries).toHaveBeenCalledWith({ queryKey: checksQueryKeys.all });
-      expect(run.invalidateQueries).toHaveBeenCalledWith({
-        queryKey: runtimeQueryKeys.definitions(),
-      });
-      expect(run.invalidateQueries).not.toHaveBeenCalledWith({ queryKey: runtimeQueryKeys.all });
-      expect(run.invalidateQueries).not.toHaveBeenCalledWith({
-        queryKey: [...workspaceQueryKeys.all, "repo-config"],
-      });
-      expect(run.resetQueries).not.toHaveBeenCalled();
+      await run.save();
+      expect(observer.getCurrentResult()).toMatchObject({ isFetching: true, data: undefined });
+      expect(run.queryClient.getQueryData(unchanged)).toEqual(context);
+      run.expectStaleReads(["repo", "gitlab"]);
     } finally {
-      await run.cleanup();
-    }
-  });
-
-  test("does not wait for the changed repository provider refresh before resolving", async () => {
-    const previousSnapshot = createSettingsSnapshotFixture({
-      workspaces: {
-        "repo-b": createRepoSettingsConfigFixture(
-          "repo-b",
-          "/repo-b",
-          createGitProviderConfigFixture({ name: "repo-b" }),
-        ),
-      },
-    });
-    const normalizedSnapshot = createSettingsSnapshotFixture({
-      workspaces: {
-        "repo-b": createRepoSettingsConfigFixture(
-          "repo-b",
-          "/repo-b",
-          createGitProviderConfigFixture({ name: "renamed" }),
-        ),
-      },
-    });
-    const run = await startSettingsSave({
-      previousSnapshot,
-      normalizedSnapshot,
-      gateProviderRefreshRepoPath: "/repo-b",
-    });
-
-    try {
-      await run.providerRefreshStarted.promise;
-      await run.save;
-
-      expect(run.resetQueries).toHaveBeenCalledWith({
-        queryKey: repositoryGitProviderContextQueryKeys.repo(createWorkspaceRecord("/repo-b")),
-      });
-    } finally {
+      refresh.resolve(context);
+      unsubscribe();
       await run.cleanup();
     }
   });
 
   test("propagates a host save failure without touching the cache", async () => {
-    const snapshot = createSettingsSnapshotFixture({
-      workspaces: { "repo-a": createRepoSettingsConfigFixture("repo-a", "/repo-a") },
-    });
-    const run = await startSettingsSave({
-      previousSnapshot: snapshot,
-      normalizedSnapshot: { ...snapshot, chat: { ...snapshot.chat, steerMessagesByDefault: true } },
-      saveError: new Error("host save failed"),
-    });
-
+    const before = settingsBeforeSave();
+    const run = mountSettingsSave(
+      before,
+      { ...before, theme: "dark" },
+      {
+        workspaceSaveSettingsSnapshot: async () => {
+          throw new Error("host save failed");
+        },
+      },
+    );
     try {
-      await expect(run.save).rejects.toThrow("host save failed");
-
-      expect(
-        run.queryClient.getQueryData<SettingsSnapshot>(workspaceQueryKeys.settingsSnapshot()),
-      ).toBe(snapshot);
-      expect(run.invalidateQueries).not.toHaveBeenCalled();
-      expect(run.resetQueries).not.toHaveBeenCalled();
+      await expect(run.save()).rejects.toThrow("host save failed");
+      for (const key of [run.selected, run.server, run.otherRunner]) {
+        expect(run.queryClient.getQueryData(key)).toEqual(before);
+        expect(run.queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+      }
+      run.expectStaleReads([]);
     } finally {
       await run.cleanup();
     }
   });
 
-  test("forwards every prompt override key when saving snapshot", async () => {
-    const applyWorkspaceRecords = mock(() => {});
-    const workspaceSaveSettingsSnapshot = mock(
-      async (_snapshotArg: Parameters<typeof host.workspaceSaveSettingsSnapshot>[0]) =>
-        savedResult([]),
-    );
-    const workspaceGetSettingsSnapshot = mock(async () => createSettingsSnapshot());
-
-    const original = {
-      workspaceSaveSettingsSnapshot: host.workspaceSaveSettingsSnapshot,
-      workspaceGetSettingsSnapshot: host.workspaceGetSettingsSnapshot,
-    };
-    host.workspaceSaveSettingsSnapshot = workspaceSaveSettingsSnapshot;
-    host.workspaceGetSettingsSnapshot = workspaceGetSettingsSnapshot;
-
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords,
-    });
-    const globalPromptOverrides = Object.fromEntries(
-      SPEC_PLAN_BUILD_PROMPT_OVERRIDE_KEYS.map((templateId) => [
-        templateId,
-        {
-          template: `global ${templateId}`,
-          baseVersion: 1,
-          enabled: true,
-        },
-      ]),
-    );
-    const repoPromptOverrides = Object.fromEntries(
-      SPEC_PLAN_BUILD_PROMPT_OVERRIDE_KEYS.map((templateId) => [
-        templateId,
-        {
-          template: `repo ${templateId}`,
-          baseVersion: 1,
-          enabled: false,
-        },
-      ]),
-    );
-    const snapshot = createSettingsSnapshotFixture({
-      workspaces: {
-        "repo-a": {
-          workspaceId: "repo-a",
-          workspaceName: "repo-a",
-          checkout: {
-            runnerId: TEST_RUNNER_ID,
-            repoPath: "/repo-a",
-            worktreeBasePath: "/tmp/worktrees",
-          },
-          branchPrefix: "odt",
-          defaultTargetBranch: { remote: "origin", branch: "main" },
-          git: {},
-          hooks: { beforeWorktreeRemoval: [] },
-          actions: { items: [], defaultActionId: null },
-          worktreeCopyPaths: [],
-          promptOverrides: repoPromptOverrides,
-          promptAppends: {},
-          agentDefaults: {},
-        },
-      },
-      globalPromptOverrides,
-    });
-
-    const baseline = createSettingsSnapshotFixture({
-      workspaces: { "repo-a": createRepoSettingsConfigFixture("repo-a", "/repo-a") },
-    });
-    try {
-      await harness.mount();
-      await harness.getLatest().saveSettingsSnapshot(diffSettingsSnapshot(baseline, snapshot));
-      expect(workspaceSaveSettingsSnapshot).toHaveBeenCalledWith(
-        diffSettingsSnapshot(baseline, snapshot),
-        undefined,
-      );
-      const savedSnapshot = workspaceSaveSettingsSnapshot.mock.calls[0]?.[0];
-      if (savedSnapshot === undefined) {
-        throw new Error("Expected settings snapshot to be forwarded.");
-      }
-      expect(Object.keys(savedSnapshot.global?.globalPromptOverrides?.create ?? {}).sort()).toEqual(
-        SPEC_PLAN_BUILD_PROMPT_OVERRIDE_KEYS.toSorted(),
-      );
-      expect(
-        Object.keys(savedSnapshot.workspaces?.["repo-a"]?.promptOverrides?.create ?? {}).sort(),
-      ).toEqual(SPEC_PLAN_BUILD_PROMPT_OVERRIDE_KEYS.toSorted());
-    } finally {
-      await harness.unmount();
-      host.workspaceSaveSettingsSnapshot = original.workspaceSaveSettingsSnapshot;
-      host.workspaceGetSettingsSnapshot = original.workspaceGetSettingsSnapshot;
-    }
-  });
-
-  test("detectGithubRepository forwards detection to the host", async () => {
-    const applyWorkspaceRecords = mock(() => {});
-    const workspaceDetectGithubRepository = mock(async () => ({
-      host: "github.com",
-      owner: "openai",
-      name: "openducktor",
-    }));
-
-    const original = {
-      workspaceDetectGithubRepository: host.workspaceDetectGithubRepository,
-    };
-    host.workspaceDetectGithubRepository = workspaceDetectGithubRepository;
-
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords,
-    });
-
-    try {
-      await harness.mount();
-      await expect(
-        harness.getLatest().detectGithubRepository({ workspaceId: "repo-a" }),
-      ).resolves.toEqual({
-        host: "github.com",
-        owner: "openai",
-        name: "openducktor",
-      });
-      expect(workspaceDetectGithubRepository).toHaveBeenCalledWith({ workspaceId: "repo-a" });
-    } finally {
-      await harness.unmount();
-      host.workspaceDetectGithubRepository = original.workspaceDetectGithubRepository;
-    }
-  });
-
-  test("clears cached usage reports when enabled and configured runtimes change", async () => {
-    const applyWorkspaceRecords = mock(() => {});
+  test("refreshes usage filters for the saved runner and clears reports when a runtime is disabled", async () => {
     const baselineRuntimes = structuredClone(DEFAULT_AGENT_RUNTIMES);
     baselineRuntimes.codex = {
       ...baselineRuntimes.codex,
@@ -1426,51 +688,26 @@ describe("use-repo-settings-operations", () => {
     nextRuntimes.codex = { ...nextRuntimes.codex, enabled: false };
     const next = createSettingsSnapshotFixture({ agentRuntimes: nextRuntimes });
 
-    const original = {
-      workspaceSaveSettingsSnapshot: host.workspaceSaveSettingsSnapshot,
-      workspaceGetSettingsSnapshot: host.workspaceGetSettingsSnapshot,
-    };
-    host.workspaceSaveSettingsSnapshot = mock(async () => savedResult([]));
-    host.workspaceGetSettingsSnapshot = mock(async () => next);
-
-    const harness = createHookHarness({
-      activeWorkspace: createWorkspaceRecord(),
-      applyWorkspaceRecords,
-    });
-
+    const run = mountSettingsSave(baseline, next, { usageSourcesList: async () => [] });
     try {
-      await harness.mount();
-      const queryClient = harness.getQueryClient();
+      const sources = usageSourcesQueryOptions(TEST_RUNNER_ID);
+      run.queryClient.setQueryData(sources.queryKey, [
+        { id: "codex", runtimeKind: "codex", runtimeProfileNames: ["Work"] },
+      ]);
       const usageKey = usageReportQueryOptions({ range: { kind: "last_30_days" }, runtime: null }, [
         "codex",
       ]).queryKey;
-      queryClient.setQueryData(settingsSnapshotQueryOptions().queryKey, baseline);
-      queryClient.setQueryData(usageKey, {
-        timeZone: "UTC",
-        range: { start: "2026-11-01", end: "2026-11-21" },
-        granularity: "day",
-        resultAt: "2026-11-21T10:00:00.000Z",
-        pricing: { source: "models.dev", updatedAt: null, issue: null },
-        totals: {
-          tokens: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, processed: 0 },
-          unmeasured: 0,
-          sessions: 0,
-          complete: true,
-          cost: { usd: 0, state: "none", unpricedTokens: 0 },
-        },
-        periods: [],
-        byRuntime: [],
-        byModel: [],
-        byProject: [],
-        coverage: [],
+      run.queryClient.setQueryData(usageKey, {
+        report: null,
+        incomplete: true,
+        contributors: [],
+        missing: [],
       });
-
-      await harness.getLatest().saveSettingsSnapshot(diffSettingsSnapshot(baseline, next));
-      expect(queryClient.getQueryData(usageKey)).toBeUndefined();
+      await run.save();
+      expect(run.queryClient.getQueryData(usageKey)).toBeUndefined();
+      expect(await run.queryClient.fetchQuery(sources)).toEqual([]);
     } finally {
-      await harness.unmount();
-      host.workspaceSaveSettingsSnapshot = original.workspaceSaveSettingsSnapshot;
-      host.workspaceGetSettingsSnapshot = original.workspaceGetSettingsSnapshot;
+      await run.cleanup();
     }
   });
 });

@@ -5,16 +5,23 @@ import type { ReactElement, ReactNode } from "react";
 import { toast } from "sonner";
 import { refreshWorkspaceFileQueries } from "@openducktor/frontend-core/queries/filesystem";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import {
   sessionDirectoryWorkspaceConnection,
   sessionEntryFixture,
 } from "@openducktor/frontend-core/test-support/session-directory-fixtures";
+import type { LocalImageReadInput } from "@openducktor/contracts";
 import { MemoryRouter } from "react-router";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { ChatFileLinkContext } from "./agent-chat-file-link-context";
+import { AgentChatImageSessionContext } from "./agent-chat-image-session-context";
 import { AgentChatMarkdownRenderer } from "./agent-chat-markdown-renderer";
 import { loadMarkdownModules } from "@/test-utils/markdown-modules";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  seedTestRunner,
+  TEST_RUNNER_ID,
+  testRunnersList,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 await loadMarkdownModules();
 
@@ -31,7 +38,14 @@ const withFiles = (
   children: ReactNode,
   relativePathsAreWindows = false,
 ): ReactElement => (
-  <ChatFileLinkContext value={{ openFile: open, openMenu: () => {}, relativePathsAreWindows }}>
+  <ChatFileLinkContext
+    value={{
+      runnerId: TEST_RUNNER_ID,
+      openFile: open,
+      openMenu: () => {},
+      relativePathsAreWindows,
+    }}
+  >
     {children}
   </ChatFileLinkContext>
 );
@@ -135,7 +149,7 @@ describe("AgentChatMarkdownRenderer", () => {
       {
         wrapper: ({ children }) => (
           <QueryProvider connection={createTestClientConnection({ client: { localImageRead } })}>
-            {children}
+            <LocalImageRunnerContext value={TEST_RUNNER_ID}>{children}</LocalImageRunnerContext>
           </QueryProvider>
         ),
       },
@@ -155,6 +169,79 @@ describe("AgentChatMarkdownRenderer", () => {
     ]);
   });
 
+  test("does not read a local image without an owner even with one selected runner", () => {
+    const localImageRead = mock(async () => ({
+      mediaType: "image/png" as const,
+      bytesBase64: "AAAA",
+    }));
+    const connection = createTestClientConnection({ client: { localImageRead } });
+    seedTestRunner(connection.queryClient);
+    connection.runnerSelection.select(null, TEST_RUNNER_ID);
+    const view = renderView(chat("![Shot](/repo/shot.png)"), {
+      wrapper: ({ children }) => <QueryProvider connection={connection}>{children}</QueryProvider>,
+    });
+    expect(view.getByRole("alert").textContent).toContain("Image unavailable");
+    expect(localImageRead).not.toHaveBeenCalled();
+  });
+
+  test("keeps identical image paths on their owning runner, including when it is offline", async () => {
+    const list = testRunnersList();
+    const remoteId = "00000000-0000-4000-8000-000000000002";
+    const offlineId = "00000000-0000-4000-8000-000000000004";
+    const remote = {
+      ...list.runners[0]!,
+      kind: "remote" as const,
+      runnerId: remoteId,
+      displayName: "Laptop",
+    };
+    list.runners.push(remote, {
+      ...remote,
+      runnerId: offlineId,
+      displayName: "VPS",
+      status: "offline",
+      instanceId: null,
+    });
+    const localImageRead = mock(async ({ runnerId }: LocalImageReadInput) => ({
+      mediaType: "image/png" as const,
+      bytesBase64: runnerId === remoteId ? "AAAA" : "BBBB",
+      width: runnerId === remoteId ? 320 : 640,
+      height: 480,
+    }));
+    const connection = createTestClientConnection({
+      client: { localImageRead, runnersList: async () => list },
+    });
+    const image = (runnerId: string) => (
+      <AgentChatImageSessionContext
+        value={{
+          runnerId,
+          workspaceId: "workspace-1",
+          runtimeKind: "codex",
+          workingDirectory: "/repo",
+          externalSessionId: "thread",
+        }}
+      >
+        {chat("![Shot](./shot.png)")}
+      </AgentChatImageSessionContext>
+    );
+    const view = renderView(chat("![Shot](/repo/shot.png)"), {
+      wrapper: ({ children }) => (
+        <QueryProvider connection={connection}>
+          <LocalImageRunnerContext value={TEST_RUNNER_ID}>{children}</LocalImageRunnerContext>
+        </QueryProvider>
+      ),
+    });
+    expect((await view.findByRole("img", { name: "Shot" })).getAttribute("width")).toBe("640");
+    view.rerender(image(remoteId));
+    expect(view.getByRole("status", { name: "Loading Shot" }).style.aspectRatio).toBe("");
+    expect((await view.findByRole("img", { name: "Shot" })).getAttribute("width")).toBe("320");
+    view.rerender(image(offlineId));
+    expect((await view.findByRole("alert")).textContent).toContain("Reconnect VPS");
+    expect(localImageRead.mock.calls.map(([input]) => input)).toEqual([
+      { runnerId: TEST_RUNNER_ID, path: "/repo/shot.png" },
+      { runnerId: remoteId, path: "/repo/shot.png" },
+    ]);
+  });
+
   test("keeps Markdown gallery blob URLs unrevoked across local-image refresh until the gallery closes", async () => {
     const revokeSpy = spyOn(URL, "revokeObjectURL");
     let payload = "AAAA";
@@ -165,9 +252,16 @@ describe("AgentChatMarkdownRenderer", () => {
       height: 480,
     }));
     const connection = createTestClientConnection({ client: { localImageRead } });
-    const view = renderView(chat("![Shot](/repo/shot.png)"), {
-      wrapper: ({ children }) => <QueryProvider connection={connection}>{children}</QueryProvider>,
-    });
+    const view = renderView(
+      <LocalImageRunnerContext value={TEST_RUNNER_ID}>
+        {chat("![Shot](/repo/shot.png)")}
+      </LocalImageRunnerContext>,
+      {
+        wrapper: ({ children }) => (
+          <QueryProvider connection={connection}>{children}</QueryProvider>
+        ),
+      },
+    );
 
     try {
       await waitFor(() =>

@@ -18,7 +18,7 @@ const NAMING_TIMEOUT = Duration.seconds(15);
 /** The workspace settings that naming reads: the naming model and the prompt layers. */
 export type NamingRepoConfig = Pick<
   RepoConfig,
-  "workspaceId" | "checkout" | "namingModel" | "promptOverrides" | "promptAppends"
+  "workspaceId" | "checkouts" | "namingModel" | "promptOverrides" | "promptAppends"
 >;
 
 export type NamingRequest<K extends NamingKind> = {

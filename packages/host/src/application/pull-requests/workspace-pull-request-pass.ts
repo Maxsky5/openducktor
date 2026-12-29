@@ -48,10 +48,6 @@ export type WorkspacePullRequestPass = {
 
 type PassRead<Value> = Effect.Effect<Value, HostError | GitProviderRepositoryError>;
 
-export type WorkspacePullRequestPassOpening =
-  | { ran: true; pass: WorkspacePullRequestPass }
-  | { ran: false; reason: "not_configured" | "disabled"; message: string };
-
 export type WorkspacePullRequestPassDependencies = {
   gitProviderResolver: Pick<GitProviderResolver, "resolve">;
   workspaceSettingsService: Pick<WorkspaceSettingsService, "readRepoSettings">;
@@ -67,22 +63,47 @@ export const openWorkspacePullRequestPass = (
 ) =>
   Effect.gen(function* () {
     const repoSettings = yield* workspaceSettingsService.readRepoSettings(workspaceId);
-    const providerResult = yield* Effect.result(gitProviderResolver.resolve(repoSettings.local));
+    const provider = yield* openPullRequestProvider(gitProviderResolver, repoSettings.local);
+    if (!provider.ran) return provider;
+    const repoConfig = yield* gitProviderWorkspaceOf(repoSettings.local);
+    const pass = yield* createCheckoutPass({ workspaceId, repoSettings, repoConfig, ...provider });
+    return { ran: true as const, pass };
+  });
+
+/** Resolves the provider of a sync, or the reason to skip it. */
+export const openPullRequestProvider = (
+  resolver: Pick<GitProviderResolver, "resolve">,
+  repo: Parameters<GitProviderResolver["resolve"]>[0],
+) =>
+  Effect.gen(function* () {
+    const providerResult = yield* Effect.result(resolver.resolve(repo));
     if (providerResult._tag === "Failure") {
       const { failure } = providerResult;
       if (failure.reason === "not_configured" || failure.reason === "disabled") {
         return {
-          ran: false,
+          ran: false as const,
           reason: failure.reason,
           message: `${failure.message} Open Git provider settings to configure or enable the provider.`,
-        } satisfies WorkspacePullRequestPassOpening;
+        };
       }
       return yield* Effect.fail(failure);
     }
     const provider = providerResult.success;
-    const repoConfig = yield* gitProviderWorkspaceOf(repoSettings.local);
     const pullRequests = yield* provider.pullRequests();
-    const providerId = provider.getDescriptor().id;
+    return { ran: true as const, pullRequests, providerId: provider.getDescriptor().id };
+  });
+
+export const createCheckoutPass = ({
+  workspaceId,
+  repoSettings,
+  repoConfig,
+  providerId,
+  pullRequests,
+}: Pick<
+  WorkspacePullRequestPass,
+  "workspaceId" | "repoSettings" | "repoConfig" | "providerId" | "pullRequests"
+>) =>
+  Effect.gen(function* () {
     // One list read and one settings read serve every session and task of the pass.
     const openPullRequests = yield* Effect.cached(
       Effect.suspend(() => pullRequests.listOpen({ repoConfig })).pipe(
@@ -114,7 +135,7 @@ export const openWorkspacePullRequestPass = (
           return (yield* openPullRequests).byUrl(linked.url) ?? (yield* refreshLinked(linked));
         }),
     };
-    return { ran: true, pass } satisfies WorkspacePullRequestPassOpening;
+    return pass;
   });
 
 const createLinkedPullRequestReader = (

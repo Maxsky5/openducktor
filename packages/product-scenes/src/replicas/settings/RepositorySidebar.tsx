@@ -28,12 +28,9 @@ export function RepositorySidebar({ repository, section }: RepositorySidebarProp
   return (
     <div className="repo-side">
       <div className="repo-pick">
-        <span>Repository</span>
-        <span className="repo-picker">
-          <span className="repo-tile">{workspaceTile(repository)}</span>
-          <span className="repo-name">{repository}</span>
-          <ChevronsUpDown className="i14" />
-        </span>
+        <span>{workspaceTile(repository)}</span>
+        {repository}
+        <ChevronsUpDown />
       </div>
       <div className="repo-sections">
         {REPOSITORY_SECTIONS.map((label) => (

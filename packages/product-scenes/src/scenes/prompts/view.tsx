@@ -1,5 +1,5 @@
 // The Settings dialog on the System prompts list and the editor of the QA Kickoff prompt. Sources:
-// settings-modal.tsx, settings-modal-sidebars.tsx, settings-prompt-home.tsx,
+// settings-dialog.tsx, settings-modal-sidebars.tsx, settings-prompt-home.tsx,
 // settings-prompt-rows.tsx, settings-prompt-workflow-page.tsx, settings-prompt-page-header.tsx,
 // settings-prompt-layer-editor.tsx, settings-prompt-text-field.tsx, settings-prompt-final-text.tsx,
 // and settings-modal-footer.tsx in packages/frontend/src/components/features/settings, and

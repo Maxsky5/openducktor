@@ -112,6 +112,7 @@ export type WorkspaceWorkflowPort = {
   readonly newTaskWorkflow: (
     scope: WorkspaceRef,
     workflowId?: string,
+    source?: import("@openducktor/contracts").RepositoryWorkflowSource,
   ) => Effect.Effect<TaskWorkflow, TaskStoreError>;
   /** The role catalog, the built-in workflow, the latest custom versions, and the versions in use. */
   readonly catalog: () => Effect.Effect<WorkflowCatalog, TaskStoreError>;

@@ -6,7 +6,7 @@ import {
   type PullRequestsSearchInput,
   type PullRequestsSearchResult,
   type RepositoryGitProviderContext,
-  type WorkspaceRef,
+  type WorkspaceProviderScope,
 } from "@openducktor/contracts";
 import { type QueryKey, queryOptions } from "@tanstack/react-query";
 import { connectionHost } from "../../connection/client-connection";
@@ -16,7 +16,7 @@ import { pullRequestHealthError } from "../../review/git-provider-health";
 
 /** Where the `#` picker finds pull requests. A task session puts its linked pull request first. */
 export type PullRequestPickerSource = {
-  workspace: WorkspaceRef;
+  workspace: WorkspaceProviderScope;
   taskId?: string | undefined;
 };
 
@@ -221,12 +221,14 @@ export const pullRequestSearchQueryOptions = ({
       : query;
   const input: PullRequestsSearchInput = {
     ...workspaceScopeValue(source.workspace),
+    ...(source.workspace.targetRunnerId && { targetRunnerId: source.workspace.targetRunnerId }),
     query: sentQuery,
   };
   return queryOptions<PullRequestsSearchResult, Error, PullRequestsSearchResult, QueryKey>({
     queryKey: [
       ...pullRequestSearchQueryKeys.all,
       workspaceScopeValue(source.workspace),
+      ...(source.workspace.targetRunnerId ? [source.workspace.targetRunnerId] : []),
       provider.config.id,
       provider.config.repository,
       sentQuery,

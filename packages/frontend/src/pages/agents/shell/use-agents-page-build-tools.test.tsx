@@ -1,6 +1,6 @@
 import {
   testWorkspaceCheckout,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createHookHarness } from "../agent-studio-test-utils";
@@ -35,7 +35,7 @@ const createArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   activeWorkspace: {
     workspaceId: "workspace-repo",
     workspaceName: "Repo",
-    checkout: testWorkspaceRecordCheckout(),
+    checkouts: testWorkspaceRecordCheckouts(),
   },
   activeBranch: null,
   selectedView: {

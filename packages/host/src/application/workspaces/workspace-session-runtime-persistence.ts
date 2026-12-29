@@ -1,3 +1,4 @@
+import { afterFactCommit } from "../agent-sessions/session-fact-commit";
 import {
   type AcceptedAgentUserMessage,
   type AgentSessionControlResumeInput,
@@ -31,7 +32,10 @@ import type {
   WorkspaceSessionStoreRef,
 } from "../../ports/workspace-session-store-port";
 import { buildPreparedWorkspaceResume } from "./workspace-session-runtime-mcp";
-import { findWorkspaceSessionOwner } from "./workspace-session-runtime-owners";
+import {
+  findWorkspaceSessionOwner,
+  type ReadOpenSessionWorkspace,
+} from "./workspace-session-runtime-owners";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 import type { SessionMcpService } from "../agent-assets/session-mcp-service";
 import type {
@@ -62,6 +66,7 @@ type AcceptedMessagePlan = {
 export const createWorkspaceSessionRuntimePersistence = ({
   store,
   settings,
+  readOpenWorkspace,
   checkoutReads,
   publishUpdated,
   operationGate,
@@ -72,7 +77,8 @@ export const createWorkspaceSessionRuntimePersistence = ({
   sessionMcp,
 }: {
   store: WorkspaceSessionStorePort;
-  settings: Pick<WorkspaceSettingsService, "getWorkspaceCatalog">;
+  settings: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
+  readOpenWorkspace: ReadOpenSessionWorkspace;
   checkoutReads: WorkspaceSessionTargetDependencies["checkoutReads"];
   publishUpdated: WorkspaceSessionUpdatedPublisher;
   operationGate: ReturnType<typeof createWorkspaceSessionOperationGate>;
@@ -113,17 +119,22 @@ export const createWorkspaceSessionRuntimePersistence = ({
   ) =>
     Effect.gen(function* () {
       const saved = yield* storeEffect(store.recordAcceptedMessage(input));
-      if (known.session.generatedTitle === null) {
-        const key = agentSessionRefKey(runtimeRef);
-        const state = titleSync.get(key);
-        const titleAdded = runtimeTitle(known.session) === null && input.generatedTitle !== null;
-        if (state === undefined || (state !== "pending" && titleAdded))
-          titleSync.set(key, "pending");
-      }
-      yield* publishUpdated(known.ref.workspaceId, saved);
+      yield* afterFactCommit(
+        Effect.gen(function* () {
+          if (known.session.generatedTitle === null) {
+            const key = agentSessionRefKey(runtimeRef);
+            const state = titleSync.get(key);
+            const titleAdded =
+              runtimeTitle(known.session) === null && input.generatedTitle !== null;
+            if (state === undefined || (state !== "pending" && titleAdded))
+              titleSync.set(key, "pending");
+          }
+          yield* publishUpdated(known.ref.workspaceId, saved);
+        }),
+      );
     });
   const find = (runtimeRef: ScopedAgentSessionRef) =>
-    findWorkspaceSessionOwner({ store, settings }, runtimeRef);
+    findWorkspaceSessionOwner({ store, readOpenWorkspace }, runtimeRef);
   const requireActive = (session: WorkspaceSession) =>
     session.archivedAt === null
       ? Effect.void
@@ -138,7 +149,8 @@ export const createWorkspaceSessionRuntimePersistence = ({
       const known = yield* find(runtimeRef);
       if (!known) return null;
       yield* requireActive(known.session);
-      const { repoPath } = yield* requireCheckout(known.workspace);
+      const repo = yield* settings.getLocalRepoConfig(known.ref.workspaceId);
+      const { repoPath } = yield* requireCheckout(repo, known.session.runnerId);
       yield* checkoutReads.validateSessionTarget(repoPath, known.session.executionTarget);
       return known;
     });
@@ -316,12 +328,16 @@ export const createWorkspaceSessionRuntimePersistence = ({
           renamePending ? { ...plan.input, generatedTitle: null } : plan.input,
         ),
       );
-      const published = yield* Effect.result(publishUpdated(known.ref.workspaceId, saved));
+      const published = yield* Effect.result(
+        afterFactCommit(publishUpdated(known.ref.workspaceId, saved)),
+      );
       // Start the saved title's rename before a publication failure can stop it.
       if (renamePending && !sendsInFlight.has(agentSessionRefKey(runtimeRef)))
-        yield* startJob(
-          recordAcceptedInput(runtimeRef, accepted).pipe(
-            Effect.catch((failure) => reportRenameFailure(runtimeRef, failure.message)),
+        yield* afterFactCommit(
+          startJob(
+            recordAcceptedInput(runtimeRef, accepted).pipe(
+              Effect.catch((failure) => reportRenameFailure(runtimeRef, failure.message)),
+            ),
           ),
         );
       if (published._tag === "Failure") return yield* Effect.fail(published.failure);
@@ -333,7 +349,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
       const saved = yield* storeEffect(
         store.recordActivity({ ...known.ref, activity: { type: "session_activity", occurredAt } }),
       );
-      yield* publishUpdated(known.ref.workspaceId, saved);
+      yield* afterFactCommit(publishUpdated(known.ref.workspaceId, saved));
     });
   const validateRef = (runtimeRef: ScopedAgentSessionRef) =>
     findActive(runtimeRef).pipe(Effect.asVoid);

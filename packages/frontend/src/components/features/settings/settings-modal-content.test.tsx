@@ -15,15 +15,16 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { repositoryGitProviderContextQueryKeys } from "@openducktor/frontend-core/queries/git-provider-context";
-import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import {
   createRepoSettingsConfigFixture,
   createSettingsSnapshotFixture,
   createWorkspaceRecordFixture,
 } from "@/test-utils/shared-test-fixtures";
+import { SettingsMachine } from "./settings-machine";
 import { SettingsModalContent } from "./settings-modal-content";
 import { EMPTY_RUNTIME_PROFILE_VALIDATION_RESULT } from "./settings-runtime-profiles-model";
 import {
+  testRunnerChoice,
   TEST_RUNNER_ID,
   testWorkspaceCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -32,6 +33,10 @@ const createMockSnapshot = (overrides: Partial<SettingsSnapshot> = {}): Settings
   createSettingsSnapshotFixture(overrides);
 
 const createMockController = (snapshot: SettingsSnapshot) => ({
+  machine: testRunnerChoice(),
+  machineDirty: false,
+  hasUnsavedChanges: false,
+  chooseMachine: () => {},
   customAgentRoleValidationState: { errorsById: {}, totalErrorCount: 0 },
   updateCustomAgentRoles: () => {},
   discardDraft: () => {},
@@ -40,7 +45,6 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
   isLoadingRuntimeDefinitions: false,
   isLoadingRuntimeExecutables: false,
   isCheckingRuntimeExecutables: false,
-  isLoadingCatalog: false,
   isSaving: false,
   runtimeReview: null,
   confirmRuntimeReview: () => {},
@@ -56,6 +60,7 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
     refetch: async () => {},
   },
   saveError: null,
+  savedSettings: snapshot,
   snapshotDraft: snapshot,
   runtimeDefinitions: [],
   availableRuntimeDefinitions: [],
@@ -85,8 +90,6 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
   requiredWorkspaceId: null,
   selectedWorkspace: null,
   selectedCheckout: null,
-  selectedRepoDefaultWorktreeBasePath: null,
-  selectedRepoEffectiveWorktreeBasePath: null,
   selectedRepoBranches: [],
   isLoadingSelectedRepoBranches: false,
   selectedRepoBranchesError: null,
@@ -124,6 +127,7 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
     "keyboard-shortcuts": 0,
     general: 0,
     "remote-access": 0,
+    runners: 0,
     git: 0,
     runtimes: 0,
     repositories: 0,
@@ -181,6 +185,20 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
   submitSection: async () => true,
 });
 
+const contentProps = {
+  repositorySection: "configuration" as const,
+  globalPromptView: PROMPT_HOME_VIEW,
+  repoPromptView: PROMPT_HOME_VIEW,
+  selectedReusablePromptId: null,
+  selectedCustomAgentRoleId: null,
+  isInteractionDisabled: false,
+  onRepositorySectionChange: () => {},
+  onGlobalPromptViewChange: () => {},
+  onRepoPromptViewChange: () => {},
+  onSelectedReusablePromptIdChange: () => {},
+  onSelectedCustomAgentRoleIdChange: () => {},
+};
+
 describe("settings modal content", () => {
   test("keeps a removed workspace draft selectable and its text available to copy", async () => {
     const liveWorkspace = createWorkspaceRecordFixture({
@@ -203,14 +221,9 @@ describe("settings modal content", () => {
     const Wrapper = () => {
       const [selectedWorkspaceId, setSelectedWorkspaceId] = useState("removed");
       return createElement(SettingsModalContent, {
+        ...contentProps,
         section: "repositories",
         repositorySection: "scripts",
-        globalPromptView: PROMPT_HOME_VIEW,
-        repoPromptView: PROMPT_HOME_VIEW,
-        selectedReusablePromptId: null,
-        selectedCustomAgentRoleId: null,
-        onSelectedCustomAgentRoleIdChange: () => {},
-        isInteractionDisabled: false,
         controller: {
           ...createMockController(snapshot),
           workspaces: [liveWorkspace],
@@ -220,10 +233,6 @@ describe("settings modal content", () => {
           selectedRepoConfig: snapshot.workspaces[selectedWorkspaceId] ?? null,
           setSelectedWorkspaceId,
         },
-        onRepositorySectionChange: () => {},
-        onGlobalPromptViewChange: () => {},
-        onRepoPromptViewChange: () => {},
-        onSelectedReusablePromptIdChange: () => {},
       });
     };
     const rendered = render(createElement(QueryProvider, null, createElement(Wrapper)));
@@ -267,7 +276,8 @@ describe("settings modal content", () => {
         repo: {
           workspaceId: "repo",
           workspaceName: "Repo",
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+          environment: {},
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
           branchPrefix: "odt",
           defaultTargetBranch: { remote: "origin", branch: "main" },
           git: {},
@@ -300,18 +310,9 @@ describe("settings modal content", () => {
       selectedRepoConfig,
     };
     const baseProps = {
+      ...contentProps,
       section: "repositories" as const,
-      globalPromptView: PROMPT_HOME_VIEW,
-      repoPromptView: PROMPT_HOME_VIEW,
-      selectedReusablePromptId: null,
-      selectedCustomAgentRoleId: null,
-      onSelectedCustomAgentRoleIdChange: () => {},
-      isInteractionDisabled: false,
       controller,
-      onRepositorySectionChange: () => {},
-      onGlobalPromptViewChange: () => {},
-      onRepoPromptViewChange: () => {},
-      onSelectedReusablePromptIdChange: () => {},
     };
 
     const scriptsHtml = renderToStaticMarkup(
@@ -339,48 +340,20 @@ describe("settings modal content", () => {
 
   test("does not show saved provider health for an unsaved repository", () => {
     const savedSnapshot = createMockSnapshot();
-    savedSnapshot.workspaces.repo = {
-      workspaceId: "repo",
-      workspaceName: "Repo",
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
-      branchPrefix: "odt",
-      defaultTargetBranch: { remote: "origin", branch: "main" },
-      git: {
-        provider: {
-          id: "github",
-          enabled: true,
-          autoDetected: false,
-          repository: { host: "github.com", owner: "openai", name: "saved" },
-        },
-      },
-      hooks: { beforeWorktreeRemoval: [] },
-      actions: { items: [], defaultActionId: null },
-      worktreeCopyPaths: [],
-      promptOverrides: {},
-      promptAppends: {},
-      agentDefaults: {},
-    };
+    savedSnapshot.workspaces.repo = createRepoSettingsConfigFixture("repo", "/repo", {
+      id: "github",
+      enabled: true,
+      autoDetected: false,
+      repository: { host: "github.com", owner: "openai", name: "saved" },
+    });
     const draftSnapshot = structuredClone(savedSnapshot);
     const draftRepository = draftSnapshot.workspaces.repo!.git.provider!.repository!;
     if (!("name" in draftRepository)) throw new Error("Expected a named repository.");
     draftRepository.name = "draft";
-    const workspace = {
-      workspaceId: "repo",
-      workspaceName: "Repo",
-      abbreviation: null,
-      tileColor: null,
-      isActive: true,
-      checkout: {
-        runnerId: TEST_RUNNER_ID,
-        repoPath: "/repo",
-        hasConfig: true,
-        configuredWorktreeBasePath: null,
-        defaultWorktreeBasePath: "/tmp/worktrees",
-        effectiveWorktreeBasePath: "/tmp/worktrees",
-      },
-    };
+    const workspace = createWorkspaceRecordFixture({ workspaceId: "repo" });
     const controller = {
       ...createMockController(draftSnapshot),
+      savedSettings: savedSnapshot,
       workspaces: [workspace],
       workspaceIds: ["repo"],
       selectedWorkspaceId: "repo",
@@ -390,7 +363,6 @@ describe("settings modal content", () => {
     };
     const connection = createTestClientConnection();
     const { queryClient } = connection;
-    queryClient.setQueryData(settingsSnapshotQueryOptions().queryKey, savedSnapshot);
     queryClient.setQueryData(
       repositoryGitProviderContextQueryKeys.repo({ workspaceId: "repo" }),
       (): RepositoryGitProviderContext => ({
@@ -414,19 +386,10 @@ describe("settings modal content", () => {
         QueryProvider,
         { connection },
         createElement(SettingsModalContent, {
+          ...contentProps,
           section: "repositories",
           repositorySection: "git",
-          globalPromptView: PROMPT_HOME_VIEW,
-          repoPromptView: PROMPT_HOME_VIEW,
-          selectedReusablePromptId: null,
-          selectedCustomAgentRoleId: null,
-          onSelectedCustomAgentRoleIdChange: () => {},
-          isInteractionDisabled: false,
           controller,
-          onRepositorySectionChange: () => {},
-          onGlobalPromptViewChange: () => {},
-          onRepoPromptViewChange: () => {},
-          onSelectedReusablePromptIdChange: () => {},
         }),
       ),
     );
@@ -448,19 +411,10 @@ describe("settings modal content", () => {
         QueryProvider,
         null,
         createElement(SettingsModalContent, {
+          ...contentProps,
           section: "repositories",
           repositorySection: "scripts",
-          globalPromptView: PROMPT_HOME_VIEW,
-          repoPromptView: PROMPT_HOME_VIEW,
-          selectedReusablePromptId: null,
-          selectedCustomAgentRoleId: null,
-          onSelectedCustomAgentRoleIdChange: () => {},
-          isInteractionDisabled: false,
           controller,
-          onRepositorySectionChange: () => {},
-          onGlobalPromptViewChange: () => {},
-          onRepoPromptViewChange: () => {},
-          onSelectedReusablePromptIdChange: () => {},
         }),
       ),
     );
@@ -469,30 +423,6 @@ describe("settings modal content", () => {
     expect(html).not.toContain("requested repository is not available");
     expect(html).not.toContain("Choose a repository explicitly or close Settings");
     expect(html).not.toContain("Select a repository to edit repository scripts");
-  });
-
-  test("renders general settings without the obsolete task-tab preference", () => {
-    const controller = createMockController(createMockSnapshot());
-
-    const html = renderToStaticMarkup(
-      createElement(SettingsModalContent, {
-        section: "general",
-        repositorySection: "configuration",
-        globalPromptView: PROMPT_HOME_VIEW,
-        repoPromptView: PROMPT_HOME_VIEW,
-        selectedReusablePromptId: null,
-        selectedCustomAgentRoleId: null,
-        onSelectedCustomAgentRoleIdChange: () => {},
-        isInteractionDisabled: false,
-        controller,
-        onRepositorySectionChange: () => {},
-        onGlobalPromptViewChange: () => {},
-        onRepoPromptViewChange: () => {},
-        onSelectedReusablePromptIdChange: () => {},
-      }),
-    );
-
-    expect(html).toContain("General settings");
   });
 
   test("renders appearance section when section is appearance", () => {
@@ -509,19 +439,9 @@ describe("settings modal content", () => {
           ThemeProvider,
           null,
           createElement(SettingsModalContent, {
+            ...contentProps,
             section: "appearance",
-            repositorySection: "configuration",
-            globalPromptView: PROMPT_HOME_VIEW,
-            repoPromptView: PROMPT_HOME_VIEW,
-            selectedReusablePromptId: null,
-            selectedCustomAgentRoleId: null,
-            onSelectedCustomAgentRoleIdChange: () => {},
-            isInteractionDisabled: false,
             controller,
-            onRepositorySectionChange: () => {},
-            onGlobalPromptViewChange: () => {},
-            onRepoPromptViewChange: () => {},
-            onSelectedReusablePromptIdChange: () => {},
           }),
         ),
       ),
@@ -551,19 +471,10 @@ describe("settings modal content", () => {
 
     const html = renderToStaticMarkup(
       createElement(SettingsModalContent, {
+        ...contentProps,
         section: "reusable-prompts",
-        repositorySection: "configuration",
-        globalPromptView: PROMPT_HOME_VIEW,
-        repoPromptView: PROMPT_HOME_VIEW,
         selectedReusablePromptId: "prompt-1",
-        selectedCustomAgentRoleId: null,
-        onSelectedCustomAgentRoleIdChange: () => {},
-        isInteractionDisabled: false,
         controller,
-        onRepositorySectionChange: () => {},
-        onGlobalPromptViewChange: () => {},
-        onRepoPromptViewChange: () => {},
-        onSelectedReusablePromptIdChange: () => {},
       }),
     );
 
@@ -584,19 +495,9 @@ describe("settings modal content", () => {
         QueryProvider,
         null,
         createElement(SettingsModalContent, {
+          ...contentProps,
           section: "runtimes",
-          repositorySection: "configuration",
-          globalPromptView: PROMPT_HOME_VIEW,
-          repoPromptView: PROMPT_HOME_VIEW,
-          selectedReusablePromptId: null,
-          selectedCustomAgentRoleId: null,
-          onSelectedCustomAgentRoleIdChange: () => {},
-          isInteractionDisabled: false,
           controller,
-          onRepositorySectionChange: () => {},
-          onGlobalPromptViewChange: () => {},
-          onRepoPromptViewChange: () => {},
-          onSelectedReusablePromptIdChange: () => {},
         }),
       ),
     );
@@ -609,6 +510,22 @@ describe("settings modal content", () => {
     expect(html).toContain("Disabled");
   });
 
+  test("the runner tabs tell why an edit locks them", () => {
+    const machine = testRunnerChoice();
+    const studio = { ...machine.options[0]!, runnerId: crypto.randomUUID(), displayName: "Studio" };
+    const controller = {
+      ...createMockController(createMockSnapshot()),
+      machine: { ...machine, showRunner: true, options: [...machine.options, studio] },
+    };
+    const view = render(<SettingsMachine controller={{ ...controller, machineDirty: false }} />);
+    expect(screen.getByRole("status").textContent).toBe("");
+    view.rerender(<SettingsMachine controller={{ ...controller, machineDirty: true }} />);
+    expect(screen.getByRole("status").textContent).toBe(
+      "Save or cancel your changes to switch runners.",
+    );
+    view.unmount();
+  });
+
   test("renders kanban section when section is kanban", () => {
     const snapshot = createMockSnapshot({
       kanban: { doneVisibleDays: 7, emptyColumnDisplay: "collapsed", taskCardView: "compact" },
@@ -617,19 +534,9 @@ describe("settings modal content", () => {
 
     const html = renderToStaticMarkup(
       createElement(SettingsModalContent, {
+        ...contentProps,
         section: "kanban",
-        repositorySection: "configuration",
-        globalPromptView: PROMPT_HOME_VIEW,
-        repoPromptView: PROMPT_HOME_VIEW,
-        selectedReusablePromptId: null,
-        selectedCustomAgentRoleId: null,
-        onSelectedCustomAgentRoleIdChange: () => {},
-        isInteractionDisabled: false,
         controller,
-        onRepositorySectionChange: () => {},
-        onGlobalPromptViewChange: () => {},
-        onRepoPromptViewChange: () => {},
-        onSelectedReusablePromptIdChange: () => {},
       }),
     );
 
@@ -649,19 +556,9 @@ describe("settings modal content", () => {
         QueryProvider,
         null,
         createElement(SettingsModalContent, {
+          ...contentProps,
           section: "autopilot",
-          repositorySection: "configuration",
-          globalPromptView: PROMPT_HOME_VIEW,
-          repoPromptView: PROMPT_HOME_VIEW,
-          selectedReusablePromptId: null,
-          selectedCustomAgentRoleId: null,
-          onSelectedCustomAgentRoleIdChange: () => {},
-          isInteractionDisabled: false,
           controller,
-          onRepositorySectionChange: () => {},
-          onGlobalPromptViewChange: () => {},
-          onRepoPromptViewChange: () => {},
-          onSelectedReusablePromptIdChange: () => {},
         }),
       ),
     );
@@ -676,19 +573,9 @@ describe("settings modal content", () => {
 
     const html = renderToStaticMarkup(
       createElement(SettingsModalContent, {
+        ...contentProps,
         section: "prompts",
-        repositorySection: "configuration",
-        globalPromptView: PROMPT_HOME_VIEW,
-        repoPromptView: PROMPT_HOME_VIEW,
-        selectedReusablePromptId: null,
-        selectedCustomAgentRoleId: null,
-        onSelectedCustomAgentRoleIdChange: () => {},
-        isInteractionDisabled: false,
         controller,
-        onRepositorySectionChange: () => {},
-        onGlobalPromptViewChange: () => {},
-        onRepoPromptViewChange: () => {},
-        onSelectedReusablePromptIdChange: () => {},
       }),
     );
 
@@ -703,51 +590,13 @@ describe("settings modal content", () => {
 
     const html = renderToStaticMarkup(
       createElement(SettingsModalContent, {
+        ...contentProps,
         section: "git",
-        repositorySection: "configuration",
-        globalPromptView: PROMPT_HOME_VIEW,
-        repoPromptView: PROMPT_HOME_VIEW,
-        selectedReusablePromptId: null,
-        selectedCustomAgentRoleId: null,
-        onSelectedCustomAgentRoleIdChange: () => {},
-        isInteractionDisabled: false,
         controller,
-        onRepositorySectionChange: () => {},
-        onGlobalPromptViewChange: () => {},
-        onRepoPromptViewChange: () => {},
-        onSelectedReusablePromptIdChange: () => {},
       }),
     );
 
     expect(html).toContain("Git defaults");
-  });
-
-  test("shows loading state when settings are loading", () => {
-    const controller = {
-      ...createMockController(createMockSnapshot()),
-      isLoadingSettings: true,
-      snapshotDraft: null,
-    };
-
-    const html = renderToStaticMarkup(
-      createElement(SettingsModalContent, {
-        section: "chat",
-        repositorySection: "configuration",
-        globalPromptView: PROMPT_HOME_VIEW,
-        repoPromptView: PROMPT_HOME_VIEW,
-        selectedReusablePromptId: null,
-        selectedCustomAgentRoleId: null,
-        onSelectedCustomAgentRoleIdChange: () => {},
-        isInteractionDisabled: false,
-        controller,
-        onRepositorySectionChange: () => {},
-        onGlobalPromptViewChange: () => {},
-        onRepoPromptViewChange: () => {},
-        onSelectedReusablePromptIdChange: () => {},
-      }),
-    );
-
-    expect(html).toContain("Loading settings");
   });
 });
 

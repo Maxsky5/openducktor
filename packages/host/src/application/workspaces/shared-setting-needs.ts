@@ -54,6 +54,7 @@ export const branchOwnershipSettings = (tasks: readonly TargetBranchOwner[]) => 
 export const cleanupSettings = (tasks: readonly TargetBranchOwner[]) => [
   ...branchOwnershipSettings(tasks),
   "beforeWorktreeRemoval" as const,
+  "environment" as const,
 ];
 
 /** The settings of the cleanup of a task. */
@@ -68,7 +69,7 @@ export const closeSettings = (removeWorktree: boolean, owner: TargetBranchOwner)
   removeWorktree ? cleanupSettings([owner]) : [];
 
 /** The commands before a worktree removal, for a cleanup that knows its branches already. */
-export const CLEANUP_COMMAND_SETTINGS = ["beforeWorktreeRemoval"] as const;
+export const CLEANUP_COMMAND_SETTINGS = ["beforeWorktreeRemoval", "environment"] as const;
 
 /**
  * The new worktree of a task: its branch name, which the naming model can write and which must
@@ -80,6 +81,7 @@ export const taskWorktreeSetupSettings = (task: TargetBranchOwner) => [
   ...NAMING_SETTINGS,
   "worktreeCopyPaths" as const,
   "actions" as const,
+  "environment" as const,
 ];
 
 /**
@@ -93,6 +95,7 @@ export const workspaceSessionDestinationSettings = (input: WorkspaceSessionDesti
   return [
     "worktreeCopyPaths" as const,
     "actions" as const,
+    "environment" as const,
     ...(worktree.branchName === null ? ["branchPrefix" as const, ...NAMING_SETTINGS] : []),
   ];
 };
@@ -105,6 +108,7 @@ export const WORKSPACE_SESSION_WORKTREE_SETTINGS = [
   "defaultTargetBranch",
   "worktreeCopyPaths",
   "actions",
+  "environment",
 ] as const;
 
 /**

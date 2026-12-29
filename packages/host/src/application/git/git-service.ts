@@ -46,6 +46,7 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
     });
   return {
     ...createGitLocalChangeMethods(gitPort, checkoutReads, resolveDirectory),
+    cancelClone: (destination) => gitPort.cancelClone(destination),
     canonicalizePath(input) {
       return gitPort.canonicalizePath(input.repoPath);
     },

@@ -1,4 +1,4 @@
-import { testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "../../test-support/runner-fixture";
 import type { BackgroundOperationInvocation } from "@openducktor/host-client";
 import { HostChannelRequestError, hostChannelInvokeError } from "@openducktor/host-client/channel";
 import { QueryObserver } from "@tanstack/react-query";
@@ -60,7 +60,7 @@ describe("useTaskOperations", () => {
       await harness.update({
         activeWorkspace: createWorkspaceRecordFixture({
           workspaceId: "workspace-2",
-          checkout: testWorkspaceRecordCheckout("/other-repo"),
+          checkouts: testWorkspaceRecordCheckouts("/other-repo"),
         }),
       });
       await harness.run((operations) => operations.clearTaskData());
@@ -286,11 +286,11 @@ test.each([
     const { queryClient } = connection;
     const workspace = createWorkspaceRecordFixture({
       workspaceId: "workspace-1",
-      checkout: testWorkspaceRecordCheckout("/repo"),
+      checkouts: testWorkspaceRecordCheckouts("/repo"),
     });
     const other = createWorkspaceRecordFixture({
       workspaceId: "workspace-2",
-      checkout: testWorkspaceRecordCheckout("/other"),
+      checkouts: testWorkspaceRecordCheckouts("/other"),
     });
     const taskId = "task-1";
     const originalKey = taskWorktreeQueryKeys.taskWorktree({

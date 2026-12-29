@@ -147,7 +147,7 @@ export function useAgentStudioSelectedSessionView({
 }: UseAgentStudioSelectedSessionViewArgs): AgentStudioSelectedSessionView {
   const { readSessionTodos } = useAgentOperations();
   const { allRuntimeDefinitions: runtimeDefinitions, loadRepoRuntimeCatalog } =
-    useRuntimeAvailabilityContext();
+    useRuntimeAvailabilityContext(selectedTask?.runnerId ?? selectedTask?.pendingRunnerId);
   const selection = useMemo(() => {
     return resolveAgentStudioViewSessionSelection({
       sessionSummaries,
@@ -186,7 +186,9 @@ export function useAgentStudioSelectedSessionView({
     () => resolveWorkspaceLoadedSession(session, selectedSessionIdentity, workspaceId),
     [selectedSessionIdentity, session, workspaceId],
   );
-  const { getSessionFault, sessionReadModelLoadState } = useAgentSessionReadModelState();
+  const { getSessionFault, sessionReadModelLoadState } = useAgentSessionReadModelState(
+    selectedSessionIdentity?.runnerId ?? selectedTask?.runnerId,
+  );
   const selectedSessionFault = getSessionFault(selectedSessionIdentity);
   const selectedSessionProfileId =
     loadedSession?.runtimeProfileId ??
@@ -215,6 +217,7 @@ export function useAgentStudioSelectedSessionView({
     ],
   );
   const runtimeReadiness = useRuntimeReadiness({
+    runnerId: selectedSessionIdentity?.runnerId ?? selectedTask?.runnerId,
     hasWorkspace: workspaceId !== null,
     runtimeTarget,
   });

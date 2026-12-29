@@ -10,6 +10,7 @@ import {
   MessageSquareText,
   Palette,
   Radio,
+  Server,
   SlidersHorizontal,
   Workflow,
 } from "lucide-react";
@@ -23,6 +24,7 @@ export const SETTINGS_SECTIONS = [
   { label: "Keyboard shortcuts", Icon: Keyboard },
   { label: "Appearance", Icon: Palette },
   { label: "Remote control", Icon: Radio },
+  { label: "Runners", Icon: Server },
   { label: "Git", Icon: FolderGit2 },
   { label: "Agent runtimes", Icon: Cpu },
   { label: "Repositories", Icon: FolderGit2 },

@@ -1,3 +1,4 @@
+import { CheckoutTrustPrompt } from "@/features/runners/checkout-trust";
 import { AgentStudioStateProvider } from "@openducktor/frontend-core/app-state/providers/agent-studio-state-provider";
 import { AppRuntimeProvider } from "@openducktor/frontend-core/app-state/providers/app-runtime-provider";
 import { HostRuntimeStatusProvider } from "@openducktor/frontend-core/app-state/providers/host-runtime-status-provider";
@@ -65,7 +66,12 @@ export function MobileAppStateProvider({ children }: PropsWithChildren): ReactEl
                   historyPaging={MOBILE_HISTORY_PAGING}
                 >
                   <TaskStreamOwner />
-                  {demo ? null : <SettingsRefreshOwner />}
+                  {demo ? null : (
+                    <>
+                      <SettingsRefreshOwner />
+                      <CheckoutTrustPrompt />
+                    </>
+                  )}
                   <VisibleSessionTargetProvider>
                     <SessionReadStateProvider visibility={appStateVisibility}>
                       <AgentChatTranscriptCacheProvider

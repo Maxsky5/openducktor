@@ -16,6 +16,7 @@ import type { ActiveWorkspace } from "../types/session-slices";
 
 export type UseDiagnosticsChecksArgs = {
   activeWorkspace: ActiveWorkspace | null;
+  runnerId: string | null;
   refreshHostRuntimeStatus: () => Promise<void>;
   pathCheck?: ChecksQueryDependencies["pathCheck"] | undefined;
   gitCheck?: ChecksQueryDependencies["gitCheck"] | undefined;
@@ -38,6 +39,7 @@ export type DiagnosticsChecks = {
 /** The host checks that diagnostics show: PATH, Git, and the task store of the workspace. */
 export function useDiagnosticsChecks({
   activeWorkspace,
+  runnerId,
   refreshHostRuntimeStatus,
   pathCheck,
   gitCheck,
@@ -47,8 +49,8 @@ export function useDiagnosticsChecks({
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const queryClient = useQueryClient();
   const [isRefreshingChecks, setIsRefreshingChecks] = useState(false);
-  const pathCheckQuery = useQuery(pathCheckQueryOptions(false, pathCheck, scheduleTask));
-  const gitCheckQuery = useQuery(gitCheckQueryOptions(gitCheck, scheduleTask));
+  const pathCheckQuery = useQuery(pathCheckQueryOptions(runnerId, false, pathCheck, scheduleTask));
+  const gitCheckQuery = useQuery(gitCheckQueryOptions(runnerId, gitCheck, scheduleTask));
   const taskStoreCheckQuery = useQuery({
     ...taskStoreCheckQueryOptions(
       { workspaceId: activeWorkspaceId ?? "__disabled__" },
@@ -69,7 +71,9 @@ export function useDiagnosticsChecks({
     try {
       const checks: Promise<void | TaskStoreCheck>[] = [
         refreshHostRuntimeStatus(),
-        refreshPathAndGitChecks(queryClient, pathCheck, gitCheck, scheduleTask),
+        ...(runnerId
+          ? [refreshPathAndGitChecks(queryClient, runnerId, pathCheck, gitCheck, scheduleTask)]
+          : []),
       ];
       if (activeWorkspaceId !== null) {
         checks.push(refreshTaskStoreCheckForRepo({ workspaceId: activeWorkspaceId }, true));
@@ -80,6 +84,7 @@ export function useDiagnosticsChecks({
     }
   }, [
     activeWorkspaceId,
+    runnerId,
     refreshHostRuntimeStatus,
     queryClient,
     pathCheck,

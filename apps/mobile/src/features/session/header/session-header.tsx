@@ -1,3 +1,5 @@
+import { RunnerName } from "@/features/runners/runner-field";
+import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
 import { isChildChat, SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
 import { SessionSideChatsSheet } from "../panels/session-side-chats-sheet";
 import { SessionNoticeRow } from "../session-notice-row";
@@ -454,6 +456,7 @@ export function SessionHeader({
   ).length;
   const maxWidth = titleMaxWidth(width, actionCount);
   const openTask = menu.openTask;
+  const runnerId = identity.runnerId;
   const menuTitle = details.join(" · ");
   const menuItems = menu.items;
   const selectMenuItem = menu.select;
@@ -492,14 +495,13 @@ export function SessionHeader({
           />
         ) : null}
         {menuItems.length > 0 ? (
-          <ActionMenu
+          <SessionActionsMenu
+            runnerId={runnerId}
             title={menuTitle}
             items={menuItems}
             onSelect={selectMenuItem}
             onOpenChange={onMenuOpenChange}
-          >
-            <SessionActionsTrigger />
-          </ActionMenu>
+          />
         ) : null}
       </View>
     ),
@@ -508,6 +510,7 @@ export function SessionHeader({
       menuItems,
       menuTitle,
       onMenuOpenChange,
+      runnerId,
       openHistorySession,
       quickItems,
       runQuickAction,
@@ -591,8 +594,31 @@ function HeaderMenu({
   );
 }
 
-function SessionActionsTrigger(): ReactElement {
-  return <IconButton icon="more" accessibilityLabel="Session actions" onPress={() => {}} />;
+function SessionActionsMenu({
+  runnerId,
+  title,
+  items,
+  onSelect,
+  onOpenChange,
+}: {
+  onOpenChange: (open: boolean) => void;
+  runnerId: string;
+  title: string;
+  items: readonly ActionMenuItem[];
+  onSelect: (id: string) => void;
+}): ReactElement {
+  const runner = useRunnerIdentity(runnerId);
+  return (
+    <ActionMenu
+      title={title}
+      titleDetail={runner ? <RunnerName identity={runner} expanded /> : undefined}
+      items={items}
+      onSelect={onSelect}
+      onOpenChange={onOpenChange}
+    >
+      <IconButton icon="more" accessibilityLabel="Session actions" onPress={() => {}} />
+    </ActionMenu>
+  );
 }
 
 const styles = StyleSheet.create((theme) => ({

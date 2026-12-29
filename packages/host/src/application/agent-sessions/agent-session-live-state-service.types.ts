@@ -93,6 +93,7 @@ export type AgentSessionLiveControlPort = Omit<
   | "resumeSession"
   | "readStartedRoots"
   | "sessionActivations"
+  | "mayNameWorkspaceSession"
   | "listRuntimeSessions"
   | "resolvePendingApproval"
   | "reportApprovalPolicyFailure"
@@ -124,6 +125,7 @@ export type AgentSessionLiveControlPort = Omit<
 };
 
 export type AgentSessionLiveMcpLaunchOptions = AgentSessionMcpStartOptions & {
+  readonly sideChat?: AgentSessionAuthorizedRoot["sideChat"];
   readonly preLaunchMcpNotices?: ReadonlyArray<SessionMcpNotice> | undefined;
 };
 
@@ -149,6 +151,7 @@ export type AgentSessionLiveStateService = {
     expectedRuntimeId?: string,
   ) => Effect.Effect<StartupPreparedHandoff, HostError>;
   readonly readStartedRoots: (scope: RunnerWorkspaceRef) => AgentSessionAuthorizedRoot[];
+  readonly mayNameWorkspaceSession: (ref: AgentSessionLiveRef) => boolean;
   readonly resolvePendingApproval: (
     input: Parameters<AgentSessionLiveAdapterPort["resolvePendingApproval"]>[0],
   ) => Effect.Effect<
@@ -172,7 +175,9 @@ export type AgentSessionLiveStateService = {
       { type: "session_operation_updated" | "submission_acknowledged" | "task_completion_updated" }
     >,
   ) => Effect.Effect<void, HostError>;
-  readonly retainOperation: (observation: SessionOperationObservation) => Effect.Effect<void>;
+  readonly retainOperation: (
+    observation: SessionOperationObservation,
+  ) => Effect.Effect<void, HostError>;
   /** Retains the auto-resume of a usage-limit stop and publishes a change in order. `null` removes it. */
   readonly publishUsageLimitAutoResume: (
     ref: AgentSessionLiveRef,
@@ -311,9 +316,6 @@ export type CreateAgentSessionLiveStateServiceInput = {
   readonly batchPublications: <A, E>(publications: Effect.Effect<A, E>) => Effect.Effect<A, E>;
   /** Feeds each live change to the live observers of the runner: approvals and auto-resume. */
   readonly observeWorkflowInput?: (envelope: AgentSessionLiveEnvelope) => void;
-  readonly projectLiveEnvelope?: (
-    envelope: AgentSessionLiveEnvelope,
-  ) => Effect.Effect<AgentSessionLiveEnvelope, HostError>;
   readonly coordinator?: LiveStateCoordinator;
   readonly liveSequence?: { value: number };
   /** Runs after a runtime adapter registers and restores its sessions. It must not block. */

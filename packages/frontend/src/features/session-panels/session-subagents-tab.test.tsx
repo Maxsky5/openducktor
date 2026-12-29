@@ -15,8 +15,12 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { SubagentTreeRoot } from "@openducktor/frontend-core/sessions/session-view/use-subagent-tree";
+import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { SubagentTreeView } from "./session-subagents-tab";
 import { formatSubagentCounts, treeConnectors } from "./subagent-tree-layout";
+
+// The time of a running subagent changes on each second of the clock.
+setupTestingLibraryFakeTimers();
 
 const parent = {
   runnerId: TEST_RUNNER_ID,

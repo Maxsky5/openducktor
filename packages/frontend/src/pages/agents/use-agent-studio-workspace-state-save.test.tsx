@@ -22,7 +22,8 @@ type HookArgs = Parameters<typeof useAgentStudioWorkspaceStateSave>[0];
 const createRepoConfig = (agentStudioState: WorkspaceAgentStudioState): RepoConfig => ({
   workspaceId: "repo-a",
   workspaceName: "Repo A",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-a" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo-a" } }],
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},

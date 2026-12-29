@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceSession } from "@openducktor/contracts";
+import { sessionWorkFolder } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
 import { renderHook } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { useWorkspaceSessionTerminals } from "./use-workspace-session-terminals";
@@ -11,7 +12,7 @@ import { useWorkspaceSessionTerminals } from "./use-workspace-session-terminals"
 const workspace = {
   workspaceId: "workspace-1",
   workspaceName: "Repo",
-  checkout: testWorkspaceRecordCheckout("/repo"),
+  checkouts: testWorkspaceRecordCheckouts("/repo"),
 };
 
 const chat = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
@@ -38,9 +39,16 @@ const chat = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
 
 const startBlockedReason = (record: WorkspaceSession): string | null => {
   const subject = { kind: "session" as const, record };
-  const view = renderHook(() => useWorkspaceSessionTerminals({ workspace, subject }), {
-    wrapper: QueryProvider,
-  });
+  const view = renderHook(
+    () =>
+      useWorkspaceSessionTerminals({
+        workspace,
+        subject,
+        runnerId: record.runnerId,
+        folder: sessionWorkFolder(subject, "/repo"),
+      }),
+    { wrapper: QueryProvider },
+  );
   try {
     return view.result.current.startBlockedReason;
   } finally {

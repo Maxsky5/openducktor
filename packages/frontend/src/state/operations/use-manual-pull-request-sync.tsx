@@ -15,10 +15,10 @@ export function useManualPullRequestSync(client: Pick<HostClient, "repoPullReque
       const captured = {
         kind: scope.kind,
         label: scope.label,
-        targets: scope.targets.map(({ workspaceId, workspaceName, checkout }) => ({
+        targets: scope.targets.map(({ workspaceId, workspaceName, checkouts }) => ({
           workspaceId,
           workspaceName,
-          checkout,
+          checkouts,
         })),
       };
       pendingRef.current = true;

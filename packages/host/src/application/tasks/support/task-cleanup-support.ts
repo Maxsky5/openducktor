@@ -1,15 +1,14 @@
+import type { TaskSyncTargets } from "../sync/task-sync-targets";
 import { backgroundStep } from "../../operation-progress/background-operation-progress";
 import { reportPartialTerminalCleanup } from "../../terminals/terminal-cleanup-progress";
 import { Effect } from "effect";
 import { HostDependencyError } from "../../../effect/host-errors";
-import type { TaskStorePort } from "../../../ports/task-repository-ports";
 import {
   type BrowserOwnerCleanupPort,
   closeOwnerBrowserTabs,
 } from "../../browser/browser-owner-cleanup";
 import type { TaskTerminalCleanupPort } from "../task-service";
 import { type TaskCleanupProgressState } from "./task-cleanup-progress";
-import type { TaskSessionRecords } from "./task-cleanup-roles";
 
 const terminalCount = ({ length }: readonly string[]) =>
   `${length} terminal${length === 1 ? "" : "s"}`;
@@ -40,31 +39,18 @@ export const runTaskRuntimeCleanup = ({
       progress.completedSteps.push(`closed ${terminalCount(terminalResult.closedTerminalIds)}`);
   });
 
-/** Reads the agent sessions of each task, in task order. */
-export const readTaskSessionRecords = (
-  taskStore: Pick<TaskStorePort, "getTaskMetadata">,
-  taskIds: readonly string[],
-  workspaceId: string,
-) =>
-  Effect.forEach(taskIds, (taskId) =>
-    taskStore.getTaskMetadata({ workspaceId, taskId }).pipe(
-      Effect.map((metadata): TaskSessionRecords => ({
-        taskId,
-        sessions: metadata.agentSessions,
-      })),
-    ),
-  );
-
 /** Closes the browser tabs of the deleted tasks before the task store deletes them. */
 export const runTaskBrowserTabCleanup = ({
   browserTabs,
+  unassignedTargets,
   progress,
-  taskIds,
+  taskId,
   workspaceId,
 }: {
   browserTabs: BrowserOwnerCleanupPort | undefined;
+  unassignedTargets: TaskSyncTargets | null;
   progress: TaskCleanupProgressState;
-  taskIds: readonly string[];
+  taskId: string;
   workspaceId: string;
 }) =>
   Effect.gen(function* () {
@@ -75,13 +61,23 @@ export const runTaskBrowserTabCleanup = ({
         message: "The browser service is required for task_delete.",
       });
     }
+    const close = closeOwnerBrowserTabs(
+      browserTabs,
+      [{ kind: "task", workspaceId, taskId }],
+      "task_delete.browser_tabs",
+    );
     const closedTabs = yield* backgroundStep(
       { id: "browser-tabs", label: "Close task browser tabs" },
-      closeOwnerBrowserTabs(
-        browserTabs,
-        taskIds.map((taskId) => ({ kind: "task", workspaceId, taskId })),
-        "task_delete.browser_tabs",
-      ),
+      Effect.gen(function* () {
+        if (!unassignedTargets) return yield* close;
+        // A tab can open on any checkout before the task's first launch.
+        const targets = yield* unassignedTargets(workspaceId);
+        let closed = false;
+        for (const run of targets.values()) {
+          if (run && (yield* run(close))) closed = true;
+        }
+        return closed;
+      }),
       (closed) => closed && {},
     );
     if (closedTabs) progress.completedSteps.push("closed task browser tabs");

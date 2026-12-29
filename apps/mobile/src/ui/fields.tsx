@@ -38,6 +38,7 @@ import { useAnnounce } from "./use-announce";
 
 export type TextFieldProps = TextInputProps & {
   label: string;
+  labelAction?: ReactNode;
   /** Outlines the field in red and names the problem. */
   error?: string | null | undefined;
   /** A risk that does not stop the action, such as plain HTTP. Hidden while an error shows. */
@@ -45,6 +46,7 @@ export type TextFieldProps = TextInputProps & {
   /** Help under the field. It also shows under an error, as the next step. */
   hint?: string | null | undefined;
   inputRef?: Ref<ComponentRef<typeof TextInput>>;
+  /** Code, paths and IDs: the code font without capitals or autocorrection. */
   mono?: boolean;
   /** Adds the quiet "optional" mark of the desktop labels. */
   optional?: boolean | undefined;
@@ -56,6 +58,7 @@ export type TextFieldProps = TextInputProps & {
  */
 export function TextField({
   label,
+  labelAction,
   error,
   warning,
   hint,
@@ -73,16 +76,26 @@ export function TextField({
   const invalid = Boolean(error);
   const withLineHeight = allowsInputLineHeight(props.multiline);
   useAnnounce(error);
+  const fieldLabel = (
+    <Text variant="subhead" weight="medium" tone="label">
+      {label}
+      {optional ? (
+        <Text variant="subhead" tone="tertiary">
+          {" optional"}
+        </Text>
+      ) : null}
+    </Text>
+  );
   return (
     <View style={styles.field}>
-      <Text variant="subhead" weight="medium" tone="label">
-        {label}
-        {optional ? (
-          <Text variant="subhead" tone="tertiary">
-            {" optional"}
-          </Text>
-        ) : null}
-      </Text>
+      {labelAction ? (
+        <View style={styles.labelLine}>
+          {fieldLabel}
+          {labelAction}
+        </View>
+      ) : (
+        fieldLabel
+      )}
       {/* The frame draws the border and the focus ring. On Android a border change on the
           input itself resets its padding. */}
       <View
@@ -118,6 +131,7 @@ export function TextField({
             mono && styles.inputMono,
             style,
           ]}
+          {...(mono && { autoCapitalize: "none", autoCorrect: false })}
           {...props}
         />
       </View>
@@ -368,6 +382,13 @@ export function SegmentedControlPlaceholder({
 
 const styles = StyleSheet.create((theme) => ({
   field: { gap: 8 },
+  labelLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: theme.space.sm,
+  },
   warning: { flexDirection: "row", alignItems: "center", gap: 6 },
   warningText: { flex: 1 },
   inputFrame: {

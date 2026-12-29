@@ -1,3 +1,4 @@
+import { mobileDraftFiles } from "@/platform/draft-files";
 import * as SecureStore from "expo-secure-store";
 import { createDeviceAuthorizationStore } from "@/device-data/remote-authorization-store";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -34,6 +35,7 @@ export const createAppServices = (): AppServices => {
     appVersion: `mobile-${appVersionLabel()}`,
     feedback: feedback.feedback,
     createAttachmentStager,
+    deviceFiles: mobileDraftFiles,
     createDemoSession: createDemoSessionAdapter,
     startLifecycle: (session) =>
       startLifecycleController(

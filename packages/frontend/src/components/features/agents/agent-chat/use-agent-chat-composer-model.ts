@@ -64,7 +64,6 @@ export type AgentChatComposerConfig = {
   selectedModelSelection: AgentModelSelection | null;
   speed: AgentChatComposerModel["speed"];
   selectedModelDescriptor?: AgentModelCatalog["models"][number] | null | undefined;
-  isSelectionCatalogLoading: boolean;
   supportsProfiles?: boolean;
   supportsAttachments: boolean;
   supportsSlashCommands: boolean;
@@ -155,7 +154,6 @@ export function useAgentChatComposerModel({
       waitingInputPlaceholder: composer.waitingInputPlaceholder,
       selectedModelSelection: composer.selectedModelSelection,
       speed: composer.speed,
-      isSelectionCatalogLoading: composer.isSelectionCatalogLoading,
       supportsAttachments: composer.supportsAttachments,
       supportsSlashCommands: composer.supportsSlashCommands,
       supportsFileSearch: composer.supportsFileSearch,

@@ -1,6 +1,6 @@
 import { PublicClientApplication } from "@azure/msal-node";
 import { Effect } from "effect";
-import { type HostError, toHostOperationError } from "../../../effect/host-errors";
+import type { HostError } from "../../../effect/host-errors";
 import type { AzureDevOpsProtectedStorage } from "./protected-storage";
 
 const AUTHORITY = "https://login.microsoftonline.com/common";
@@ -22,15 +22,11 @@ export const createAzureDevOpsPublicClient: AzureDevOpsPublicClientFactory = (
   scope,
 ) =>
   Effect.gen(function* () {
-    const persistence = yield* protectedStorage.open(scope, "msal");
-    const { PersistenceCachePlugin } = yield* Effect.tryPromise({
-      try: () => import("@azure/msal-node-extensions"),
-      catch: (cause) => toHostOperationError(cause, "azureDevOps.connection.loadMsalPersistence"),
-    });
+    const cachePlugin = yield* protectedStorage.cachePlugin(scope);
     return new PublicClientApplication({
       auth: { clientId, authority: AUTHORITY },
       cache: {
-        cachePlugin: new PersistenceCachePlugin(persistence),
+        cachePlugin,
       },
     });
   });

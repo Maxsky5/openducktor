@@ -1,5 +1,6 @@
+import { aggregateUsageReportSchema, type RuntimeKind } from "@openducktor/contracts";
+import { aggregateUsage } from "./aggregate-usage";
 import { describe, expect, test } from "bun:test";
-import type { RuntimeKind } from "@openducktor/contracts";
 import { usagePeriods } from "./usage-calendar";
 import { EMPTY_USAGE_SUMS, type UsageSums } from "./usage-figure";
 import { type UsageIndexFigures, usageReport } from "./usage-report";
@@ -162,5 +163,72 @@ describe("usageReport", () => {
     );
     expect(failed(null)).toStartWith("Usage could not load the API rates from models.dev:");
     expect(report({}).pricing.issue).toBeNull();
+  });
+});
+
+describe("combined runner reports", () => {
+  const a = { runnerId: crypto.randomUUID(), displayName: "Laptop" };
+  const b = { runnerId: crypto.randomUUID(), displayName: "Server" };
+  const local = report(
+    {
+      byRuntime: [{ runtime: "codex", ...sums({ input: 7, sessions: 1 }) }],
+      periods: [{ period: 0, runtime: "codex", ...sums({ input: 7, sessions: 1 }) }],
+    },
+    ["codex"],
+  );
+  const missing = [{ ...b, status: "offline" as const, message: "Reconnect the server." }];
+
+  test("sums like periods and separates identical source IDs", () => {
+    const result = aggregateUsageReportSchema.parse(
+      aggregateUsage(
+        [
+          { owner: a, report: local },
+          { owner: b, report: local },
+        ],
+        [],
+        true,
+      ),
+    );
+    expect(result.contributors).toEqual([a.runnerId, b.runnerId]);
+    expect(result.report?.totals).toMatchObject({
+      tokens: { processed: 14 },
+      sessions: 2,
+      complete: true,
+    });
+    expect(result.report?.periods[0]?.runtimes[0]?.figure.tokens.processed).toBe(14);
+    expect(result.report?.sources?.map((row) => row.id)).toEqual([
+      a.runnerId + ":codex",
+      b.runnerId + ":codex",
+    ]);
+    expect(result.report?.bySource?.map((row) => row.source)).toEqual([
+      a.runnerId + ":codex",
+      b.runnerId + ":codex",
+    ]);
+  });
+
+  test("names the runner of a project and profile only when several runners exist", () => {
+    const project = { id: "app", label: "app", figure: local.totals };
+    const source = { id: "codex", runtimeKind: "codex" as const, runtimeProfileNames: ["Work"] };
+    const entries = [{ owner: a, report: { ...local, byProject: [project], sources: [source] } }];
+    const names = (showRunner: boolean) => {
+      const result = aggregateUsage(entries, [], showRunner).report;
+      return [result?.byProject[0]?.label, result?.sources?.[0]?.runtimeProfileNames[0]];
+    };
+    expect(names(false)).toEqual(["app", "Work"]);
+    expect(names(true)).toEqual(["Laptop · app", "Laptop · Work"]);
+    expect(aggregateUsage(entries, [], false).report?.byProject[0]?.id).toBe(a.runnerId + ":app");
+  });
+
+  test("a missing machine leaves incomplete totals and never becomes a zero report", () => {
+    const partial = aggregateUsage([{ owner: a, report: local }], missing, true);
+    expect(partial).toMatchObject({ contributors: [a.runnerId], missing, incomplete: true });
+    expect(partial.report?.totals).toMatchObject({ sessions: 1, complete: false });
+    expect(partial.report?.periods[1]?.runtimes[0]?.figure.complete).toBe(false);
+    expect(aggregateUsage([], missing, true)).toEqual({
+      contributors: [],
+      missing,
+      report: null,
+      incomplete: true,
+    });
   });
 });

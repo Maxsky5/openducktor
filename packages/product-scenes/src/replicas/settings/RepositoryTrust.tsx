@@ -1,7 +1,8 @@
-// The trust of the shared files of a checkout: the banner of repository-sharing-scope.tsx over the
-// repository settings, and the review of trust-review-dialog.tsx. The banner holds its two states,
+// The trust of the shared files of a checkout: the line of repository-sharing-scope.tsx over the
+// repository settings, and the review of trust-review-dialog.tsx. The line holds its two states,
 // and shared-settings.ts shows one of them.
 import {
+  ChevronRight,
   FolderGit2,
   LoaderCircle,
   type LucideIcon,
@@ -26,32 +27,26 @@ import "../studio/StartDialog.css";
 import "./RepositoryTrust.css";
 
 const NOTICES = [
-  { state: "review", Icon: ShieldQuestionMark, variant: "warning" },
-  { state: "trusted", Icon: ShieldCheck, variant: "outline" },
-] as const satisfies readonly {
-  state: TrustState;
-  Icon: LucideIcon;
-  variant: "warning" | "outline";
-}[];
+  { state: "review", Icon: ShieldQuestionMark },
+  { state: "trusted", Icon: ShieldCheck },
+] as const satisfies readonly { state: TrustState; Icon: LucideIcon }[];
 
 export function TrustNotice({ state }: { state: TrustState }): ReactElement {
   return (
     <div className="trust-notice" data-trust-banner="">
-      {NOTICES.map(({ state: notice, Icon, variant }) => {
-        const { title, description, action } = TRUST_NOTICE_TEXT[notice];
+      {NOTICES.map(({ state: notice, Icon }) => {
+        const { title, action } = TRUST_NOTICE_TEXT[notice];
         return (
           <div
-            className="trust-alert"
+            className="trust-line"
             hidden={notice !== state}
             data-trust-notice={notice}
             key={notice}
           >
             <Icon />
-            <div>
-              <b>{title}</b>
-              <p>{description}</p>
-            </div>
-            <Button variant={variant} size="sm" data-trust-action="">
+            <span>{title}</span>
+            <Button variant="outline" size="sm" data-trust-action="">
+              {notice === "review" && <ShieldCheck />}
               {action}
             </Button>
           </div>
@@ -87,9 +82,6 @@ export function TrustDialog({ workspace, path, shared }: TrustDialogProps): Reac
             <FolderGit2 />
             <code>{path}</code>
           </div>
-          <span className="trust-close">
-            <X />
-          </span>
         </div>
         <div className="trust-body">
           <div className="trust-card">
@@ -101,13 +93,18 @@ export function TrustDialog({ workspace, path, shared }: TrustDialogProps): Reac
               </div>
             ))}
           </div>
-          <div className="trust-alert" data-trust-notice="review">
+          <div className="trust-file">
+            <ChevronRight />
+            {TEXT.settingsFile}
+          </div>
+          <div className="trust-alert">
             <TriangleAlert />
             <p>{TEXT.warning}</p>
           </div>
         </div>
         <div className="trust-foot">
           <Button variant="outline" data-trust-cancel="">
+            <X />
             {TEXT.cancel}
           </Button>
           <Button data-trust-confirm="">

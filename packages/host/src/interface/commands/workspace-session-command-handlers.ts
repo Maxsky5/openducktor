@@ -1,4 +1,5 @@
 import {
+  RUNNER_COMMAND_INPUT_SCHEMAS,
   workspaceSessionArchiveInputSchema,
   workspaceSessionForkInputSchema,
   workspaceSessionListInputSchema,
@@ -41,7 +42,7 @@ export const createWorkspaceSessionCommandHandlers = (
     workspace_session_archive_preview: (args) =>
       parseInput(workspaceSessionRefInputSchema, args).pipe(Effect.flatMap(service.archivePreview)),
     workspace_session_worktrees_list: (args) =>
-      parseInput(workspaceSessionListInputSchema, args).pipe(
+      parseInput(RUNNER_COMMAND_INPUT_SCHEMAS.workspace_session_worktrees_list, args).pipe(
         Effect.flatMap(({ workspaceId }) => service.listWorktrees(workspaceId)),
       ),
     workspace_session_fork: (args) =>

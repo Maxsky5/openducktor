@@ -1,3 +1,4 @@
+import type { RunnerConnection } from "../../ports/runner-registry-port";
 import type { RuntimeProfileId, WorkspaceSessionExternal } from "@openducktor/contracts";
 import type { Deferred, Effect, Fiber } from "effect";
 import type { JSONType } from "zod";
@@ -20,6 +21,8 @@ export const MAX_BYTES = 64 * 1024 * 1024;
 export const LIFETIME = 10 * 60_000;
 
 export type WorkspaceSessionImportCatalog = {
+  runnerId: string;
+  connection: RunnerConnection | null;
   workspaceId: string;
   runtimeKind: string;
   runtimeProfileId: RuntimeProfileId;
@@ -77,8 +80,6 @@ export type WorkspaceSessionImportDependencies = Pick<
   WorkspaceSessionServiceDependencies,
   "store" | "runtime" | "git" | "checkoutReads"
 > & {
-  /** The embedded runner, which runs the imported sessions. */
-  runnerId: string;
   settings: Pick<WorkspaceSettingsService, "readRepoSettings" | "getWorkspaceCatalog">;
   registry: WorkspaceSessionImportAdapters;
   publishUpdated: WorkspaceSessionUpdatedPublisher;

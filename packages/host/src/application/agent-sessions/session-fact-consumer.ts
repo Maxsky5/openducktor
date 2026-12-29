@@ -9,8 +9,31 @@ import { Effect } from "effect";
 import type { AcceptedUserInput } from "../../domain/workspace-sessions/workspace-session-title";
 import { type HostError, toHostOperationError } from "../../effect/host-errors";
 import type { AgentSessionTurnStorePort } from "../../ports/agent-session-turn-store-port";
+import {
+  VerifyingJournalEvidence,
+  type SessionFactCommitPort,
+} from "../../ports/journal-store-port";
+import { withRunner, type RunnerConnection } from "../../ports/runner-registry-port";
+import type { ServerInstancePort } from "../../ports/server-instance-port";
 import type { AgentSessionRepository } from "../../ports/task-repository-ports";
 import { syncsTitleAfterTurn } from "../workspaces/workspace-session-runtime-title-sync";
+import type { AgentMessageDeliveryService } from "./agent-message-delivery-service";
+import { afterFactCommit } from "./session-fact-commit";
+import type { SideChatCommands } from "./side-chat-commands";
+
+type RunnerFactServices = {
+  connection: RunnerConnection;
+  authorize(ref: AgentSessionLiveRef): Effect.Effect<void, HostError>;
+  journal: Pick<SessionFactCommitPort, "commit"> | undefined;
+  delivery: Pick<AgentMessageDeliveryService, "commitFact">;
+  sideChats: Pick<SideChatCommands, "prepareAcceptance"> | undefined;
+  peers: Pick<ServerInstancePort, "notify">;
+  /** Reads each saved fact of the link, for the services that missed its live event. */
+  committed?: ((fact: SessionFact) => void) | undefined;
+};
+
+const sessionOf = (fact: SessionFact) =>
+  fact.kind === "session_activity" ? fact.rootRef : fact.ref;
 
 export type SessionFactConsumerDependencies = {
   /** The saved Workspace Sessions: their activity and their titles. */
@@ -39,7 +62,7 @@ export type SessionFactConsumerDependencies = {
 /**
  * Saves the session facts of a runner journal. Each apply is idempotent or monotonic, so two
  * processes that observe the same session save the same rows. A failed save is a fault of its
- * session: the consumer logs it, shows it, and goes on with the next fact.
+ * session. The caller must stop recovery before acknowledging the fact.
  */
 export const createSessionFactConsumer = ({
   workspace,
@@ -61,9 +84,11 @@ export const createSessionFactConsumer = ({
           Effect.mapError((cause) => toHostOperationError(cause, "agent-session.persist-activity")),
         );
       if (saved)
-        yield* publishActivityRecords(
-          { runnerId: rootRef.runnerId, workspaceId: scope.workspaceId },
-          { taskId: saved.taskId, agentSessions: saved.agentSessions },
+        yield* afterFactCommit(
+          publishActivityRecords(
+            { runnerId: rootRef.runnerId, workspaceId: scope.workspaceId },
+            { taskId: saved.taskId, agentSessions: saved.agentSessions },
+          ),
         );
     });
 
@@ -78,6 +103,7 @@ export const createSessionFactConsumer = ({
       // A session with no open workspace saves no turn.
       if (scope)
         yield* turns.recordTurnStart({
+          runnerId: ref.runnerId,
           runtimeKind: ref.runtimeKind,
           externalSessionId: ref.externalSessionId,
           workspaceId: scope.workspaceId,
@@ -94,6 +120,7 @@ export const createSessionFactConsumer = ({
       if (turn)
         yield* turns.recordTurnEnd(
           {
+            runnerId: ref.runnerId,
             runtimeKind: ref.runtimeKind,
             externalSessionId: ref.externalSessionId,
             userMessageId: turn.userMessageId,
@@ -107,7 +134,8 @@ export const createSessionFactConsumer = ({
           },
         );
       // A runtime that gets the title after a turn gets it after every turn end.
-      if (syncsTitleAfterTurn(ref.runtimeKind)) yield* workspace.syncTitleAfterTurn(ref);
+      if (syncsTitleAfterTurn(ref.runtimeKind))
+        yield* afterFactCommit(workspace.syncTitleAfterTurn(ref));
     });
 
   const faultOf =
@@ -120,18 +148,64 @@ export const createSessionFactConsumer = ({
         ),
       );
 
-  return {
-    /** Saves one fact. It never fails: a failed save becomes a fault of its session. */
-    apply: (fact: SessionFact): Effect.Effect<void> => {
-      switch (fact.kind) {
-        case "session_activity":
-          return recordActivity(fact.rootRef, fact.atMs).pipe(Effect.catch(faultOf(fact.rootRef)));
-        case "user_message_accepted":
-          return recordAccepted(fact).pipe(Effect.catch(faultOf(fact.ref)));
-        case "turn_ended":
-          return recordTurnEnd(fact).pipe(Effect.catch(faultOf(fact.ref)));
-      }
-    },
+  const write = (fact: SessionFact): Effect.Effect<void, HostError> => {
+    switch (fact.kind) {
+      case "session_activity":
+        return recordActivity(fact.rootRef, fact.atMs);
+      case "user_message_accepted":
+        return recordAccepted(fact);
+      case "turn_ended":
+        return recordTurnEnd(fact);
+    }
   };
+  const apply = (fact: SessionFact) => write(fact).pipe(Effect.tapError(faultOf(sessionOf(fact))));
+
+  const forRunner =
+    ({
+      connection,
+      authorize,
+      journal,
+      delivery,
+      sideChats,
+      peers,
+      committed,
+    }: RunnerFactServices) =>
+    (fact: SessionFact, cursor: number) =>
+      withRunner(
+        connection,
+        Effect.gen(function* () {
+          const ref = sessionOf(fact);
+          yield* authorize(ref);
+          if (!journal) return yield* apply(fact);
+
+          const runnerId = connection.authority.runnerId;
+          const fault = faultOf(ref);
+          // Read runtime evidence before taking the writer. Recheck ownership inside the transaction.
+          const acceptance =
+            fact.kind === "user_message_accepted" && sideChats
+              ? yield* sideChats
+                  .prepareAcceptance(fact)
+                  .pipe(
+                    Effect.provideService(VerifyingJournalEvidence, true),
+                    Effect.tapError(fault),
+                  )
+              : Effect.void;
+          const changes = authorize(ref).pipe(
+            Effect.andThen(acceptance),
+            Effect.andThen(write(fact)),
+          );
+          const publications = yield* delivery
+            .commitFact(fact, changes, (transaction) =>
+              journal.commit(runnerId, cursor, transaction),
+            )
+            .pipe(Effect.tapError(fault));
+          committed?.(fact);
+
+          yield* peers.notify({ type: "cursor", runnerId });
+          for (const publish of publications) yield* publish.pipe(Effect.catch(fault));
+        }),
+      );
+
+  return { apply, forRunner };
 };
 export type SessionFactConsumer = ReturnType<typeof createSessionFactConsumer>;

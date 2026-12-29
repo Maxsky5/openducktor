@@ -40,11 +40,13 @@ export type GitCommandRunner = (
     onStarted?: (() => void) | undefined;
     /**
      * Fails with a validation error on `GIT_OUTPUT_ENCODING_FIELD` when stdout is not UTF-8 text,
-     * where default decoding writes U+FFFD. A read with stdin or `onStarted` cannot use it.
+     * where default decoding writes U+FFFD. A read with stdin, `onStarted`, or `signal` cannot use it.
      */
     strictUtf8?: boolean;
     /** Variables that override the host environment for this command. */
     env?: Readonly<Record<string, string>> | undefined;
+    /** Stops Git on abort. The command ends when Git ended, with the result of a failed command. */
+    signal?: AbortSignal | undefined;
     /** Starts no command, and succeeds without output, when the environment has this variable. */
     unlessEnv?: string;
   },
@@ -114,6 +116,7 @@ const runSpawnedGit = (
     allowFailure?: boolean;
     stdin: string;
     onStarted?: (() => void) | undefined;
+    signal?: AbortSignal | undefined;
   },
   env: NodeJS.ProcessEnv,
   command: string,
@@ -173,12 +176,14 @@ const runSpawnedGit = (
       }
       settled = true;
       signal.removeEventListener("abort", abort);
+      options.signal?.removeEventListener("abort", stop);
       child.off("error", onError);
       child.off("close", onClose);
       resume(effect);
     };
+    const stop = () => void child.kill("SIGTERM");
     const abort = (): void => {
-      child.kill("SIGTERM");
+      stop();
       finish(
         Effect.fail(
           new HostOperationError({
@@ -210,6 +215,8 @@ const runSpawnedGit = (
         ),
       );
     };
+    options.signal?.addEventListener("abort", stop, { once: true });
+    if (options.signal?.aborted) stop();
     signal.addEventListener("abort", abort, { once: true });
     if (signal.aborted) {
       abort();
@@ -242,8 +249,11 @@ export const createDefaultGitRunner = (
         return { ok: true, stdout: "", stderr: "", exitCode: 0 };
       }
       const command = yield* resolveCommand();
-      const spawned = options?.stdin !== undefined || options?.onStarted !== undefined;
-      if (spawned && options?.strictUtf8) {
+      const spawned =
+        options?.stdin !== undefined ||
+        options?.onStarted !== undefined ||
+        options?.signal !== undefined;
+      if (spawned && options.strictUtf8) {
         return yield* Effect.fail(
           new HostOperationError({
             operation: "git.spawn",
@@ -253,7 +263,7 @@ export const createDefaultGitRunner = (
           }),
         );
       }
-      if (options?.stdin !== undefined || options?.onStarted !== undefined) {
+      if (spawned) {
         return yield* runSpawnedGit(
           workingDirectory,
           args,
@@ -261,6 +271,7 @@ export const createDefaultGitRunner = (
             allowFailure: options.allowFailure === true,
             stdin: options.stdin ?? "",
             onStarted: options.onStarted,
+            signal: options.signal,
           },
           commandEnv,
           command,

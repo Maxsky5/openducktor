@@ -162,6 +162,7 @@ export type WorktreeStartPort = {
     upstreamRemote: string | null;
     copyPaths: readonly string[];
     actions: RepoActions;
+    environment?: Record<string, string> | undefined;
   }): Effect.Effect<TaskWorktreeSetup, HostError>;
   /** Stops the action terminals of a prepared task worktree, then removes it and its branch. */
   rollbackTask(input: TaskWorktreeRollback): Effect.Effect<void, HostError>;
@@ -199,6 +200,7 @@ export type WorktreeStartPort = {
     /** Checks the branch name first, for a branch that the naming model wrote. */
     checkBranch: boolean;
     actions: RepoActions;
+    environment?: Record<string, string> | undefined;
     cleanup: WorkspaceWorktreeCleanup;
   }): Effect.Effect<WorkspaceWorktreeSetup, HostError>;
   /** Stops the action terminals of a prepared Workspace Session worktree, then removes it. */
@@ -217,6 +219,7 @@ export type WorktreeStartPort = {
       targetBranchName: string;
       copyPaths: readonly string[];
       actions: RepoActions;
+      environment?: Record<string, string> | undefined;
     },
   ): Effect.Effect<RestoredWorktreeSetup, HostError>;
   /** Stops the action terminals of a restored worktree, then removes it and its branch again. */

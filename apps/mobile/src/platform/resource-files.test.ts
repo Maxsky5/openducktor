@@ -9,6 +9,9 @@ import { createResourceFiles, watchResourceFileRemoval } from "./resource-files"
 const createMemoryFileSystem = () => {
   const files = new Map<string, string>();
   const fileSystem: LocalFileSystem = {
+    draftUri: (digest) => digest,
+    saveDraft: async () => {},
+    removeDraft: async () => {},
     cacheUri: (parts) => `file:///cache/${parts.join("/")}`,
     createDirectory: () => {},
     createFile: (uri) => {
@@ -23,9 +26,9 @@ const createMemoryFileSystem = () => {
       }
     },
     size: (uri) => files.get(uri)?.length ?? 0,
-    readBytes: async (uri) => new TextEncoder().encode(files.get(uri) ?? ""),
     readText: async (uri) => files.get(uri) ?? "",
     readBase64: async (uri) => files.get(uri) ?? "",
+    readBytes: async (uri) => new TextEncoder().encode(files.get(uri) ?? ""),
     writeBytes: async (uri, bytes) => {
       files.set(uri, new TextDecoder().decode(bytes));
     },

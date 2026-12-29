@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { toast, type ToastT } from "sonner";
 import { createHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import type { WorkspaceScopeTarget } from "@/types/workspace-scope";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { useManualPullRequestSync } from "./use-manual-pull-request-sync";
 
 describe("manual pull request sync", () => {
@@ -177,7 +177,7 @@ function target(name: string): WorkspaceScopeTarget {
   return {
     workspaceId: name,
     workspaceName: name,
-    checkout: testWorkspaceRecordCheckout(`/${name}`),
+    checkouts: testWorkspaceRecordCheckouts(`/${name}`),
   };
 }
 

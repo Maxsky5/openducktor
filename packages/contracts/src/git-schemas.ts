@@ -1,4 +1,4 @@
-import { runnerIdSchema } from "./runner-id-schemas";
+import { runnerIdSchema, checkoutBindingsSchema } from "./runner-id-schemas";
 import { workspaceIdSchema } from "./workspace-id-schemas";
 import { workspaceRefSchema } from "./workspace-id-schemas";
 import { z } from "zod";
@@ -31,8 +31,7 @@ export const workspaceRecordSchema = z.object({
   tileColor: workspaceTileColorValueSchema.nullable(),
   iconDataUrl: z.string().nullable().optional(),
   isActive: z.boolean(),
-  /** Null only after a workspace removal forgot the checkout. */
-  checkout: workspaceCheckoutSchema.nullable(),
+  checkouts: checkoutBindingsSchema(workspaceCheckoutSchema.omit({ runnerId: true })),
 });
 export type WorkspaceRecord = z.infer<typeof workspaceRecordSchema>;
 

@@ -1,6 +1,5 @@
 import type {
   ChatSettings,
-  GitBranch,
   RepositoryGitProviderContext,
   RuntimeDescriptor,
 } from "@openducktor/contracts";
@@ -58,7 +57,6 @@ type AgentStudioOrchestrationActionsContext = {
 type UseAgentStudioOrchestrationControllerArgs = {
   sideChats?: import("@openducktor/frontend-core/sessions/side-chats").SideChatScope | undefined;
   activeWorkspaceId: string | null;
-  branches: GitBranch[];
   runtimeDefinitions: RuntimeDescriptor[];
   repoSettings: RepoSettingsInput | null;
   gitProviderContext: RepositoryGitProviderContext | undefined;
@@ -97,7 +95,6 @@ type AgentStudioPageModelsModelSelectionContext = Pick<
   | "selectedModelSelection"
   | "speed"
   | "selectedModelDescriptor"
-  | "isSelectionCatalogLoading"
   | "supportsProfiles"
   | "supportsAttachments"
   | "supportsSlashCommands"
@@ -172,7 +169,6 @@ export const buildAgentStudioPageModelsArgs = ({
 export function useAgentStudioOrchestrationController({
   sideChats,
   activeWorkspaceId,
-  branches,
   runtimeDefinitions,
   repoSettings,
   gitProviderContext,
@@ -183,14 +179,19 @@ export function useAgentStudioOrchestrationController({
   composer,
   actions,
 }: UseAgentStudioOrchestrationControllerArgs): UseAgentStudioOrchestrationControllerResult {
-  const { saveAgentModelFavorites } = useWorkspaceStateContext();
-  const agentModelFavoriteState = useAgentModelFavorites({ saveAgentModelFavorites });
+  const { activeWorkspace, saveAgentModelFavorites } = useWorkspaceStateContext();
+  const agentModelFavoriteState = useAgentModelFavorites({
+    runnerId: workspaceCheckout?.runnerId ?? null,
+    saveAgentModelFavorites,
+  });
   const { view } = selection;
   useAgentStudioArtifacts(
     activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null,
     view.selectedTask,
   );
-  const { sessionReadModelLoadState } = useAgentSessionReadModelStateContext();
+  const { sessionReadModelLoadState } = useAgentSessionReadModelStateContext(
+    workspaceCheckout?.runnerId,
+  );
   const {
     scheduleQueryUpdate,
     runSessionStartWorkflow,
@@ -310,8 +311,7 @@ export function useAgentStudioOrchestrationController({
     handleQuickAction,
   } = useAgentStudioSessionActions({
     activeWorkspaceId,
-    branches,
-    favoriteState: agentModelFavoriteState,
+    workspace: activeWorkspace,
     taskId: view.taskId,
     role: view.role,
     launchActionId: view.launchActionId,
@@ -328,8 +328,6 @@ export function useAgentStudioOrchestrationController({
     isActiveTaskReady: view.isTaskReady,
     selectionForNewSession,
     reusablePrompts,
-    repoSettings,
-    workspaceCheckout,
     runSessionStartWorkflow,
     sendAgentMessage,
     continueInterruptedTurn,
@@ -422,7 +420,6 @@ export function useAgentStudioOrchestrationController({
       selectedModelSelection,
       speed,
       selectedModelDescriptor,
-      isSelectionCatalogLoading,
       supportsProfiles: supportsProfiles ?? true,
       supportsAttachments,
       supportsSlashCommands,

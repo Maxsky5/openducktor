@@ -171,9 +171,10 @@ export const createSnoozeWatch = () => {
     applyLive(envelope: AgentSessionLiveEnvelope): SnoozeLiveResult {
       switch (envelope.type) {
         case "snapshot":
-          sessions = new Map(
-            envelope.sessions.map((session) => [agentSessionRefKey(session.ref), session]),
-          );
+          for (const [key, session] of sessions)
+            if (session.ref.runnerId === envelope.runnerId) setSession(key, null);
+          for (const session of envelope.sessions)
+            setSession(agentSessionRefKey(session.ref), session);
           return { wake: needingAttention(pendingInputSessions(sessions)), recheck: false };
         case "session_upsert":
           setSession(agentSessionRefKey(envelope.session.ref), envelope.session);

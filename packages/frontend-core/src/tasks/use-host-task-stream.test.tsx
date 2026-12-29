@@ -1,4 +1,4 @@
-import { testWorkspaceRecordCheckout } from "../test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "../test-support/runner-fixture";
 import { workspaceRefFixture } from "../test-support/workspace-ref-fixture";
 import type { WorkspaceRef } from "@openducktor/contracts";
 import "../test-support/dom-environment";
@@ -20,7 +20,7 @@ const workspaces = (...repoPaths: string[]) =>
   repoPaths.map((repoPath) => ({
     ...scope(repoPath),
     workspaceName: repoPath.slice(1),
-    checkout: testWorkspaceRecordCheckout(repoPath),
+    checkouts: testWorkspaceRecordCheckouts(repoPath),
   }));
 
 const recordingEvents = (log: string[]): StreamProps["events"] => ({

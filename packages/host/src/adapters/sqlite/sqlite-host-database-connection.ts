@@ -14,9 +14,13 @@ export type ManagedHostDatabaseConnection = {
 
 export type OpenHostDatabaseConnection = (
   databasePath: string,
+  initializeHeadless?: boolean,
 ) => Effect.Effect<ManagedHostDatabaseConnection, TaskStoreError>;
 
-export const openHostDatabaseConnection: OpenHostDatabaseConnection = (databasePath) =>
+export const openHostDatabaseConnection: OpenHostDatabaseConnection = (
+  databasePath,
+  initializeHeadless,
+) =>
   openManagedSqliteConnection(
     {
       databasePath,
@@ -25,5 +29,10 @@ export const openHostDatabaseConnection: OpenHostDatabaseConnection = (databaseP
     },
     // The runner store of the same config root takes the machine-local data of `0015`.
     (session) =>
-      ensureSchema(session, databasePath, resolveRunnerStorePath(path.dirname(databasePath))),
+      ensureSchema(
+        session,
+        databasePath,
+        resolveRunnerStorePath(path.dirname(databasePath)),
+        initializeHeadless,
+      ),
   );

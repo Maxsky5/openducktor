@@ -212,7 +212,7 @@ test("the runner binds a Codex Builder to a named Claude profile before native a
   const remote = createRemoteAgentSessionLive(
     link.runner,
     createWorkStartGuardRelay(link.runner),
-    link.capabilities,
+    Effect.succeed(link.capabilities),
   );
   try {
     await Effect.runPromise(

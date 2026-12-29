@@ -11,6 +11,7 @@ import {
 } from "@openducktor/host/openducktor-config-dir";
 import { Effect } from "effect";
 import { parseBasePathEffect } from "./browser-url-validation";
+import { isClosedTerminalError } from "./closed-terminal";
 import {
   errorMessage,
   runWebBoundary,
@@ -41,6 +42,7 @@ type CliInvocation =
 
 const DEFAULT_FRONTEND_PORT = 1420;
 const DEFAULT_BACKEND_PORT = 14327;
+const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const createBrowserDevelopmentInstanceId = () =>
   validateDevelopmentInstanceId(`browser-${randomBytes(6).toString("hex")}`);
@@ -75,9 +77,18 @@ export const createLauncherOptions = (
   };
 };
 
+const serviceUsage = `
+  openducktor server [--host <address>] [--port <port>] [--remote-endpoint <url>] [--config-dir <root>] [--secret-key-file <path>]
+  openducktor server pair|stop-pairing [--config-dir <root>] [--instance <id>]
+  openducktor server token create [--runner <revoked-id>] [--config-dir <root>] [--instance <id>]
+  openducktor server token revoke <token-id> [--config-dir <root>] [--instance <id>]
+  openducktor runner [--profile <name> | --config-dir <root>] [--server <url> [--token <token>]] [--allow-http] [--secret-key-file <path>]
+    With --server, paste the token at the hidden prompt or supply --token for automation.
+    Restart the same profile without --server or --token.`;
+
 const printHelp = (): void => {
   console.log(
-    `Usage: openducktor-web [options]\n\nOptions:\n  --port <port>           Frontend port; 0 lets the OS assign it (workspace default 0, installed default ${DEFAULT_FRONTEND_PORT})\n  --backend-port <port>   Local host port; 0 lets the OS assign it (workspace default 0, installed default ${DEFAULT_BACKEND_PORT})\n  --host <host>           Bind address for the frontend and host; wrap IPv6 addresses in brackets, for example [::1]; use a Tailscale IP or 0.0.0.0 to reach them from another machine (default 127.0.0.1)\n  --external-url <origin> URL browsers use to reach the frontend, for example https://host.example; use an HTTPS proxy for network access\n  --base-path <path>      Serve the host under this path on the same origin, for example /api; use with a reverse proxy or Tailscale Serve\n  --remote-endpoint <url> Complete remote work endpoint for a proxy layout\n  --workspace             Serve the repo-local frontend with Vite for development\n  ${ALLOW_PRODUCTION_CONFIG_FLAG}  Acknowledge use of the production config directory in workspace mode\n  -h, --help              Show this help`,
+    `Usage: openducktor-web [options]\n\nOptions:\n  --port <port>           Frontend port; 0 lets the OS assign it (workspace default 0, installed default ${DEFAULT_FRONTEND_PORT})\n  --backend-port <port>   Local host port; 0 lets the OS assign it (workspace default 0, installed default ${DEFAULT_BACKEND_PORT})\n  --host <host>           Bind address for the frontend and host; wrap IPv6 addresses in brackets, for example [::1]; use a Tailscale IP or 0.0.0.0 to reach them from another machine (default 127.0.0.1)\n  --external-url <origin> URL browsers use to reach the frontend, for example https://host.example; use an HTTPS proxy for network access\n  --base-path <path>      Serve the host under this path on the same origin, for example /api; use with a reverse proxy or Tailscale Serve\n  --remote-endpoint <url> Complete remote work endpoint for a proxy layout\n  --workspace             Serve the repo-local frontend with Vite for development\n  ${ALLOW_PRODUCTION_CONFIG_FLAG}  Acknowledge use of the production config directory in workspace mode\n  -h, --help              Show this help\n\nHeadless commands${serviceUsage}`,
   );
 };
 
@@ -235,13 +246,27 @@ const runCliEffect = (
   runLauncherEffect: typeof import("./launcher").runLauncherEffect,
 ): Effect.Effect<number, WebError> =>
   Effect.gen(function* () {
-    const __filename = fileURLToPath(import.meta.url);
-    const packageRoot = path.resolve(path.dirname(__filename), "..");
     return yield* runLauncherEffect(createLauncherOptions(cliOptions, packageRoot), logger);
   });
 
 const runCli = async (): Promise<void> => {
   const args = process.argv.slice(2);
+  if (args[0] === "server" || args[0] === "runner") {
+    process.title = `openducktor ${args[0]}`;
+    process.argv.splice(3);
+    if (args.includes("-h") || args.includes("--help")) {
+      console.log(`Usage${serviceUsage}`);
+      return;
+    }
+    try {
+      const { runServiceCli } = await import("./service-cli");
+      await runServiceCli(args, packageRoot);
+    } catch (cause) {
+      console.error(errorMessage(cause));
+      process.exitCode = 1;
+    }
+    return;
+  }
   const parseResult = await runWebBoundary(Effect.result(parseCliArgsEffect(args)));
   const invocation = parseResult._tag === "Success" ? parseResult.success : parseResult;
   if (invocation._tag === "Help") {
@@ -306,5 +331,11 @@ export const parseCliArgs = (args: string[]): CliOptions => {
 };
 
 if (import.meta.main) {
+  // Without a listener, the first line after the terminal closes ends the process before it stops
+  // its runtimes.
+  for (const output of [process.stdout, process.stderr])
+    output.on("error", (error) => {
+      if (!isClosedTerminalError(error)) throw error;
+    });
   await runCli();
 }

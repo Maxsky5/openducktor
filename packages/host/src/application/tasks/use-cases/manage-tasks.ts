@@ -58,6 +58,7 @@ export const createTaskCrudUseCases = ({
       const workflow = yield* workspaceWorkflows.newTaskWorkflow(
         { workspaceId: input.workspaceId },
         task.workflowId,
+        task.repositorySource,
       );
       yield* requireWorkflowIssueType(workflow, task.issueType);
       const createInput: Parameters<typeof taskStore.createTask>[0] = {

@@ -1,3 +1,4 @@
+import { useRunnerSelection } from "./runners";
 import type {
   AgentRuntimes,
   RuntimeExecutableCheckResult,
@@ -56,7 +57,10 @@ const buildExecutableInputs = (
  * The runtime kinds that validate another executable path now. A kind waits for that check to end
  * before it validates its current path. One query cache subscription serves every kind.
  */
-const useKindsValidatingOtherPaths = (inputs: ExecutableInput[]): ReadonlySet<RuntimeKind> => {
+const useKindsValidatingOtherPaths = (
+  runnerId: string | null,
+  inputs: ExecutableInput[],
+): ReadonlySet<RuntimeKind> => {
   const queryClient = useQueryClient();
   // Only the events of validation queries can change the busy kinds. The other events, such as
   // the options update of each `useQuery` render, schedule no read.
@@ -89,7 +93,7 @@ const useKindsValidatingOtherPaths = (inputs: ExecutableInput[]): ReadonlySet<Ru
         if (!currentPaths) return false;
         return (
           queryClient.isFetching({
-            queryKey: runtimeQueryKeys.executableKind(kind),
+            queryKey: runtimeQueryKeys.executableKind(runnerId, kind),
             predicate: (query) => !currentPaths.has(query.queryKey.at(-1)),
           }) > 0
         );
@@ -106,14 +110,17 @@ export const useRuntimeExecutableValidation = (
   runtimes: AgentRuntimes | null,
   enabled: boolean,
   profiles?: readonly RuntimeProfileSettings[] | undefined,
+  selected?: string | null,
 ): RuntimeExecutableValidationState => {
   const queryClient = useQueryClient();
+  const target = useRunnerSelection(undefined, null, selected);
+  const runnerId = target.ready ? target.runnerId : null;
   const inputs = useMemo(() => buildExecutableInputs(runtimes, profiles), [profiles, runtimes]);
-  const kindsValidatingOtherPaths = useKindsValidatingOtherPaths(inputs);
+  const kindsValidatingOtherPaths = useKindsValidatingOtherPaths(runnerId, inputs);
   const queries = useQueries({
     queries: inputs.map(({ kind, path }) => ({
-      ...runtimeExecutableQueryOptions(kind, path),
-      enabled: enabled && runtimes !== null && !kindsValidatingOtherPaths.has(kind),
+      ...runtimeExecutableQueryOptions(runnerId, kind, path),
+      enabled: !!runnerId && enabled && runtimes !== null && !kindsValidatingOtherPaths.has(kind),
     })),
   });
   const results = inputs.flatMap(({ kind, path, enabled: isEnabled }, index) => {
@@ -131,25 +138,15 @@ export const useRuntimeExecutableValidation = (
       },
     ];
   });
-  const checkingKindSet = new Set<RuntimeKind>();
-  for (const [index, input] of inputs.entries()) {
-    if (!input.enabled) continue;
-    const query = queries[index];
-    if (query?.isPending || query?.isFetching) {
-      checkingKindSet.add(input.kind);
-    }
-  }
-  const checkingRuntimeKinds = knownRuntimeKindValues.filter((kind) => checkingKindSet.has(kind));
+  const checking = new Set<RuntimeKind>();
   let error: Error | null = null;
-  if (runtimes) {
-    for (const [index, input] of inputs.entries()) {
-      if (!input.enabled) continue;
-      const queryError = queries[index]?.error;
-      if (!queryError) continue;
-      error = queryError;
-      break;
-    }
+  for (const [index, input] of inputs.entries()) {
+    const query = queries[index];
+    if (!input.enabled || !query) continue;
+    if (runnerId && (query.isPending || query.isFetching)) checking.add(input.kind);
+    if (runtimes) error ??= query.error;
   }
+  const checkingRuntimeKinds = knownRuntimeKindValues.filter((kind) => checking.has(kind));
 
   return {
     results,
@@ -161,7 +158,7 @@ export const useRuntimeExecutableValidation = (
       await Promise.all(
         inputsToRefetch.map(({ kind, path }) =>
           queryClient.refetchQueries({
-            queryKey: runtimeQueryKeys.executable(kind, path),
+            queryKey: runtimeQueryKeys.executable(runnerId, kind, path),
             exact: true,
             type: "active",
           }),

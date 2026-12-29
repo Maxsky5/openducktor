@@ -6,7 +6,7 @@ letters=VX
 
 open_board "$WORKSPACE_NAME"
 press "Settings"
-wait_for "the repository settings show" --text "Repository folder"
+wait_for "the repository settings show" --text "Tile letters"
 ab screenshot "$E/40-settings-before.png" >/dev/null
 fill_field "Tile letters" "$letters"
 press "Save settings"

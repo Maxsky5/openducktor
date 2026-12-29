@@ -1,3 +1,4 @@
+import { assignedTaskPlacement } from "../../test-support/task-placement-test-double";
 import {
   allowAllGoalCommands,
   createExistingPathsFilesystemTestDouble,
@@ -46,6 +47,7 @@ import { createTaskSessionStartPreparationService } from "../tasks/worktrees/tas
 import { createTaskWorkflowSessionFork } from "./task-workflow-session-fork";
 import { createTaskSessionOperations } from "./task-session-operations";
 import { createAgentSessionCommandService as createControlService } from "./agent-session-command-service";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 const opencodeRepoScope = {
   runnerId: TEST_RUNNER_ID,
@@ -223,6 +225,7 @@ const storedModel: AgentSessionRecord["selectedModel"] = {
 
 const task = (status: TaskCard["status"]): TaskCard & TaskWorkflowAssignment => ({
   ...BUILTIN_TASK_ASSIGNMENT,
+  pendingRunnerId: null,
   runnerId: null,
   id: "task-1",
   title: "Task 1",
@@ -960,30 +963,32 @@ describe("createAgentSessionCommandService", () => {
     const service = createAgentSessionCommandService({
       taskReader,
       taskLifecycle,
-      taskSessionStart: createTaskSessionStartPreparationService({
-        naming: disabledNamingService,
-        runnerId: TEST_RUNNER_ID,
-        taskWorkflows: builtinTaskWorkflows,
-        taskStore: createTaskStoreTestDouble({
-          getTask: () => Effect.succeed(harnessTask({ status: "ready_for_dev" })),
+      taskSessionStart: serviceOnTestRunner(
+        createTaskSessionStartPreparationService({
+          placement: assignedTaskPlacement,
+          naming: disabledNamingService,
+          taskWorkflows: builtinTaskWorkflows,
+          taskStore: createTaskStoreTestDouble({
+            getTask: () => Effect.succeed(harnessTask({ status: "ready_for_dev" })),
+          }),
+          gitPort,
+          settingsConfig,
+          worktreeStart: createTestRunnerPorts({
+            git: gitPort,
+            filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
+            worktreeFiles: createBuildStartWorktreeFiles(calls),
+            paths: settingsConfig,
+          }).worktreeStart,
+          workspaceSettingsService: createBuildWorkspaceSettingsService({
+            workspaceId: "repo",
+            repoPath: "/repo",
+            hooks: { beforeWorktreeRemoval: [] },
+          }),
+          runtimeDefinitionsService: createRuntimeDefinitionsService(),
+          runtimeRegistry: createBuildStartRuntimeRegistry(calls),
+          taskSessionLifecycleCoordinator: taskLifecycle,
         }),
-        gitPort,
-        settingsConfig,
-        worktreeStart: createTestRunnerPorts({
-          git: gitPort,
-          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
-          worktreeFiles: createBuildStartWorktreeFiles(calls),
-          paths: settingsConfig,
-        }).worktreeStart,
-        workspaceSettingsService: createBuildWorkspaceSettingsService({
-          workspaceId: "repo",
-          repoPath: "/repo",
-          hooks: { beforeWorktreeRemoval: [] },
-        }),
-        runtimeDefinitionsService: createRuntimeDefinitionsService(),
-        runtimeRegistry: createBuildStartRuntimeRegistry(calls),
-        taskSessionLifecycleCoordinator: taskLifecycle,
-      }),
+      ),
       runtime: {
         startSession: () =>
           Effect.fail(
@@ -1107,28 +1112,30 @@ describe("createAgentSessionCommandService", () => {
       taskWorkflows: builtinTaskWorkflows,
       taskReader: taskStore,
       taskLifecycle,
-      taskSessionStart: createTaskSessionStartPreparationService({
-        naming: disabledNamingService,
-        runnerId: TEST_RUNNER_ID,
-        taskWorkflows: builtinTaskWorkflows,
-        taskStore,
-        gitPort,
-        settingsConfig,
-        worktreeStart: createTestRunnerPorts({
-          git: gitPort,
-          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
-          worktreeFiles: createBuildStartWorktreeFiles(calls),
-          paths: settingsConfig,
-        }).worktreeStart,
-        workspaceSettingsService: createBuildWorkspaceSettingsService({
-          workspaceId: "repo",
-          repoPath: "/repo",
-          hooks: { beforeWorktreeRemoval: [] },
+      taskSessionStart: serviceOnTestRunner(
+        createTaskSessionStartPreparationService({
+          placement: assignedTaskPlacement,
+          naming: disabledNamingService,
+          taskWorkflows: builtinTaskWorkflows,
+          taskStore,
+          gitPort,
+          settingsConfig,
+          worktreeStart: createTestRunnerPorts({
+            git: gitPort,
+            filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
+            worktreeFiles: createBuildStartWorktreeFiles(calls),
+            paths: settingsConfig,
+          }).worktreeStart,
+          workspaceSettingsService: createBuildWorkspaceSettingsService({
+            workspaceId: "repo",
+            repoPath: "/repo",
+            hooks: { beforeWorktreeRemoval: [] },
+          }),
+          runtimeDefinitionsService: createRuntimeDefinitionsService(),
+          runtimeRegistry: createBuildStartRuntimeRegistry(calls),
+          taskSessionLifecycleCoordinator: taskLifecycle,
         }),
-        runtimeDefinitionsService: createRuntimeDefinitionsService(),
-        runtimeRegistry: createBuildStartRuntimeRegistry(calls),
-        taskSessionLifecycleCoordinator: taskLifecycle,
-      }),
+      ),
       runtime: {
         startSession: () =>
           Effect.sync(() => {

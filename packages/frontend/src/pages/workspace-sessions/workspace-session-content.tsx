@@ -1,3 +1,4 @@
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import { isChildPanelKind } from "@/features/session-panels/panel-tab-kinds";
 import {
   type ChildSurface,
@@ -49,7 +50,6 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useAgentSessionReadModelState, useWorkspaceBranchState } from "@/state/app-state-provider";
 import { windowReturnVisibility } from "@/lib/window-return-visibility";
 import type { ActiveWorkspace } from "@/types/state-slices";
-import { useRequiredWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import type { WorkspaceConflictChatActions } from "./use-workspace-conflict-chat-actions";
 import {
   requestWorkspaceGitConflictAssistance,
@@ -64,9 +64,12 @@ import {
 import {
   type SessionSubject,
   sessionSubjectId,
-  sessionWorkFolder,
+  type SessionWorkFolder,
 } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import type {
+  WorkspaceCheckoutRef,
+  WorkspaceRunnerRef,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { refreshWorkspaceFileQueries } from "@openducktor/frontend-core/queries/filesystem";
 import { invalidateGitWorkingDirectoryQueries } from "@openducktor/frontend-core/queries/git";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
@@ -93,8 +96,12 @@ const NARROW_TOOLS_PANEL_SIZES: SessionPanelSplitSizes = {
 
 type WorkspaceSessionContentProps = {
   workspace: ActiveWorkspace;
+  /** The runner of the session. A draft can have an offline runner, or none. */
+  runner: WorkspaceRunnerRef | null;
   /** The session, or the draft that starts it, a stable object. */
   subject: SessionSubject;
+  /** The folder of the session tools, a stable object. */
+  folder: SessionWorkFolder;
   /** The main area of a draft. A session shows its chat. */
   draftMain: ReactNode;
   isActive: boolean;
@@ -103,6 +110,19 @@ type WorkspaceSessionContentProps = {
 
 /** The branch control of the Git tab. A constant keeps the tab view from rendering again. */
 const REPOSITORY_BRANCH_CONTROL = <RepositoryBranchSwitcher layout="inline" />;
+
+/**
+ * The checkout that the tools use. The server knows no folder on an offline runner. The tool folder
+ * of the draft is then unavailable, so nothing reads the empty path.
+ */
+const contentCheckout = (
+  workspaceId: string,
+  runner: WorkspaceRunnerRef | null,
+): WorkspaceCheckoutRef => ({
+  workspaceId,
+  runnerId: runner?.runnerId ?? "",
+  repoPath: runner?.repoPath ?? "",
+});
 
 const DRAFT_CONFLICT_REASON = "Send the first message to start the session first.";
 
@@ -113,28 +133,32 @@ const DRAFT_CONFLICT_REASON = "Send the first message to start the session first
  */
 export function WorkspaceSessionContent({
   workspace,
+  runner,
   subject,
+  folder,
   draftMain,
   isActive,
   panels,
 }: WorkspaceSessionContentProps): ReactElement {
-  // The sessions page shows a session only for a workspace with a checkout.
-  const checkout = useRequiredWorkspaceCheckout(workspace);
   const { workspaceId } = workspace;
+  const checkout = useMemo(() => contentCheckout(workspaceId, runner), [runner, workspaceId]);
   const sessionId = sessionSubjectId(subject);
   const record = subject.kind === "session" ? subject.record : null;
   const isDraft = subject.kind === "draft";
   // The first message is on its way, so the draft options cannot change.
   const isDraftStarting = useDraftStartupPending(isDraft ? sessionId : null);
-  const folder = sessionWorkFolder(subject, checkout.repoPath);
   const target = useSessionTarget(workspaceId, subject);
   const rightPanel = panels.right;
   const isPanelOpen = isActive && rightPanel.isVisible;
-  const { activeBranch, isSwitchingBranch } = useWorkspaceBranchState();
+  const branchState = useWorkspaceBranchState();
+  const isActiveCheckout = useRunnerSelection(workspace).runnerId === checkout.runnerId;
+  const activeBranch = isActiveCheckout ? branchState.activeBranch : null;
+  const isSwitchingBranch = isActiveCheckout && branchState.isSwitchingBranch;
   const selectedKey = workspaceConflictChatKey(workspaceId, sessionId);
   const { onActionsReady, ...conflictHelp } = useConflictHelp(workspace, record, selectedKey);
   const sessionGit = useWorkspaceSessionGit({
-    workspace,
+    repo: checkout,
+    isReadable: runner !== null && runner.repoPath !== null,
     folder,
     target,
     activeBranch,
@@ -572,9 +596,13 @@ function BranchCheckedFileView({
   );
 }
 
-export function WorkspaceSessionReadModelNotice(): ReactElement | null {
+export function WorkspaceSessionReadModelNotice({
+  runnerId,
+}: {
+  runnerId: string | null;
+}): ReactElement | null {
   const { sessionReadModelLoadState, workspaceSessionRecordsError, reloadSessionReadModel } =
-    useAgentSessionReadModelState();
+    useAgentSessionReadModelState(runnerId);
   const error =
     sessionReadModelLoadState.kind === "failed"
       ? sessionReadModelLoadState.message

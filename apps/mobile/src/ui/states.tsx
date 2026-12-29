@@ -28,19 +28,29 @@ export function LoadingState({ label }: { label: string }): ReactElement {
   );
 }
 
-/** An icon in a soft rounded tile, as the desktop empty states. */
-function StateIcon({ icon, tone }: { icon: IconName; tone: Tone }): ReactElement {
+/** An icon in a soft rounded tile, as the desktop empty states. `mark` replaces the icon. */
+function StateIcon({
+  icon,
+  mark,
+  tone,
+}: {
+  icon: IconName;
+  mark?: ReactNode;
+  tone: Tone;
+}): ReactElement {
   const theme = useAppTheme();
   const colors = toneColors(theme, tone);
   return (
     <View
       style={[styles.iconTile, { backgroundColor: colors.surface, borderColor: colors.border }]}
     >
-      <Icon
-        name={icon}
-        size={26}
-        colorValue={tone === "neutral" ? theme.colors.tertiaryLabel : colors.text}
-      />
+      {mark ?? (
+        <Icon
+          name={icon}
+          size={26}
+          colorValue={tone === "neutral" ? theme.colors.tertiaryLabel : colors.text}
+        />
+      )}
     </View>
   );
 }
@@ -49,16 +59,19 @@ export function EmptyState({
   title,
   message,
   icon = "inbox",
+  mark,
   action,
 }: {
   title: string;
   message?: string | undefined;
   icon?: IconName | undefined;
+  /** A mark in place of `icon`, such as a runner with its status dot. */
+  mark?: ReactNode;
   action?: ReactNode;
 }): ReactElement {
   return (
     <View style={styles.center}>
-      <StateIcon icon={icon} tone="neutral" />
+      <StateIcon icon={icon} mark={mark} tone="neutral" />
       <View style={styles.copy}>
         <Text variant="title3" style={styles.centerText}>
           {title}

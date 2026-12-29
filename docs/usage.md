@@ -1,12 +1,22 @@
 # Usage
 
-The Usage page shows how much the user used the enabled and configured runtime profiles (Claude Code, Codex, OpenCode, and Antigravity) on one host. It reads the native history of each enabled and configured runtime profile, including sessions that started outside OpenDucktor. Disabled or unconfigured profiles stay out of the report, and Usage never reads their history.
+The Usage page shows how much the user used the enabled and configured runtime profiles (Claude Code, Codex, OpenCode, and Antigravity) on the runners of one server. Each runner reads the native history of each enabled and configured runtime profile, including sessions that started outside OpenDucktor. Disabled or unconfigured profiles stay out of the report, and Usage never reads their history.
 
 This document gives the data flow, the sources, the counting rules, the rates, and the index.
 
 ## Data flow
 
-The page sends one `usage_report_read` command for a selection of a date range and a runtime or usage source (`usageSourceId`). The host answers with aggregates and labels only. Paths, transcripts, and raw records stay on the host.
+The page sends one `usage_report_read` command for a selection of a date range and a runtime or usage source (`usageSourceId`). The host answers with aggregates and labels only. All eligible runners use one date range, time zone and granularity. A source filter selects its runner. Each runner reads its own index and returns aggregates. Transcripts and raw records stay on the runner.
+
+Two runners on one machine can use the same native history. For a report across runners, the server compares history keys from runners that support `usage.histories.v1`. Each runner computes a key from the computer name, runtime kind, device, inode and creation time of the history location. The server asks only the first matching runner to include that source. It does not store the keys.
+
+For All time, the server sends no start date, so each runner starts at its earliest activity. With one runner, this one read is the report. With several runners, the report starts at the earliest of these dates. The server reads each runner that started later again from that date. This second read uses the source check of the first read. A runner without `usage.all_time.v1` cannot do this, so the report names it as missing.
+
+A runtime filter also reads the runners that do not have the runtime. They contribute an empty report and do not make the total incomplete. The read fails when no runner has the runtime.
+
+A source filter reads the selected runner directly. Older runners cannot identify shared histories. Update both runners before you combine their reports if they use the same history.
+
+For one runner, the page gets the filters from its existing runtime settings. For multiple runners, it reads `usage_sources_list` once per online runner. A failed read identifies that runner. The filters for the other runners remain available.
 
 This diagram shows the modules of one read.
 
@@ -14,7 +24,8 @@ This diagram shows the modules of one read.
 flowchart TD
   Page["Usage page"] --> Query["usageReportQueryOptions"]
   Query --> Command["usage_report_read"]
-  Command --> Service["Usage report service"]
+  Command --> Server["Server usage aggregation"]
+  Server --> Service["Runner usage report service"]
   Service --> Adapter["Usage index adapter"]
   Adapter --> Index["Index worker"]
   Index --> Parsers["Parser threads"]
@@ -26,7 +37,9 @@ flowchart TD
 |---|---|---|
 | Contract | `packages/contracts/src/usage-schemas.ts` | Command input and report schemas |
 | Domain | `packages/host/src/domain/usage` | Calendar, ranges, periods, catalog rates and rate matching, figures, project rules, and workspace folder ownership. `usage-report.ts` builds the report from the figures of one index read: completeness, coverage messages, the rate message, model grouping, and project labels |
-| Service | `packages/host/src/application/usage` | Reads the workspace folders and the index, then calls `usageReport` |
+| Server | `packages/host/src/application/usage/server-usage.ts` | Selects the runners and gives their reports one window. |
+| Aggregation | `packages/host/src/domain/usage/aggregate-usage.ts` | Merges reports with matching periods and identifies missing contributions. |
+| Service | `packages/host/src/application/usage` | Reads the runner workspace folders and index. |
 | Adapter | `packages/host/src/adapters/usage` | Threads, parsers, index, rollup. The index worker (`usage-index-worker.ts`) only passes messages to its request queue (`usage-index-queue.ts`), which runs reads in order and the catch-up between them. The reader (`usage-index-read.ts`) plans the source changes (`usage-sync-plan.ts`), parses on the parser threads (`usage-parse-pool.ts`), and reads the figures in one transaction of the index (`usage-index-store.ts`) with the queries of `usage-index-snapshot.ts`. `usage-source-sessions.ts` names the session of a source for the progress. The parser (`usage-source-parser.ts`) decides where the read of a source starts. The Codex reader has its line kinds (`usage-codex-lines.ts`), token math (`usage-codex-tokens.ts`), response tracker (`usage-codex-responses.ts`), and record parser (`usage-codex-records.ts`) |
 | Query | `packages/frontend-core/src/queries/usage.ts` | Query key and cache |
 | Page | `packages/frontend/src/pages/usage` | Filters, overview with the trend chart, tokens by type, breakdown table, sources |
@@ -54,7 +67,7 @@ flowchart TD
 | OpenCode | `<data-home>/opencode/opencode*.db` | `XDG_DATA_HOME`, else `~/.local/share`; `OPENCODE_DB` names one file |
 | Antigravity | `~/.gemini/antigravity-cli/conversations/*.db`, one SQLite database for each conversation and sub-agent | None. The CLI reads no variable that moves this folder |
 
-The usage index adapter resolves one usage source per distinct history folder. Claude Code and Codex profiles with different login folders produce separate usage sources, each identified by an opaque source ID and labeled with the profiles that read that folder. Profiles that share the same history folder share one usage source. OpenCode and Antigravity keep one usage source per harness. The adapter reads login-shell variables when a profile has no custom login folder. Parsers open native history read-only. They never write or migrate it.
+The usage index adapter resolves one usage source per distinct history folder. Claude Code and Codex profiles with different login folders produce separate usage sources, each identified by an opaque source ID and labeled with the profiles that read that folder. Profiles that share the same history folder share one usage source. Source and project IDs include the runner ID. Equal paths on different machines remain separate. The adapter reads login-shell variables when a profile has no custom login folder. Parsers open native history read-only. They never write or migrate it.
 
 A folder or file that the host cannot read gives an `unreadable` issue for its runtime. The readable sources of that runtime stay in the report, and the index keeps the stored sources under the unreadable paths until the host can read them again.
 
@@ -64,7 +77,7 @@ Usage reads the history of the Antigravity CLI, which OpenDucktor runs. The Anti
 
 ## Dates
 
-The page offers the last 7, 30, and 90 days, all time, and a custom range. A recent range ends today and counts today. All time starts at the earliest activity of the selected runtimes.
+The page offers the last 7, 30, and 90 days, all time, and a custom range. A recent range ends today and counts today. All time starts at the earliest activity of the selected runtimes on all contributing runners.
 
 Custom ranges accept dates from `2000-01-01` to `2099-12-31` (`USAGE_FIRST_DATE` and `USAGE_LAST_DATE`). The host rejects other dates, and the page keeps the last applied range. The bounds keep a report under 1,200 monthly periods, and the index stores the periods of a read in a table, so no range exceeds the SQL parameter limit of `node:sqlite`.
 
@@ -177,6 +190,8 @@ stateDiagram-v2
 - Reports read only the `day` table and the source issues. The periods sum in SQL, because sessions are distinct inside a period and do not add up from days.
 
 ## Coverage
+
+The response names the contributing runners and reports offline, recovering, incompatible or failed runners. Revoked runners stay out of the report. Missing contributions make totals incomplete. If no runner can supply data, `report` is null. The page shows the reason for the gap.
 
 - A runtime without sources has `no_history`.
 - A source that the host cannot read, records that are not JSON, usage records of a known type in an unknown shape, or an OpenCode database without the known tables give an issue. Usage keeps the earlier units of that source.

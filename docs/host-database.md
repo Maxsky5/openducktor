@@ -6,9 +6,9 @@ OpenDucktor stores shared workspace data and settings in `<config-root>/database
 
 | Store | Data |
 |---|---|
-| `database.sqlite` | Workspace registration, settings and lifecycle; the registered runners; task data with the workflow, version, and runner of each task; session records and handoffs with their runner; agent session turns and pending message queues; custom workflows, their drafts and published versions; workflow roles; the workflows that each workspace enables; custom roles; prompt overrides and appends; runtime policies; Git defaults; Autopilot policy; host identity; remote-access settings. |
-| `runner.sqlite` | The runner ID; the checkout of each workspace with its folder, worktree folder override, shared-files trust, and pending removal worktree; task branch claims; runtime profiles. Only the runner opens it. The server reads and changes its data through the runner. |
-| `config.json` | Theme, appearance, chat, Kanban, general UI, notifications with `notifications.snoozeEnded`, reusable prompts, model favorites, preferred Open In tool, active workspace, order, recent workspaces, and Agent Studio state. |
+| `database.sqlite` | Workspaces and runner bindings, runner registrations and proof hashes, replay cursors, tasks, session records, handoffs, turns, subagents, snoozes, queues, workflows, roles, prompts, policies, Git defaults, workspace environment, host identity and remote access settings. |
+| `runner.sqlite` | Runner identity and server binding, checkouts, trust, worktree settings, branch claims, runner overrides, runtime profiles, journal counter and pending facts. |
+| `config.json` | Theme, appearance, chat, Kanban, general UI, notifications with `notifications.snoozeEnded`, reusable prompts, runner and profile model favorites, preferred Open In tool, active workspace, order, recent workspaces, and Agent Studio state. |
 | `usage-index.sqlite` | A disposable cache of the native runtime history and the last downloaded API rates for the Usage page. Deleting it costs one rebuild. See [Usage](usage.md#index). |
 | Existing external files | Asset bytes and owner markers, worktrees, browser permissions and saved tabs, MCP discovery, logs, Electron profiles, and keychain secrets. |
 | Files of a registered checkout | The shared settings in `.openducktor.json` and the shared workflows in `.openducktor/workflows`. The team edits them through Git. See [Shared repository files](#shared-repository-files). |
@@ -19,14 +19,34 @@ Runtime permission policies use `agent_runtime_settings.policy_json`. Known runt
 
 Workspace removal deletes only the target registration and owned rows. It keeps the database file and other workspaces.
 
+### Runner registration and replay
+
+`runners` keeps each stable runner ID, kind, display name, platform, app version and revocation state. `workspace_runners` has one row per workspace and runner pair. The server stores no live connection state in these rows. The runner reports its checkout only while connected. The [runner protocol](remote-host-protocol.md#runner-protocol) uses the same ownership checks for embedded and remote execution.
+
+`runner_registration_tokens` stores a token ID, SHA-256 hash, optional recovery target and issue and expiry times. `runner_credentials` stores the current credential hash and issue time for each remote runner. Revocation removes the hash. Only [the action to forget a revoked runner](remote-host-protocol.md#forget-a-revoked-runner) deletes a `runners` row. It deletes or clears each reference first in the same transaction, and the foreign keys refuse a reference that remains. The runner keeps its stable `runner_identity`, its `runner_binding` with the server ID, URL and HTTP consent, and a separate protected credential.
+
+`runner_journal_state.last_cursor` and `runner_session_facts` in each runner store share a transaction. The first cursor is 1. The counter continues after the server acknowledges and the runner deletes old facts. A fact can carry a submission ID, a message fingerprint, turn times and outcome or session activity. Only the first accepted input with visible naming text in a new root Workspace Session can supply bounded title text. The journal holds no transcript, inherited context or attachment bytes.
+
+The server applies a fact and advances `runner_journal_cursors.applied_cursor` for that runner in one transaction. This includes any turn, session, side chat and queue writes. Publication and acknowledgement follow commit. Duplicate facts do not repeat effects. An embedded host skips the facts that another host on the same root committed and removed. A new registration starts at the last cursor that its runner reports, so a forgotten machine does not replay facts of removed sessions. An unresolved gap or a failed write preserves the unacknowledged facts. Do not reset counters or discard a journal to force a reconnect.
+
+### Credentials
+
+Use the OS secure store. On Linux without a keychain, see [headless key setup](web-runner.md#protect-secrets-on-headless-linux). The opt-in store uses AES-256-GCM and a private 32-byte key outside the config directory. Each `credentials/headless/<id>.json` has `version: 1` and base64url fields `nonce`, `ciphertext` and `tag`. Each write uses a new 12-byte nonce and a 16-byte tag. The service and account identify the authenticated data and the SHA-256 file ID. Directory mode is `0700` and file mode is `0600`.
+
+An existing OS marker or encrypted record selects its store. Conflicting markers, a wrong key or a damaged record stop the operation. Restore the original key, records and permissions. Do not delete the marker or change stores to bypass a read failure.
+
+### Model favorites
+
+`agentModelFavorites` in version 5 preferences keys each favorite by runner ID, runtime kind, resolved profile ID, provider ID and model ID. The built-in profile omits `runtimeProfileId`. A favorite edit reads current preferences under the write guard and sets or clears one key. It keeps entries for other runners, profiles and unavailable models.
+
 ### Agent session turns
 
-- `agent_session_turns` stores one row for each user message that a runtime accepted, for every runtime. The runtime kind, the native session ID, and the user message ID are its key. A steer has its own row.
+- `agent_session_turns` stores one row for each user message that a runtime accepted, for every runtime. The runner ID, runtime kind, native session ID and user message ID form its key. A steer has its own row.
 - The runner detects each turn in the ordered live stream of its sessions, not in adapters, and journals it as a session fact. The server writes the rows from these runner journal facts, as [the session fact journal](agent-orchestrator-module-map.md#session-fact-journal) tells. A row keeps the user message time, a fingerprint of its text, and the model. The row of the last message of a run also keeps the end time, the duration since the first message of the run, the outcome, the final reply ID, and the stop notice of a run that the user stopped.
 - Each fact write is idempotent or monotonic: a turn start keeps the first row, and a turn end writes the same values again. Two processes that observe the same native session thus write the same rows.
 - A history read adds the saved facts where the runtime history has only approximate times. A row applies only when the history has its user message ID with the same text fingerprint.
 - Each row keeps the runtime and the model of its turn, so turns of several runtime sessions can form one conversation.
-- Workspace removal deletes the rows of the workspace. Task and Workspace Session deletion keep them, because the native session stays in the runtime.
+- Workspace removal deletes the rows of the workspace. The removal of a runner deletes the rows of that runner. Task and Workspace Session deletion keep them, because the native session stays in the runtime.
 
 ### Per-session MCP overrides
 
@@ -43,11 +63,11 @@ Workspace removal deletes only the target registration and owned rows. It keeps 
 
 ### Session message queues
 
-The host saves the waiting messages and pause state of saved task and workspace sessions in SQLite. Each queued message keeps a copy of its local attachments in `<config-root>/message-queue-attachments/<workspace ID>/<submission ID>`. The host deletes that folder when the message leaves the queue. The runner keeps these files next to its staged attachments, and the server changes them with the `queueAttachments.*` runner operations. A recovered queue gets the runner of the session that owns it.
+The server saves the order, runner ID and pause state of each session queue. Each queued message keeps its own attachment copies in `<runner-root>/message-queue-attachments/<workspace ID>/<submission ID>`. The runner verifies these files during recovery. Cleanup checks the saved references under the same submission guard that protects file creation and queue commit.
 
-A saved message waits until its session reattaches in the current host run. If delivery started before the host stopped, the recovered queue shows **Delivery unknown** and stays paused. Check the conversation before you dismiss the entry or send its contents again. A host shutdown during a running turn pauses the queue of that session, so the next message does not follow the interrupted turn by itself.
+A saved message waits for its session to reattach. A server disconnect does not prove that the agent stopped. Automatic dispatch needs a live session without blocking input. When the server did not see the last turn end, it also needs a replayed completion, or a completed saved turn that matches the last user message in the native history. Without this proof the queue is paused until the user resumes it. The write that claims a message succeeds only while the saved queue is unchanged, so one host sends the message. If the link fails before dispatch, the message stays queued until recovery. After dispatch, delivery can be uncertain. An interrupted or failed turn can leave the queue paused.
 
-Startup moves every saved delivery that started to **Delivery unknown**. When a second host starts while another host sends a queued message, that message also shows **Delivery unknown**. The sending host then fails to save its result and holds the queue. The host never sends the message again.
+Startup marks saved in-flight entries as Delivery unknown. This can include a concurrent sender in another host. A matching receipt or replayed acceptance can settle the entry. Without proof, check the conversation before you dismiss or resend it. The server never retries an uncertain delivery automatically.
 
 ### Workflow library
 
@@ -78,6 +98,8 @@ Migration `0016_side_chats` links each child to a parent in the same workspace. 
 
 The host saves the first accepted child message ID and the task chat title in the link. Workspace chats keep their existing title fields. For a context copy, the link stores the source boundary and digest until the first send. The accepted message replaces the boundary with a receipt for its hidden prefix. Native history stays in the runtime.
 
+A child keeps its parent's runner. The client supplies a start ID so the server can check provisional starts after link loss. [First-message recovery](remote-host-protocol.md#session-facts-and-recovery) checks the saved context boundary and accepted child message before it removes the queue entry. The child keeps its own draft and attachments.
+
 A parent archive or restore changes its children in the same transaction. A task role reset, task deletion or workspace removal clears the affected links with their owners.
 
 ### Session snoozes
@@ -85,7 +107,7 @@ A parent archive or restore changes its children in the same transaction. A task
 Migration `0017_session_snoozes` adds the `session_snoozes` table. Each row snoozes one conversation of the session list until `wake_at_ms`. A NULL `wake_at_ms` snoozes it until the session needs the user.
 
 - The primary key is `workspace_id` and `chat_key`. `chat_key` is the `handoffChatKey` of the conversation. A read decodes the conversation from it, as `side_chats` does. A task conversation keeps its first handoff member in the key, so a runtime handoff keeps the snooze.
-- Exactly one owner column is set: `workspace_session_id` for a chat, or `task_id` for a task conversation. A chat delete, a task delete, or a workspace removal deletes the row through `ON DELETE CASCADE`.
+- Exactly one owner column is set: `workspace_session_id` for a chat, or `task_id` for a task conversation. A chat delete, a task delete, or a workspace removal deletes the row through `ON DELETE CASCADE`. The removal of a runner also deletes the rows of its task conversations.
 - A new snooze of a conversation replaces its row.
 - Before the host serves commands, it deletes each row whose wake time passed. It sends no event and no notification for them.
 - The host deletes a row at its wake time, when the session needs the user, and when the conversation leaves the session list. It does not change the task, the saved session records, or the runtime.
@@ -100,17 +122,21 @@ Server migration `0018_subagents` adds two nullable fields. Existing rows keep t
 - `agent_session_turns.delegation` links the turn to its run and any results it received. The last turn can record the terminal outcome. One parent turn can receive several results.
 - The host stores no separate prompt, result text, error, pending input, or credential in these fields. The runtime keeps the transcript. The normal message queue can keep unsent follow-ups.
 - On restart the server reads the links, turn facts across handoffs, and matching runtime messages. A read does not restart a launch or repeat a delivery. Recovered follow-ups wait for the user to resume the queue.
+- The agents of a remote runner continue while the server is down. When the runner connects to the new server, the server [continues their open runs](remote-host-protocol.md#continue-subagent-runs-after-a-server-restart). The agents of the embedded runner stop with the host, so their open runs stay unconfirmed.
 - When a launch fails before a child session exists, the parent can still show the failure. Use the completed tool reply or match the launch receipt to the verified result message in the parent's history. Do not create a child link during recovery.
 - Archive, restore, reset, and removal follow the parent links through all levels.
 
 ### Shared repository files
 
-A team can keep repository settings and custom workflows in the registered checkout. This is a narrow exception to [ADR 0013](adr/0013-use-one-host-database-for-shared-data.md): the files supply only the values that a team shares. Registration, local values, trust, overrides, and task data stay in this database.
+A team can keep repository settings and custom workflows in the registered checkout. This is a narrow exception to [ADR 0013](adr/0013-use-one-host-database-for-shared-data.md): the files supply only the values that a team shares. The server keeps registration, task data and explicit server overrides. Each runner keeps its checkout, local overrides and trust.
 
 - The runner store column `checkouts.trusted_repo_path` holds the checkout path that the user trusted. Trust applies only while it equals `repo_path`, so a repoint ends it. A settings save never changes it.
-- `checkouts.trusted_commands_digest` holds the digest of the shared commands that the user trusted: the canonical JSON of the `actions` and `beforeWorktreeRemoval` values of the settings file. An absent field has its own value, so added commands change the digest. A trust grant stores the digest of the review, a save of the shared file from Repository Settings stores the digest of the saved commands, and a revoke clears it. When a trusted file defines commands with another digest, the resolver blocks only `actions` and `beforeWorktreeRemoval`, and the other shared settings still apply.
-- The repository config that clients read does not contain these two columns. Only the runner reads and writes them. The server uses the `checkouts.readTrust` and `checkouts.updateTrust` runner operations, and the runner applies a trust change in its own transaction. A workspace settings save does not write them.
-- `workspace_shared_setting_overrides` stores one row for each shared setting key with an explicit local override. A key is a JSON array, such as `["branchPrefix"]`, `["agentDefaults","build"]`, or `["actions","<action id>"]`. Each action of the `actions` list of the file is one keyed entry. The effective actions are the repository actions in file order, then the local actions whose IDs the file does not have. `workspaces.default_action_id` holds the local default action. It can name a local action or an action of the file, so it has no foreign key. The local default applies when it names an effective action, else the first action is the default. `effectiveDefaultActionId` in `packages/contracts` owns this rule. When the user deletes the local action that the column names, `withLocalAction` clears the column. A value that names no effective action, such as a repository action that the file no longer has, stays and has no effect.
+- `checkouts.trusted_commands_digest` covers actions, removal commands and shared environment values. When the digest changes, review the commands and environment again. Other trusted settings remain available.
+- On first open, review the checkout files or continue without trust. A grant checks the path, file revision and command digest. A decline or revocation sets `checkouts.trust_declined` and clears the grant. Granting trust or changing the folder clears the decline. A new folder requires a new decision.
+- The repository config that clients read omits the private trust columns. Only the runner reads and writes them. The server uses the `checkouts.readTrust` and `checkouts.updateTrust` runner operations, and the runner applies a trust change in its own transaction. A workspace settings save does not write them.
+- `runner_workspace_overrides` stores explicit runner edits for actions, removal commands, copy paths and environment variables. `workspace_shared_setting_overrides` marks explicit server values. `workspace_environment` stores server environment entries. Resolve each action ID and variable name separately. Treat each list of removal commands or copy paths as one value.
+- An explicit runner value wins, then an explicit server value, then the trusted shared file. Upgraded checkouts keep their original local values below the file. Otherwise OpenDucktor uses its defaults. Clearing an override restores inheritance. An empty list or string is an explicit value. The runner settings can delete the original local values, change the order of the original actions, and save them in the shared file. No edit adds an original local value.
+- Keep shared action order and append other effective actions. `effectiveDefaultActionId` uses the configured default when present in that list. Otherwise it uses the first effective action. The configured default belongs to the workspace and can name an action that only one runner has. The original default applies while the workspace has none.
 - `repository_workflow_versions` stores each version of a workflow file that a context read or a task create admitted. `workflow_id` is the host ID `repository:<workspaceId>:<authored ID>`, and the bundled roles have host IDs of the same form. A version never changes. A new version needs content that differs from the latest version. `tasks.workflow_id` and `tasks.workflow_version` name the version of a task, as for host workflows.
 - The runner store table `task_branch_claims` stores the exact branches that the worktree setup of each task created. See [Related local branches](task-workflow-actions.md#related-local-branches).
 - Local settings of a repository workflow, such as the model default of a bundled role, use the existing workspace rows with the host IDs.
@@ -121,7 +147,7 @@ Each operation reads the settings of its workspace once with `readRepoSettings`,
 
 - `gitlab_accounts` stores one row for each GitLab user on each instance. The OS secure store keeps the secret of each account under the service name `OpenDucktor GitLab`, keyed by the account ID.
 - `workspace_gitlab_config` stores the instance URL, project path, linked account, project remote, and HTTP consent of a GitLab repository. Its account key uses `ON DELETE RESTRICT`, so an account cannot go while a workspace links it.
-- The host deletes an account and its secret when no workspace links it: after a settings save that unlinks it, after workspace removal, and in the background at host start.
+- The host deletes an account and its secret when no workspace links it: after a settings save that unlinks it, after workspace removal, and in the background at host start. This includes an account that was connected for a repository search but never linked.
 
 ## Settings queries
 
@@ -152,7 +178,15 @@ A missing legacy workspace database represents an empty store. Unregistered dire
 
 The import gives the embedded runner to each task that has a session or a folder at `<effective worktree base>/<taskId>`, as migration `0015_runner_split` does. The import reads the worktree bases before its write transaction. An unreadable, corrupt, invalid, or unsupported existing source stops the import.
 
-Migration preserves the data and migration history from `main`. The host also recognizes two preview histories that end with the same SQL at an earlier position. Runtime handoffs moved from `0005` to `0008`. Subagents moved from `0017` to `0018`. The host checks the original date, SQL hash and preceding history before it applies the intervening migrations and updates the recorded date. It does not run the same SQL twice.
+Migration `0002_runner_recovery` updates the runner store. Migration `0020_remote_runners` checks the original embedded ID and queue owners with the runner store attached. The upgrade compares working directories with the session path rules. It ignores case for Windows drive paths and keeps case for POSIX paths. It writes the session path to the queue and its entries when equivalent paths have different spellings.
+
+A missing or ambiguous owner, duplicate queue identity or runner ID mismatch stops the upgrade. Check the record in the error message. Restore both databases from the same backup before you retry.
+
+The upgrade names the original ID `Embedded runner`. The next start replaces this name with the name of the computer. A name that the user gave stays. The upgrade imports checkout bindings and assigns prior turns and queues to that ID. It preserves the assignments of tasks and sessions and leaves unassigned tasks free to choose. `tasks.pending_runner_id` holds a first launch reservation. Turn, queue and handoff keys now include the runner. The `0016_side_chats` links, boundaries, digests, receipts and titles stay intact.
+
+Unmarked machine actions, their order, the default action, removal commands and copy paths stay with the original checkout. Marked overrides remain on the server. Existing grants remain valid. Legacy favorites gain the original embedded ID before duplicate removal, including favorites for unavailable models. A fresh headless server starts with zero registrations.
+
+Migration preserves the data and migration history from `main`. The host also recognizes preview migrations at earlier positions. Runtime handoffs moved from `0005` to `0008`. Subagents moved from `0017` to `0018`. Remote runners moved from `0017` or `0019` to `0020` and runner recovery from `0001` to `0002`. The stores check the original date, SQL hash and preceding history before they apply the intervening migrations and update the migration history. They do not run the same SQL twice.
 
 Task-session start times retain their exact instant as integer milliseconds. Their public form becomes canonical UTC ISO 8601. A date that cannot convert without loss stops the import and identifies the record to correct.
 
@@ -160,9 +194,15 @@ Pull request and direct merge dates are also integer milliseconds. Their public 
 
 ## Backup and downgrade
 
-The host makes no backup of `database.sqlite` before it applies a migration. Before you upgrade, and for each compatible backup, stop all hosts and copy `database.sqlite`, `runner.sqlite` when it exists, and `config.json`. Back up external asset files and `message-queue-attachments` separately.
+The host makes no automatic copy of the databases before migration. Stop all servers and runners before an upgrade, backup or restore. Keep a matched set from the same stopped state.
 
-An older binary cannot use the host database and rejects preferences version 5. To run an older version, stop all hosts and restore `config.json.backup` as `config.json`. The original task-store databases are still in `task-stores`. Changes made after the upgrade are only in `database.sqlite`, so the older version does not show them.
+- Copy `database.sqlite`, `config.json`, the server approval files and each `runner.sqlite`, including the embedded one.
+- Back up task assets, checkout and worktree contents, native runtime data, previews, staged files and each runner's `message-queue-attachments`.
+- Preserve the matching OS credentials and credential files. Protect external key files separately. Do not copy secrets into ordinary settings.
+
+To downgrade across `0020_remote_runners`, restore the complete pre-upgrade set. Mixing a newer cursor with an older runner or a newer runner with an older cursor can lose the evidence needed for replay. Changes made after the backup will be lost.
+
+A binary from before the host database import cannot use it and rejects preferences version 5. To run an older version, stop all hosts and restore `config.json.backup` as `config.json`. The original task-store databases are still in `task-stores`. Changes made after the upgrade are only in `database.sqlite`, so the older version does not show them.
 
 Migration `0015_runner_split` copies the machine-local data to `runner.sqlite` in the transaction of the migration, with the runner store attached. Both files use rollback journal mode, so they commit together or roll back together.
 
@@ -173,19 +213,19 @@ A version before migration `0015_runner_split` rejects a database that has this 
 3. Restore the copy of `runner.sqlite` from the same backup. If the backup has no `runner.sqlite`, delete `runner.sqlite`. A version before `0015_runner_split` does not open it.
 4. Start the older version.
 
-When you upgrade again, migration `0015_runner_split` runs again on the restored `database.sqlite`. Its data step replaces the checkouts, task branch claims, and runtime profiles in `runner.sqlite` with the values of `database.sqlite`. It keeps the runner ID. A new `runner.sqlite` gets a new runner ID.
+When you upgrade again, migration `0015_runner_split` runs again on the restored `database.sqlite`. Its data step replaces the checkouts, task branch claims, and runtime profiles in `runner.sqlite` with the values of `database.sqlite`. It keeps the runner ID. A new `runner.sqlite` gets a new runner ID. Migration `0020_remote_runners` then moves the repository settings to `runner.sqlite`. It stops when `runner.sqlite` already has the settings of a later upgrade, and it changes neither database. Do step 3, then start the upgrade again.
 
 When you upgrade again, the host database is already complete, so the host does not import changes that the older version made. If `config.json` is an older version again and differs from `config.json.backup`, startup stops and names both files. Keep the settings you need, move one file aside, then restart.
 
 ## Concurrent database access
 
-Hosts acquire write ownership before reading values used by a mutation. The runner store uses the same connection rules as the server database: no exclusive lock, rollback journal mode, and an immediate write lock for each write. All instances that share one config root use the same runner ID and runner store. Independent field edits merge against current rows. For valid edits to the same field, the last committed save wins. A stale save cannot recreate a removed target.
+Hosts acquire write ownership before reading values used by a mutation. The runner store uses the same connection rules as the server database: no exclusive lock, rollback journal mode, and an immediate write lock for each write. Embedded instances that share a config root use the same runner ID and runner store. Independent field edits merge against current rows. For valid edits to the same field, the last committed save wins. A stale save cannot recreate a removed target.
 
-Processes use the same database without synchronization. Explicit reads return current committed rows. Another process's changes do not automatically refresh an open view. Use an explicit reload or later read to obtain them. Local commands keep the existing task and workspace-session events.
+Each server uses its own live registry. Owner-only local IPC announces committed registration, binding, placement, favorite, workspace removal and journal changes. Peers read the committed data, reject revoked credentials and publish their own state. If only one server has a remote link, the other servers report that runner offline. Each terminal revision belongs to a runner instance. Other local changes still need an explicit read where no event covers them.
 
 Autopilot starts only from qualifying local committed transitions. Startup, migration, and reads do not dispatch work. Autopilot launch attempts retain their host-local cancellation rules. A host checks saved queue state before changing it, so a stale host cannot dispatch a message another host has already changed.
 
-Runtime sessions and worktree activity are local to each host. When one host closes or removes a workspace, it checks only its own sessions. A session in another host can lose its worktree. Later database writes from that host fail with an actionable error. Close a workspace in every host before you remove it.
+Close the workspace in each host before you remove it. Removal needs the runners with bound checkouts for worktree and file cleanup. An offline owner blocks removal until it reconnects. If its machine is lost, revoke the runner and forget it.
 
 ## Change the schema
 

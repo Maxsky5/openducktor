@@ -27,7 +27,11 @@ import {
   usePublishVisibleSessionTarget,
   VisibleSessionTargetProvider,
 } from "./visible-session-target";
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
+import {
+  testRunnersList,
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckouts,
+} from "../../test-support/runner-fixture";
 
 const identity: AgentSessionIdentity = {
   runnerId: TEST_RUNNER_ID,
@@ -89,9 +93,10 @@ const createObserver = () => {
     },
   });
   observers.push(observer);
-  observer.syncWorkspaces([
-    { workspaceId: "alpha", workspaceName: "Alpha", checkout: testWorkspaceRecordCheckout() },
-  ]);
+  observer.syncWorkspaces(
+    [{ workspaceId: "alpha", workspaceName: "Alpha", checkouts: testWorkspaceRecordCheckouts() }],
+    testRunnersList(),
+  );
   const send = (envelope: AgentSessionLiveEnvelope) => {
     if (!emit) throw new Error("The live observer is missing.");
     emit(envelope);

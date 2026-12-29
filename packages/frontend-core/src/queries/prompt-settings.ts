@@ -6,13 +6,14 @@ import { loadRepoConfigFromQuery, loadSettingsSnapshotFromQuery } from "./worksp
 export const loadPromptSettings = async (
   workspaceId: string,
   queryClient: QueryClient,
+  runnerId?: string | null,
 ): Promise<PromptSettings> => {
   const normalizedWorkspaceId = workspaceId.trim();
   if (normalizedWorkspaceId.length === 0) {
     throw new Error("Workspace id is required to load prompt settings.");
   }
   const [repoConfig, snapshot] = await Promise.all([
-    loadRepoConfigFromQuery(queryClient, normalizedWorkspaceId),
+    loadRepoConfigFromQuery(queryClient, normalizedWorkspaceId, runnerId),
     loadSettingsSnapshotFromQuery(queryClient),
   ]);
 

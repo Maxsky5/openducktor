@@ -35,6 +35,7 @@ describe("AzureDevOpsConnectionService", () => {
       cancelCloudSignIn: () => Effect.void,
       disconnect: () => Effect.void,
       removeWorkspaceCredentials: () => Effect.void,
+      removeUnusedCredentials: () => Effect.void,
     };
     const repoConfig = repoConfigFixture({
       git: {

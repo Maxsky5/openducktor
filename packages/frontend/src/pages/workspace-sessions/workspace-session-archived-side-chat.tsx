@@ -1,3 +1,5 @@
+import { RunnerHistoryUnavailable } from "@/components/features/runners/runner-history-unavailable";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import { formatSessionLink } from "@openducktor/contracts";
 import { useSubagentInventory } from "@openducktor/frontend-core/queries/subagents";
 import { sideChatRow } from "@openducktor/frontend-core/sessions/side-chat-model";
@@ -32,6 +34,12 @@ export function useArchivedSideChat(workspaceId: string, sideChatId: string | nu
 
 /** The read-only transcript of a child of an archived session. */
 export function ArchivedSideChat({ row }: { row: SideChatRow }): ReactElement {
+  const owner = useRunnerSelection(undefined, row.identity);
+  if (!owner.ready) return <RunnerHistoryUnavailable owner={owner} />;
+  return <ArchivedSideChatTranscript row={row} />;
+}
+
+function ArchivedSideChatTranscript({ row }: { row: SideChatRow }) {
   const { parent } = row.sideChat;
   const { copyToClipboard } = useCopyToClipboard({ successMessage: SESSION_LINK_COPIED_MESSAGE });
   const model = useSessionTranscriptSurfaceModel({

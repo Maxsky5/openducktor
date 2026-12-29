@@ -10,7 +10,11 @@ import {
   workspaceSessionRecord,
   worktreeExecutionTarget,
 } from "../test-support/workspace-session-fixtures";
-import { useTaskTerminalScope, workspaceSessionTerminalScope } from "./terminal-scopes";
+import {
+  type TaskTerminalScope,
+  useTaskTerminalScope,
+  workspaceSessionTerminalScope,
+} from "./terminal-scopes";
 
 const chatScope = (record: ReturnType<typeof workspaceSessionRecord>) =>
   workspaceSessionTerminalScope({
@@ -50,7 +54,7 @@ describe("workspaceSessionTerminalScope", () => {
   });
 });
 
-const WORKSPACE = { workspaceId: "repo", checkout: { runnerId: TEST_RUNNER_ID } };
+const WORKSPACE = { workspaceId: "repo", checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: {} }] };
 
 describe("useTaskTerminalScope", () => {
   test("starts task terminals in the task worktree", async () => {
@@ -60,15 +64,15 @@ describe("useTaskTerminalScope", () => {
     });
     const wrapper = ({ children }: PropsWithChildren) =>
       createElement(ClientConnectionProvider, { connection }, children);
-    const view = renderHook(
-      () =>
+    const view = renderHook<TaskTerminalScope, { runnerId: string | null }>(
+      ({ runnerId }) =>
         useTaskTerminalScope({
           key: "task",
           workspace: WORKSPACE,
           taskId: "task-1",
-          task: { runnerId: null, updatedAt: "1" },
+          task: { runnerId, updatedAt: "1" },
         }),
-      { wrapper },
+      { wrapper, initialProps: { runnerId: null } },
     );
     expect(view.result.current.scope?.workingDirectory).toBeNull();
     await waitFor(() =>
@@ -81,6 +85,9 @@ describe("useTaskTerminalScope", () => {
       }),
     );
     expect(view.result.current.isScopeLoading).toBe(false);
+    const ownRunner = crypto.randomUUID();
+    view.rerender({ runnerId: ownRunner });
+    expect(view.result.current.scope?.runnerId).toBe(ownRunner);
     view.unmount();
   });
 

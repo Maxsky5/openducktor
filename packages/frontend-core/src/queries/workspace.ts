@@ -1,5 +1,6 @@
 import {
   type AgentModelDefault,
+  type AgentModelFavorite,
   type ChatSettings,
   chatSettingsSchema,
   type EffectiveRepoConfig,
@@ -7,32 +8,24 @@ import {
   type SettingsSnapshot,
   type WorkspaceCatalog,
   type WorkspaceRecord,
+  checkoutForRunner,
 } from "@openducktor/contracts";
 import { type QueryClient, type QueryFilters, queryOptions } from "@tanstack/react-query";
 import { normalizeTargetBranch } from "../lib/target-branch";
 import type { RepoAgentDefaultInput, RepoSettingsInput } from "../types/session-slices";
 import { connectionHost } from "../connection/client-connection";
 import { runtimeCatalogQueryKeys } from "./runtime-catalog";
-import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
+import { SETTINGS_SNAPSHOT_STALE_TIME_MS, workspaceQueryKeys } from "./workspace-keys";
+import { skippedQueryOptions } from "./skipped-query";
 
 type WorkspaceRecordUpdate =
   | WorkspaceRecord[]
   | ((current: WorkspaceRecord[] | undefined) => WorkspaceRecord[]);
 
-const SETTINGS_SNAPSHOT_STALE_TIME_MS = 15 * 60_000;
 const REPO_CONFIG_STALE_TIME_MS = 10 * 60_000;
 const WORKSPACE_LIST_STALE_TIME_MS = 5 * 60_000;
 
-export const workspaceQueryKeys = {
-  all: ["workspace"] as const,
-  settingsSnapshot: () => [...workspaceQueryKeys.all, "settings-snapshot"] as const,
-  repoConfig: (workspaceId: string) =>
-    [...workspaceQueryKeys.all, "repo-config", workspaceId] as const,
-  skippedRepoConfig: () =>
-    [...workspaceQueryKeys.all, "repo-config", SKIPPED_QUERY_KEY_SEGMENT, null] as const,
-  list: () => [...workspaceQueryKeys.all, "list"] as const,
-  catalog: () => [...workspaceQueryKeys.all, "catalog"] as const,
-};
+export { workspaceQueryKeys };
 
 type RepoConfigQueryKey =
   | ReturnType<typeof workspaceQueryKeys.repoConfig>
@@ -62,7 +55,7 @@ const toRepoAgentDefaultInput = (
 
 export const toRepoSettingsInput = (config: RepoConfig): RepoSettingsInput => ({
   defaultModel: toRepoAgentDefaultInput(config.defaultModel),
-  worktreeBasePath: config.checkout?.worktreeBasePath ?? "",
+  worktreeBasePath: checkoutForRunner(config)?.worktreeBasePath ?? "",
   branchPrefix: config.branchPrefix,
   defaultTargetBranch: normalizeTargetBranch(config.defaultTargetBranch),
   beforeWorktreeRemovalHooks: config.hooks.beforeWorktreeRemoval,
@@ -82,31 +75,36 @@ export const toRepoSettingsInput = (config: RepoConfig): RepoSettingsInput => ({
   },
 });
 
-export const settingsSnapshotQueryOptions = () =>
+export const settingsSnapshotQueryOptions = (runnerId?: string | null) =>
   queryOptions({
-    queryKey: workspaceQueryKeys.settingsSnapshot(),
-    queryFn: ({ client }) => connectionHost(client).workspaceGetSettingsSnapshot(),
+    queryKey: workspaceQueryKeys.settingsSnapshot(runnerId),
+    queryFn: ({ client }) =>
+      connectionHost(client).workspaceGetSettingsSnapshot(runnerId ?? undefined),
     staleTime: SETTINGS_SNAPSHOT_STALE_TIME_MS,
   });
 
 export const readChatSettingsFromSnapshot = (snapshot: SettingsSnapshot): ChatSettings =>
   chatSettingsSchema.parse(snapshot.chat);
 
-export const repoConfigQueryOptions = (workspaceId: string) =>
+export const repoConfigQueryOptions = (workspaceId: string, runnerId?: string | null) =>
   queryOptions<EffectiveRepoConfig, Error, EffectiveRepoConfig, RepoConfigQueryKey>({
-    queryKey: workspaceQueryKeys.repoConfig(workspaceId),
-    queryFn: ({ client }) => connectionHost(client).workspaceGetRepoConfig(workspaceId),
+    queryKey: workspaceQueryKeys.repoConfig(workspaceId, runnerId),
+    queryFn: ({ client }) =>
+      connectionHost(client).workspaceGetRepoConfig(workspaceId, runnerId ?? null),
     staleTime: REPO_CONFIG_STALE_TIME_MS,
     gcTime: Number.POSITIVE_INFINITY,
   });
 
-export const repoConfigQueryOptionsOrSkip = (workspaceId: string | null) =>
+export const repoConfigQueryOptionsOrSkip = (
+  workspaceId: string | null,
+  runnerId?: string | null,
+) =>
   workspaceId === null
     ? skippedQueryOptions<EffectiveRepoConfig, RepoConfigQueryKey>({
         queryKey: workspaceQueryKeys.skippedRepoConfig(),
         staleTime: REPO_CONFIG_STALE_TIME_MS,
       })
-    : repoConfigQueryOptions(workspaceId);
+    : repoConfigQueryOptions(workspaceId, runnerId);
 
 export const workspaceListQueryOptions = () =>
   queryOptions({
@@ -130,19 +128,17 @@ export const loadSettingsSnapshotFromQuery = (
 export const loadRepoConfigFromQuery = (
   queryClient: QueryClient,
   workspaceId: string,
-): Promise<EffectiveRepoConfig> => queryClient.ensureQueryData(repoConfigQueryOptions(workspaceId));
+  runnerId?: string | null,
+): Promise<EffectiveRepoConfig> =>
+  queryClient.ensureQueryData(repoConfigQueryOptions(workspaceId, runnerId));
 
 export const writeWorkspaceListToQuery = (
   queryClient: QueryClient,
   recordsOrUpdater: WorkspaceRecordUpdate,
 ): void => {
-  void queryClient.cancelQueries(
-    {
-      queryKey: workspaceQueryKeys.list(),
-      exact: true,
-    },
-    { revert: false },
-  );
+  // A host event can start a read before the result of the command arrives. The default cancel
+  // leaves no error on the query.
+  void queryClient.cancelQueries({ queryKey: workspaceQueryKeys.list(), exact: true });
   const catalog = queryClient.getQueryData<WorkspaceCatalog>(workspaceQueryKeys.catalog());
   const records = Array.isArray(recordsOrUpdater)
     ? recordsOrUpdater
@@ -158,28 +154,34 @@ export const writeWorkspaceCatalogToQuery = (
   queryClient: QueryClient,
   catalog: WorkspaceCatalog,
 ): void => {
-  void queryClient.cancelQueries(
-    {
-      queryKey: workspaceQueryKeys.catalog(),
-      exact: true,
-    },
-    { revert: false },
-  );
+  void queryClient.cancelQueries({ queryKey: workspaceQueryKeys.catalog(), exact: true });
   queryClient.setQueryData<WorkspaceCatalog>(workspaceQueryKeys.catalog(), catalog);
   queryClient.setQueryData<WorkspaceRecord[]>(workspaceQueryKeys.list(), catalog.openWorkspaces);
+};
+
+/** The favorites are the same in the settings snapshot of every runner. */
+export const writeAgentModelFavoritesToQueries = (
+  queryClient: QueryClient,
+  agentModelFavorites: AgentModelFavorite[],
+): Promise<void> => {
+  const queryKey = workspaceQueryKeys.settingsSnapshot();
+  queryClient.setQueriesData<SettingsSnapshot>({ queryKey }, (current) =>
+    current ? { ...current, agentModelFavorites } : current,
+  );
+  // A read that already runs can return the previous favorites.
+  return queryClient.invalidateQueries({ queryKey, fetchStatus: "fetching" });
 };
 
 export const invalidateWorkspaceSettingsSnapshot = async (
   queryClient: QueryClient,
 ): Promise<void> => {
-  await queryClient.invalidateQueries({
-    queryKey: workspaceQueryKeys.settingsSnapshot(),
-    exact: true,
-  });
-  queryClient.removeQueries({
-    queryKey: workspaceQueryKeys.settingsSnapshot(),
-    exact: true,
-    type: "inactive",
+  const queryKey = workspaceQueryKeys.settingsSnapshot();
+  await queryClient.invalidateQueries({ queryKey, exact: true });
+  queryClient.removeQueries({ queryKey, type: "inactive" });
+  // The caller does not wait for the snapshot of a runner that does not answer.
+  void queryClient.invalidateQueries({
+    queryKey,
+    predicate: (query) => query.queryKey.length > queryKey.length,
   });
 };
 
@@ -218,7 +220,7 @@ export const dropWorkspaceQueries = (queryClient: QueryClient, workspaceId: stri
 export const dropWorkspaceConfigQueries = (queryClient: QueryClient, workspaceId: string): void => {
   const filters: QueryFilters[] = [
     { queryKey: runtimeCatalogQueryKeys.repoCatalogScope(workspaceId) },
-    { queryKey: workspaceQueryKeys.repoConfig(workspaceId), exact: true },
+    { queryKey: workspaceQueryKeys.repoConfig(workspaceId) },
   ];
   for (const filter of filters) {
     void queryClient.cancelQueries(filter, { revert: false });

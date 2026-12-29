@@ -1,4 +1,8 @@
-import { GITLAB_PROVIDER_DESCRIPTOR, type GitlabRepository } from "@openducktor/contracts";
+import {
+  GITLAB_PROVIDER_DESCRIPTOR,
+  type GitlabRepository,
+  gitlabRepositorySchema,
+} from "@openducktor/contracts";
 import {
   canonicalGitlabInstanceUrl,
   gitlabRepositoryFromRemoteUrl,
@@ -12,8 +16,9 @@ import type { GitPort, GitRemoteEndpoint } from "../../../ports/git-port";
 import { GitProviderRepositoryError } from "../../../ports/git-provider-errors";
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
 import type { GitlabConnectionPort } from "../../../ports/gitlab-connection-port";
+import { parseAzureDevOpsRepositoryUrl } from "../azure-devops/repository-identity";
 import { requireLocalGitRepository } from "../local-repository";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 
 const PROVIDER_ID = GITLAB_PROVIDER_DESCRIPTOR.id;
 
@@ -26,7 +31,10 @@ export const gitlabOriginRepository = (
 ): GitlabRepository | null => {
   const origin = endpoints.find((endpoint) => endpoint.name === "origin");
   const url = origin ? remoteUrls(origin)[0] : undefined;
-  return url ? gitlabRepositoryFromRemoteUrl(url, knownInstances) : null;
+  // GitLab can use any host, so an Azure DevOps address also reads as a GitLab project.
+  if (!url || parseAzureDevOpsRepositoryUrl(url)) return null;
+  const repository = gitlabRepositoryFromRemoteUrl(url, knownInstances);
+  return gitlabRepositorySchema.safeParse(repository).data ?? null;
 };
 
 /**
@@ -55,7 +63,7 @@ const remoteMatches = (
   return urls.length > 0 && urls.every((url) => urlMatches(url, repository, allowAlias));
 };
 
-export const configuredGitlabRepository = (repoConfig: GitProviderWorkspace) =>
+export const configuredGitlabRepository = (repoConfig: GitProviderReadScope) =>
   Effect.gen(function* () {
     const provider = repoConfig.git.provider;
     if (provider?.id !== PROVIDER_ID || !provider.enabled)

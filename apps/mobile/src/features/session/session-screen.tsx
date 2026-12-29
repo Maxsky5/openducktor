@@ -1,4 +1,7 @@
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { UnavailableHistory } from "@/features/runners/unavailable-history";
 import type {
+  AgentChatRef,
   AgentSessionAssociation,
   WorkspaceRecord,
   WorkspaceSession,
@@ -13,7 +16,7 @@ import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/us
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { useWorkspaceSessionClosing } from "@openducktor/frontend-core/workspace-sessions/use-archive-workspace-session";
 import { AgentStudioWorkspaceScope } from "@openducktor/frontend-core/app-state/providers/agent-studio-state-provider";
-import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { useSelectedCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import {
   useAgentSessionReadModelStateContext,
   useAgentSessionsContext,
@@ -58,7 +61,7 @@ import {
 } from "./session-owner-model";
 import { RouteSessionTitle } from "./header/session-header-title";
 import { readSessionRoute, readSessionRouteTitle, type SessionRoute } from "./session-route";
-import type { SessionTarget } from "./session-target";
+import type { SessionOwner, SessionTarget } from "./session-target";
 import { SessionInteractionProvider } from "./session-interaction-provider";
 import { SessionView } from "./session-view";
 import { PendingTranscriptSkeleton } from "./transcript/transcript-skeleton";
@@ -189,7 +192,7 @@ const useSessionOwnerResolution = ({
   workspaceId: string;
 }) => {
   const association = useSessionSelector(identity, selectAssociation, shallowEqual);
-  const readModel = useAgentSessionReadModelStateContext();
+  const readModel = useAgentSessionReadModelStateContext(identity.runnerId);
   const lookUpChats = !readOnly && association?.kind !== "workflow";
   const activeChats = useQuery({
     ...workspaceSessionListQueryOptions(workspaceId, false),
@@ -227,11 +230,10 @@ const useSessionOwnerResolution = ({
  * transcript row again.
  */
 const useResolvedWorkOwner = (
-  resolution: SessionOwnerResolution,
+  owner: SessionOwner | null,
   workspaceId: string,
   identity: SessionTarget["identity"],
 ) => {
-  const owner = resolution.status === "ready" ? resolution.owner : null;
   const ownerKind = owner?.kind ?? null;
   const ownerTaskId = owner?.kind === "task" ? owner.taskId : null;
   return useMemo(() => {
@@ -244,18 +246,14 @@ const useResolvedWorkOwner = (
   }, [identity, ownerKind, ownerTaskId, workspaceId]);
 };
 
-function useArchiveSessionExit(
-  workspaceId: string,
-  chat: WorkspaceSession | null,
-  readOnly: boolean,
-): void {
+function useChatClosing(workspaceId: string, chat: WorkspaceSession | null): boolean {
   const router = useRouter();
   const chatId = chat?.id ?? null;
   const archivedAt = chat?.archivedAt ?? null;
   const lastActiveChat = useRef<{ workspaceId: string; chatId: string } | null>(null);
   useFocusEffect(
     useCallback(() => {
-      if (!chatId || readOnly) return;
+      if (!chatId) return;
       if (archivedAt === null) {
         lastActiveChat.current = { workspaceId, chatId };
       } else if (
@@ -265,9 +263,62 @@ function useArchiveSessionExit(
         lastActiveChat.current = null;
         router.replace(routes.sessions());
       }
-    }, [archivedAt, chatId, readOnly, router, workspaceId]),
+    }, [archivedAt, chatId, router, workspaceId]),
   );
+  return useWorkspaceSessionClosing(workspaceId, archivedAt === null ? chatId : null);
 }
+
+function useSessionHandoff(
+  workspaceId: string,
+  owner: SessionOwner | null,
+  identity: SessionTarget["identity"],
+  followsHandoff: boolean,
+) {
+  const router = useRouter();
+  const connection = useClientConnection();
+  const sessions = useAgentSessionsContext();
+  const { isPreloaded } = useRoute();
+  const handoffOwner = useMemo<SessionHandoffOwner | null>(
+    () => (owner && owner.kind !== "none" ? { workspaceId, ...owner } : null),
+    [workspaceId, owner],
+  );
+  const handoff = useSessionHandoffEditability(handoffOwner, identity, followsHandoff);
+  useEffect(() => {
+    if (!followsHandoff || isPreloaded) return;
+    return subscribeHandoffCommit(connection, sessions, workspaceId, identity, (link) =>
+      router.setParams(switchedSessionParams(workspaceId, handoffLinkIdentities(link).to)),
+    );
+  }, [connection, followsHandoff, identity, isPreloaded, router, sessions, workspaceId]);
+  return handoff;
+}
+
+const parentChat = (
+  workspaceId: string,
+  owner: SessionOwner | null,
+  taskChat: AgentChatRef | null | undefined,
+): AgentChatRef | null =>
+  owner?.kind === "chat"
+    ? { workspaceId, kind: "workspace_session", sessionId: owner.record.id }
+    : (taskChat ?? null);
+
+/**
+ * The records of a task load after the session shows. Until then, the session itself is the first
+ * of its chat, so the key stays the same and the screen does not mount again.
+ */
+const unloadedTaskChat = (
+  workspaceId: string,
+  owner: SessionOwner | null,
+  identity: SessionTarget["identity"],
+): AgentChatRef | null =>
+  owner?.kind === "task"
+    ? {
+        workspaceId,
+        kind: "task_session",
+        taskId: owner.taskId,
+        role: owner.role,
+        first: handoffNativeSessionOf(identity),
+      }
+    : null;
 
 function SessionTargetResolver({
   route,
@@ -279,48 +330,26 @@ function SessionTargetResolver({
   const identity = useStableAgentSessionIdentity(route.identity);
   if (!identity) throw new Error("The session route always names a session identity.");
   const { readOnly, transcriptScope } = route;
-  const router = useRouter();
   const chatRef = useMemo(() => ({ workspaceId: workspace.workspaceId }), [workspace]);
-  const checkout = useWorkspaceCheckout(workspace);
+  const runner = useRunnerSelection(workspace, identity);
+  const checkout = useSelectedCheckout(workspace, runner);
   const { resolution, retry } = useSessionOwnerResolution({
     identity,
     readOnly,
     workspaceId: workspace.workspaceId,
   });
-  const workOwner = useResolvedWorkOwner(resolution, workspace.workspaceId, identity);
   const owner = resolution.status === "ready" ? resolution.owner : null;
-  const chat = owner?.kind === "chat" ? owner.record : null;
-  useArchiveSessionExit(workspace.workspaceId, chat, readOnly);
-  const closing = useWorkspaceSessionClosing(
+  const workOwner = useResolvedWorkOwner(owner, workspace.workspaceId, identity);
+  const closing = useChatClosing(
     workspace.workspaceId,
-    chat?.archivedAt === null && !readOnly ? chat.id : null,
+    !readOnly && owner?.kind === "chat" ? owner.record : null,
   );
-  const handoffOwner = useMemo<SessionHandoffOwner | null>(() => {
-    if (owner?.kind === "chat") {
-      return { kind: "chat", ...chatRef, record: owner.record };
-    }
-    if (owner?.kind === "task") {
-      return { kind: "task", ...chatRef, taskId: owner.taskId, role: owner.role };
-    }
-    return null;
-  }, [chatRef, owner]);
-  const followsHandoff = !readOnly && !route.pinSession;
-  const { handoff, taskHandoff, acceptedLink, isReadOnlyByHandoff } = useSessionHandoffEditability(
-    handoffOwner,
+  const { handoff, taskHandoff, acceptedLink, isReadOnlyByHandoff } = useSessionHandoff(
+    workspace.workspaceId,
+    owner,
     identity,
-    followsHandoff,
+    !readOnly && !route.pinSession,
   );
-  const connection = useClientConnection();
-  const sessions = useAgentSessionsContext();
-  const { isPreloaded } = useRoute();
-  useEffect(() => {
-    if (!followsHandoff || isPreloaded) return;
-    return subscribeHandoffCommit(connection, sessions, workspace.workspaceId, identity, (link) =>
-      router.setParams(
-        switchedSessionParams(workspace.workspaceId, handoffLinkIdentities(link).to),
-      ),
-    );
-  }, [connection, followsHandoff, identity, isPreloaded, router, sessions, workspace.workspaceId]);
   const { acceptedModel } = handoff;
   const acceptedIdentities = useMemo(
     () => (acceptedLink ? handoffLinkIdentities(acceptedLink) : null),
@@ -383,23 +412,23 @@ function SessionTargetResolver({
 
   const { task } = useRepoTask(chatRef, owner?.kind === "task" ? owner.taskId : null);
   if (!target) return <SessionResolutionState resolution={resolution} onRetry={retry} />;
-  const parent =
-    owner?.kind === "chat"
-      ? { ...chatRef, kind: "workspace_session" as const, sessionId: owner.record.id }
-      : (taskHandoff?.chat ?? null);
-  // The records of a task load after the session shows. Until then, the session itself is the first
-  // of its chat, so the key stays the same and the screen does not mount again.
-  const chatKey =
-    parent ??
-    (owner?.kind === "task"
-      ? {
-          ...chatRef,
-          kind: "task_session" as const,
-          taskId: owner.taskId,
-          role: owner.role,
-          first: handoffNativeSessionOf(identity),
-        }
-      : null);
+  const parent = parentChat(workspace.workspaceId, owner, taskHandoff?.chat);
+  if (runner.isPending)
+    return (
+      <SessionStateScreen>
+        <PendingTranscriptSkeleton label="Loading runner" />
+      </SessionStateScreen>
+    );
+  if (runner.reason)
+    return (
+      <UnavailableHistory
+        target={target}
+        title={task?.title ?? null}
+        runner={runner}
+        parent={parent}
+      />
+    );
+  const chatKey = parent ?? unloadedTaskChat(workspace.workspaceId, owner, identity);
   return (
     <SessionInteractionProvider
       key={chatKey ? agentChatKey(chatKey) : target.sessionKey}

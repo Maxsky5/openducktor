@@ -190,6 +190,9 @@ describe("unload of released Codex threads", () => {
     await codex.emitTurn("turn/started");
     await codex.spawnChild();
     await codex.emitTurn("turn/completed");
+    codex.setHistory([codexAgentMessageItemFixture({ id: "reply", text: "Done" })], {
+      parentThreadId: STARTED,
+    });
     await codex.adapter.resumeSession(ref(CHILD));
     await codex.adapter.loadSessionHistory(ref(CHILD));
 

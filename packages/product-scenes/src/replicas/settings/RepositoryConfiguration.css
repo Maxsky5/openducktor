@@ -30,6 +30,10 @@
       min-width: 0;
     }
     .repo-cfg-field > b {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: calc(8 * var(--u));
       font-size: calc(14 * var(--u));
       font-weight: 500;
       line-height: calc(20 * var(--u));
@@ -77,10 +81,17 @@
       background: var(--field-read-only);
       color: var(--muted-foreground);
     }
-    /* The folder buttons have sm:w-40. */
-    .repo-cfg-folder.ui-button {
-      flex: none;
-      width: calc(160 * var(--u));
+    .repo-cfg-share {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(4 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      line-height: calc(24 * var(--u));
+    }
+    .repo-cfg-share svg {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
     }
     /* CopyIconButton: size-9. */
     .repo-cfg-square.ui-button {

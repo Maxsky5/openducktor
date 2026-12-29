@@ -41,6 +41,7 @@ const startServer = async (
   });
   const server = await startElectronHostChannelServer({
     rendererOrigins,
+    streamMedia: () => Effect.die("Unexpected media preview."),
     onError: () => {},
     channel: {
       hostEvents: new BufferedHostEventStream(),

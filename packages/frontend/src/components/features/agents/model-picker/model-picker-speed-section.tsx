@@ -5,7 +5,7 @@ import {
   speedToneFor,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-presentation";
 import type { SpeedControlModel } from "@openducktor/frontend-core/sessions/model-selection/use-speed-control";
-import { LoaderCircle, Zap, ZapOff } from "lucide-react";
+import { Zap, ZapOff } from "lucide-react";
 import {
   type ReactElement,
   useCallback,
@@ -150,12 +150,7 @@ function SpeedStatusContent({
     <div className="flex flex-col gap-1.5 pt-2">
       <div className="flex items-center gap-2.5">
         <span className="shrink-0 text-xs font-medium text-muted-foreground">Speed</span>
-        {model.mode === "loading" ? (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
-            <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-            Loading speed options…
-          </div>
-        ) : model.mode === "unavailable" ? (
+        {model.mode === "unavailable" ? (
           <p className="text-xs text-muted-foreground" role="status">
             {model.reason}
           </p>

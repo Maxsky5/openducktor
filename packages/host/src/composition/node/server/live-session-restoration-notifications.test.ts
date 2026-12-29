@@ -6,10 +6,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  workspaceSessionCatalog,
-  workspaceSessionOwnership,
-} from "../../../test-support/workspace-session-ownership";
+import { workspaceSessionOwnership } from "../../../test-support/workspace-session-ownership";
 import { createPrepareOpencodeSessionRuntime } from "@openducktor/adapters-opencode-sdk";
 import { globalConfigSchema, type WorkspaceSession } from "@openducktor/contracts";
 import { Effect, Result, Stream } from "effect";
@@ -29,6 +26,7 @@ import { createLiveSessionRootRefsReader } from "./live-session-root-refs";
 import { enrichTasks } from "../../../application/tasks/support/task-workflow-helpers";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { createTestRunnerRegistry } from "../../../test-support/runner-registry";
 import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
 
 test.each([
@@ -44,7 +42,7 @@ test.each([
     const config = repoConfigFixture({
       workspaceId,
       workspaceName: "Fairnest",
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
     });
     const store = createSqliteWorkspaceSessionStore(db);
     const task = await Effect.runPromise(
@@ -169,7 +167,7 @@ test.each([
       runtimeAdmission: { admit: (_kind, effect) => effect },
       readSessionRootRefs: createLiveSessionRootRefsReader({
         store,
-        settings: { getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)) },
+        readOpenWorkspace: () => Effect.succeed({ workspaceId }),
       }),
       faultLog: () => Effect.void,
       publish: (envelope) => notifications.acceptLive(envelope),
@@ -184,9 +182,10 @@ test.each([
             .pipe(Effect.map((tasks) => enrichTasks(builtinTaskWorkflows, tasks))),
         agentSessionsListForTasks: db.store.listAgentSessionsForTasks,
       },
-      runnerId: TEST_RUNNER_ID,
+      registry: createTestRunnerRegistry([{ workspaceId, runnerId: TEST_RUNNER_ID }]).registry,
       live,
       workspaceSessions: store,
+      readReply: () => Effect.succeed(null),
       boundIdentity: (identity) => identity,
     });
     try {

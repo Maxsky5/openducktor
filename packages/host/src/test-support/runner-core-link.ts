@@ -1,3 +1,4 @@
+import { createRunnerSessionJournal } from "../infrastructure/runner-link/runner-session-journal";
 import { Effect } from "effect";
 import {
   createRunnerBrowserTestDouble,
@@ -18,7 +19,7 @@ import {
   type NodeRunnerLiveInputs,
   type NodeRunnerMachinePorts,
 } from "../composition/node/runner/create-node-runner-core";
-import { SERVER_REQUESTS } from "@openducktor/contracts/runner-link";
+import { RUNNER_CAPABILITIES, SERVER_REQUESTS } from "@openducktor/contracts/runner-link";
 import { openEmbeddedRunnerLink } from "../composition/node/shared/embedded-runner-link";
 import type { RunnerLinkServerSide } from "../ports/runner-link-channel-port";
 import {
@@ -47,9 +48,12 @@ type ServerRequestHandlers = OperationHandlers<typeof SERVER_REQUESTS>;
  */
 export type RunnerCoreLink = Pick<
   RunnerLinkPort,
-  "runner" | "relayCommand" | "awaitJournalApplied" | "capabilities"
+  "runner" | "relayCommand" | "awaitJournalApplied" | "exchange"
 > &
-  Pick<ServerLinkPort, "server" | "publishHostEvent"> & { close(): void };
+  Pick<ServerLinkPort, "server" | "publishHostEvent"> & {
+    capabilities: ReadonlySet<string>;
+    close(): void;
+  };
 
 /**
  * The live sessions of a test runner core that gets none: an empty live state, whose session
@@ -100,6 +104,16 @@ export const openRunnerCoreLink = async (
   const link = await openEmbeddedRunnerLink({
     runnerId: TEST_RUNNER_ID,
     appVersion: "1.0.0",
+    recovery: {
+      admission: { runnerId: TEST_RUNNER_ID, serverId: crypto.randomUUID(), appliedCursor: 0 },
+      durable: createRunnerSessionJournal({
+        lastCursor: () => Effect.succeed(0),
+        readAfter: () => Effect.succeed({ lastCursor: 0, rows: [] }),
+        prune: () => Effect.void,
+        append: unexpectedEffectCall("runner", "appendSessionFact"),
+      }),
+      readCommitted: () => Effect.succeed(0),
+    },
     runnerSide: () => {
       if (core === null) throw new Error("The runner core is not ready.");
       return core.responder;
@@ -132,10 +146,12 @@ export const openRunnerCoreLink = async (
     // A background failure of the runner fails the test.
     (failure) => Effect.die(failure),
   );
+  await link.startJournal();
   const { runner, relayCommand, awaitJournalApplied } = link.serverEnd;
   const { server, publishHostEvent } = link.runnerEnd;
   return {
-    capabilities: link.serverEnd.capabilities,
+    exchange: link.serverEnd.exchange,
+    capabilities: new Set(RUNNER_CAPABILITIES),
     runner,
     relayCommand,
     awaitJournalApplied,

@@ -195,7 +195,8 @@ const commands = new Set([
 
 export const createNodeHostCommandProgress = (
   dispose: () => Effect.Effect<void, HostCommandHandlerError>,
-  dependencies: Parameters<typeof createNodeSessionStartupTracker>[0],
+  dependencies: Parameters<typeof createNodeSessionStartupTracker>[0] &
+    Parameters<typeof createNodeBackgroundOperationTracker>[0],
 ) => {
   const background = createNodeBackgroundOperationTracker(dependencies);
   return {

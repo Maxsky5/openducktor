@@ -21,6 +21,8 @@ export const listPullRequestSyncCandidatesInDatabase = (
           .select({
             task: {
               id: tasks.id,
+              runnerId: tasks.runnerId,
+              pendingRunnerId: tasks.pendingRunnerId,
               status: tasks.status,
               removeWorktreeOnClose: tasks.removeWorktreeOnClose,
             },
@@ -50,9 +52,7 @@ export const listPullRequestSyncCandidatesInDatabase = (
         taskId: task.id,
       }).pipe(
         Effect.map((record) => ({
-          id: task.id,
-          status: task.status,
-          removeWorktreeOnClose: task.removeWorktreeOnClose,
+          ...task,
           pullRequest: record,
         })),
       ),
@@ -74,6 +74,8 @@ export const listPullRequestLinkCandidatesInDatabase = (
         db
           .select({
             id: tasks.id,
+            runnerId: tasks.runnerId,
+            pendingRunnerId: tasks.pendingRunnerId,
             targetBranch: tasks.targetBranch,
             targetRemote: tasks.targetRemote,
           })
@@ -107,7 +109,12 @@ export const listPullRequestLinkCandidatesInDatabase = (
     return yield* Effect.forEach(rows, (task) =>
       Effect.gen(function* () {
         const targetBranch = yield* taskTargetBranchFromRow(task, workspaceId);
-        return { id: task.id, targetBranch: targetBranch ?? null };
+        return {
+          id: task.id,
+          runnerId: task.runnerId,
+          pendingRunnerId: task.pendingRunnerId,
+          targetBranch: targetBranch ?? null,
+        };
       }),
     );
   });

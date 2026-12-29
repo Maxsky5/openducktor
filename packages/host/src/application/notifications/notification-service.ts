@@ -15,14 +15,17 @@ import { prepareNotificationOccurrence } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostOperationError, type HostError } from "../../effect/host-errors";
 import type { TaskService } from "../tasks/task-service";
+import type { RunnerRegistryPort } from "../../ports/runner-registry-port";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service.types";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import type { SettingsConfigView, SettingsConfigPort } from "../../ports/settings-config-port";
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
 import { liveEnvelopeWorkspaceId } from "../agent-sessions/live-envelope-workspace";
 import type { SnoozeEnded } from "../agent-sessions/session-snooze-service";
+import type { OutageRecovery } from "../runners/outage-recovery";
 import type { SubagentWork } from "../subagents/subagent-work";
 import { openWorkspacesInEffectiveOrder } from "../workspaces/workspace-catalog-model";
+import type { ReadReply } from "./missed-turn-reply";
 import { createNotificationStream } from "./notification-stream";
 import type { SessionAutoArchiveFailure } from "../workspaces/workspace-session-pull-request-sync";
 import {
@@ -37,18 +40,19 @@ export const createNotificationService = ({
   settingsConfig,
   taskWorkflows,
   tasks,
-  runnerId,
+  registry,
   live,
   workspaceSessions,
+  readReply,
   boundIdentity,
 }: {
   settingsConfig: SettingsConfigPort;
   taskWorkflows: TaskWorkflowResolver;
   tasks: Pick<TaskService, "listTasks" | "agentSessionsListForTasks">;
-  /** The runner whose live sessions the workspaces watch. */
-  runnerId: string;
+  registry: RunnerRegistryPort;
   live: Pick<AgentSessionLiveStateService, "attach">;
   workspaceSessions: Pick<WorkspaceSessionStorePort, "listActive">;
+  readReply: ReadReply;
   boundIdentity(identity: string): string;
 }) => {
   const stream = createNotificationStream();
@@ -148,11 +152,12 @@ export const createNotificationService = ({
         if (existing) yield* existing.observer.dispose();
         const observer = yield* createWorkspaceNotificationObserver({
           record,
-          runnerId,
+          registry,
           taskWorkflows,
           tasks,
           live,
           workspaceSessions,
+          readReply,
           select: (occurrence) => select(occurrence).pipe(Effect.asVoid),
           failure,
           recovered: (scope) =>
@@ -264,6 +269,15 @@ export const createNotificationService = ({
       if (state) state.observer.accept(input);
       else if (startup !== "ready") captureStartup(workspaceId, input);
     },
+    /** Reads what a link outage hid. A live snapshot of a connected runner is no change. */
+    acceptOutageRecovery(recovery: OutageRecovery) {
+      if (stopped) return;
+      const { workspaceId } = recovery.snapshot;
+      const input: WorkspaceNotificationInput = { type: "outage_recovery", recovery };
+      const state = workspaces.get(workspaceId);
+      if (state) state.observer.accept(input);
+      else if (startup !== "ready") captureStartup(workspaceId, input);
+    },
     acceptSubagentWork(work: SubagentWork) {
       if (stopped) return;
       const { workspaceId } = work.parent;
@@ -276,6 +290,11 @@ export const createNotificationService = ({
       for (const state of workspaces.values())
         if (!stopped && state.record.workspaceId === workspaceId)
           state.observer.accept({ type: "association", session });
+    },
+    acceptRunnerRemoval(runnerId: string) {
+      if (stopped) return;
+      for (const { observer } of workspaces.values())
+        observer.accept({ type: "runner_removed", runnerId });
     },
     publishAction(
       occurrence: NotificationActionOccurrence,

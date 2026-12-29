@@ -1,7 +1,9 @@
 import {
-  type WorkspaceCheckoutRef,
-  workspaceCheckoutRef,
-} from "@openducktor/frontend-core/workspaces/workspace-runner";
+  deriveWorkspaceNameFromRepoPath,
+  proposeWorkspaceId,
+  uniquifyWorkspaceId,
+} from "@openducktor/frontend-core/workspaces/checkout-setup";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import type {
   GitTargetBranch,
   WorkspacePathResolution,
@@ -9,8 +11,11 @@ import type {
   WorkspaceRecord,
   WorkspaceProviderSetupCommit,
   WorkspaceProviderSetupProgress,
+  CloneProtocol,
+  CloneRepository,
 } from "@openducktor/contracts";
-import { useMemo, useReducer, useRef } from "react";
+import { cloneProtocolOf } from "@openducktor/core";
+import { useMemo, useReducer, useRef, useState } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
   normalizeNamingModelForSave,
@@ -18,14 +23,39 @@ import {
 } from "@openducktor/frontend-core/lib/repo-agent-defaults";
 import type { RecommendedDefaultModelSelection } from "@openducktor/frontend-core/sessions/model-selection/recommended-default-model";
 import type { WorkspaceModelDefaultsDraft } from "@/types/state-slices";
-import {
-  useWorkspaceCreationTargetBranch,
-  type WorkspaceCreationTargetBranches,
-} from "./use-workspace-creation-target-branch";
+import { useWorkspaceCreationTargetBranch } from "./use-workspace-creation-target-branch";
+import type { CloneRepositoryFinder } from "./use-clone-repository";
 import {
   useWorkspaceProviderSetup,
   type WorkspaceProviderSetupController,
 } from "./use-workspace-provider-setup";
+
+function creationAvailability(
+  state: State,
+  provider: WorkspaceProviderSetupController,
+  disabled: boolean,
+  cloning: boolean,
+  continuing: boolean,
+) {
+  const submitting = state.progress !== "idle";
+  const locked = disabled || submitting || cloning;
+  const busy = locked || provider.pending !== null;
+  const canAbandon =
+    !locked && !provider.isCancelling && (provider.pending === null || provider.isStartingSignIn);
+  const canGoBack =
+    state.stage !== "repository" &&
+    state.commitStatus !== "complete" &&
+    !(state.stage === "details" && state.createdWorkspace) &&
+    (!busy || (provider.isStartingSignIn && canAbandon));
+  return {
+    submitting,
+    busy,
+    canAbandon,
+    canGoBack,
+    // Background provider checks leave the name and branch editable.
+    fieldsLocked: locked || continuing || (state.stage !== "details" && provider.pending !== null),
+  };
+}
 
 export function useWorkspaceCreation({
   workspaces,
@@ -36,12 +66,20 @@ export function useWorkspaceCreation({
   resolveRepoPath,
   onReopenClosedWorkspace,
   runWorkspaceChange,
-  initialPickerOpen = false,
-}: WorkspaceCreationFormProps & { initialPickerOpen?: boolean }): WorkspaceCreationController {
-  const [state, dispatch] = useReducer(reducer, { ...initialState, pickerOpen: initialPickerOpen });
+}: WorkspaceCreationFormProps) {
+  const [state, dispatch] = useReducer(reducer, initialState);
   const provider = useWorkspaceProviderSetup();
+  const runner = useRunnerSelection(undefined, null, provider.session?.runnerId);
+  const [linkWorkspace, setLinkWorkspace] = useState<WorkspaceRecord | null>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const canLinkAnotherRunner = runner.options.some(
+    (candidate) => candidate.runnerId !== runner.runnerId && candidate.status === "online",
+  );
+  const [cloning, setCloning] = useState(false);
+  const [cloneProtocol, setCloneProtocol] = useState<CloneProtocol>();
+  const [continuing, setContinuing] = useState(false);
   const { defaultTargetBranch, targetBranches } = useWorkspaceCreationTargetBranch(
-    state.stage === "information" ? provider.session : null,
+    state.stage === "details" ? provider.session : null,
     state.defaultTargetBranch,
   );
   const resolvingRepo = useRef(false);
@@ -50,18 +88,18 @@ export function useWorkspaceCreation({
     () => new Set(workspaces.map((workspace) => workspace.workspaceId)),
     [workspaces],
   );
-  const validationIssue = workspaceDetailsIssue(state, workspaces, existingIds);
+  const validationIssue = workspaceDetailsIssue(
+    state,
+    workspaces,
+    existingIds,
+    provider.session?.runnerId,
+  );
   const validationError = validationIssue?.message ?? null;
-  const submitting = state.progress !== "idle";
-  const busy = disabled || submitting || provider.pending !== null;
+  const availability = creationAvailability(state, provider, disabled, cloning, continuing);
+  const { busy, submitting } = availability;
   // Continue saves the branch, because the setup can end before a retry of the submit.
   const continueTargetBranch =
-    !busy && state.stage === "information" && !validationError ? defaultTargetBranch : null;
-  const canAbandon =
-    !disabled &&
-    !submitting &&
-    !provider.isCancelling &&
-    (provider.pending === null || provider.isStartingSignIn);
+    !busy && state.stage === "details" && !validationError ? defaultTargetBranch : null;
   const runChange =
     runWorkspaceChange ??
     (async (change: () => Promise<void>) => {
@@ -69,11 +107,17 @@ export function useWorkspaceCreation({
       return true;
     });
 
-  const confirmRepo = async (repoPath: string): Promise<void> => {
-    if (busy || submitInFlight.current || resolvingRepo.current || state.createdWorkspaceId) return;
+  const confirmRepo = async (
+    repoPath: string,
+    repository?: CloneRepository,
+    finder?: CloneRepositoryFinder,
+  ): Promise<void> => {
+    if (busy || submitInFlight.current || resolvingRepo.current || state.createdWorkspace) return;
     resolvingRepo.current = true;
+    if (repository) setCloning(true);
     try {
-      const resolution = await resolveRepoPath?.(repoPath);
+      const runnerId = runner.runnerId ?? undefined;
+      const resolution = repository ? undefined : await resolveRepoPath?.(repoPath, runnerId);
       if (resolution?.kind === "removing") {
         throw new Error(
           `Workspace removal is incomplete for ${resolution.removal.workspace.workspaceName}. Retry removal from the workspace rail.`,
@@ -85,15 +129,18 @@ export function useWorkspaceCreation({
         );
       }
       if (resolution?.kind === "closed") {
-        if (!onReopenClosedWorkspace) throw new Error("Cannot reopen this workspace from here.");
+        if (!onReopenClosedWorkspace || !runnerId)
+          throw new Error("Cannot reopen this workspace from here.");
         if (!(await provider.discard()))
           throw new Error("Retry provider setup cleanup before reopening this workspace.");
-        dispatch({ type: "reset", pickerOpen: state.pickerOpen });
-        if (!(await runChange(() => onReopenClosedWorkspace(resolution.workspace)))) return;
+        dispatch({ type: "reset" });
+        if (!(await runChange(() => onReopenClosedWorkspace(resolution.workspace, runnerId))))
+          return;
         await onSuccess?.(resolution.workspace);
         return;
       }
-      const setup = await provider.begin(repoPath);
+      const setup = await provider.begin(repoPath, repository, runnerId, finder);
+      setCloneProtocol(repository && cloneProtocolOf(repository.url));
       const workspaceName = deriveWorkspaceNameFromRepoPath(setup.repoPath);
       dispatch({
         type: "repo",
@@ -103,7 +150,28 @@ export function useWorkspaceCreation({
       });
     } finally {
       resolvingRepo.current = false;
+      if (repository) setCloning(false);
     }
+  };
+
+  /** Opens the models step after the provider step succeeds. */
+  const continueAfter = async (provide: () => Promise<boolean>): Promise<void> => {
+    if (!continueTargetBranch) return;
+    setContinuing(true);
+    try {
+      if (!(await provide())) return;
+      dispatch({ type: "defaultTargetBranch", targetBranch: continueTargetBranch });
+      dispatch({ type: "stage", stage: "models" });
+    } finally {
+      setContinuing(false);
+    }
+  };
+
+  const abandon = async (): Promise<boolean> => {
+    if (submitInFlight.current || submitting || disabled || resolvingRepo.current) return false;
+    if (!(await provider.discard())) return false;
+    dispatch({ type: "reset" });
+    return true;
   };
 
   const submit = async (
@@ -124,6 +192,7 @@ export function useWorkspaceCreation({
     dispatch({ type: "error", error: null, stage: null });
     dispatch({ type: "progress", value: "creating" });
     try {
+      let created = state.createdWorkspace;
       const completed = await runChange(async () => {
         // A lost acknowledgement can remove the host setup before its reply arrives.
         if (state.commitStatus === "complete") return;
@@ -145,8 +214,10 @@ export function useWorkspaceCreation({
           dispatch({ type: "commitAttempted" });
           return commitWorkspaceProviderSetup(input);
         });
-        if (outcome.workspace)
-          dispatch({ type: "created", workspaceId: outcome.workspace.workspaceId });
+        if (outcome.workspace) {
+          created = outcome.workspace;
+          dispatch({ type: "created", workspace: outcome.workspace });
+        }
         if (outcome.error || outcome.phase !== "complete")
           throw new Error(
             outcome.error ??
@@ -157,7 +228,13 @@ export function useWorkspaceCreation({
       if (!completed) return;
       dispatch({ type: "progress", value: "finishing" });
       await provider.complete();
-      await onSuccess?.({ workspaceId: state.createdWorkspaceId ?? state.workspaceId.trim() });
+      if (state.linkAnotherRunner && created) {
+        setLinkWorkspace(created);
+        setLinkOpen(true);
+      } else
+        await onSuccess?.({
+          workspaceId: state.createdWorkspace?.workspaceId ?? state.workspaceId.trim(),
+        });
     } catch (cause) {
       dispatch({ type: "error", error: errorMessage(cause), stage: "models" });
     } finally {
@@ -169,13 +246,23 @@ export function useWorkspaceCreation({
 
   return {
     provider,
+    runner,
+    cloning,
+    chooseRunner: async (id: string) => {
+      if (busy || resolvingRepo.current || id === runner.runnerId) return;
+      if (provider.session && !(await provider.discard())) return;
+      dispatch({ type: "reset", source: state.source });
+      runner.select(id);
+    },
+    clone: (repository: CloneRepository, destination: string, finder?: CloneRepositoryFinder) =>
+      confirmRepo(destination, repository, finder),
     recoverCreation: async () => {
       if (busy || submitInFlight.current || state.commitStatus !== "attempted") return;
       try {
         const saved = await provider.recover();
         if (!saved) return;
         if (saved.progress.workspace)
-          dispatch({ type: "created", workspaceId: saved.progress.workspace.workspaceId });
+          dispatch({ type: "created", workspace: saved.progress.workspace });
         dispatch({
           type: "error",
           error:
@@ -189,64 +276,75 @@ export function useWorkspaceCreation({
         dispatch({ type: "error", error: errorMessage(cause), stage: "models" });
       }
     },
-    abandon: async () => {
-      if (submitInFlight.current || submitting || disabled || resolvingRepo.current) return false;
-      if (!(await provider.discard())) return false;
-      dispatch({ type: "reset" });
-      return true;
-    },
-    continueProvider: async () => {
-      if (!busy && (provider.status?.health?.available || (await provider.check())))
-        dispatch({ type: "stage", stage: "information" });
-    },
-    skipProvider: async () => {
-      if (!busy && (await provider.skip())) dispatch({ type: "stage", stage: "information" });
-    },
+    abandon,
     stage: state.stage,
     repoPath: state.repoPath,
-    checkout: workspaceCheckoutRef({ workspaceId: state.workspaceId, checkout: provider.session }),
+    /** The checkout of the new workspace on the runner of its provider setup. */
+    checkout: provider.session
+      ? {
+          workspaceId: state.workspaceId,
+          runnerId: provider.session.runnerId,
+          repoPath: provider.session.repoPath,
+        }
+      : null,
     workspaceName: state.workspaceName,
     workspaceId: state.workspaceId,
     defaultTargetBranch,
     targetBranches,
     defaultModelTouched: state.defaultModelTouched,
     modelDraft: state.modelDraft,
-    createdWorkspaceId: state.createdWorkspaceId,
+    createdWorkspaceId: state.createdWorkspace?.workspaceId ?? null,
+    canLinkAnotherRunner,
+    linkAnotherRunner: state.linkAnotherRunner,
+    setLinkAnotherRunner: (value: boolean) => dispatch({ type: "link", value }),
+    linkWorkspace,
+    linkOpen,
+    /** How the new workspace was cloned. Undefined for an existing folder. */
+    cloneProtocol,
+    finishLink: async () => {
+      if (!linkWorkspace) return;
+      setLinkOpen(false);
+      try {
+        await onSuccess?.({ workspaceId: linkWorkspace.workspaceId });
+      } catch (cause) {
+        dispatch({ type: "error", error: errorMessage(cause), stage: "models" });
+        dispatch({ type: "link", value: false });
+        setLinkWorkspace(null);
+      }
+    },
     committed: state.commitStatus === "complete",
     canRecoverCreation: state.commitStatus === "attempted",
-    pickerOpen: state.pickerOpen,
-    submitting,
+    source: state.source,
+    ...availability,
     progress: state.progress,
-    busy,
-    canAbandon,
     validationError,
+    /** The field that `validationError` names, so the form can mark it. */
     invalidField: validationIssue?.field ?? null,
     error: state.errorStage === state.stage ? state.error : null,
-    openPicker: () => {
-      if (!busy && !state.createdWorkspaceId) dispatch({ type: "picker", open: true });
-    },
-    closePicker: () => {
-      if (!busy) dispatch({ type: "picker", open: false });
+    chooseSource: (source: WorkspaceCreationSource) => {
+      if (!busy) dispatch({ type: "source", source });
     },
     confirmRepo,
-    reviewRepo: () => {
-      if (!busy && state.repoPath) dispatch({ type: "stage", stage: "provider" });
-    },
     back: () => {
-      if (busy || state.commitStatus === "complete") return;
-      if (state.stage === "models") dispatch({ type: "stage", stage: "information" });
-      else if (state.stage === "information") dispatch({ type: "stage", stage: "provider" });
-      else if (state.stage === "provider" && !state.createdWorkspaceId)
-        dispatch({ type: "stage", stage: "repository" });
+      if (!availability.canGoBack) return;
+      if (provider.isStartingSignIn) {
+        void abandon();
+        return;
+      }
+      dispatch({ type: "stage", stage: state.stage === "models" ? "details" : "repository" });
     },
+    /** Whether the details step is complete and Continue can open the models step. */
     canContinue: continueTargetBranch !== null,
-    next: () => {
-      if (!continueTargetBranch) return;
-      dispatch({ type: "defaultTargetBranch", targetBranch: continueTargetBranch });
-      dispatch({ type: "stage", stage: "models" });
-    },
-    updateWorkspaceId: (workspaceId) => dispatch({ type: "id", workspaceId: workspaceId.trim() }),
-    updateWorkspaceName: (workspaceName) =>
+    /** Continue waits for the provider check. */
+    continuing,
+    /** Checks the Git provider, then opens the models step. */
+    next: () =>
+      continueAfter(async () => (await provider.isReady()) || (await provider.check()) === true),
+    /** Continues without a Git provider. */
+    skipProvider: () => continueAfter(async () => (await provider.skip()) === true),
+    updateWorkspaceId: (workspaceId: string) =>
+      dispatch({ type: "id", workspaceId: workspaceId.trim() }),
+    updateWorkspaceName: (workspaceName: string) =>
       dispatch({
         type: "name",
         workspaceName,
@@ -254,9 +352,11 @@ export function useWorkspaceCreation({
           ? state.workspaceId
           : uniquifyWorkspaceId(proposeWorkspaceId(workspaceName), existingIds),
       }),
-    updateDefaultTargetBranch: (targetBranch) =>
+    updateDefaultTargetBranch: (targetBranch: GitTargetBranch) =>
       dispatch({ type: "defaultTargetBranch", targetBranch }),
-    updateModelDraft: (updater) => dispatch({ type: "models", updater }),
+    updateModelDraft: (
+      updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft,
+    ) => dispatch({ type: "models", updater }),
     clearDefaultModel: () => dispatch({ type: "clearDefaultModel" }),
     submit,
   };
@@ -275,10 +375,13 @@ const workspaceDetailsIssue = (
   state: State,
   workspaces: WorkspaceRecord[],
   existingIds: Set<string>,
+  runnerId: string | undefined,
 ): WorkspaceDetailsIssue | null => {
-  if (!state.repoPath || state.createdWorkspaceId) return null;
-  const duplicateRepo = workspaces.find(
-    (workspace) => workspace.checkout?.repoPath === state.repoPath,
+  if (!state.repoPath || state.createdWorkspace) return null;
+  const duplicateRepo = workspaces.find((workspace) =>
+    workspace.checkouts.some(
+      (row) => row.runnerId === runnerId && row.checkout?.repoPath === state.repoPath,
+    ),
   );
   if (duplicateRepo)
     return {
@@ -297,27 +400,10 @@ const workspaceDetailsIssue = (
     return { field: "workspaceId", message: `Workspace ID already exists: ${workspaceId}` };
   return null;
 };
-export type WorkspaceCreationStage = "repository" | "provider" | "information" | "models";
+export type WorkspaceCreationStage = "repository" | "details" | "models";
 
-const deriveWorkspaceNameFromRepoPath = (repoPath: string): string => {
-  const trimmedPath = repoPath.trim().replace(/[\\/]+$/, "");
-  const segments = trimmedPath.split(/[\\/]+/).filter(Boolean);
-  return segments.at(-1)?.trim() || repoPath.trim();
-};
-
-const proposeWorkspaceId = (input: string): string =>
-  input
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "") || "workspace";
-
-const uniquifyWorkspaceId = (candidate: string, existingIds: Set<string>): string => {
-  if (!existingIds.has(candidate)) return candidate;
-  let suffix = 2;
-  while (existingIds.has(`${candidate}-${suffix}`)) suffix += 1;
-  return `${candidate}-${suffix}`;
-};
+/** Where the repository of the new workspace comes from. */
+type WorkspaceCreationSource = "folder" | "clone";
 
 const emptyModelDraft = (): WorkspaceModelDefaultsDraft => ({
   defaultModel: undefined,
@@ -327,7 +413,7 @@ const emptyModelDraft = (): WorkspaceModelDefaultsDraft => ({
 
 type State = {
   stage: WorkspaceCreationStage;
-  pickerOpen: boolean;
+  source: WorkspaceCreationSource;
   repoPath: string;
   workspaceName: string;
   workspaceId: string;
@@ -339,18 +425,19 @@ type State = {
   editedId: boolean;
   defaultModelTouched: boolean;
   modelDraft: WorkspaceModelDefaultsDraft;
-  createdWorkspaceId: string | null;
+  createdWorkspace: WorkspaceRecord | null;
+  linkAnotherRunner: boolean;
   commitStatus: "not_attempted" | "attempted" | "complete";
-  progress: "idle" | "creating" | "saving" | "finishing";
+  progress: "idle" | "creating" | "finishing";
   error: string | null;
   errorStage: WorkspaceCreationStage | null;
 };
 
 type Action =
-  | { type: "reset"; pickerOpen?: boolean }
-  | { type: "picker"; open: boolean }
+  | { type: "reset"; source?: WorkspaceCreationSource }
+  | { type: "source"; source: WorkspaceCreationSource }
   | { type: "repo"; repoPath: string; workspaceName: string; workspaceId: string }
-  | { type: "stage"; stage: WorkspaceCreationStage; pickerOpen?: boolean }
+  | { type: "stage"; stage: WorkspaceCreationStage }
   | { type: "name"; workspaceName: string; workspaceId: string }
   | { type: "id"; workspaceId: string }
   | { type: "defaultTargetBranch"; targetBranch: GitTargetBranch }
@@ -359,7 +446,8 @@ type Action =
       updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft;
     }
   | { type: "clearDefaultModel" }
-  | { type: "created"; workspaceId: string }
+  | { type: "created"; workspace: WorkspaceRecord }
+  | { type: "link"; value: boolean }
   | { type: "committed" }
   | { type: "commitAttempted" }
   | { type: "progress"; value: State["progress"] }
@@ -367,7 +455,7 @@ type Action =
 
 const initialState: State = {
   stage: "repository",
-  pickerOpen: false,
+  source: "folder",
   repoPath: "",
   workspaceName: "",
   workspaceId: "",
@@ -375,7 +463,8 @@ const initialState: State = {
   editedId: false,
   defaultModelTouched: false,
   modelDraft: emptyModelDraft(),
-  createdWorkspaceId: null,
+  createdWorkspace: null,
+  linkAnotherRunner: false,
   commitStatus: "not_attempted",
   progress: "idle",
   error: null,
@@ -387,20 +476,20 @@ const reducer = (state: State, action: Action): State => {
     case "reset":
       return {
         ...initialState,
-        pickerOpen: action.pickerOpen ?? false,
+        source: action.source ?? "folder",
         modelDraft: emptyModelDraft(),
       };
-    case "picker":
-      return { ...state, pickerOpen: action.open, error: null };
+    case "source":
+      return { ...state, source: action.source, error: null };
     case "repo":
       if (state.repoPath === action.repoPath) {
-        return { ...state, stage: "provider", pickerOpen: false, error: null };
+        return { ...state, stage: "details", source: "folder", error: null };
       }
       return {
         ...state,
         ...action,
-        stage: "provider",
-        pickerOpen: false,
+        stage: "details",
+        source: "folder",
         defaultTargetBranch: null,
         editedId: false,
         defaultModelTouched: false,
@@ -409,7 +498,7 @@ const reducer = (state: State, action: Action): State => {
         error: null,
       };
     case "stage":
-      return { ...state, stage: action.stage, pickerOpen: action.pickerOpen ?? false, error: null };
+      return { ...state, stage: action.stage, error: null };
     case "name":
       return { ...state, workspaceName: action.workspaceName, workspaceId: action.workspaceId };
     case "id":
@@ -435,7 +524,9 @@ const reducer = (state: State, action: Action): State => {
         error: null,
       };
     case "created":
-      return { ...state, createdWorkspaceId: action.workspaceId };
+      return { ...state, createdWorkspace: action.workspace };
+    case "link":
+      return { ...state, linkAnotherRunner: action.value };
     case "commitAttempted":
       return { ...state, commitStatus: "attempted" };
     case "committed":
@@ -455,53 +546,9 @@ type WorkspaceCreationFormProps = {
   disabled?: boolean;
   onSubmittingChange?: (submitting: boolean) => void;
   onSuccess?: (scope: WorkspaceRef) => void | Promise<void>;
-  resolveRepoPath?: (repoPath: string) => Promise<WorkspacePathResolution>;
-  onReopenClosedWorkspace?: (workspace: WorkspaceRecord) => Promise<void>;
+  resolveRepoPath?: (repoPath: string, runnerId?: string) => Promise<WorkspacePathResolution>;
+  onReopenClosedWorkspace?: (workspace: WorkspaceRecord, runnerId: string) => Promise<void>;
   runWorkspaceChange?: (change: () => Promise<void>) => Promise<boolean>;
 };
 
-export type WorkspaceCreationController = {
-  provider: WorkspaceProviderSetupController;
-  abandon: () => Promise<boolean>;
-  continueProvider: () => Promise<void>;
-  skipProvider: () => Promise<void>;
-  recoverCreation: () => Promise<void>;
-  stage: WorkspaceCreationStage;
-  repoPath: string;
-  /** The checkout of the new workspace on the runner of its provider setup. */
-  checkout: WorkspaceCheckoutRef | null;
-  workspaceName: string;
-  workspaceId: string;
-  defaultTargetBranch: GitTargetBranch | null;
-  targetBranches: WorkspaceCreationTargetBranches;
-  defaultModelTouched: boolean;
-  modelDraft: WorkspaceModelDefaultsDraft;
-  createdWorkspaceId: string | null;
-  committed: boolean;
-  canRecoverCreation: boolean;
-  pickerOpen: boolean;
-  submitting: boolean;
-  progress: State["progress"];
-  busy: boolean;
-  canAbandon: boolean;
-  validationError: string | null;
-  /** The field that `validationError` names, so the form can mark it. */
-  invalidField: WorkspaceDetailsField | null;
-  /** Whether the details step is complete and Continue can open the models step. */
-  canContinue: boolean;
-  error: string | null;
-  openPicker: () => void;
-  closePicker: () => void;
-  confirmRepo: (repoPath: string) => Promise<void>;
-  reviewRepo: () => void;
-  back: () => void;
-  next: () => void;
-  updateWorkspaceId: (workspaceId: string) => void;
-  updateWorkspaceName: (workspaceName: string) => void;
-  updateDefaultTargetBranch: (targetBranch: GitTargetBranch) => void;
-  updateModelDraft: (
-    updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft,
-  ) => void;
-  clearDefaultModel: () => void;
-  submit: (fallbackDefaultModel?: RecommendedDefaultModelSelection | null) => Promise<void>;
-};
+export type WorkspaceCreationController = ReturnType<typeof useWorkspaceCreation>;

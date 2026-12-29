@@ -5,7 +5,10 @@ import {
   type SystemOpenFileRequest,
   type SystemOpenInToolInfo,
 } from "@openducktor/contracts";
-import { systemQueryKeys } from "@openducktor/frontend-core/queries/system";
+import {
+  platformQueryOptions,
+  openInToolsQueryOptions,
+} from "@openducktor/frontend-core/queries/system";
 import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createSettingsSnapshotFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
@@ -61,8 +64,8 @@ const renderMenu = async ({
     ...settings,
     system: { ...settings.system, preferredOpenInToolId: "finder" },
   });
-  connection.queryClient.setQueryData(systemQueryKeys.openInTools(), tools);
-  connection.queryClient.setQueryData(systemQueryKeys.platform(), "darwin");
+  connection.queryClient.setQueryData(openInToolsQueryOptions(TEST_RUNNER_ID).queryKey, tools);
+  connection.queryClient.setQueryData(platformQueryOptions(TEST_RUNNER_ID).queryKey, "darwin");
   const localShell = createUnavailableShellBridge();
   const shell: ShellPlatform = remote
     ? {
@@ -171,6 +174,7 @@ describe("FileMenuItems", () => {
     const { menu } = await renderMenu({
       menuSource: {
         kind: "link",
+        runnerId: TEST_RUNNER_ID,
         resolve: async () => ({
           runnerId: TEST_RUNNER_ID,
           file: { rootPath: "/tmp", relativePath: "shot.png", access: "local" },

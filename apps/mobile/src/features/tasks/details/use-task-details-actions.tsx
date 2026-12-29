@@ -57,7 +57,8 @@ export function useTaskDetailsActions({
   task: TaskCard;
   tasks: TaskCard[];
   summaries: SessionSummaries;
-  records: readonly AgentSessionRecord[];
+  /** Undefined until the session history of the task loads. */
+  records: readonly AgentSessionRecord[] | undefined;
   /** The selected workspace is the workspace of the task. */
   scopeReady: boolean;
   confirmClose: boolean;

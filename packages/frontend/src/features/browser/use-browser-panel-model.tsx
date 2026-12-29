@@ -1,3 +1,5 @@
+import { embeddedRunner } from "@openducktor/frontend-core/connection/runner-selection";
+import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import {
   BROWSER_TAB_LIMIT,
   browserEngineNotReadyMessage,
@@ -23,8 +25,11 @@ import type { BrowserTabsSnapshot } from "@openducktor/frontend-core/browser/bro
 /** The browser tabs of one task or Workspace Session, for its session panels. */
 export const useBrowserPanelModel = (
   owner: BrowserTabOwner | null,
+  runnerId?: string | null,
 ): SessionPanelBrowserModel | null => {
   const runtime = useBrowserRuntime();
+  const local = embeddedRunner(useRunners().data)?.runnerId;
+  const onMachine = runnerId === undefined || (!!runnerId && runnerId === local);
   const snapshot = useBrowserTabs();
   const ownerKey = owner === null ? null : browserTabOwnerKey(owner);
   const closingTabIds = useSyncExternalStore(
@@ -84,7 +89,9 @@ export const useBrowserPanelModel = (
       tabView: renderBrowserPanelTab,
       tabs,
       isSynced: snapshot.status === "ready" && engine !== null,
-      startBlockedReason: browserStartBlockedReason(snapshot, tabs.length, runtime.bridge),
+      startBlockedReason: onMachine
+        ? browserStartBlockedReason(snapshot, tabs.length, runtime.bridge)
+        : "Browser tabs need a repository folder on the host computer.",
       openingTabIds,
       closingTabIds,
       openTab: (tabId, address) => openTab(tabId, address, owner),
@@ -97,7 +104,7 @@ export const useBrowserPanelModel = (
       },
       closeTab,
     } satisfies SessionPanelBrowserModel;
-  }, [closeTab, closingTabIds, openTab, openingTabIds, owner, runtime, snapshot, tabs]);
+  }, [onMachine, closeTab, closingTabIds, openTab, openingTabIds, owner, runtime, snapshot, tabs]);
 };
 
 const NO_TAB_IDS: ReadonlySet<string> = new Set();

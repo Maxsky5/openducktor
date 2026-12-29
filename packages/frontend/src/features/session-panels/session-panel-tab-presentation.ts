@@ -77,7 +77,12 @@ export const panelTabPresentation = (tab: ResolvedPanelTab): PanelTabPresentatio
     const ariaLabel = state ? `${row.title}, ${childState[state].label}` : row.title;
     return {
       ...plainPresentation(row.title, rule.icon, ariaLabel),
-      child: { runtimeKind: row.runtimeKind, runtimeProfileId: row.runtimeProfileId, state },
+      child: {
+        runnerId: row.runnerId,
+        runtimeKind: row.runtimeKind,
+        runtimeProfileId: row.runtimeProfileId,
+        state,
+      },
     };
   }
   return plainPresentation(rule.label, rule.icon);

@@ -1,3 +1,4 @@
+import { assignedTaskPlacement } from "../../../test-support/task-placement-test-double";
 import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
 import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
 import { inMemoryQueuePersistence } from "./in-memory-queue-persistence";
@@ -88,6 +89,7 @@ import { toSettingsSnapshot } from "../../workspaces/workspace-settings-model";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
+import { serviceOnTestRunner } from "../../../test-support/test-runner";
 
 const unexpected = (operation: string) => () =>
   Effect.die(new Error(`Unexpected ${operation} in the workflow launch harness.`));
@@ -123,6 +125,7 @@ export const createLaunchHarness = async (
   let task = taskCardFixture(
     {
       artifactSummary: workflow.emptyArtifactSummary(),
+      pendingRunnerId: null,
       runnerId: null,
       id: "task",
       title: "Task",
@@ -139,7 +142,9 @@ export const createLaunchHarness = async (
     workspaceId: "workspace",
     workspaceName: "Workspace",
     defaultModel: modelFor(runtimeKind),
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath: "/worktrees" },
+    checkouts: [
+      { runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo", worktreeBasePath: "/worktrees" } },
+    ],
   });
   const settings = createDefaultGlobalConfig();
   const readGlobalConfig = mock(() => Effect.succeed(settings));
@@ -567,10 +572,10 @@ export const createLaunchHarness = async (
     }),
   });
   const preparation = createTaskSessionStartPreparationService({
+    placement: assignedTaskPlacement,
     naming: disabledNamingService,
     taskWorkflows,
     taskStore: taskReader,
-    runnerId: TEST_RUNNER_ID,
     gitPort: git,
     settingsConfig,
     workspaceSettingsService: workspaceSettings,
@@ -649,104 +654,105 @@ export const createLaunchHarness = async (
       validateRef: unexpected("repository validation"),
     },
   });
-  const service = createWorkflowLaunchService({
-    runnerId: TEST_RUNNER_ID,
-    supportsSubagents: true,
-    taskWorkflows,
-    messageDelivery,
-    resolveParts: (parts) => Effect.succeed(parts),
-    settings: workspaceSettings,
-    settingsConfig,
-    startPreparation: preparation,
-    tasks,
-    taskReader,
-    git,
-    definitions: { listRuntimeDefinitions: () => [descriptor] },
-    registry,
-    readModelPreferences: (_, id) => Effect.succeed(gates.modelPreferences ?? { name: id }),
-    queries: {
-      loadRuntimeCatalog: (input) =>
-        Effect.sync(() => {
-          catalogLoads += 1;
-          catalogLoadInputs.push(input);
-          const catalog: AgentModelCatalog = {
-            models: [
-              {
-                id: "provider/model",
-                providerId: "provider",
-                providerName: "Provider",
-                modelId: "model",
-                modelName: "Model",
-                aliases: ["model-alias"],
-                variants: ["medium", "high"],
-                speedLevels: modelSpeedLevels,
-              },
-              {
-                id: "provider/other",
-                providerId: "provider",
-                providerName: "Provider",
-                modelId: "other",
-                modelName: "Other",
-                variants: [],
-              },
-            ],
-            defaultModelsByProvider: {},
-          };
-          if (catalogSpeedAvailability) {
-            catalog.speedAvailability = catalogSpeedAvailability;
-          }
-          return withModelAvailability(
-            { models: { status: "available", catalog } },
-            gates.modelPreferences?.disabledModels ?? [],
-            gates.modelPreferences?.name,
-          );
-        }),
-    },
-    provider: {
-      getContext: () =>
-        providerFailure ? Effect.fail(failure("Provider read failed")) : Effect.succeed(provider),
-    },
-    worktrees: {
-      getTaskWorktree: () =>
-        Effect.succeed(worktreeExists ? { workingDirectory: "/worktrees/task" } : null),
-    },
-    runtime: {
-      ...runtime,
-      sendUserMessage: commands.sendUserMessage,
-      updateSessionModel: commands.updateSessionModel,
-      holdWorkflowLaunch: (ref, held) =>
-        (held ? (gates.startingHold ?? Effect.void) : (gates.holdRelease ?? Effect.void)).pipe(
-          Effect.andThen(runtime.holdWorkflowLaunch(ref, held)),
-        ),
-    },
-    sessions: createTaskSessionOperations({
-      sessionMcp: passthroughSessionMcpService(),
+  const service = serviceOnTestRunner(
+    createWorkflowLaunchService({
+      supportsSubagents: Effect.succeed(true),
       taskWorkflows,
-      prepareRolePolicy: prepareNoRolePolicy,
-      runtime,
-      tasks: {
-        ...tasks,
-        agentSessionsList: (input) =>
-          (gates.forkSourceRead ?? Effect.void).pipe(
-            Effect.andThen(tasks.agentSessionsList(input)),
-          ),
-      },
+      messageDelivery,
+      resolveParts: (parts) => Effect.succeed(parts),
+      settings: workspaceSettings,
+      settingsConfig,
+      startPreparation: preparation,
+      tasks,
       taskReader,
-      taskLifecycle: lifecycle,
-      taskSessionStart: {
-        ...preparation,
-        prepare: (input) =>
-          (gates.beforePrepare ?? Effect.void).pipe(Effect.andThen(preparation.prepare(input))),
+      git,
+      definitions: { listRuntimeDefinitions: () => [descriptor] },
+      registry,
+      readModelPreferences: (_, id) => Effect.succeed(gates.modelPreferences ?? { name: id }),
+      queries: {
+        loadRuntimeCatalog: (input) =>
+          Effect.sync(() => {
+            catalogLoads += 1;
+            catalogLoadInputs.push(input);
+            const catalog: AgentModelCatalog = {
+              models: [
+                {
+                  id: "provider/model",
+                  providerId: "provider",
+                  providerName: "Provider",
+                  modelId: "model",
+                  modelName: "Model",
+                  aliases: ["model-alias"],
+                  variants: ["medium", "high"],
+                  speedLevels: modelSpeedLevels,
+                },
+                {
+                  id: "provider/other",
+                  providerId: "provider",
+                  providerName: "Provider",
+                  modelId: "other",
+                  modelName: "Other",
+                  variants: [],
+                },
+              ],
+              defaultModelsByProvider: {},
+            };
+            if (catalogSpeedAvailability) {
+              catalog.speedAvailability = catalogSpeedAvailability;
+            }
+            return withModelAvailability(
+              { models: { status: "available", catalog } },
+              gates.modelPreferences?.disabledModels ?? [],
+              gates.modelPreferences?.name,
+            );
+          }),
       },
-      writes: {
-        saveSession: tasks.agentSessionUpsertDeferredPublication,
-        applyStartEvent: (input) =>
-          (gates.completion ?? Effect.void).pipe(
-            Effect.andThen(tasks.applyStartEventDeferredPublication(input)),
+      provider: {
+        getContext: () =>
+          providerFailure ? Effect.fail(failure("Provider read failed")) : Effect.succeed(provider),
+      },
+      worktrees: {
+        getTaskWorktree: () =>
+          Effect.succeed(worktreeExists ? { workingDirectory: "/worktrees/task" } : null),
+      },
+      runtime: {
+        ...runtime,
+        sendUserMessage: commands.sendUserMessage,
+        updateSessionModel: commands.updateSessionModel,
+        holdWorkflowLaunch: (ref, held) =>
+          (held ? (gates.startingHold ?? Effect.void) : (gates.holdRelease ?? Effect.void)).pipe(
+            Effect.andThen(runtime.holdWorkflowLaunch(ref, held)),
           ),
       },
+      sessions: createTaskSessionOperations({
+        sessionMcp: passthroughSessionMcpService(),
+        taskWorkflows,
+        prepareRolePolicy: prepareNoRolePolicy,
+        runtime,
+        tasks: {
+          ...tasks,
+          agentSessionsList: (input) =>
+            (gates.forkSourceRead ?? Effect.void).pipe(
+              Effect.andThen(tasks.agentSessionsList(input)),
+            ),
+        },
+        taskReader,
+        taskLifecycle: lifecycle,
+        taskSessionStart: {
+          ...preparation,
+          prepare: (input) =>
+            (gates.beforePrepare ?? Effect.void).pipe(Effect.andThen(preparation.prepare(input))),
+        },
+        writes: {
+          saveSession: tasks.agentSessionUpsertDeferredPublication,
+          applyStartEvent: (input) =>
+            (gates.completion ?? Effect.void).pipe(
+              Effect.andThen(tasks.applyStartEventDeferredPublication(input)),
+            ),
+        },
+      }),
     }),
-  });
+  );
   return {
     service,
     taskReader,
@@ -756,7 +762,7 @@ export const createLaunchHarness = async (
         ...request,
         policy: { ...request.policy, startCheck: Effect.succeed({ start: true as const }) },
       }),
-    commands,
+    commands: serviceOnTestRunner(commands),
     messageDelivery,
     runBackground: async () => {
       while (background.length > 0) await Effect.runPromise(background.shift()!);
@@ -930,6 +936,7 @@ export const modelFor = (runtimeKind: RuntimeKind) => ({
   variant: "medium",
 });
 export const requestFor = (runtimeKind: RuntimeKind): WorkflowLaunchRequest => ({
+  runnerId: TEST_RUNNER_ID,
   workspaceId: "workspace",
   taskId: "task",
   policy: {

@@ -88,7 +88,6 @@ describe("useModelPicker", () => {
             .getLatest()
             .rows.some((row) => row.type === "model" && row.item.model.modelName === "Ready model"),
         ).toBe(true);
-        expect(harness.getLatest().loading).toBe(false);
       } finally {
         await harness.unmount();
       }
@@ -101,34 +100,31 @@ describe("useModelPicker", () => {
     const harness = createHookHarness(useModelPicker, input);
     try {
       await harness.mount();
-      expect(harness.getLatest().loading).toBe(true);
       expect(harness.getLatest().rows.some((row) => row.type === "model")).toBe(false);
     } finally {
       await harness.unmount();
     }
   });
 
-  test("loads missing catalogs once and keeps the frame during search, tab changes, and retry", async () => {
+  test("keeps search and tab choices when catalogs change, then resets them on reopening", async () => {
     const ready = inputs();
     const cold: Input = { ...ready, runtimes: ready.runtimes.map(pending) };
     const harness = createHookHarness(useModelPicker, cold);
     try {
       await harness.mount();
-      expect(harness.getLatest().loading).toBe(true);
       await harness.update(ready);
-      expect(harness.getLatest().loading).toBe(false);
       await harness.run((picker) => {
         picker.setQuery("model");
         picker.setView("codex");
       });
       await harness.update(cold);
-      expect(harness.getLatest().loading).toBe(false);
+      expect(harness.getLatest().query).toBe("model");
+      expect(harness.getLatest().view).toBe("codex");
       await harness.update({ ...cold, visible: false });
       expect(harness.getLatest().query).toBe("model");
       await harness.update(ready);
       expect(harness.getLatest().query).toBe("");
       expect(harness.getLatest().view).toBe("opencode");
-      expect(harness.getLatest().loading).toBe(false);
     } finally {
       await harness.unmount();
     }

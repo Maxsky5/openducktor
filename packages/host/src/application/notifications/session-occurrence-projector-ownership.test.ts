@@ -71,58 +71,57 @@ test("association removal cancels deferred descendant questions", () => {
   expect(projector.reconcileAssociations()).toEqual([]);
 });
 
-test.each([false, true])(
-  "keeps deferred child questions across snapshots and resets root alerts only on reconnect=%s",
-  (isConnectionSnapshot) => {
-    let owned = false;
-    const projector = createSessionOccurrenceProjector({
-      resolveAssociation: (candidate) =>
-        owned && candidate.externalSessionId === "root"
-          ? { kind: "repository", workspaceId: "workspace-1" }
-          : null,
-    });
-    const root = snapshot({ pendingQuestions: [{ ...question, requestId: "root-question" }] });
-    const child = snapshot({
-      ref: { ...ref, externalSessionId: "child" },
-      parentExternalSessionId: "root",
-      pendingQuestions: [{ ...question, requestId: "child-question" }],
-    });
-    projector.accept({ type: "session_upsert", session: root });
-    projector.accept({ type: "session_upsert", session: child });
-    projector.accept({
-      type: "transcript_event",
-      event: {
-        type: "session_error",
-        sessionRef: ref,
-        externalSessionId: ref.externalSessionId,
-        timestamp: "2026-09-01T00:01:00Z",
-        message: "Session failed",
-      },
-    });
-    expect(
-      projector.accept({
+test("keeps the deferred alerts of a session without an owner across an outage", () => {
+  let owned = false;
+  const projector = createSessionOccurrenceProjector({
+    resolveAssociation: (candidate) =>
+      owned && candidate.externalSessionId === "root"
+        ? { kind: "repository", workspaceId: "workspace-1" }
+        : null,
+  });
+  const root = snapshot({ pendingQuestions: [{ ...question, requestId: "root-question" }] });
+  const child = snapshot({
+    ref: { ...ref, externalSessionId: "child" },
+    parentExternalSessionId: "root",
+    pendingQuestions: [{ ...question, requestId: "child-question" }],
+  });
+  projector.accept({ type: "session_upsert", session: root });
+  projector.accept({ type: "session_upsert", session: child });
+  projector.accept({
+    type: "transcript_event",
+    event: {
+      type: "session_error",
+      sessionRef: ref,
+      externalSessionId: ref.externalSessionId,
+      timestamp: "2026-09-01T00:01:00Z",
+      message: "Session failed",
+    },
+  });
+  expect(
+    projector.recover({
+      snapshot: {
         type: "snapshot",
         messageQueues: [],
         runnerId: ref.runnerId,
         workspaceId: ref.workspaceId,
         sessions: [root, child],
-        isConnectionSnapshot,
-      }),
-    ).toEqual([]);
-    owned = true;
-    const alerts = projector.reconcileAssociations();
-    expect(alerts.map((alert) => alert.kind)).toEqual(
-      isConnectionSnapshot
-        ? ["agent.question_asked"]
-        : ["agent.question_asked", "agent.session_error", "agent.question_asked"],
-    );
-    expect(alerts.at(-1)?.navigationTarget).toMatchObject({
-      requestId: "child-question",
-      session: { externalSessionId: "root" },
-    });
-    expect(projector.reconcileAssociations()).toEqual([]);
-  },
-);
+      },
+      turnEnds: new Map(),
+    }),
+  ).toEqual([]);
+  owned = true;
+  const alerts = projector.reconcileAssociations();
+  expect(alerts.map((alert) => alert.kind)).toEqual([
+    "agent.question_asked",
+    "agent.session_error",
+    "agent.question_asked",
+  ]);
+  expect(alerts.at(-1)?.navigationTarget).toMatchObject({
+    requestId: "child-question",
+    session: { externalSessionId: "root" },
+  });
+  expect(projector.reconcileAssociations()).toEqual([]);
+});
 
 test.each(["pending", "resolved", "removed"] as const)(
   "keeps a deferred child question across ancestor removal only while %s",

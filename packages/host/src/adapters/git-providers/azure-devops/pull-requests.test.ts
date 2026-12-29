@@ -27,7 +27,8 @@ const repository: AzureDevOpsRepository = {
 const repoConfig: RepoConfig & { repoPath: string } = {
   workspaceId: "workspace-1",
   workspaceName: "OpenDucktor",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   repoPath: "/repo",
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
@@ -78,6 +79,7 @@ const connection: AzureDevOpsConnectionPort = {
   cancelCloudSignIn: () => Effect.die(new Error("unexpected sign-in cancellation")),
   disconnect: () => Effect.die(new Error("unexpected disconnect")),
   removeWorkspaceCredentials: () => Effect.die(new Error("unexpected workspace cleanup")),
+  removeUnusedCredentials: () => Effect.die(new Error("unexpected workspace cleanup")),
 };
 
 const repositoryPort: GitProviderRepositoryPort<AzureDevOpsRepository> = {

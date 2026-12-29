@@ -19,10 +19,12 @@ import {
  */
 export const createQueueRegistry = ({
   publishSnapshot,
+  onForgotten,
   now,
   isWorkspaceBlocked,
 }: {
   readonly publishSnapshot: (snapshot: AgentMessageQueueSnapshot) => void;
+  readonly onForgotten: (sessionKey: string) => void;
   readonly now: () => string;
   readonly isWorkspaceBlocked?: ((workspaceId: string) => boolean) | undefined;
 }) => {
@@ -36,7 +38,9 @@ export const createQueueRegistry = ({
    * because a newer queue can have the same key.
    */
   const forgetIfUnused = (queue: MessageQueue): void => {
-    if (queues.get(queue.key) === queue && isUnusedQueue(queue)) queues.delete(queue.key);
+    if (queues.get(queue.key) !== queue || !isUnusedQueue(queue)) return;
+    queues.delete(queue.key);
+    onForgotten(queue.key);
   };
 
   return {
@@ -125,8 +129,8 @@ const createQueue = (key: string, target: AgentMessageTarget): MessageQueue => (
   entries: [],
   pause: null,
   sendingNewTurn: false,
+  runnerGeneration: 0,
   queuedSteerInFlight: false,
-  completedTurns: 0,
 });
 
 const hasQueueState = (queue: MessageQueue) =>

@@ -7,6 +7,7 @@ import type { createAutopilotCommandHandlers } from "../commands/autopilot-comma
 import type { createKeyboardShortcutCommandHandlers } from "../commands/keyboard-shortcut-command-handlers";
 import type { createBrowserCommandHandlers } from "../commands/browser-command-handlers";
 import type { createWorkspaceSessionImportCommandHandlers } from "../commands/workspace-session-import-command-handlers";
+import type { createCloneRepositoryCommandHandlers } from "../commands/clone-repository-command-handlers";
 import type { createWorkspaceProviderSetupCommandHandlers } from "../commands/workspace-provider-setup-command-handlers";
 import type { createGeneratedImageCommandHandlers } from "../commands/generated-image-command-handlers";
 import type { Effect } from "effect";
@@ -64,7 +65,12 @@ import type { createUsageCommandHandlers } from "../commands/usage-command-handl
 import type { createRunnerCommandHandlers } from "../commands/runner-command-handlers";
 import type { HostCommandName } from "../commands/host-command-registry";
 
-type AllHostCommandHandlers = ReturnType<typeof createWorkflowReadCommandHandlers> &
+type AllHostCommandHandlers = {
+  usage_sources_list: import("../../application/usage/usage-report-service").UsageReportService["listSources"];
+  workspace_stage_local_attachment: ReturnType<
+    typeof import("../runner-link/server/runner-resources").createRunnerResources
+  >["stage"];
+} & ReturnType<typeof createWorkflowReadCommandHandlers> &
   ReturnType<typeof createWorkflowLibraryCommandHandlers> &
   ReturnType<typeof createWorkspaceSessionLaunchCommandHandlers> &
   ReturnType<typeof createNotificationCommandHandlers> &
@@ -73,6 +79,7 @@ type AllHostCommandHandlers = ReturnType<typeof createWorkflowReadCommandHandler
   ReturnType<typeof createBrowserCommandHandlers> &
   ReturnType<typeof createGeneratedImageCommandHandlers> &
   ReturnType<typeof createWorkspaceProviderSetupCommandHandlers> &
+  ReturnType<typeof createCloneRepositoryCommandHandlers> &
   ReturnType<typeof createAgentSessionLiveCommandHandlers> &
   ReturnType<typeof createAgentSessionLiveReadCommandHandlers> &
   ReturnType<typeof createWorkflowLaunchCommandHandlers> &

@@ -1,4 +1,5 @@
 import type { FreeTaskArtifact, WorkspaceRef } from "@openducktor/contracts";
+import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
 import { taskArtifactsQueryOptions } from "@openducktor/frontend-core/queries/artifacts";
@@ -46,11 +47,13 @@ function ArtifactContent({ owner }: { owner: WorkOwner }): ReactElement {
     );
   }
   return (
-    <ArtifactFromLink
-      scope={{ workspaceId: owner.workspace.workspaceId }}
-      taskId={owner.task.id}
-      code={code}
-    />
+    <LocalImageRunnerContext value={owner.task.runnerId}>
+      <ArtifactFromLink
+        scope={{ workspaceId: owner.workspace.workspaceId }}
+        taskId={owner.task.id}
+        code={code}
+      />
+    </LocalImageRunnerContext>
   );
 }
 

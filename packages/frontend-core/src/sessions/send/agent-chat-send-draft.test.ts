@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import {
   formatModelMention,
@@ -54,7 +55,7 @@ type ResolvePartsInput = Parameters<typeof resolveAgentChatSendDraftParts>[0];
 // The send stager keeps the host path of a path-backed attachment. This device has no file to stage.
 const stageWithoutDeviceFiles = createAgentChatSendAttachmentStager(async (file) => {
   throw new Error(`The test device cannot stage '${file.name}'.`);
-});
+}, TEST_RUNNER_ID);
 
 type DefaultedInput = "supportsAttachments" | "stageAttachment";
 

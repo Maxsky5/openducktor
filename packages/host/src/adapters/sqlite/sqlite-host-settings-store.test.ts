@@ -136,7 +136,7 @@ describe("shared host settings", () => {
         config.workspaces[workspaceId] = repoConfigFixture({
           workspaceId,
           workspaceName: workspaceId,
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: `/${workspaceId}` },
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: `/${workspaceId}` } }],
           promptOverrides: prompts,
           agentDefaults: models,
         });
@@ -211,7 +211,7 @@ describe("shared host settings", () => {
       config.workspaces.one = repoConfigFixture({
         workspaceId: "one",
         workspaceName: "One",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/one" },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/one" } }],
         agentDefaults: { build },
         namingModel: { runtimeKind: "claude", providerId: "anthropic", modelId: "haiku" },
       });
@@ -269,7 +269,7 @@ describe("shared host settings", () => {
       config.workspaces.one = repoConfigFixture({
         workspaceId: "one",
         workspaceName: "One",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/one" },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/one" } }],
         promptOverrides: overrides,
       });
       await Effect.runPromise(
@@ -321,7 +321,7 @@ describe("shared host settings", () => {
       config.workspaces.one = repoConfigFixture({
         workspaceId: "one",
         workspaceName: "One",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/one" },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/one" } }],
         promptAppends: appends,
       });
       await Effect.runPromise(
@@ -364,7 +364,7 @@ describe("shared host settings", () => {
       config.workspaces.one = repoConfigFixture({
         workspaceId: "one",
         workspaceName: "One",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/one" },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/one" } }],
         closed: false,
         promptOverrides: config.globalPromptOverrides,
         agentDefaults: Object.fromEntries(
@@ -433,7 +433,7 @@ describe("shared host settings", () => {
         config.workspaces[id] = repoConfigFixture({
           workspaceId: id,
           workspaceName: id,
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: `/${id}` },
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: `/${id}` } }],
           promptOverrides: {
             [rolePromptKey("build")]: { template: `${id} prompt`, baseVersion: 1 },
           },
@@ -528,7 +528,8 @@ describe("shared host settings", () => {
       config.workspaces.one = repoConfigSchema.parse({
         workspaceId: "one",
         workspaceName: "One",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/same/repo" },
+        environment: {},
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/same/repo" } }],
         defaultTargetBranch: { branch: "@{upstream}" },
         closed: true,
         abbreviation: "ONE",
@@ -577,7 +578,7 @@ describe("shared host settings", () => {
       config.workspaces.two = repoConfigFixture({
         workspaceId: "two",
         workspaceName: "Two",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/same/repo" },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/same/repo" } }],
         closed: false,
       });
       config.globalPromptOverrides = {
@@ -970,12 +971,12 @@ describe("shared host settings", () => {
       config.workspaces.other = repoConfigFixture({
         workspaceId: "other",
         workspaceName: "Other",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/other" },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/other" } }],
       });
       config.workspaces.azure = repoConfigFixture({
         workspaceId: "azure",
         workspaceName: "Azure",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/azure" },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/azure" } }],
         git: {
           provider: {
             id: "azure_devops",
@@ -1054,7 +1055,8 @@ describe("shared host settings", () => {
         repoConfigSchema.parse({
           workspaceId: "gitlab",
           workspaceName: "GitLab",
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/gitlab" },
+          environment: {},
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/gitlab" } }],
           defaultTargetBranch: { remote: "origin", branch: "main" },
           git: {
             provider: {
@@ -1077,6 +1079,26 @@ describe("shared host settings", () => {
       expect(await Effect.runPromise(accounts.listUnreferenced())).toEqual([]);
       expect(await Effect.runPromise(accounts.listKnownInstances())).toEqual([
         "https://code.corp/gitlab",
+      ]);
+
+      // A setup account has no link yet, so the startup sweep removes it.
+      const setupAccount = await Effect.runPromise(
+        accounts.upsert(
+          {
+            instanceUrl: "https://gitlab.com",
+            userId: 9,
+            username: "alice",
+            displayName: "Alice",
+            authKind: "oauth",
+            tokenExpiresAt: null,
+          },
+          "0b9d3f0e-58f4-4b64-9d4e-5bb4f7f0e001",
+        ),
+      );
+      expect(await Effect.runPromise(accounts.list())).toEqual([account, setupAccount]);
+      expect(await Effect.runPromise(accounts.list("https://gitlab.com"))).toEqual([setupAccount]);
+      expect(await Effect.runPromise(accounts.listUnreferenced())).toEqual([
+        setupAccount.accountId,
       ]);
 
       // The link blocks the account delete.
@@ -1105,7 +1127,7 @@ describe("shared host settings", () => {
       config.workspaces.one = repoConfigFixture({
         workspaceId: "one",
         workspaceName: "One",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/one" },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/one" } }],
         defaultModel: {
           runtimeKind: "codex",
           providerId: "openai",

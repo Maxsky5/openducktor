@@ -8,7 +8,6 @@ import path from "node:path";
 import { Effect } from "effect";
 import { createSettingsConfigAdapter } from "../../adapters/settings/settings-config-adapter";
 import { hostPreferencesSchema } from "../../config/global-config";
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createSharedSettingsFixture } from "../../test-support/shared-settings-fixture";
 import { createTestRunnerProfileSettings } from "../../test-support/runtime-profile-test-support";
 import { createWorkspaceSettingsService } from "./workspace-settings-service";
@@ -40,7 +39,6 @@ const startHost = (configPath: string, fixture: SharedSettingsFixture) => {
   return createWorkspaceSettingsService(
     settingsConfig,
     {
-      runnerId: TEST_RUNNER_ID,
       checkouts: fixture.checkouts,
       runnerSettings: runner.runnerSettings,
       filesystem: createFilesystemAdapter(),

@@ -1,4 +1,4 @@
-import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
+import type { LaunchWorkspace } from "./use-session-start-target";
 import { useQueryClient } from "@tanstack/react-query";
 import { repoDefaultModelSelectionFor } from "../session-start-selection";
 import {
@@ -6,7 +6,7 @@ import {
   generateSessionStartGoal,
 } from "./session-start-goal-generation";
 import { launchGoalObjective, supportsTaskTargetBranchSelection } from "@openducktor/workflows";
-import type { GitBranch, RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeKind } from "@openducktor/contracts";
 import {
   type AgentDeliveryAvailability,
   type AgentModelSelection,
@@ -24,7 +24,6 @@ import {
   taskTargetBranchValidationError,
 } from "../../lib/target-branch";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
-import type { RepoSettingsInput } from "../../types/session-slices";
 import { isSessionStartFailureFeedbackHandled } from "./session-start-orchestration";
 import type {
   NewSessionStartDecision,
@@ -85,18 +84,11 @@ type PendingModalRun = {
 
 /** Locks the foreground submission until it settles or moves to background feedback. */
 export function useSessionStartModalRunner({
-  branches = [],
-  favoriteState,
-  repoSettings,
-  workspaceCheckout,
-  scopeKey = workspaceCheckout?.workspaceId ?? null,
+  workspace,
+  scopeKey = workspace?.workspaceId ?? null,
   onBackgroundTransfer,
 }: {
-  branches?: GitBranch[];
-  favoriteState: SessionStartModalModel["favoriteState"];
-  repoSettings: RepoSettingsInput | null;
-  /** The checkout of the workspace on the runner that runs the session, a stable object. */
-  workspaceCheckout: WorkspaceCheckoutRef | null;
+  workspace: LaunchWorkspace | null;
   scopeKey?: string | null;
   onBackgroundTransfer?: ((attemptId: string) => void) | undefined;
 }): SessionStartModalRunnerResult {
@@ -115,6 +107,12 @@ export function useSessionStartModalRunner({
   const isStarting = confirmations.has(scopeKey) || startupIsPending(activeAttempt);
 
   const {
+    workspaceCheckout,
+    runnerChoice,
+    checkoutError,
+    checkoutPending,
+    repoSettings,
+    favoriteState,
     intent,
     isOpen,
     selection,
@@ -128,6 +126,7 @@ export function useSessionStartModalRunner({
     supportsVariants,
     catalogError,
     disabledModelReason,
+    runtimeBlockedReason,
     isCatalogLoading,
     runtimeDefinitionsError,
     isRuntimeDefinitionsLoading,
@@ -154,15 +153,12 @@ export function useSessionStartModalRunner({
     handleSelectRuntimeProfile,
     handleSelectModelPair,
     handleSelectVariant,
-  } = useSessionStartModalCoordinator({
-    branches,
-    repoSettings,
-    workspaceCheckout,
-  });
+  } = useSessionStartModalCoordinator(workspace);
 
   const { kickoffPrompt, isKickoffPromptLoading, kickoffPromptError, onRetryKickoffPrompt } =
     useSessionStartKickoffPrompt({
-      kickoff: intent?.kickoff,
+      runnerId: workspaceCheckout?.runnerId,
+      kickoff: workspaceCheckout ? intent?.kickoff : undefined,
       selectedTargetBranch,
     });
 
@@ -181,7 +177,11 @@ export function useSessionStartModalRunner({
         selectedSourceOption?.selectedModel?.runtimeProfileId ??
         null)
       : selectedRuntimeProfileId;
-  const goalAvailability = useRuntimeGoalAvailability(goalRuntimeKind, goalRuntimeProfileId);
+  const goalAvailability = useRuntimeGoalAvailability(
+    goalRuntimeKind,
+    goalRuntimeProfileId,
+    workspaceCheckout?.runnerId,
+  );
   const goalMode = useMemo((): SessionStartGoalMode | undefined => {
     const task = intent?.kickoff?.task;
     // Goal mode needs the goal prompt of the workflow.
@@ -356,6 +356,9 @@ export function useSessionStartModalRunner({
         !input ||
         input === true ||
         confirmationsRef.current.has(scopeKey) ||
+        !runnerChoice.ready ||
+        checkoutError ||
+        checkoutPending ||
         isKickoffPromptLoading ||
         kickoffPromptError
       ) {
@@ -433,7 +436,7 @@ export function useSessionStartModalRunner({
         if (input.runInBackground) continueRunInBackground(pendingRun);
         const settle = await pendingRun.execute({
           startupAttemptId: attemptId,
-          decision,
+          decision: { ...decision, runnerId: workspaceCheckout.runnerId },
           runInBackground: input.runInBackground ?? false,
           request: requestContext,
         });
@@ -473,6 +476,9 @@ export function useSessionStartModalRunner({
     [
       feedback,
       intent?.requestId,
+      runnerChoice.ready,
+      checkoutError,
+      checkoutPending,
       scopeKey,
       isKickoffPromptLoading,
       kickoffPromptError,
@@ -510,6 +516,9 @@ export function useSessionStartModalRunner({
         if (pendingRunRef.current) delete pendingRunRef.current.startupAttemptId;
       },
       open: isOpen,
+      runnerChoice,
+      checkoutError,
+      checkoutPending,
       workspace: workspaceCheckout,
       requestId: intent.requestId,
       taskId: intent.taskId,
@@ -521,11 +530,8 @@ export function useSessionStartModalRunner({
       onRetryKickoffPrompt,
       goalMode,
       title: intent.title,
-      description:
-        intent.description ??
-        "Choose how to start the session, then pick the runtime profile, model, and effort.",
       confirmLabel: "Start session",
-      selectedModelSelection: selection,
+      selectedModelSelection: workspaceCheckout ? selection : null,
       initialFreshSpeed,
       selectedRuntimeKind,
       selectedRuntimeProfileId,
@@ -535,6 +541,7 @@ export function useSessionStartModalRunner({
       supportsVariants,
       selectionCatalogError: catalogError,
       disabledModelReason,
+      runtimeBlockedReason,
       isSelectionCatalogLoading: isCatalogLoading,
       runtimeDefinitionsError,
       isRuntimeDefinitionsLoading,
@@ -579,6 +586,9 @@ export function useSessionStartModalRunner({
     };
   }, [
     goalMode,
+    runnerChoice,
+    checkoutError,
+    checkoutPending,
     kickoffPrompt,
     isKickoffPromptLoading,
     kickoffPromptError,
@@ -587,6 +597,7 @@ export function useSessionStartModalRunner({
     availableStartModes,
     catalogError,
     disabledModelReason,
+    runtimeBlockedReason,
     confirmModal,
     existingSessionOptions,
     handleSelectRuntimeProfile,

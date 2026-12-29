@@ -136,6 +136,7 @@ export type WorkspaceSessionFault = {
   statusUnavailable: boolean;
 };
 
+/** The live state of the sessions that one runner owns in a workspace. */
 export type WorkspaceSessionLiveState =
   | { kind: "unknown" }
   | {
@@ -147,12 +148,34 @@ export type WorkspaceSessionLiveState =
   | {
       kind: "unavailable";
       reason: string;
+      /** The runner is not online, so no stream failed. */
+      offline?: true;
       /** Facts known before observation stopped. They can be out of date. */
       sessions: ReadonlyMap<string, WorkspaceSessionLiveFacts>;
       faults: ReadonlyMap<string, WorkspaceSessionFault>;
     };
 
-export const UNKNOWN_WORKSPACE_SESSION_LIVE_STATE: WorkspaceSessionLiveState = { kind: "unknown" };
+/** The live state of each runner that has a folder of the workspace, by runner ID. */
+export type WorkspaceLiveStates = ReadonlyMap<string, WorkspaceSessionLiveState>;
+
+const UNKNOWN_WORKSPACE_SESSION_LIVE_STATE: WorkspaceSessionLiveState = { kind: "unknown" };
+const UNLINKED_RUNNER_LIVE_STATE: WorkspaceSessionLiveState = {
+  kind: "unavailable",
+  reason:
+    "The runner of this session has no repository folder for this workspace. Set it up under Runners.",
+  offline: true,
+  sessions: new Map(),
+  faults: new Map(),
+};
+
+/** The state of a session depends only on its own runner. */
+export const runnerSessionLiveState = (
+  states: WorkspaceLiveStates | undefined,
+  runnerId: string,
+): WorkspaceSessionLiveState =>
+  states
+    ? (states.get(runnerId) ?? UNLINKED_RUNNER_LIVE_STATE)
+    : UNKNOWN_WORKSPACE_SESSION_LIVE_STATE;
 
 const sameEntries = <Value>(
   left: ReadonlyMap<string, Value>,
@@ -191,7 +214,11 @@ export const sameWorkspaceSessionLiveState = (
 ): boolean => {
   if (left.kind === "unknown" || right.kind === "unknown") return left.kind === right.kind;
   if (left.kind !== right.kind) return false;
-  if (left.kind === "unavailable" && right.kind === "unavailable" && left.reason !== right.reason)
+  if (
+    left.kind === "unavailable" &&
+    right.kind === "unavailable" &&
+    (left.reason !== right.reason || left.offline !== right.offline)
+  )
     return false;
   return (
     sameEntries(left.sessions, right.sessions, sameLiveFacts) &&

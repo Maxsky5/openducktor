@@ -35,6 +35,7 @@ export type HostChannelResponderOptions<Result> = {
     args: HostCommandInputRecord,
     signal: AbortSignal,
     emit: EmitRequestEvent | undefined,
+    requestId: number,
   ): Promise<HostChannelReply<Result>>;
   /** True for a command that only reads, so a cancel can stop it at once. */
   isCancellable(command: string): boolean;
@@ -139,6 +140,7 @@ export const createHostChannelResponder = <Result>(
         request.args,
         cancel?.signal ?? NEVER_CANCELLED,
         emit,
+        request.id,
       );
       if (cancel?.signal.aborted) return;
       if ("error" in reply) sendError(request.id, reply.error);

@@ -9,6 +9,7 @@ import {
   useFloatingPlacement,
   useProcessList,
   useProcessesActions,
+  useProcessesRail,
   useProcessesViewState,
 } from "./processes-context";
 import { ProcessesPanel } from "./processes-panel";
@@ -21,13 +22,14 @@ import { runningCommandCount } from "./processes-view";
  * click elsewhere or Escape closes it, and the pin keeps it as a panel.
  */
 export function ProcessesRailButton(): ReactElement | null {
-  const actions = useProcessesActions();
+  const rail = useProcessesRail();
   const { view } = useProcessesViewState();
   const { data: running = 0 } = useProcessList(runningCommandCount);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const filterRef = useRef<HTMLInputElement | null>(null);
   const [filter, setFilter] = useState("");
-  if (!actions) return null;
+  if (!rail) return null;
+  const { unavailable } = rail;
   const open = view === "flyout";
   const label =
     running > 0 ? `Processes, ${countLabel(running, "command", "commands")} running` : "Processes";
@@ -37,7 +39,7 @@ export function ProcessesRailButton(): ReactElement | null {
       onOpenChange={(next) => {
         if (next) return;
         setFilter("");
-        actions.closeProcesses();
+        rail.closeProcesses();
       }}
     >
       <PopoverAnchor asChild>
@@ -47,14 +49,17 @@ export function ProcessesRailButton(): ReactElement | null {
           type="button"
           variant="ghost"
           size="icon"
-          className="relative size-9 text-sidebar-muted-foreground hover:text-sidebar-foreground data-[open=true]:bg-sidebar-accent data-[open=true]:text-sidebar-accent-foreground"
+          className="relative size-9 text-sidebar-muted-foreground hover:text-sidebar-foreground data-[open=true]:bg-sidebar-accent data-[open=true]:text-sidebar-accent-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           aria-label={label}
+          // The title of a disabled button does not show, and it says why the view cannot open.
+          aria-disabled={unavailable !== null}
           aria-expanded={view !== "closed"}
           data-open={view !== "closed"}
           title={
-            running > 0 ? `${label} · Running processes and ports` : "Running processes and ports"
+            unavailable ??
+            (running > 0 ? `${label} · Running processes and ports` : "Running processes and ports")
           }
-          onClick={actions.toggleProcesses}
+          onClick={unavailable === null ? rail.toggleProcesses : undefined}
         >
           <Cpu aria-hidden="true" />
           {/* The open view shows the count in its toolbar, so the badge waits until it closes. */}
@@ -99,9 +104,7 @@ export function ProcessesRailButton(): ReactElement | null {
           filterRef={filterRef}
           filter={filter}
           onFilterChange={setFilter}
-          toolbarActions={
-            <FlyoutActions onDetach={actions.detach} onClose={actions.closeProcesses} />
-          }
+          toolbarActions={<FlyoutActions onDetach={rail.detach} onClose={rail.closeProcesses} />}
           listClassName="[&>[data-slot=scroll-area-viewport]]:max-h-[min(32rem,65dvh)] [&>[data-slot=scroll-area-viewport]]:min-h-60"
         />
       </PopoverContent>

@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
+import {
+  type AgentSessionHistoryMessage,
+  RUNTIME_DESCRIPTORS_BY_KIND,
+} from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import { createWorktreeGates } from "../../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import { openTestRunnerLink } from "../../../test-support/test-runner-link";
@@ -47,6 +50,7 @@ describe("remote runtime ports", () => {
   test("runtime reads check the session and the runtime on the runner in one call", async () => {
     let runtimeId = "runtime-1";
     const histories: boolean[] = [];
+    let messages: AgentSessionHistoryMessage[] = [];
     const toolParts: unknown[] = [];
     const ownerLookups: string[] = [];
     const catalogReads: unknown[] = [];
@@ -67,7 +71,7 @@ describe("remote runtime ports", () => {
           Effect.sync(() => {
             histories.push(withDeniedToolParts);
             toolParts.push(toolPart);
-            return [];
+            return messages;
           }),
         // A runtime that the runner replaces during the read does not supply its data.
         loadSessionTodos: () =>
@@ -194,6 +198,18 @@ describe("remote runtime ports", () => {
       "The staged handoff session is unavailable. Reopen the chat and check delivery again.",
     );
     expect(histories).toEqual([true, false, true]);
+
+    // A read of one message sends no other message over the link.
+    messages = ["first", "final"].map((messageId) => ({
+      role: "assistant",
+      messageId,
+      timestamp: "2026-12-11T10:00:00.000Z",
+      text: messageId,
+      parts: [],
+    }));
+    expect(await run(reads.loadSessionHistory(taskRead, owned, "final"))).toMatchObject({
+      history: [{ messageId: "final" }],
+    });
 
     const refused = await run(Effect.flip(reads.searchFiles({ ...ref, query: "a" })));
     expect(refused).toBeInstanceOf(RuntimeQueryError);

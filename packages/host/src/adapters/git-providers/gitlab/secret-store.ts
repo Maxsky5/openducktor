@@ -1,3 +1,4 @@
+import type { HeadlessSecrets } from "../../../infrastructure/security/headless-secret-store";
 import path from "node:path";
 import { Effect } from "effect";
 import { z } from "zod";
@@ -8,7 +9,7 @@ import {
 } from "../../../effect/host-errors";
 import { openOsSecurePersistence } from "../../../infrastructure/security/os-secure-store";
 
-const SERVICE_NAME = "OpenDucktor GitLab";
+export const GITLAB_SERVICE = "OpenDucktor GitLab";
 
 const gitlabSecretSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("token"), token: z.string().min(1) }),
@@ -49,16 +50,20 @@ export type GitlabSecretStore = {
 
 export const createGitlabSecretStore = ({
   configDir,
+  headless,
 }: {
   configDir: string;
+  headless?: HeadlessSecrets | undefined;
 }): GitlabSecretStore => {
   const directory = path.join(configDir, "credentials", "gitlab");
   const open = (accountId: string) =>
     Effect.tryPromise({
       try: () =>
         openOsSecurePersistence({
+          configDir,
+          headless,
           cachePath: path.join(directory, `${accountId}.cache`),
-          serviceName: SERVICE_NAME,
+          serviceName: GITLAB_SERVICE,
           accountName: accountId,
           providerLabel: "GitLab",
         }),

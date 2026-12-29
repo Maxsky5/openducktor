@@ -57,6 +57,7 @@ export const TASK_GIT_OPERATIONS = {
         })
         .nullable(),
     }),
+    access: "read",
   },
   /**
    * Checks and publishes the recorded target branch of a direct merge. The runner sends the last
@@ -93,6 +94,7 @@ export const TASK_GIT_OPERATIONS = {
       branchTips: z.array(refTipSchema),
       claims: z.array(z.object({ taskId: z.string(), branchClaims: z.array(z.string()) })),
     }),
+    access: "read",
   },
   /**
    * Checks the tasks of a merge detection pass after the fetch of their target remotes. Each
@@ -108,5 +110,6 @@ export const TASK_GIT_OPERATIONS = {
       entries: z.array(taskMergeEntrySchema),
       failures: z.array(z.object({ taskIds: z.array(z.string()), message: z.string() })),
     }),
+    access: "read",
   },
 } satisfies Record<string, RunnerLinkOperationSchema>;

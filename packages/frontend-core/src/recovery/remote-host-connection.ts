@@ -1,8 +1,15 @@
+import { isConnectionFailure, runnerUnavailableFor } from "../lib/command-outcome";
+import { errorMessage } from "../lib/errors";
 import { clearUsageReports, refreshUsageReports } from "../queries/usage";
 import { refreshWorkflowMetadata, workflowQueryKeys } from "../queries/workflows";
-import type { AgentSessionLiveAttachInput, HostEventEnvelope } from "@openducktor/contracts";
+import type {
+  AgentSessionLiveAttachInput,
+  HostEventEnvelope,
+  RunnersListResult,
+} from "@openducktor/contracts";
 import {
   REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_RUNNER_CAPABILITIES,
   REMOTE_PROTOCOL_VERSION,
   REMOTE_HISTORY_SUBAGENTS_CAPABILITY,
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
@@ -62,6 +69,8 @@ import { createRemoteTaskSubscriptions, waitForRemoteAdmission } from "./task-su
 type LiveOwner = {
   input: AgentSessionLiveAttachInput;
   attachment: ReturnType<typeof createAgentSessionLiveAttachment>;
+  /** False from the start of an attach until its snapshot arrives. */
+  attached: boolean;
   restoring: Promise<void> | null;
 };
 
@@ -96,6 +105,7 @@ const remoteClientHello = (version: string) => ({
   // Without shared files, the client hides team sharing. Without composer predictions, it hides
   // their setting.
   optionalCapabilities: [
+    ...REMOTE_RUNNER_CAPABILITIES,
     REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
     REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
     REMOTE_HISTORY_SUBAGENTS_CAPABILITY,
@@ -179,11 +189,13 @@ export const createRemoteHostConnection = ({
   const restoreLive = (owner: LiveOwner, gap: boolean): Promise<void> => {
     if (owner.restoring) return owner.restoring;
     if (gap) owner.attachment.restart();
+    owner.attached = false;
     const restoring = waitForAdmission()
       .then(() => remote.client.agentSessionLiveAttach(owner.input))
       .then((snapshot) => {
-        if (live.has(owner))
-          owner.attachment.install(snapshot, remote.readState().host?.hostInstanceId);
+        if (!live.has(owner)) return;
+        owner.attached = true;
+        owner.attachment.install(snapshot, remote.readState().host?.hostInstanceId);
       });
     owner.restoring = restoring;
     void restoring
@@ -192,6 +204,22 @@ export const createRemoteHostConnection = ({
       })
       .catch(() => {});
     return restoring;
+  };
+  /**
+   * Attaches the owners that an offline runner refused. A runner that outlives a host restart keeps
+   * its instance, so the checkout inventory can show no change that replaces the owner.
+   */
+  const restoreReturnedRunners = ({ runners }: RunnersListResult): void => {
+    for (const owner of live) {
+      const { runnerId } = owner.input;
+      if (owner.attached || owner.restoring) continue;
+      if (!runners.some((row) => row.runnerId === runnerId && row.status === "online")) continue;
+      restoreLive(owner, true).catch((cause: unknown) => {
+        // The next runner event or connection recovery attaches again.
+        if (runnerUnavailableFor(cause, runnerId) || isConnectionFailure(cause)) return;
+        owner.attachment.accept({ type: "fault", ...owner.input, message: errorMessage(cause) });
+      });
+    }
   };
   const synchronize = async (context: RemoteSynchronizationContext) => {
     // The replay ran before this step. When it has every missed live change of a repository, its
@@ -210,11 +238,23 @@ export const createRemoteHostConnection = ({
     await taskOwners.synchronize();
     const gaps = new Set(context.hostReplay.gaps);
     await Promise.all(
-      [...live].map((owner) => {
-        if (hostChanged || gaps.has(liveSessionStreamEventName(owner.input)))
-          return restoreLive(owner, true);
-        owner.attachment.resume();
-        return owner.restoring;
+      [...live].map(async (owner) => {
+        const id = owner.input.runnerId;
+        try {
+          if (
+            hostChanged ||
+            gaps.has(liveSessionStreamEventName(owner.input)) ||
+            (!owner.attached && !owner.restoring)
+          )
+            await restoreLive(owner, true);
+          else {
+            owner.attachment.resume();
+            await owner.restoring;
+          }
+        } catch (error) {
+          if (!runnerUnavailableFor(error, id)) throw error;
+          // The refreshed checkout inventory releases this owner, or its runner returns first.
+        }
       }),
     );
     await Promise.all([...recoveryOwners].map((recover) => recover(context.signal)));
@@ -266,6 +306,7 @@ export const createRemoteHostConnection = ({
   remote.subscribeHostEvents((event) => {
     if (event.channel === "openducktor://agent-session-live-event")
       for (const owner of live) owner.attachment.accept(event.payload);
+    if (event.channel === "openducktor://runners-changed") restoreReturnedRunners(event.payload);
   });
   const subscribe = async (
     listener: (event: HostEventEnvelope) => void,
@@ -308,6 +349,14 @@ export const createRemoteHostConnection = ({
         recoveryOwners.delete(recover);
       };
     },
+    subscribeRunnerChanges: (listener) =>
+      subscribe((event) => {
+        if (
+          event.channel === "openducktor://runners-changed" ||
+          event.channel === "openducktor://model-favorites-changed"
+        )
+          logListenerFailure(listener(event));
+      }, listener),
     subscribeRuntimeChanges: (listener) =>
       subscribe((event) => {
         if (event.channel === "openducktor://runtime-changed")
@@ -368,6 +417,7 @@ export const createRemoteHostConnection = ({
       const owner: LiveOwner = {
         input,
         attachment: createAgentSessionLiveAttachment(input, listener),
+        attached: false,
         restoring: null,
       };
       live.add(owner);

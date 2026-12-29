@@ -1,5 +1,7 @@
+import { requireCheckoutRoot, type WorkspaceCheckoutService } from "./workspace-checkout-service";
 import type {
   HostEventPayload,
+  WorkspaceProviderSetupBegin,
   WorkspaceProviderSetupSelection,
   WorkspaceProviderSetupRef,
   WorkspaceProviderSetupSession,
@@ -23,10 +25,18 @@ import { requireCheckout } from "../../domain/workspace-checkout";
 import type { AzureAreaPathsPort } from "../../ports/azure-area-paths-port";
 import type { WorkspaceProviderSetupCredentialsPort } from "../../ports/workspace-provider-setup-credentials-port";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
+import {
+  claimOrganizationConnection,
+  discardClaimedConnection,
+  moveClaimedConnection,
+  type ClaimedOrganizationConnection,
+} from "./azure-organization-connection-service";
 
 type Session = WorkspaceProviderSetupSession & {
   selection: WorkspaceProviderSetupSelection;
   credentialConfig: GitProviderWorkspace | null;
+  /** The claimed organization connection, until the setup selects its repository. */
+  organizationConnection: ClaimedOrganizationConnection | null;
   cleanupRequired: boolean;
   writes: number;
   progress: WorkspaceProviderSetupProgress;
@@ -36,7 +46,8 @@ type Session = WorkspaceProviderSetupSession & {
 };
 /** Keeps completed sessions until acknowledgement so callers can recover a lost commit reply. */
 export const createWorkspaceProviderSetupService = (input: {
-  git: Pick<GitPort, "canonicalizePath" | "isGitRepository" | "readBranchRefs">;
+  checkout: WorkspaceCheckoutService;
+  git: Pick<GitPort, "canonicalizePath" | "readCheckout" | "readBranchRefs">;
   newSetupId: () => string;
   detectRepositories: (
     repoPath: string,
@@ -52,6 +63,7 @@ export const createWorkspaceProviderSetupService = (input: {
   publish: (payload: HostEventPayload<"openducktor://workspace-provider-setup-updated">) => void;
 }) => {
   const sessions = new Map<string, Session>();
+  const { organizationConnections } = input.credentials;
   const requireSession = (ref: WorkspaceProviderSetupRef, allowCleanup = false) =>
     Effect.gen(function* () {
       const session = sessions.get(ref.setupId);
@@ -154,42 +166,52 @@ export const createWorkspaceProviderSetupService = (input: {
           );
       }
     });
-  return {
-    begin({ runnerId, repoPath }: { runnerId: string; repoPath: string }) {
-      return Effect.gen(function* () {
-        const path = yield* input.git.canonicalizePath(repoPath);
-        if (!(yield* input.git.isGitRepository(path)))
-          return yield* fail("Choose an existing local Git repository.");
-        const resolution = yield* input.settings.resolveWorkspacePath(path);
-        if (resolution.kind !== "new")
-          return yield* fail(
-            "This repository already has a workspace. Select or reopen it instead.",
-          );
-        const setupId = input.newSetupId();
-        sessions.set(setupId, {
-          setupId,
-          runnerId,
-          repoPath: path,
-          revision: 0,
-          selection: { kind: "none" },
-          credentialConfig: null,
-          cleanupRequired: false,
-          writes: 0,
-          signInRevision: null,
-          startingSignIn: false,
-          readiness: null,
-          progress: {
-            workspace: null,
-            registrationSaved: false,
-            settingsSaved: false,
-            credentialsSaved: false,
-            phase: "validate",
-            error: null,
-          },
-        });
-        return { setupId, runnerId, repoPath: path, revision: 0 };
+  const openSession = (
+    source: WorkspaceProviderSetupBegin,
+    organizationConnection: Session["organizationConnection"],
+  ) =>
+    Effect.gen(function* () {
+      const { runnerId } = source;
+      const repoPath =
+        source.kind === "clone"
+          ? yield* input.checkout.clone(source.repository, source.destination)
+          : source.repoPath;
+      const path = yield* requireCheckoutRoot(input.git, repoPath);
+      const resolution = yield* input.settings.resolveWorkspacePath(path);
+      if (resolution.kind !== "new")
+        return yield* fail("This repository already has a workspace. Select or reopen it instead.");
+      const setupId = input.newSetupId();
+      sessions.set(setupId, {
+        setupId,
+        runnerId,
+        repoPath: path,
+        revision: 0,
+        selection: { kind: "none" },
+        credentialConfig: null,
+        organizationConnection,
+        cleanupRequired: false,
+        writes: 0,
+        signInRevision: null,
+        startingSignIn: false,
+        readiness: null,
+        progress: {
+          workspace: null,
+          registrationSaved: false,
+          settingsSaved: false,
+          credentialsSaved: false,
+          phase: "validate",
+          error: null,
+        },
       });
-    },
+      return { setupId, runnerId, repoPath: path, revision: 0 };
+    });
+  return {
+    attachCheckout: input.checkout.attach,
+    setupRunner: (setupId: string) => sessions.get(setupId)?.runnerId,
+    begin: (source: WorkspaceProviderSetupBegin) =>
+      claimOrganizationConnection(organizationConnections, source, (claimed) =>
+        openSession(source, claimed),
+      ),
     set(ref: WorkspaceProviderSetupRef, selection: WorkspaceProviderSetupSelection) {
       return Effect.gen(function* () {
         const session = yield* requireSession(ref, true);
@@ -223,6 +245,8 @@ export const createWorkspaceProviderSetupService = (input: {
               );
               session.progress.workspace = workspace;
             }
+            if (session.organizationConnection?.repositoryKey === credentialKey(nextConfig))
+              yield* moveClaimedConnection(organizationConnections, session, nextConfig);
             session.selection = selection;
             session.revision += 1;
             session.progress.error = null;
@@ -323,6 +347,7 @@ export const createWorkspaceProviderSetupService = (input: {
     disconnect(ref: WorkspaceProviderSetupRef) {
       return Effect.gen(function* () {
         const session = yield* requireSession(ref, true);
+        yield* discardClaimedConnection(organizationConnections, session);
         return yield* write(session, release(session));
       });
     },
@@ -371,6 +396,7 @@ export const createWorkspaceProviderSetupService = (input: {
                 session.progress.credentialsSaved = true;
                 if (session.credentialConfig)
                   yield* input.credentials.complete(session.credentialConfig);
+                yield* discardClaimedConnection(organizationConnections, session);
                 session.credentialConfig = null;
                 session.signInRevision = null;
                 session.progress.phase = "complete";
@@ -406,6 +432,7 @@ export const createWorkspaceProviderSetupService = (input: {
             "A setup operation is running. Wait for its result before cancelling.",
           );
         if (session.progress.phase !== "complete") yield* write(session, release(session));
+        yield* discardClaimedConnection(organizationConnections, session);
         sessions.delete(setupId);
       });
     },
@@ -440,6 +467,7 @@ export const createWorkspaceProviderSetupService = (input: {
     shutdown() {
       return Effect.gen(function* () {
         yield* input.credentials.connection.shutdown();
+        yield* organizationConnections.discardAll();
         yield* Effect.forEach([...sessions.values()], release, { discard: true });
         sessions.clear();
       });

@@ -448,7 +448,7 @@ test("a file transfer can outlast its completed setup deadline", async () => {
   try {
     await remote.connect();
     const result = remote
-      .readStagedPreview("file.txt", new AbortController().signal)
+      .readStagedPreview({ runnerId: RUNNER_ID, path: "file.txt" }, new AbortController().signal)
       .catch((cause: unknown) => cause);
     await started.promise;
     for (const expire of deadlines.values()) expire();
@@ -472,7 +472,7 @@ test("leaves no abort listener on the caller signal after a file read", async ()
     const added = spyOn(caller.signal, "addEventListener");
     const removed = spyOn(caller.signal, "removeEventListener");
 
-    await remote.readStagedPreview("file.txt", caller.signal);
+    await remote.readStagedPreview({ runnerId: RUNNER_ID, path: "file.txt" }, caller.signal);
 
     expect(added).toHaveBeenCalled();
     expect(removed.mock.calls.length).toBe(added.mock.calls.length);
@@ -807,7 +807,7 @@ test.each(["asset", "preview"])("%s reads wait for pending admission", async (ki
             },
             signal,
           )
-        : remote.readStagedPreview("preview.png", signal);
+        : remote.readStagedPreview({ runnerId: RUNNER_ID, path: "preview.png" }, signal);
     void result.catch(() => {});
   });
   try {
@@ -866,7 +866,9 @@ test.each(["view closes", "connection changes", "admission fails"])(
       void connection.catch(() => {});
       await started.promise;
       const view = new AbortController();
-      const result = remote.readStagedPreview("preview.png", view.signal).catch((cause) => cause);
+      const result = remote
+        .readStagedPreview({ runnerId: RUNNER_ID, path: "preview.png" }, view.signal)
+        .catch((cause) => cause);
       if (reason === "view closes") {
         const closed = new Error("View closed.");
         view.abort(closed);
@@ -1799,6 +1801,7 @@ test("reads a compact task list and rejects invalid records on the same connecti
     status: "open",
     issueType: "feature" as const,
     artifactSummary: {},
+    pendingRunnerId: null,
     runnerId: null,
     createdAt: "2026-11-28T00:00:00.000Z",
     updatedAt: "2026-11-28T00:00:00.000Z",

@@ -142,6 +142,15 @@ export const replaceAgentSessionByIdentity = (
   return next;
 };
 
+/** Keeps only the sessions of these runners. */
+export const retainRunnerSessions = (
+  collection: AgentSessionCollection,
+  runnerIds: ReadonlySet<string>,
+): AgentSessionCollection => {
+  const retained = [...collection].filter(([, session]) => runnerIds.has(session.runnerId));
+  return retained.length === collection.size ? collection : new Map(retained);
+};
+
 export const removeAgentSession = (
   collection: AgentSessionCollection,
   identity: AgentSessionIdentity,

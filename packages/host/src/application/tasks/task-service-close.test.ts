@@ -56,7 +56,6 @@ const run = <A>(effect: Effect.Effect<A, unknown>): Promise<A> => Effect.runProm
 const createTaskService = (input: CreateTaskServiceInput) =>
   createProductionTaskService({
     ...input,
-    runnerId: input.runnerId ?? TEST_RUNNER_ID,
     terminalService:
       input.terminalService ??
       ({
@@ -73,7 +72,8 @@ const task = (overrides: Partial<StoredTaskCard> = {}): StoredTaskCard => ({
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
-  runnerId: null,
+  pendingRunnerId: null,
+  runnerId: TEST_RUNNER_ID,
   labels: [],
   workflow: specPlanBuildReference(),
   workflowSteps: [],
@@ -107,7 +107,13 @@ const repoConfig: RepoConfig = {
   workspaceName: "Workspace",
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath: "/worktrees/repo" },
+  environment: {},
+  checkouts: [
+    {
+      runnerId: TEST_RUNNER_ID,
+      checkout: { repoPath: "/repo", worktreeBasePath: "/worktrees/repo" },
+    },
+  ],
   git: {},
   hooks: { beforeWorktreeRemoval: [] },
   actions: { items: [], defaultActionId: null },
@@ -493,7 +499,6 @@ describe("TaskService.closeTask", () => {
               ),
           },
           ...createPathPorts(new Set(["/worktrees/repo/task-1"])),
-          runnerId: TEST_RUNNER_ID,
           taskWorktreeService: createTaskWorktreeService("/worktrees/repo/task-1"),
           terminalService: {
             acquireTaskCleanup: () => Effect.succeed({ closedTerminalIds: [] }),

@@ -2,6 +2,7 @@ import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createClientQueryClient } from "@openducktor/frontend-core/connection/client-query-client";
+import { runnersListQueryOptions } from "@openducktor/frontend-core/queries/runners";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { App } from "./App";
 import { AppCrashShell } from "./components/errors/app-crash-shell";
@@ -31,7 +32,7 @@ import {
 import { RemoteConnectionError, isRemotePairingFailure } from "@openducktor/host-client/remote";
 import { parseRemoteHostEndpoint } from "@openducktor/frontend-core/recovery/remote-host-endpoint";
 
-const SETTINGS_PRELOAD_ERROR_MESSAGE = "Failed to preload settings snapshot before app bootstrap.";
+const THEME_PRELOAD_ERROR_MESSAGE = "Failed to load the theme before app bootstrap.";
 const DEFAULT_ROUTER_MODE = "browser";
 
 export type { OpenDucktorShellBootstrapOptions };
@@ -163,23 +164,31 @@ export async function bootstrapOpenDucktorShell(
   // A remote host keeps its drafts in page memory, and the reload clears them. So only a local
   // draft can stop a host change.
   if (target.kind === "local") saveDrafts = () => connection.saveDrafts();
+  const { client } = bridge;
+  // A lost host fails these reads at once, because only the rendered app can show it.
+  const preload = { networkMode: "always", retry: false } as const;
+  const settings = { ...settingsSnapshotQueryOptions(), ...preload };
   const loadTheme = async () => {
     try {
-      // The app renders after this read, and only the app can show a lost host. So the read fails
-      // at once instead of waiting for the reconnect.
-      const snapshot = await queryClient.fetchQuery({
-        ...settingsSnapshotQueryOptions(),
-        networkMode: "always",
-        retry: false,
-      });
-      applyThemeToDocument(resolveThemePreference(snapshot.theme, readSystemAppearance()));
+      const theme =
+        target.kind === "local"
+          ? await client.getTheme()
+          : (await queryClient.fetchQuery(settings)).theme;
+      applyThemeToDocument(resolveThemePreference(theme, readSystemAppearance()));
     } catch (cause) {
       if (!(cause instanceof RemoteConnectionError && isRemotePairingFailure(cause.failure.code)))
-        console.error(SETTINGS_PRELOAD_ERROR_MESSAGE, cause);
+        console.error(THEME_PRELOAD_ERROR_MESSAGE, cause);
     }
   };
-  if (target.kind === "local") await loadTheme();
-  else void loadTheme();
+  if (target.kind === "local") {
+    // The settings can wait for a slow runner, so only the theme holds the first render.
+    void queryClient.prefetchQuery(settings);
+    const theme = loadTheme();
+    // The runtime status and the model lists wait for the runners. The workspaces load after the
+    // task stream opens, because a stream that opens later reads every task list a second time.
+    void queryClient.prefetchQuery({ ...runnersListQueryOptions(), ...preload });
+    await theme;
+  } else void loadTheme();
   const mode = target.kind === "remote" ? "hash" : (options.routerMode ?? DEFAULT_ROUTER_MODE);
   root.render(
     <StrictMode>

@@ -1,3 +1,4 @@
+import type { HeadlessSecrets } from "../../infrastructure/security/headless-secret-store";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { RuntimeProfileId } from "@openducktor/contracts";
@@ -10,7 +11,7 @@ import type {
 } from "../../ports/runtime-profile-secret-store-port";
 import { openOsSecurePersistence } from "../../infrastructure/security/os-secure-store";
 
-const SERVICE_NAME = "OpenDucktor Runtime Profiles";
+export const PROFILE_SERVICE = "OpenDucktor Runtime Profiles";
 
 const secretMapSchema = z.record(z.string().min(1), z.string());
 
@@ -28,14 +29,16 @@ const decodeRuntimeProfileSecrets = (
       }),
   });
 
-const configDirNamespace = (configDir: string): string =>
+export const configDirNamespace = (configDir: string): string =>
   createHash("sha256").update(path.resolve(configDir)).digest("hex").slice(0, 16);
 
 export const createRuntimeProfileSecretStore = ({
   configDir,
+  headless,
   openPersistence = openOsSecurePersistence,
 }: {
   configDir: string;
+  headless?: HeadlessSecrets | undefined;
   openPersistence?: typeof openOsSecurePersistence;
 }): RuntimeProfileSecretStorePort => {
   const directory = path.join(configDir, "credentials", "runtime-profiles");
@@ -44,8 +47,10 @@ export const createRuntimeProfileSecretStore = ({
     Effect.tryPromise({
       try: () =>
         openPersistence({
+          configDir,
+          headless,
           cachePath: path.join(directory, `${profileId}.cache`),
-          serviceName: SERVICE_NAME,
+          serviceName: PROFILE_SERVICE,
           accountName: `${namespace}:${profileId}`,
           providerLabel: "Runtime Profiles",
         }),

@@ -1,4 +1,5 @@
 import { requireLaunchModel } from "../runtimes/runtime-model-selection";
+import { checkTaskPlacement } from "../tasks/worktrees/task-placement";
 import { runtimeDescriptorForProfile } from "@openducktor/contracts";
 import {
   defaultRuntimeProfileId,
@@ -76,6 +77,7 @@ export const prepareWorkflowLaunch = (
       workspaceId: request.workspaceId,
       taskId: request.taskId,
     });
+    yield* checkTaskPlacement(task, request.runnerId);
     const workflow = deps.taskWorkflows.forTask(task);
     const launch =
       request.policy.kind === "manual"
@@ -151,13 +153,14 @@ export const prepareWorkflowLaunch = (
         catch: (cause) => toHostOperationError(cause, "workflow-launch.pull-request-target"),
       });
     }
+    const supportsSubagents = yield* deps.supportsSubagents;
     const kickoffText = (task: TaskRecord) =>
       Effect.try({
         try: () =>
           request.instruction.kind === "kickoff" && request.instruction.text !== undefined
             ? request.instruction.text
             : workflow.prompts.kickoffPrompt({
-                supportsSubagents: deps.supportsSubagents,
+                supportsSubagents,
                 launchActionId: action.id,
                 role: action.role,
                 task: toPromptTask(task),
@@ -193,7 +196,7 @@ export const prepareWorkflowLaunch = (
       );
     if (decision.startMode === "reuse")
       onReuse({
-        runnerId: deps.runnerId,
+        runnerId: request.runnerId,
         workspaceId: request.workspaceId,
         ...decision.sourceSession,
       });
@@ -247,7 +250,7 @@ export const prepareWorkflowLaunch = (
         prepared = decision;
       } else {
         const live = yield* deps.runtime.read({
-          runnerId: deps.runnerId,
+          runnerId: request.runnerId,
           workspaceId: request.workspaceId,
           ...source,
         });
@@ -309,7 +312,7 @@ export const prepareWorkflowLaunch = (
       yield* requireLaunchModel(
         deps,
         {
-          runnerId: deps.runnerId,
+          runnerId: request.runnerId,
           workspaceId: request.workspaceId,
           runtimeKind,
           runtimeProfileId,
@@ -367,7 +370,7 @@ export const prepareWorkflowLaunch = (
       });
     yield* validateLaunchAvailable(workflow, task, action, request.workspaceId);
     const systemPrompt = workflow.prompts.systemPrompt({
-      supportsSubagents: deps.supportsSubagents,
+      supportsSubagents,
       role: action.role,
       task: toPromptTask(task),
       settings: promptSettings,

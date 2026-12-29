@@ -678,7 +678,11 @@ describe("createSqliteTaskRepository SQLite integration", () => {
     const unlinkedTask = await createTask("Worktree without a pull request");
     for (const { id: taskId } of [openTask, mergedTask, abandonedTask, unlinkedTask])
       await Effect.runPromise(
-        store.assignTaskRunner({ ...scope, taskId, runnerId: TEST_RUNNER_ID }),
+        Effect.gen(function* () {
+          const owner = { ...scope, taskId, runnerId: TEST_RUNNER_ID };
+          yield* store.reserveTaskRunner(owner);
+          yield* store.settleTaskRunner(owner, "prepared");
+        }),
       );
     const links = await Effect.runPromise(store.listPullRequestLinkCandidates(scope));
     expect(links.map(({ id }) => id).toSorted()).toEqual(

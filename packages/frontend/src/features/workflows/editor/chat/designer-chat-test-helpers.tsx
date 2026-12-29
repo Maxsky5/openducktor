@@ -1,7 +1,7 @@
 import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { CODEX_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import {
@@ -41,7 +41,7 @@ import { WorkflowDesignerChat } from "./workflow-designer-chat";
 export const DESIGNER_WORKSPACE = createWorkspaceRecordFixture({
   workspaceId: "ws-1",
   workspaceName: "Demo Repo",
-  checkout: testWorkspaceRecordCheckout("/repo"),
+  checkouts: testWorkspaceRecordCheckouts("/repo"),
 });
 
 const MODEL_CATALOG = createRuntimeCatalogFixture({
@@ -68,7 +68,7 @@ export const designerChatClient = (): Partial<HostClient> => ({
   workspaceGetRepoConfig: async () => ({
     ...effectiveRepoConfigFixture({
       workspaceId: DESIGNER_WORKSPACE.workspaceId,
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
     }),
     workspaceName: DESIGNER_WORKSPACE.workspaceName,
     defaultModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },

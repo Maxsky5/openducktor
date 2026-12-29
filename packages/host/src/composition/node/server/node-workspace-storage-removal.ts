@@ -10,22 +10,22 @@ import type { SessionHtmlPreviewStorePort } from "../../../ports/session-html-pr
 /** The workspace data that workspace removal deletes beside its registration. */
 export const createNodeWorkspaceStorageRemoval = ({
   taskAssets,
-  removeWorkspaceMessageQueues,
+  removeWorkspaceQueueAttachments,
   azureDevOpsConnection,
   gitlabConnection,
   browserService,
   sessionHtmlPreviewStore,
 }: {
-  removeWorkspaceMessageQueues: NonNullable<WorkspaceStoragePort["removeWorkspaceMessageQueues"]>;
+  removeWorkspaceQueueAttachments: WorkspaceStoragePort["removeWorkspaceQueueAttachments"];
   taskAssets: Pick<WorkspaceStoragePort, "removeWorkspaceTaskAssets">;
   azureDevOpsConnection: AzureDevOpsConnectionPort | undefined;
   gitlabConnection: Pick<GitlabConnectionPort, "release">;
   browserService: Pick<BrowserService, "removeWorkspace">;
   sessionHtmlPreviewStore: Pick<SessionHtmlPreviewStorePort, "removeWorkspace">;
 }): WorkspaceStoragePort => ({
-  removeWorkspaceMessageQueues,
+  removeWorkspaceQueueAttachments,
   removeWorkspaceTaskAssets: taskAssets.removeWorkspaceTaskAssets,
-  removeWorkspaceCredentials: (repoConfig) => {
+  removeWorkspaceCredentials: (repoConfig, repoPaths) => {
     if (!azureDevOpsConnection) {
       const provider = repoConfig.git.provider;
       if (provider?.id !== "azure_devops") return Effect.void;
@@ -37,20 +37,16 @@ export const createNodeWorkspaceStorageRemoval = ({
         }),
       );
     }
-    // A removal forgets the checkout after this step, so a retry without one has none to clean.
-    if (repoConfig.checkout === null) return Effect.void;
-    return azureDevOpsConnection
-      .removeWorkspaceCredentials({ ...repoConfig, repoPath: repoConfig.checkout.repoPath })
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new HostOperationError({
-              operation: "workspace.removeWorkspace.credentials",
-              message: `Failed to remove Azure DevOps credentials: ${cause.message}. The workspace remains registered. Retry removal to continue.`,
-              cause,
-            }),
-        ),
-      );
+    return azureDevOpsConnection.removeWorkspaceCredentials(repoConfig, repoPaths).pipe(
+      Effect.mapError(
+        (cause) =>
+          new HostOperationError({
+            operation: "workspace.removeWorkspace.credentials",
+            message: `Failed to remove Azure DevOps credentials: ${cause.message}. The workspace remains registered. Retry removal to continue.`,
+            cause,
+          }),
+      ),
+    );
   },
   // The workspace link blocks the account delete, so this runs after the registration is gone.
   releaseWorkspaceAccounts: (repoConfig) => {

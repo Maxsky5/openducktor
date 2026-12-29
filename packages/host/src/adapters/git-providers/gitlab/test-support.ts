@@ -21,7 +21,8 @@ export const gitlabTestRepository: GitlabRepository = {
 export const gitlabTestRepoConfig: RepoConfig & { repoPath: string } = {
   workspaceId: "workspace-1",
   workspaceName: "OpenDucktor",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   repoPath: "/repo",
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
@@ -62,6 +63,7 @@ const connection: GitlabConnectionPort = {
   status: unexpected("status"),
   authorization: () =>
     Effect.succeed({ repository: gitlabTestRepository, account, headerValue: "Bearer secret" }),
+  accountAuthorization: unexpected("accountAuthorization"),
   release: unexpected("release"),
   sweep: unexpected("sweep"),
   knownInstances: unexpected("knownInstances"),

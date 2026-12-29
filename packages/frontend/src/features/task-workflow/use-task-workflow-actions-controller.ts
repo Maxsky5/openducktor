@@ -1,3 +1,4 @@
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import { useTaskActionTasks } from "@openducktor/frontend-core/queries/use-task-action-tasks";
 import { useWorkflowEventActions } from "@openducktor/frontend-core/tasks/workflow/use-workflow-event-actions";
 import type { PullRequest } from "@openducktor/contracts";
@@ -30,7 +31,6 @@ import {
 import { useWorkflowDialogOwner } from "@openducktor/frontend-core/tasks/workflow/use-workflow-dialog-owner";
 import { useAgentSessionSummaries } from "@openducktor/frontend-core/sessions/session-store-hooks";
 import { useTasksState, useWorkspaceState } from "@/state/app-state-provider";
-import { useAgentModelFavorites } from "@openducktor/frontend-core/sessions/model-selection/use-agent-model-favorites";
 import { useNotificationContext } from "@/state/notifications/notification-context";
 import {
   deriveActiveTaskSessionContextByTaskId,
@@ -42,7 +42,6 @@ import {
 } from "./task-confirm-dialog-host";
 import type { TaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { createTaskActionRunner } from "@openducktor/frontend-core/tasks/workflow/task-action-runner";
-import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import {
   type TaskWorkflowTaskComposerModel,
   useTaskWorkflowComposer,
@@ -73,12 +72,13 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
     [openExternalUrl],
   );
   const navigate = useNavigate();
-  const { activeWorkspace, branches, saveAgentModelFavorites, selectWorkspace } =
-    useWorkspaceState();
-  const favoriteState = useAgentModelFavorites({ saveAgentModelFavorites });
+  const { activeWorkspace, selectWorkspace } = useWorkspaceState();
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
-  const workspaceCheckout = useWorkspaceCheckout(activeWorkspace);
-  const { gitProvider, repoSettings } = useWorkspaceRepositorySettings({ activeWorkspaceId });
+  const owner = useRunnerSelection(activeWorkspace);
+  const { gitProvider } = useWorkspaceRepositorySettings({
+    activeWorkspaceId,
+    runnerId: owner.ready ? owner.runnerId : null,
+  });
   const allSessions = useAgentSessionSummaries();
   const sessions = useMemo(
     () => allSessions.filter((session) => session.workspaceId === activeWorkspace?.workspaceId),
@@ -144,14 +144,11 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
     onHumanFeedback,
   } = useDesktopTaskSessionStartFlow({
     activeWorkspaceId,
-    branches: branches ?? [],
-    favoriteState,
-    repoSettings,
     tasks,
     sessions,
     navigate,
     closeTaskDetails,
-    workspaceCheckout,
+    workspace: activeWorkspace,
     runSessionStartWorkflow,
   });
 

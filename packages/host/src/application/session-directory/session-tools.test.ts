@@ -19,6 +19,7 @@ import {
 import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createOutageRecovery } from "../runners/outage-recovery";
 import { createSessionDirectory } from "./session-directory-service";
 import { createSessionTools } from "./session-tools";
 import type { WorkingDirectoryEntry } from "./session-message-parts";
@@ -111,6 +112,7 @@ const harness = (
     liveSnapshots: () => Effect.succeed([]),
   });
   const tools = createSessionTools({
+    onTarget: (_ref, work) => work,
     loadCatalog: (target) =>
       Effect.sync(() => {
         catalogReads.push(`${target.externalSessionId}@${target.runtimeProfileId ?? "default"}`);
@@ -140,6 +142,7 @@ const harness = (
       listeners.push(listener);
       return () => listeners.splice(listeners.indexOf(listener), 1);
     },
+    runnerChanges: () => () => {},
     newSendId: () => "send-1",
   });
   return { tools, emit, submits, reattached, scopes, catalogReads };
@@ -719,6 +722,95 @@ describe("session tools", () => {
     });
     expect(long.reply?.text).toHaveLength(SESSION_WAIT_REPLY_MAX_CHARS);
   });
+
+  test.each([
+    ["sent before the outage", true],
+    ["accepted in the outage", false],
+  ])(
+    "wait returns the reply of a turn that ended in an outage, for a message %s",
+    async (_, read) => {
+      const history = [user("u1", "Go"), assistant("a1", "Done")];
+      const { tools, emit } = harness({ history });
+      const target = { session: "task:odt-2:spec-2" };
+      await Effect.runPromise(
+        tools.send("ws", undefined, { ...target, message: "Go", mode: "default" }),
+      );
+      const ref = {
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "ws",
+        runtimeKind: "opencode" as const,
+        workingDirectory: "/repo",
+        externalSessionId: "spec-2",
+      };
+      const at = Date.parse("2026-12-01T00:00:00Z");
+      if (read)
+        emit({
+          type: "transcript_event",
+          event: {
+            type: "user_message",
+            sessionRef: ref,
+            externalSessionId: "spec-2",
+            timestamp: "2026-12-01T00:00:00Z",
+            messageId: "u1",
+            message: "Go",
+            parts: [],
+            state: "read",
+            submissionId: "send-1",
+          },
+        });
+      const link = createOutageRecovery({
+        awaitedTargets: tools.awaitedTargets,
+        continueSessions: () => Effect.succeed({ sessions: [], failures: [] }),
+        readHistory: () => Effect.succeed(history),
+      }).forLink(
+        () => true,
+        () => Effect.void,
+      );
+      if (!read)
+        link.committed({
+          kind: "user_message_accepted",
+          ref,
+          userMessageId: "u1",
+          userMessageHash: "hash",
+          startedAtMs: at,
+          model: null,
+          titleText: "",
+          submissionId: "send-1",
+        });
+      link.committed({
+        kind: "turn_ended",
+        ref,
+        completedAtMs: at,
+        outcome: "completed",
+        turn: { userMessageId: "u1", durationMs: 1, finalMessageId: "a1", interruption: null },
+      });
+      const wait = tools.wait("ws", { ...target, sendId: "send-1" });
+      const waiting = Effect.runPromise(wait);
+      const idle: AgentSessionLiveSnapshot = {
+        ref,
+        activity: "idle",
+        title: "Spec",
+        startedAt: "2026-12-01T00:00:00Z",
+        pendingApprovals: [],
+        pendingQuestions: [],
+        contextUsage: null,
+      };
+      const missed = await Effect.runPromise(
+        link.recover({
+          type: "snapshot",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "ws",
+          sessions: [idle],
+          messageQueues: [],
+        }),
+      );
+      missed?.changes.forEach(tools.observeMissed);
+      const result = { status: "completed" as const, reply: { text: "Done" } };
+      await expect(waiting).resolves.toEqual(result);
+      await expect(Effect.runPromise(wait)).resolves.toEqual(result);
+      expect(tools.awaitedTargets({ runnerId: TEST_RUNNER_ID, workspaceId: "ws" })).toEqual([]);
+    },
+  );
 
   test("wait reports a paused queue, a timeout, and an unknown send", async () => {
     const paused = harness({

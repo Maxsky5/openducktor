@@ -81,8 +81,13 @@ export type HostCommandRouter = {
   dispatch(command: string, args?: HostCommandInputRecord): Promise<HostCommandResult>;
 };
 export type CreateHostCommandRouterInput = {
-  /** The embedded runner. A command that names another runner fails. */
-  runnerId: string;
+  /** A runner accepts only its own commands. A server admits work through its registry. */
+  runnerId?: string;
+  admit?: <A, E>(
+    command: HostCommandName,
+    args: HostCommandArgs,
+    work: Effect.Effect<A, E>,
+  ) => Effect.Effect<A, E | HostError>;
   dispose?: () => Effect.Effect<void, HostCommandHandlerError>;
   initialize?: () => Effect.Effect<void, HostCommandHandlerError>;
   handlers: HostCommandHandlers;
@@ -146,6 +151,7 @@ const runBoundary = async <A>(effect: Effect.Effect<A, HostCommandHandlerError>)
 
 export const createEffectHostCommandRouter = ({
   runnerId,
+  admit,
   dispose,
   initialize,
   handlers,
@@ -189,7 +195,12 @@ export const createEffectHostCommandRouter = ({
           }),
         );
       }
-      if (args && Object.hasOwn(args, "runnerId") && args.runnerId !== runnerId)
+      if (
+        runnerId !== undefined &&
+        args &&
+        Object.hasOwn(args, "runnerId") &&
+        args.runnerId !== runnerId
+      )
         return yield* new HostValidationError({
           field: "runnerId",
           message: `Runner ${String(args.runnerId)} is not available on this host. Reload the workspace and retry.`,
@@ -223,7 +234,7 @@ export const createEffectHostCommandRouter = ({
               parseHandler.pipe(Effect.flatten),
             )
           : parseHandler.pipe(Effect.flatMap(runCommand));
-      return yield* tracked.pipe(
+      return yield* (admit ? admit(hostCommand, input, tracked) : tracked).pipe(
         Effect.withSpan("host.command", { attributes: { command: hostCommand } }),
       );
     });

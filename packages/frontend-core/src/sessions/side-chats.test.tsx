@@ -1,6 +1,8 @@
+import { runnersListQueryOptions } from "../queries/runners";
 import "../test-support/dom-environment";
 import { TEST_RUNNER_ID, testRunnerWorkspace } from "../test-support/runner-fixture";
 import { handoffNativeSessionOf } from "../lib/agent-session-identity";
+import { sideChatDraftScope } from "../drafts/use-saved-chat-draft";
 import { describe, expect, mock, test } from "bun:test";
 import {
   type AgentChatRef,
@@ -139,7 +141,8 @@ describe("Side chat inventory", () => {
     expect(store.getActivitySnapshot().sessions).toEqual([]);
     expect(store.getSessionSnapshot(child)?.sideChatId).toBe(chat.id);
     expect(store.getSessionSnapshot(next)?.sideChatId).toBe(chat.id);
-    expect(sideChatRow(chat, undefined)).toMatchObject({
+    const row = sideChatRow(chat, undefined);
+    expect(row).toMatchObject({
       links: [
         {
           runnerId: TEST_RUNNER_ID,
@@ -152,6 +155,7 @@ describe("Side chat inventory", () => {
       lastActivityAt: 42,
     });
     expect(sideChatAddress(chat)).toMatchObject({ externalSessionId: "destination" });
+    expect(sideChatDraftScope(row)).toEqual({ identity: ref, taskId: parent.taskId });
     store.setSessionCollection((current) =>
       applySideChatRecords(current, [], workspace.workspaceId, "other"),
     );
@@ -262,6 +266,7 @@ describe("/side", () => {
       confirm,
     });
     expect(sideChatStartSchema.parse(start.mock.calls[0]![0])).toEqual({
+      sideChatId: expect.any(String),
       parent,
       expectedActive: parent.first,
     });
@@ -283,6 +288,7 @@ describe("/side", () => {
         },
       }),
     });
+    await connection.queryClient.fetchQuery(runnersListQueryOptions());
     await connection.queryClient.fetchQuery(sideChatInventoryOptions(workspace));
     const wrapper = ({ children }: PropsWithChildren) => (
       <ClientConnectionProvider connection={connection}>
@@ -358,7 +364,7 @@ describe("/side", () => {
     },
   );
 
-  async function lostStart() {
+  async function lostStart(empty = false) {
     const inventory = Promise.withResolvers<SideChat[]>();
     const list = mock(() => inventory.promise);
     const lost = new RemoteConnectionError({
@@ -380,24 +386,27 @@ describe("/side", () => {
         parent,
         expectedActive: identity,
         open,
-        draft: draft("question"),
+        draft: empty ? undefined : draft("question"),
         confirm,
       }),
     ).rejects.toThrow(lost);
-    const submissionId = start.mock.calls[0]![0].question!.submissionId;
+    const { question, sideChatId } = start.mock.calls[0]![0];
+    const submitted = { ...sideChat, id: sideChatId!, used: !empty };
+    const submissionId = question?.submissionId ?? "none";
     const acknowledge = () =>
       observeSideChatDelivery(connection, {
         ...snapshot,
         submissionAcknowledgements: [{ kind: "message", submissionId, messageId: "m1", ref }],
       });
     const read = connection.queryClient.fetchQuery(sideChatInventoryOptions(workspace));
-    const finishInventory = async (chat: SideChat) => {
-      inventory.resolve([chat]);
+    const finishInventory = async (chat: SideChat | null = submitted) => {
+      inventory.resolve(chat ? [chat] : []);
       await read;
     };
     return {
       connection,
       submissionId,
+      submitted,
       acknowledge,
       open,
       confirm,
@@ -409,7 +418,7 @@ describe("/side", () => {
 
   test("a snapshot from another runner or workspace cannot settle a lost start", async () => {
     const h = await lostStart();
-    await h.finishInventory(sideChat);
+    await h.finishInventory();
     const otherRunner = "00000000-0000-4000-8000-000000000002";
     observeSideChatDelivery(h.connection, { ...snapshot, runnerId: otherRunner });
     observeSideChatDelivery(h.connection, { ...snapshot, workspaceId: "other" });
@@ -426,14 +435,15 @@ describe("/side", () => {
     expect(h.open).not.toHaveBeenCalled();
     expect(h.confirm).not.toHaveBeenCalled();
     h.acknowledge();
-    expect(h.open).toHaveBeenCalledWith(sideChat);
+    expect(h.open).toHaveBeenCalledWith(h.submitted);
   });
 
   test("a reconnect snapshot without a receipt or queue unlocks a lost start and keeps the draft", async () => {
     const h = await lostStart();
     expect(sideChatStarts(h.connection).getState().size).toBe(1);
     observeSideChatDelivery(h.connection, snapshot);
-    await h.finishInventory(sideChat);
+    expect(sideChatStarts(h.connection).getState().size).toBe(1);
+    await h.finishInventory(null);
     expect(sideChatStarts(h.connection).getState().size).toBe(0);
     expect(h.open).not.toHaveBeenCalled();
     expect(h.confirm).not.toHaveBeenCalled();
@@ -445,21 +455,21 @@ describe("/side", () => {
       const h = await lostStart();
       if (first === "acknowledgement") {
         h.acknowledge();
-        expect(sideChatStarts(h.connection).getState().size).toBe(0);
-        expect(h.confirm).toHaveBeenCalledTimes(1);
+        expect(sideChatStarts(h.connection).getState().size).toBe(1);
+        expect(h.confirm).not.toHaveBeenCalled();
         expect(h.open).not.toHaveBeenCalled();
-        await h.finishInventory(sideChat);
+        await h.finishInventory();
       } else {
-        await h.finishInventory(sideChat);
+        await h.finishInventory();
         expect(h.open).not.toHaveBeenCalled();
         h.acknowledge();
       }
-      expect(h.open).toHaveBeenCalledWith(sideChat);
+      expect(h.open).toHaveBeenCalledWith(h.submitted);
       h.acknowledge();
       updateSideChat(h.connection.queryClient, {
         ...workspace,
-        id: sideChat.id,
-        record: sideChat,
+        id: h.submitted.id,
+        record: h.submitted,
       });
       expect(h.open).toHaveBeenCalledTimes(1);
       expect(h.confirm).toHaveBeenCalledTimes(1);
@@ -482,7 +492,7 @@ describe("/side", () => {
           type: "message_queue_updated",
           queue: { target, pause: null, revision: 2, entries: [] },
         });
-      await h.finishInventory({ ...sideChat, used: false });
+      await h.finishInventory({ ...h.submitted, used: false });
       expect(h.open).toHaveBeenCalledTimes(dismissed ? 0 : 1);
       expect(h.confirm).not.toHaveBeenCalled();
       expect(sideChatStarts(h.connection).getState().size).toBe(dismissed ? 0 : 1);
@@ -493,6 +503,38 @@ describe("/side", () => {
       }
     },
   );
+
+  test.each(["inventory", "snapshot"])(
+    "reopens a saved empty child by ID when %s arrives first",
+    async (first) => {
+      const h = await lostStart(true);
+      await expect(
+        startSideChat({ connection: h.connection, parent, expectedActive: identity, open: h.open }),
+      ).rejects.toThrow("already starting");
+      if (first === "inventory") await h.finishInventory();
+      else observeSideChatDelivery(h.connection, snapshot);
+      expect(h.open).not.toHaveBeenCalled();
+      if (first === "inventory") observeSideChatDelivery(h.connection, snapshot);
+      else await h.finishInventory();
+      expect(h.open).toHaveBeenCalledWith(h.submitted);
+      expect(h.start).toHaveBeenCalledTimes(1);
+      expect(sideChatStarts(h.connection).getState().size).toBe(0);
+    },
+  );
+
+  test("a receipt cannot open another child with the same native ID", async () => {
+    const h = await lostStart();
+    h.acknowledge();
+    await h.finishInventory(sideChat);
+    expect(h.open).not.toHaveBeenCalled();
+    expect(h.confirm).not.toHaveBeenCalled();
+    updateSideChat(h.connection.queryClient, {
+      ...workspace,
+      id: h.submitted.id,
+      record: h.submitted,
+    });
+    expect(h.open).toHaveBeenCalledWith(h.submitted);
+  });
 
   test.each(["accepted", "dismissed", "read"] as const)(
     "holds only this parent until queued delivery is %s",
@@ -580,6 +622,7 @@ describe("/side", () => {
           client: { sideChatStart: start, sideChatsList: list },
         }),
       });
+      await connection.queryClient.fetchQuery(runnersListQueryOptions());
       if (supported) await connection.queryClient.fetchQuery(sideChatInventoryOptions(workspace));
       const onSend = mock(async () => true);
       const reportError = mock(() => {});

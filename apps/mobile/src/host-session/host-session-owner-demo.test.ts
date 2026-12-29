@@ -1,3 +1,4 @@
+import { memoryDeviceFiles } from "@openducktor/frontend-core/platform/device-file";
 import { afterEach, describe, expect, test } from "bun:test";
 import { createTextSegment } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { createDemoSessionAdapter } from "../demo/demo-session-adapter";
@@ -58,6 +59,7 @@ const setup = () => {
     createHostId: () => "host-new",
     appVersion: "mobile-test",
     feedback,
+    deviceFiles: memoryDeviceFiles(),
     createAttachmentStager: () => async () => {
       throw new Error("The test stages no attachment.");
     },

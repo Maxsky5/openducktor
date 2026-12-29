@@ -99,7 +99,7 @@ export const decideAutomaticLaunch = (
       workingDirectory: latest.workingDirectory,
     };
     const configuredModel = (options: { validateSpeed: boolean }) =>
-      resolveConfiguredDefaultModel(deps, repoSettings, repoPath, role, options);
+      resolveConfiguredDefaultModel(deps, request.runnerId, repoSettings, repoPath, role, options);
     const canStartFresh = allowedStartModes.includes("fresh");
     // A role that writes a review starts each Autopilot review fresh when the setting asks for it.
     const forceFresh =
@@ -163,6 +163,7 @@ export const decideAutomaticLaunch = (
 /** Checks the configured default against the runtime catalog and fills its default variant. */
 const resolveConfiguredDefaultModel = (
   deps: WorkflowLaunchPreparationDependencies,
+  runnerId: string,
   repoSettings: RepoSettingsRead,
   repoPath: string,
   role: string,
@@ -179,7 +180,7 @@ const resolveConfiguredDefaultModel = (
     const runtimeKind = savedDefault.runtimeKind;
     const runtimeProfileId = resolveRuntimeProfileId(runtimeKind, savedDefault.runtimeProfileId);
     const { models } = yield* deps.queries.loadRuntimeCatalog({
-      runnerId: deps.runnerId,
+      runnerId,
       workspaceId,
       runtimeKind,
       runtimeProfileId,

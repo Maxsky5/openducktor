@@ -2,14 +2,14 @@ import {
   sharedRepoSettingsSaveInputSchema,
   sharedRepoSettingsTrustInputSchema,
   workflowLibraryInputSchemas,
-  workspaceRefSchema,
+  runnerWorkspaceRefSchema,
   type RepoSharedSettingsReview,
   type SharedFileSaveResult,
   type SharedRepoSettingsSaveInput,
   type SharedRepoSettingsTrustInput,
   type WorkflowLibraryInputs,
   type WorkflowRepositoryVersions,
-  type WorkspaceRef,
+  type RunnerWorkspaceRef,
 } from "@openducktor/contracts";
 import type { HostCommandInvoke } from "./invoke-utils";
 
@@ -17,8 +17,11 @@ import type { HostCommandInvoke } from "./invoke-utils";
 export class HostSharedRepoFilesClient {
   constructor(private readonly invokeFn: HostCommandInvoke) {}
 
-  workspaceGetSharedRepoSettings(scope: WorkspaceRef): Promise<RepoSharedSettingsReview> {
-    return this.invokeFn("workspace_get_shared_repo_settings", workspaceRefSchema.parse(scope));
+  workspaceGetSharedRepoSettings(scope: RunnerWorkspaceRef): Promise<RepoSharedSettingsReview> {
+    return this.invokeFn(
+      "workspace_get_shared_repo_settings",
+      runnerWorkspaceRefSchema.parse(scope),
+    );
   }
 
   workspaceSaveSharedRepoSettings(

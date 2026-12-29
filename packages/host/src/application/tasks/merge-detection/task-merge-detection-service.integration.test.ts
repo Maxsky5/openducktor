@@ -1,3 +1,4 @@
+import { testSyncTargets } from "../../../test-support/task-sync-targets";
 import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test-doubles";
 import { specPlanBuildReference } from "@openducktor/workflows/test-support";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
@@ -51,6 +52,7 @@ const taskCard = (id: string): TaskCard => ({
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
+  pendingRunnerId: null,
   runnerId: null,
   workflow: specPlanBuildReference(),
   workflowSteps: [],
@@ -90,6 +92,7 @@ const createService = (tasks: TaskCard[]) => {
   const snapshots: TaskMergeStatusSnapshot[] = [];
   const logs: string[] = [];
   const service = createTaskMergeDetectionService({
+    syncTargets: testSyncTargets,
     taskStore: {
       listMergeCandidates: () => Effect.succeed(tasks),
       listDirectMergeTaskIds: () => Effect.succeed([]),
@@ -108,7 +111,12 @@ const createService = (tasks: TaskCard[]) => {
     workspaceSettingsService: {
       ...savedRepoSettingsReads(
         repoConfigFixture({
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: repo, worktreeBasePath: worktreeBase },
+          checkouts: [
+            {
+              runnerId: TEST_RUNNER_ID,
+              checkout: { repoPath: repo, worktreeBasePath: worktreeBase },
+            },
+          ],
         }),
       ),
       getWorkspaceCatalog: () =>
@@ -121,14 +129,18 @@ const createService = (tasks: TaskCard[]) => {
               abbreviation: null,
               tileColor: null,
               isActive: true,
-              checkout: {
-                runnerId: TEST_RUNNER_ID,
-                repoPath: repo,
-                hasConfig: true,
-                configuredWorktreeBasePath: null,
-                defaultWorktreeBasePath: null,
-                effectiveWorktreeBasePath: null,
-              },
+              checkouts: [
+                {
+                  runnerId: TEST_RUNNER_ID,
+                  checkout: {
+                    repoPath: repo,
+                    hasConfig: true,
+                    configuredWorktreeBasePath: null,
+                    defaultWorktreeBasePath: null,
+                    effectiveWorktreeBasePath: null,
+                  },
+                },
+              ],
             },
           ],
           closedWorkspaces: [],

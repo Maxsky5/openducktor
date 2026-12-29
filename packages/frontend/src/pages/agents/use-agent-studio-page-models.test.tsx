@@ -1,4 +1,4 @@
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { AgentChatSurfaceModel } from "@/components/features/agents/agent-chat/agent-chat.types";
 import { AgentChatSendProviders } from "@openducktor/frontend-core/test-support/agent-chat-send-providers";
 import { MemoryRouter } from "react-router";
@@ -242,7 +242,6 @@ const createHookArgs = (overrides: HookArgsOverrides = {}): HookArgs => {
   const modelSelection: HookArgs["modelSelection"] = {
     selectedModelSelection: null,
     speed: null,
-    isSelectionCatalogLoading: false,
     supportsAttachments: true,
     supportsSlashCommands: true,
     supportsFileSearch: true,
@@ -268,6 +267,7 @@ const createHookArgs = (overrides: HookArgsOverrides = {}): HookArgs => {
     searchFiles: async () => [],
     agentOptions: [{ value: "spec", label: "Spec" }],
     modelPicker: {
+      runnerId: null,
       runtimes: [],
       value: null,
       selectionPolicy: { kind: "editable" as const },
@@ -390,7 +390,7 @@ const createHookHarness = (initialProps: HookArgs) => {
               activeWorkspace: {
                 workspaceId: "workspace-1",
                 workspaceName: "Workspace",
-                checkout: testWorkspaceRecordCheckout(),
+                checkouts: testWorkspaceRecordCheckouts(),
               },
               setActiveWorkspace: () => {},
             },

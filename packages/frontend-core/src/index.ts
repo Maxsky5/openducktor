@@ -1,10 +1,12 @@
 export {
   type ClientConnection,
-  type ClientConnectionOptions,
   connectionHost,
   connectionOf,
-  createClientConnection,
 } from "./connection/client-connection";
+export {
+  type ClientConnectionOptions,
+  createClientConnection,
+} from "./connection/create-client-connection";
 export {
   ClientConnectionProvider,
   useClientConnection,

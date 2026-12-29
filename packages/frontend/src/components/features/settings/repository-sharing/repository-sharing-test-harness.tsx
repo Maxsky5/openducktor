@@ -2,6 +2,7 @@
 import {
   settingsRepoConfigSchema,
   type RepoSharedSettingsReview,
+  type RunnersListResult,
   type SettingsRepoConfig,
   type SharedRepoSettingsFile,
 } from "@openducktor/contracts";
@@ -10,7 +11,12 @@ import type { HostClient } from "@openducktor/host-client";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+  testWorkspaceRecordCheckouts,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   createTestClientConnection,
   createTestHostConnection,
@@ -18,6 +24,7 @@ import {
 import { fireEvent, render, screen } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
 import { RepositoryScriptsSection } from "../settings-repository-scripts-section";
 import { RepositorySharingScope } from "./repository-sharing-scope";
 import { type RepositorySharing, useRepositorySharing } from "./use-repository-sharing";
@@ -38,7 +45,10 @@ export const settingsReview = (
   settings: { state: "valid", revision: "file-1", values },
   commands: { digest: "commands-1", items: [] },
   workflows: [],
+  overrides: {},
+  local: {},
   effective: {
+    environment: {},
     defaultTargetBranch: { remote: "origin", branch: "main" },
     branchPrefix: "odt",
     agentDefaults: {},
@@ -58,10 +68,16 @@ export const localConfig = (overrides: Partial<SettingsRepoConfig> = {}): Settin
   ...settingsRepoConfigSchema.parse({
     workspaceId: "repo",
     workspaceName: "Repo",
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+    environment: {},
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
     defaultTargetBranch: { remote: "origin", branch: "main" },
   }),
   ...overrides,
+});
+
+export const harnessWorkspace = createWorkspaceRecordFixture({
+  ...scope,
+  checkouts: testWorkspaceRecordCheckouts(),
 });
 
 type Harness = {
@@ -77,8 +93,10 @@ function SharingHarness({
   initial,
   state,
   catalog,
+  runners,
 }: {
   initial: SettingsRepoConfig;
+  runners: RunnersListResult;
   /** The runtime catalog of every runtime, or null when none loaded. */
   catalog: AgentModelCatalog | null;
   /** What the test reads: the latest local settings and save error. */
@@ -88,7 +106,7 @@ function SharingHarness({
   const sharing = useRepositorySharing({
     open: true,
     readFiles: true,
-    workspace: scope,
+    workspace: { ...scope, runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
     local,
     updateLocal: setLocal,
   });
@@ -103,6 +121,11 @@ function SharingHarness({
     >
       <RepositoryScriptsSection
         selectedRepoConfig={sharing.view ?? local}
+        repositoryRunner={{
+          runner: runners.runners[0]!,
+          workspace: harnessWorkspace,
+          disabled: false,
+        }}
         loadingState={{ isLoadingSettings: false, isSaving: false }}
         onUpdateSelectedRepoConfig={sharing.update}
       />
@@ -124,7 +147,7 @@ function SharingHarness({
 export const renderHarness = (
   client: Partial<HostClient>,
   initial: SettingsRepoConfig = localConfig(),
-  options: { capability?: boolean; catalog?: AgentModelCatalog } = {},
+  options: { capability?: boolean; catalog?: AgentModelCatalog; runners?: RunnersListResult } = {},
 ) => {
   const state: HarnessState = {
     current: { local: initial, saveError: null, update: () => undefined },
@@ -133,9 +156,16 @@ export const renderHarness = (
   if (options.capability === false) host.hasCapability = () => false;
   const connection = createTestClientConnection({ host });
   connection.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
+  const runners = options.runners ?? testRunnersList();
+  connection.queryClient.setQueryData(runnerQueryKeys.list, runners);
   render(
     <QueryProvider connection={connection}>
-      <SharingHarness initial={initial} state={state} catalog={options.catalog ?? null} />
+      <SharingHarness
+        initial={initial}
+        state={state}
+        catalog={options.catalog ?? null}
+        runners={runners}
+      />
     </QueryProvider>,
   );
   return state;

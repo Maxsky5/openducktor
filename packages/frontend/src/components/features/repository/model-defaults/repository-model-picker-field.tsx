@@ -22,29 +22,29 @@ import type {
 } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 
 type RepositoryModelPickerFieldProps = {
+  runnerId: string | null;
   runtimeDefinitions: RuntimeDescriptor[];
   catalogResources: RuntimeModelCatalogQueryResource[];
   value: ModelPickerValue | null;
   favoriteState: ModelPickerFavoriteState;
   options: ModelPickerOptionsPane;
   isReadOnly: boolean;
-  isLoadingCatalog: boolean;
-  placeholder?: string;
+  placeholder?: string | undefined;
   onSelect: (value: ModelPickerValue, targetCatalog: AgentModelCatalog) => void;
 };
 
 export function RepositoryModelPickerField({
+  runnerId,
   runtimeDefinitions,
   catalogResources,
   value,
   favoriteState,
   options,
   isReadOnly,
-  isLoadingCatalog,
   placeholder = "Select a model",
   onSelect,
 }: RepositoryModelPickerFieldProps): ReactElement {
-  const profiles = useHostRuntimeProfiles();
+  const profiles = useHostRuntimeProfiles(runnerId);
   const runtimes = useMemo(() => {
     const profileTargets = runtimeDefinitions.flatMap(
       (descriptor): RuntimeCatalogProfileTarget[] => {
@@ -84,6 +84,7 @@ export function RepositoryModelPickerField({
   return (
     <>
       <ModelPicker
+        runnerId={runnerId}
         triggerVariant="form"
         runtimes={runtimes}
         value={value}
@@ -94,7 +95,7 @@ export function RepositoryModelPickerField({
             ? { kind: "read_only", reason: "Settings are being saved or loaded." }
             : { kind: "editable" }
         }
-        placeholder={isLoadingCatalog ? "Loading models…" : placeholder}
+        placeholder={placeholder}
         onValueChange={(selectedValue) => {
           const catalog = findSelectableCatalogForPickerValue(runtimes, selectedValue);
           if (!catalog) {

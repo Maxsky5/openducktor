@@ -1,3 +1,4 @@
+import { SettingsWorkspaceEnvironment } from "./settings-workspace-environment";
 import { repoPromptLayersOf, type PromptSettingsLayers } from "@openducktor/workflows";
 import {
   gitRepositoryKey,
@@ -15,7 +16,6 @@ import { type ReactElement, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { repositoryGitProviderContextQueryOptionsOrSkip } from "@openducktor/frontend-core/queries/git-provider-context";
-import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import type { SettingsContentFocusRequest } from "./settings-deep-link";
 import {
   REPOSITORY_PROMPTS_TITLE,
@@ -23,11 +23,13 @@ import {
   type RepositorySectionId,
 } from "./settings-modal-constants";
 import { RepositorySidebar } from "./settings-modal-sidebars";
+import { RepositoryFileSource } from "./settings-machine";
 import { PromptLayersSection } from "./settings-prompt-layers-section";
 import { PROMPT_HOME_VIEW, type PromptView } from "./settings-prompt-owners";
 import { RepositoryAgentsSection } from "./settings-repository-agents-section";
 import { RepositoryConfigurationSection } from "./settings-repository-configuration-section";
 import { RepositoryGitSection } from "./settings-repository-git-section";
+import type { RepositoryRunner } from "./settings-repository-runner";
 import { RepositoryScriptsSection } from "./settings-repository-scripts-section";
 import { RepositorySharingScope } from "./repository-sharing/repository-sharing-scope";
 import type { SettingsModalController } from "./use-settings-modal-controller";
@@ -145,7 +147,7 @@ const providerRepositoryKey = (repository: GitProviderRepository): string => {
 
 const hasProviderEdits = (
   draft: SettingsSnapshot | null,
-  saved: SettingsSnapshot | undefined,
+  saved: SettingsSnapshot | null,
   workspaceId: string | null,
 ): boolean => {
   if (!workspaceId) {
@@ -195,12 +197,83 @@ const selectableWorkspacesOf = (
     .map((workspace) => ({
       workspaceId: workspace.workspaceId,
       workspaceName: `${workspace.workspaceName} (unavailable draft)`,
-      checkout: workspace.checkout,
+      checkouts: workspace.checkouts,
       abbreviation: workspace.abbreviation ?? null,
       tileColor: workspace.tileColor ?? null,
     }));
   return [...workspaces, ...unavailableDrafts];
 };
+
+function useRepositoryProviderState(
+  controller: SettingsModalController,
+  repositorySection: RepositorySectionId,
+) {
+  const { snapshotDraft, savedSettings, selectedWorkspaceId, selectedCheckout } = controller;
+  const providerDirty = hasProviderEdits(snapshotDraft, savedSettings, selectedWorkspaceId);
+  const loadProviderContext = shouldLoadProvider({
+    providerDirty,
+    repositorySection,
+    workspaceId: selectedCheckout?.workspaceId ?? null,
+  });
+  const providerContextQuery = useQuery({
+    ...repositoryGitProviderContextQueryOptionsOrSkip(
+      selectedCheckout
+        ? { workspaceId: selectedCheckout.workspaceId, targetRunnerId: selectedCheckout.runnerId }
+        : null,
+    ),
+    enabled: loadProviderContext,
+  });
+  return getProviderState(providerDirty, loadProviderContext, providerContextQuery);
+}
+
+/** The runner whose checkout the sections show, for the settings that the runner keeps. */
+function repositoryRunnerOf({
+  machine: { runner },
+  selectedWorkspace: workspace,
+  isSaving: disabled,
+}: SettingsModalController): RepositoryRunner | null {
+  const linked = workspace?.checkouts.some((row) => row.runnerId === runner?.runnerId);
+  return runner && workspace && linked ? { runner, workspace, disabled } : null;
+}
+
+function RepositoryScripts({
+  controller,
+  disabled,
+  contentFocusRequest,
+  onContentFocusRequestHandled,
+}: Pick<
+  SettingsRepositoryContentProps,
+  "controller" | "contentFocusRequest" | "onContentFocusRequestHandled"
+> & { disabled: boolean }) {
+  const { selectedRepoConfig, isLoadingSettings, isSaving, updateSelectedRepoConfig } = controller;
+  if (!selectedRepoConfig) return null;
+  return (
+    <>
+      <RepositoryScriptsSection
+        selectedRepoConfig={selectedRepoConfig}
+        repositoryRunner={repositoryRunnerOf(controller)}
+        loadingState={{ isLoadingSettings, isSaving }}
+        focusRequest={contentFocusRequest}
+        onFocusRequestHandled={onContentFocusRequestHandled}
+        onUpdateSelectedRepoConfig={updateSelectedRepoConfig}
+      />
+      <div className="grid min-w-0 border-t border-border p-4">
+        <SettingsWorkspaceEnvironment
+          key={selectedRepoConfig.workspaceId}
+          target={{
+            environment: selectedRepoConfig.environment,
+            onUpdate: (updater) =>
+              updateSelectedRepoConfig((repoConfig) => ({
+                ...repoConfig,
+                environment: updater(repoConfig.environment),
+              })),
+          }}
+          disabled={disabled}
+        />
+      </div>
+    </>
+  );
+}
 
 export function SettingsRepositoryContent({
   repositorySection,
@@ -215,8 +288,6 @@ export function SettingsRepositoryContent({
 }: SettingsRepositoryContentProps): ReactElement {
   const {
     isLoadingSettings,
-    isLoadingRuntimeDefinitions,
-    isLoadingCatalog,
     isSaving,
     runtimeDefinitionsError,
     availableRuntimeDefinitions,
@@ -229,7 +300,6 @@ export function SettingsRepositoryContent({
     requiredWorkspaceSelectionUnresolved,
     requiredWorkspaceId,
     selectedCheckout,
-    selectedRepoEffectiveWorktreeBasePath,
     selectedRepoBranches,
     isLoadingSelectedRepoBranches,
     selectedRepoBranchesError,
@@ -258,23 +328,14 @@ export function SettingsRepositoryContent({
     hasSelectedRepository: selectedRepoConfig !== null,
     hasUnavailableDraft: selectedRepoConfig !== null && selectedWorkspace === null,
   });
-  const savedSettings = useQuery(settingsSnapshotQueryOptions()).data;
-  const providerDirty = hasProviderEdits(snapshotDraft, savedSettings, selectedWorkspaceId);
-  const loadProviderContext = shouldLoadProvider({
-    providerDirty,
-    repositorySection,
-    workspaceId: selectedWorkspace?.workspaceId ?? null,
-  });
-  const providerContextQuery = useQuery({
-    ...repositoryGitProviderContextQueryOptionsOrSkip(selectedWorkspace),
-    enabled: loadProviderContext,
-  });
-  const providerState = getProviderState(providerDirty, loadProviderContext, providerContextQuery);
-
+  const providerState = useRepositoryProviderState(controller, repositorySection);
   return (
     // The repository and section pickers stay in place while the section scrolls.
     <div className={SETTINGS_SPLIT_CLASS_NAME}>
       <RepositorySidebar
+        fileSource={
+          <RepositoryFileSource controller={controller} disabled={isInteractionDisabled} />
+        }
         workspaces={selectableWorkspaces}
         selectedWorkspaceId={selectedWorkspaceId}
         selectedRepositorySection={repositorySection}
@@ -302,8 +363,8 @@ export function SettingsRepositoryContent({
           {selectedRepoConfig && repositorySection === "configuration" ? (
             <RepositoryConfigurationSection
               selectedRepoConfig={selectedRepoConfig}
-              selectedRepoEffectiveWorktreeBasePath={selectedRepoEffectiveWorktreeBasePath}
               selectedWorkspace={selectedWorkspace}
+              repositoryRunner={repositoryRunnerOf(controller)}
               selectedRepoBranches={selectedRepoBranches}
               selectedRepoBranchesError={selectedRepoBranchesError}
               loadingState={{
@@ -317,12 +378,11 @@ export function SettingsRepositoryContent({
           ) : null}
 
           {selectedRepoConfig && repositorySection === "scripts" ? (
-            <RepositoryScriptsSection
-              selectedRepoConfig={selectedRepoConfig}
-              loadingState={{ isLoadingSettings, isSaving }}
-              focusRequest={contentFocusRequest}
-              onFocusRequestHandled={onContentFocusRequestHandled}
-              onUpdateSelectedRepoConfig={updateSelectedRepoConfig}
+            <RepositoryScripts
+              controller={controller}
+              disabled={isInteractionDisabled}
+              contentFocusRequest={contentFocusRequest}
+              onContentFocusRequestHandled={onContentFocusRequestHandled}
             />
           ) : null}
 
@@ -342,13 +402,12 @@ export function SettingsRepositoryContent({
 
           {selectedRepoConfig && repositorySection === "agents" ? (
             <RepositoryAgentsSection
+              runnerId={selectedCheckout?.runnerId ?? null}
               selectedRepoConfig={selectedRepoConfig}
               availableRuntimeDefinitions={availableRuntimeDefinitions}
               catalogResources={catalogResources}
               favoriteState={favoriteState}
               loadingState={{
-                isLoadingRuntimeDefinitions,
-                isLoadingCatalog,
                 isLoadingSettings,
                 isSaving,
               }}

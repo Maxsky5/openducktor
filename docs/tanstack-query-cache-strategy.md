@@ -41,27 +41,51 @@ Invalidate these read-mostly values after a write.
 | Data | Stale time |
 |---|---:|
 | Settings snapshot | 15 min |
+| Usage sources | 15 min per runner. Profile changes invalidate the list with the settings snapshot. A favorite edit updates only snapshots. |
 | Repository config | 10 min |
 | Workspace list | 5 min |
 | Runtime definitions | 30 min |
 | Runtime catalog | 30 min |
 | Runner list (`runners_list`) | Infinity, kept for the life of the connection |
 
-Query modules: `workspace.ts`, `runtime.ts`, `runtime-catalog.ts`, and `runners.ts` under `packages/frontend-core/src/queries`.
-The runner list names the embedded runner of the host. A host has the same embedded runner for its whole life, so the list never becomes stale. Machine reads without a workspace, such as the platform, Open In tools, and the process list, take the runner ID from it inside their query function. Keys of runner reads, such as Git, files, history, and the runtime catalog, contain the `runnerId`. Keys of workspace reads contain only the `workspaceId`.
-The runtime catalog and repository config load on the first visit to a workspace. They have no timed cache eviction while that workspace is open. A later visit shows the cached data at once and reads stale data again in the background. Closing or removing a workspace cancels pending reads and removes its runtime catalogs and repository config. Model catalog previews outside an open workspace keep their 60-minute inactive lifetime.
+The modules `workspace.ts`, `usage.ts`, `runtime.ts`, `runtime-catalog.ts`, and `runners.ts` in `packages/frontend-core/src/queries` own these reads.
+
+A connection subscribes to `openducktor://runners-changed` before it reads the first list. Each event supplies the runners of this server instance and a revision. The client keeps the latest revision. It refreshes the workspace catalog, the settings, and the workspace boards when a checkout binding, the set of online runner instances, or the set of runners that are not revoked changes. It also refreshes them after a missed revision or if the event omits `bindingsChanged`. Renaming a runner or creating a token does not change checkout bindings.
+
+When a runner comes online, the client clears the failure of the closed reads that identified that runner as unavailable, and keeps their last data. It marks that runner's queries stale. This lets a session that was offline read Git data again when its panel opens. An open view reads again at once, also when its key has no `runnerId`. It keeps its data until the new result arrives. Failures for other runners stay visible.
+
+The server deletes the sessions of a runner with its registration and sends no event for each session. When a runner leaves the list, `dropRemovedRunners` removes its sessions from the cached lists, invalidates these lists and removes the inactive reads of that runner. The open workspace also removes these sessions from its session store. A transient runner choice for it ends, and the next default that a view shows takes its place. The edits of its runtimes, profiles, and shared files in an open or kept Settings draft end too. The other edits stay.
+
+A kept Settings draft names a runner only when it has edits of the runtimes, profiles, or shared files of that runner. When that runner is offline, Settings opens the draft on the snapshot that it started from. Any other draft follows the selected computer.
+
+Repository search uses the default stale time. Each connection keeps one list for GitHub and one list per GitLab account, for 60 minutes after its last view closes. When the clone form opens, it reads the lists that need no question: GitHub, and GitLab with a sole usable account. A stale list refreshes behind its rows, and a failed refresh keeps them next to the error. A GitLab account change drops the GitLab lists. Azure DevOps has one list per open organization connection, with the `connectionId` in the key. A discard removes that list. The client does not cache the account of a saved Azure DevOps connection that the user inspects. The client filters the list locally. Branch reads during setup use the setup ID and revision. The host rejects a read if provider detection changes the revision before Git answers.
+
+Include `runnerId` in keys for machine reads. A workspace read that needs a checkout also includes the `workspaceId`. A shared server read, such as a task list, needs only the workspace scope. Use the machine selection for diagnostics. Keep it independent of the selected workspace checkout.
+
+The local shell reads `get_theme` from the server before the first render. It starts the settings read in parallel so a slow runner cannot delay the first render.
+
+At startup, the desktop and web clients read the settings snapshot for each online runner. Concurrent snapshots share pending inventory reads for the same runner connection. A single runner uses the snapshot that the shell already reads. Settings opens with the cached snapshot and keeps the draft during a background read.
+
+The client applies the favorites from `openducktor://model-favorites-changed` to all cached settings snapshots. It invalidates reads in progress because they can return older favorites. If the event omits the list, the client invalidates the settings snapshots.
+
+At startup and when the active workspace changes, the client reads the catalogs of enabled profiles for one checkout per online runner. It uses the active workspace if the runner has a checkout there. Otherwise it uses the first open workspace with a checkout on that runner. The favorites picker uses the same rule. Each read starts when the profile is ready. `useRuntimeCatalogBootstrap` refreshes these catalogs in the background when they become stale.
+
+When the session start dialog opens, it reads the repository config for each selectable online checkout. It reads branches only for actions that use a target branch. A task with an assigned runner reads only its own checkout. While the dialog is open, `useCheckoutToReview` gives its checkout to the trust prompt, so the question comes before Start. A runner pick stays in the dialog until a launch completes. The MCP field reads options for the selected runner and profile independently. It keeps its size during a switch and never shows the servers of the previous runner.
+
+The runtime catalogs and repository config stay in the cache while the workspace is open. A later visit shows the cached data at once. Closing or removing a workspace cancels pending reads and removes its runtime catalogs and repository config. Model catalog previews outside an open workspace keep their 60-minute inactive lifetime.
 
 Runtime catalog reads follow these rules:
 
 - A live runtime catalog read starts only when the host status of its runtime kind is `ready`.
-- Read a live catalog through `useRuntimeCatalogQuery`, `useRuntimeModelCatalogQuery`, `useRuntimeModelCatalogs`, or `useRefreshStaleRuntimeCatalog`. Each of these hooks applies the readiness check.
+- Read a live catalog through `useRuntimeCatalogBootstrap`, `useRuntimeCatalogQuery`, `useRuntimeModelCatalogQuery`, `useRuntimeModelCatalogs`, or `useRefreshStaleRuntimeCatalog`. Each of these hooks applies the readiness check.
 - A catalog view does not show an earlier read error or offer Retry while its runtime is not ready.
+- An offline runner keeps its last known runtime profiles, so its views show the last known models. A new session can start only when its runtime is ready.
+- The server knows no folder on an offline runner. A new session draft for it reads nothing from the runner. Its controls keep their place, disabled, with the last known branches, models, and settings, or with the settings that the server has.
 - A model catalog preview does not use the shared runtime. It does not wait for readiness.
-- A view shows a cached catalog during a background refresh.
-- A view shows no loading state during a background refresh.
-- A view shows a loading state only when it has no catalog yet.
+- Keep cached models visible and selectable during a background refresh.
+- A new worktree can show cached models from the same runner, workspace, and profile while it reads its own catalog.
 - A view that only describes one model, such as the session preview, passes `describedModel` to `useRuntimeModelCatalogQuery`. It starts no read when a fresh catalog of the same profile on the same runner lists that model.
-- The model picker shows one loader for all runtimes that have no catalog yet.
+- A model picker never shows a loading indicator. Show each catalog as soon as it is available. Wait for the first read to finish before showing an empty result.
 - When a model catalog refresh fails, a view keeps the cached models visible and selectable.
 - A failed model catalog refresh shows its error with a retry action.
 - These two rules apply to a rejected read and to a read that returns failed models.
@@ -82,12 +106,12 @@ Runtime catalog reads follow these rules:
 | Host runtime and MCP bridge status | Infinite, updated by events |
 | Task merge status | Infinite, updated by events |
 | Task worktree cleanup impact | 0 |
-| Usage report | Infinity, read again by Refresh; reset when the host refuses the authorization or another host instance answers. Reconnect recovery skips it (`skipHostRecovery`) because a cold read can take a minute; the connection reads it again after admission |
+| Usage report | Cache by host instance, runner list revision, runtime sources and filters until Refresh. Clear on lost authorization or a host change. Recovery skips the long read (`skipHostRecovery`) and starts it again after admission. |
 | Workflow library list and versions | 0, invalidated by library events |
 | Workflow document, task moves, role impact, and export | 0, not kept after the view closes |
 | Agent asset lists and MCP connections | 0, invalidated by agent asset writes and runtime catalog events |
 
-The connection owns the workflow catalog and each workspace board in `workflows.ts`. Every task projection resolves its exact workflow ID and revision before it enters the task cache. Recovery reloads the catalog and invalidates board reads. Each workspace reloads its board within its own task recovery, so a failed board does not block the other workspaces. Closing a workspace cancels and removes its board query. Missing definitions or invalid board metadata fail the affected read without a built-in substitution.
+The connection owns the workflow catalog and each workspace board in `workflows.ts`. Every task projection resolves its exact workflow ID and revision before it enters the task cache. The board has the workflow files of an only checkout on the embedded runner. The new task form reads the files of any other checkout with a key that has the runner ID. It uses an only checkout without a question. When a workspace has several, the form reads each online checkout while it is open. The workflow step asks for a checkout only when one of them has a workflow for the issue type. The server workflows stay available during these reads. A read that ends changes the steps and the question only when the user moves to another step. Recovery reloads the catalog and invalidates board reads. Each workspace reloads its board within its own task recovery, so a failed board does not block the other workspaces. Closing a workspace cancels and removes its board query. Missing definitions or invalid board metadata fail the affected read without a built-in substitution.
 
 The workflow library reads in `workflow-library.ts` use the key prefix `workflow-library`. The event `openducktor://workflow-library-changed` marks them stale, and only the reads that a view observes read again.
 
@@ -125,7 +149,7 @@ The settings snapshot includes the saved Autopilot rules. The `autopilot_setting
 
 The `openducktor://runtime-changed` event stream owns host runtime status and MCP bridge status after the first read. Merge each event into the cached snapshot by host instance and revision. Do not poll it.
 
-When a runtime profile revision changes, clear its cached model catalogs and refresh the settings snapshot. The profile editor uses the snapshot for saved model choices. It keeps local draft edits by profile ID and refreshes fields that the user did not edit.
+When a runtime profile revision changes, refresh the settings snapshot and clear the model catalog previews of the profile. Clear its live catalogs only if the same runtime stayed ready, or if the profile is disabled or removed. After a restart of the runtime or the host, and while a runner is offline, keep the live catalogs until the new runtime answers. Each session then keeps its model name. A runtime that stops with its runner has the state `disabled`, so read `enabled` to find the choice of the user. The profile editor uses the snapshot for saved model choices. It keeps local draft edits by profile ID and refreshes fields that the user did not edit.
 
 The `openducktor://task-merge-status-updated` event replaces the task merge status entry of its repository. A reconnect with missed events invalidates all entries. Do not poll it.
 
@@ -225,6 +249,8 @@ Keep these values outside TanStack Query:
 - Commands such as `runtimeRestart`, `gitPushBranch`, and `taskApplyEvent`.
 
 ## Local images and panel image previews
+
+Markdown reads a local image only on the runner that owns the session, task or file. The desktop and mobile clients use `useLocalImageRunner` to check that runner. If the owner is unknown or unavailable, the view shows the reason without reading the file. The global runner selection does not apply to image paths.
 
 `state/queries/local-images.ts` keys each host image by its runner ID and absolute path. `filesystemQueryKeys.image` keys panel image previews by runner ID, root path, relative path, and optional file scope. Both reads use `staleTime: Infinity` except for panel previews with the `local` scope. These previews use `staleTime: 0` so they show the cached image and read the file again when the view returns.
 

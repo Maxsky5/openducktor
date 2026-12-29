@@ -38,7 +38,6 @@ export const buildModel = () => ({
   selectedModelSelection: buildModelSelection(),
   speed: null,
   selectedModelDescriptor: null,
-  isSelectionCatalogLoading: false,
   supportsAttachments: true,
   supportsSlashCommands: true,
   supportsFileSearch: true,
@@ -66,6 +65,7 @@ export const buildModel = () => ({
   sessionMentionScope: null,
   agentOptions: [{ value: "Hephaestus (Deep Agent)", label: "Hephaestus (Deep Agent)" }],
   modelPicker: {
+    runnerId: null,
     runtimes: [],
     value: { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5" },
     selectionPolicy: { kind: "editable" as const },

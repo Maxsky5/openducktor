@@ -1,5 +1,6 @@
 import { AlertTriangle, Check, Info, type LucideIcon, Minus, X } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
+import { cn } from "@/lib/utils";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { DialogClose, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -19,18 +20,20 @@ export function ConfirmCloseButton(): ReactElement {
  */
 export function ConfirmHeader({
   icon: Icon,
+  className,
   title,
   description,
   children,
 }: {
   icon: LucideIcon;
+  className?: string;
   title: string;
   description: string;
   /** The subject line under the title, such as the name and the ID. */
   children?: ReactNode;
 }): ReactElement {
   return (
-    <DialogHeader className="gap-4 px-6 pb-5 pt-6 pr-14">
+    <DialogHeader className={cn("gap-4 px-6 pb-5 pt-6 pr-14", className)}>
       <div className="flex items-start gap-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
           <Icon className="size-4" aria-hidden="true" />

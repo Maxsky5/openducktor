@@ -58,7 +58,7 @@ export type MarkdownRenderContext = {
   readonly imageContext: TaskImageContext | null;
   /** Working directory for resolving repo-relative Markdown image paths. */
   readonly workingDirectory: string | null;
-  /** Owning runner for local Markdown image reads, or null to use the embedded runner. */
+  /** The session runner, or null when the enclosing task or file owns the images. */
   readonly runnerId: RunnerId | null;
   /** Task images that an editor staged and the host has not saved yet: asset ID to device file. */
   readonly stagedImages: ReadonlyMap<string, string> | null;

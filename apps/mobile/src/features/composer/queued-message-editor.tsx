@@ -131,6 +131,7 @@ function QueuedMessageEditor({
     sessionTarget.workspace.workspaceId,
     sessionAddressOfTarget(sessionTarget),
     target.workingDirectory,
+    target.runnerId,
   );
   const sessionMentions = useSessionMentions(sessionMentionScope, draft);
   const editor = useComposerDraftEditor({
@@ -154,6 +155,8 @@ function QueuedMessageEditor({
     onHardwareNavigation,
   } = useFormSuggestions(editor, trigger, suggestions, dismiss);
   const attachmentPickers = useAttachmentPickers({
+    support: attachmentSupport,
+    steerSupport: undefined,
     pickers,
     enabled: commandsOpen && !isPending,
     onAdd: editor.addAttachments,

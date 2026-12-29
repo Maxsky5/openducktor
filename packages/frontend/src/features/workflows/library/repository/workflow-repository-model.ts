@@ -4,8 +4,9 @@ import {
   sharedWorkflowFilePath,
   type WorkflowLibraryEntry,
   type WorkspaceRecord,
-  type WorkspaceRef,
+  type RunnerWorkspaceRef,
 } from "@openducktor/contracts";
+import { runnerWorkspaceKey } from "@openducktor/core";
 
 export type RepositoryWorkflowFile = RepoSharedSettingsReview["workflows"][number];
 
@@ -101,9 +102,15 @@ export type WorkflowRepositoriesModel = {
   readonly repositoryOnly: readonly RepositoryOnlyWorkflow[];
 };
 
-export const scopeOf = (workspace: WorkspaceRecord): WorkspaceRef => ({
-  workspaceId: workspace.workspaceId,
-});
+/** Each repository row represents one checkout, including a binding whose runner is offline. */
+export function scopeOf(workspace: WorkspaceRecord): RunnerWorkspaceRef {
+  const [binding] = workspace.checkouts;
+  if (!binding || workspace.checkouts.length !== 1)
+    throw new Error("Select one checkout for repository workflow files.");
+  return { workspaceId: workspace.workspaceId, runnerId: binding.runnerId };
+}
+
+export const checkoutKey = (workspace: WorkspaceRecord) => runnerWorkspaceKey(scopeOf(workspace));
 
 /** Whether a save can write a library workflow to a repository: custom, with a published version. */
 const isShareable = (entry: WorkflowLibraryEntry): boolean =>
@@ -132,7 +139,8 @@ const matchFiles = (entries: readonly WorkflowLibraryEntry[], review: WorkflowFi
   return { byWorkflowId, others };
 };
 
-const isTrusted = (review: WorkflowFilesReview): boolean => review.trust !== "untrusted";
+const isTrusted = (review: WorkflowFilesReview): boolean =>
+  review.trust === "trusted" || review.trust === "commands_changed";
 
 /**
  * The shareable workflows with a valid file in at least one repository. Only these need the
@@ -262,7 +270,8 @@ export const removableFile = ({ copy }: WorkspaceWorkflowState): RemovableWorkfl
  * the review read, or `ABSENT_FILE_REVISION` for a new file, so a file that changed since stops it.
  */
 export const saveInput = (workflowId: string, version: number, state: WorkspaceWorkflowState) => ({
-  scope: scopeOf(state.workspace),
+  scope: { workspaceId: state.workspace.workspaceId },
+  runnerId: scopeOf(state.workspace).runnerId,
   workflowId,
   version,
   destinationRevision: removableFile(state)?.revision ?? ABSENT_FILE_REVISION,
@@ -270,7 +279,8 @@ export const saveInput = (workflowId: string, version: number, state: WorkspaceW
 
 /** The removal of a readable file. It names the revision of the review. */
 export const removeInput = (state: WorkspaceWorkflowState, file: RemovableWorkflowFile) => ({
-  scope: scopeOf(state.workspace),
+  scope: { workspaceId: state.workspace.workspaceId },
+  runnerId: scopeOf(state.workspace).runnerId,
   path: file.path,
   expectedRevision: file.revision,
 });
@@ -304,7 +314,7 @@ export const filterRepositoryStates = (
   return states.filter(
     ({ workspace }) =>
       workspace.workspaceName.toLowerCase().includes(needle) ||
-      (workspace.checkout?.repoPath.toLowerCase().includes(needle) ?? false),
+      (workspace.checkouts[0]?.checkout?.repoPath.toLowerCase().includes(needle) ?? false),
   );
 };
 
@@ -317,7 +327,7 @@ export const sortRepositoryStates = (
   keptOrder: readonly string[] = [],
 ): WorkspaceWorkflowState[] => {
   const kept = (state: WorkspaceWorkflowState) => {
-    const index = keptOrder.indexOf(state.workspace.workspaceId);
+    const index = keptOrder.indexOf(checkoutKey(state.workspace));
     return index === -1 ? keptOrder.length : index;
   };
   return [...states].sort(

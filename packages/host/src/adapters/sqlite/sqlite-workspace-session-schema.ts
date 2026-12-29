@@ -58,6 +58,7 @@ export const workspaceSessions = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.id] }),
     uniqueIndex("idx_workspace_sessions_runtime_identity").on(
+      table.runnerId,
       table.workspaceId,
       table.runtimeKind,
       table.externalSessionId,

@@ -133,7 +133,13 @@ export const createLocalTaskCleanup = ({
    * delete the folder. Without `force`, its files stay, as the uncommitted files of a worktree do.
    */
   const removeTaskWorktree = (
-    commands: readonly string[],
+    {
+      beforeWorktreeRemoval: commands,
+      environment,
+    }: Pick<
+      import("@openducktor/contracts/runner-link").TaskWorktreeRemoval,
+      "beforeWorktreeRemoval" | "environment"
+    >,
     input: RemoveWorktreeAndFilesystemPathInput,
   ) =>
     Effect.gen(function* () {
@@ -149,7 +155,10 @@ export const createLocalTaskCleanup = ({
         });
       }
       if (exists && leftover === null) {
-        yield* runBeforeWorktreeRemovalScript({ commands, worktreeHooks }, worktreePath);
+        yield* runBeforeWorktreeRemovalScript(
+          { commands, environment, worktreeHooks },
+          worktreePath,
+        );
       }
       return yield* removeWorktreeAndFilesystemPath(
         { gitPort, filesystem, worktreeFiles },
@@ -250,7 +259,7 @@ export const createLocalTaskCleanup = ({
         yield* Effect.forEach(
           input.worktreePaths,
           (worktreePath) =>
-            removeTaskWorktree(input.beforeWorktreeRemoval, {
+            removeTaskWorktree(input, {
               repoPath: input.repoPath,
               worktreePath,
               force: input.force,
@@ -336,7 +345,7 @@ export const createLocalTaskCleanup = ({
           worktreePath !== null &&
           (yield* removesCleanupTarget(machinePaths, repoPath, worktreePath))
         ) {
-          yield* removeTaskWorktree(input.beforeWorktreeRemoval, {
+          yield* removeTaskWorktree(input, {
             force: false,
             missingOutsideManagedRootPathPolicy: "fail",
             repoPath,

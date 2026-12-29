@@ -26,8 +26,14 @@ import { connectionHost } from "../connection/client-connection";
 export const workflowQueryKeys = {
   all: ["workflows"] as const,
   catalog: ["workflows", "catalog"] as const,
-  workspace: (scope: WorkspaceRef) =>
-    ["workflows", "workspace", workspaceScopeValue(scope)] as const,
+  workspaces: ["workflows", "workspace"] as const,
+  workspace: (scope: WorkspaceRef, runnerId?: string) =>
+    [
+      "workflows",
+      "workspace",
+      workspaceScopeValue(scope),
+      ...(runnerId ? [runnerId] : []),
+    ] as const,
   skipped: ["workflows", "skipped"] as const,
 };
 
@@ -105,15 +111,17 @@ const fetchAgain = <T, K extends QueryKey>(
  * names a version that the cached catalog lacks, such as a new publication, reads the catalog
  * again once.
  */
-export const workspaceWorkflowQueryOptions = (scope: WorkspaceRef) =>
+export const workspaceWorkflowQueryOptions = (scope: WorkspaceRef, runnerId?: string) =>
   queryOptions<WorkspaceWorkflows, Error, WorkspaceWorkflows, QueryKey>({
-    queryKey: workflowQueryKeys.workspace(scope),
+    queryKey: workflowQueryKeys.workspace(scope, runnerId),
     queryFn: async ({ client }) => {
       const [cached, context] = await Promise.all([
         // A library change marks the catalog stale, so the next workspace read gets current roles.
         client.fetchQuery(workflowCatalogQueryOptions()),
         connectionHost(client)
-          .workspaceWorkflowGet(scope)
+          .workspaceWorkflowGet(
+            runnerId ? { workspaceId: scope.workspaceId, targetRunnerId: runnerId } : scope,
+          )
           .then((read) => workspaceWorkflowContextSchema.parse(read)),
       ]);
       const complete = contextReferences(context).every((reference) =>
@@ -126,9 +134,12 @@ export const workspaceWorkflowQueryOptions = (scope: WorkspaceRef) =>
   });
 
 /** The workspace read of a view, or the skipped read of a view without a workspace. */
-export const optionalWorkspaceWorkflowQueryOptions = (scope: WorkspaceRef | null) =>
+export const optionalWorkspaceWorkflowQueryOptions = (
+  scope: WorkspaceRef | null,
+  runnerId?: string,
+) =>
   scope
-    ? workspaceWorkflowQueryOptions(scope)
+    ? workspaceWorkflowQueryOptions(scope, runnerId)
     : skippedQueryOptions<WorkspaceWorkflows>({
         queryKey: workflowQueryKeys.skipped,
         staleTime: Infinity,

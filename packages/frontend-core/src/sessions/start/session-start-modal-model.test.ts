@@ -26,7 +26,6 @@ const createModel = (overrides: Partial<SessionStartModalModel> = {}): SessionSt
   onEditChoices: () => {},
   open: true,
   title: "Start Builder Session",
-  description: "Choose how to start.",
   confirmLabel: "Start session",
   selectedModelSelection: { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
   selectedRuntimeKind: "opencode",
@@ -177,6 +176,16 @@ describe("session start blocked reason", () => {
       "Could not load the first message.",
     );
   });
+
+  test.each(["fresh", "reuse"] as const)(
+    "blocks a %s start while the runtime is not ready",
+    (selectedStartMode) => {
+      const runtimeBlockedReason = "OpenCode runtime is starting. Wait until it is ready.";
+      expect(blockedReasonOf({ selectedStartMode, runtimeBlockedReason })).toBe(
+        runtimeBlockedReason,
+      );
+    },
+  );
 
   test("asks for a model, except in reuse mode", () => {
     expect(blockedReasonOf({ selectedModelSelection: null })).toBe("Choose a model to start.");

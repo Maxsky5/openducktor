@@ -6,54 +6,41 @@ import {
 } from "./local-attachment-files";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
-const loadRunnerId = async () => TEST_RUNNER_ID;
 describe("local-attachment-files", () => {
   test("browser attachment stager rejects oversized files before reading them", async () => {
     const workspaceStageLocalAttachment = mock(async () => ({ path: "/tmp/staged/oversized.pdf" }));
-    const stage = createBrowserAttachmentStager({ workspaceStageLocalAttachment }, loadRunnerId);
+    const stage = createBrowserAttachmentStager({ workspaceStageLocalAttachment });
     const file = new File([], "oversized.pdf", { type: "application/pdf" });
     Object.defineProperty(file, "size", { value: LOCAL_ATTACHMENT_BYTE_LIMIT + 1 });
     const arrayBuffer = mock(file.arrayBuffer.bind(file));
     file.arrayBuffer = arrayBuffer;
 
-    await expect(stage(file)).rejects.toThrow("Attachments must total 32 MiB or less.");
+    await expect(stage(file, TEST_RUNNER_ID)).rejects.toThrow(
+      "Attachments must total 32 MiB or less.",
+    );
     expect(arrayBuffer).not.toHaveBeenCalled();
     expect(workspaceStageLocalAttachment).not.toHaveBeenCalled();
   });
 
   test("browser attachment stager rejects a file reference that is not a browser file", async () => {
     const workspaceStageLocalAttachment = mock(async () => ({ path: "/tmp/staged/notes.txt" }));
-    const stage = createBrowserAttachmentStager({ workspaceStageLocalAttachment }, loadRunnerId);
+    const stage = createBrowserAttachmentStager({ workspaceStageLocalAttachment });
 
-    await expect(stage({ name: "notes.txt", type: "text/plain", size: 5 })).rejects.toThrow(
-      'Attachment "notes.txt" is not a browser file.',
-    );
+    await expect(
+      stage({ name: "notes.txt", type: "text/plain", size: 5 }, TEST_RUNNER_ID),
+    ).rejects.toThrow('Attachment "notes.txt" is not a browser file.');
     expect(workspaceStageLocalAttachment).not.toHaveBeenCalled();
-  });
-
-  test("browser attachment stager sends the exact file bytes as base64", async () => {
-    const workspaceStageLocalAttachment = mock(async () => ({ path: "/tmp/staged/bytes.bin" }));
-    const stage = createBrowserAttachmentStager({ workspaceStageLocalAttachment }, loadRunnerId);
-    const bytes = Uint8Array.from({ length: 256 }, (_, index) => index);
-
-    await expect(stage(new File([bytes], "bytes.bin", { type: "application/pdf" }))).resolves.toBe(
-      "/tmp/staged/bytes.bin",
-    );
-    expect(workspaceStageLocalAttachment).toHaveBeenCalledWith({
-      runnerId: TEST_RUNNER_ID,
-      name: "bytes.bin",
-      base64Data: Buffer.from(bytes).toString("base64"),
-      mime: "application/pdf",
-    });
   });
 
   test("browser attachment stager keeps exact bytes when the media type contains a comma", async () => {
     const workspaceStageLocalAttachment = mock(async () => ({ path: "/tmp/staged/diagram.png" }));
-    const stage = createBrowserAttachmentStager({ workspaceStageLocalAttachment }, loadRunnerId);
+    const stage = createBrowserAttachmentStager({ workspaceStageLocalAttachment });
     const bytes = Uint8Array.from({ length: 256 }, (_, index) => index);
     const type = 'image/png;foo="a,b"';
 
-    await stage(new File([bytes], "diagram.png", { type }));
+    await expect(stage(new File([bytes], "diagram.png", { type }), TEST_RUNNER_ID)).resolves.toBe(
+      "/tmp/staged/diagram.png",
+    );
     expect(workspaceStageLocalAttachment).toHaveBeenCalledWith({
       runnerId: TEST_RUNNER_ID,
       name: "diagram.png",
@@ -64,9 +51,14 @@ describe("local-attachment-files", () => {
 
   test("resolveLocalAttachmentPreview rejects blank paths before shell delegation", async () => {
     await expect(
-      resolveLocalAttachmentPreview("   ", new AbortController().signal, async () => {
-        throw new Error("A blank path must not reach the shell.");
-      }),
+      resolveLocalAttachmentPreview(
+        TEST_RUNNER_ID,
+        "   ",
+        new AbortController().signal,
+        async () => {
+          throw new Error("A blank path must not reach the shell.");
+        },
+      ),
     ).rejects.toThrow("Attachment preview is unavailable because the local file path is missing.");
   });
 
@@ -77,7 +69,12 @@ describe("local-attachment-files", () => {
     });
 
     expect(
-      await resolveLocalAttachmentPreview(uri, new AbortController().signal, resolveForShell),
+      await resolveLocalAttachmentPreview(
+        TEST_RUNNER_ID,
+        uri,
+        new AbortController().signal,
+        resolveForShell,
+      ),
     ).toEqual({
       kind: "url",
       src: uri,
@@ -94,6 +91,7 @@ describe("local-attachment-files", () => {
     const signal = new AbortController().signal;
     await expect(
       resolveLocalAttachmentPreview(
+        TEST_RUNNER_ID,
         "  Screenshot.png  ",
         signal,
         resolveLocalAttachmentPreviewSrcForShell,
@@ -102,16 +100,9 @@ describe("local-attachment-files", () => {
       kind: "url",
       src: "asset://localhost/preview.png",
     });
-    expect(resolveLocalAttachmentPreviewSrcForShell).toHaveBeenCalledWith("Screenshot.png", signal);
-  });
-
-  test("resolveLocalAttachmentPreview surfaces shell validation errors", async () => {
-    const readPreview = async () => {
-      throw new Error("Attachment path is not a staged local attachment.");
-    };
-
-    await expect(
-      resolveLocalAttachmentPreview("/tmp/preview.png", new AbortController().signal, readPreview),
-    ).rejects.toThrow("Attachment path is not a staged local attachment.");
+    expect(resolveLocalAttachmentPreviewSrcForShell).toHaveBeenCalledWith(
+      { runnerId: TEST_RUNNER_ID, path: "Screenshot.png" },
+      signal,
+    );
   });
 });

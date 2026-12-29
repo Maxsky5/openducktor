@@ -7,5 +7,10 @@
     "outDir": "dist"
   },
   "include": ["src"],
-  "exclude": ["src/**/*.test.ts", "src/**/*.spec.ts", "src/**/*.node-fixture.ts"]
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*.test-support.ts",
+    "src/**/*.spec.ts",
+    "src/**/*.node-fixture.ts"
+  ]
 }

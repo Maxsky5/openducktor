@@ -22,7 +22,7 @@ const TONE_CLASSES = {
   },
 } satisfies Record<DiagnosticsOverviewModel["tone"], { card: string; icon: string }>;
 
-const SCOPE_LABELS = { host: "Host", workspace: "Workspace" } as const;
+const SCOPE_LABELS = { host: "Runner", workspace: "Workspace" } as const;
 
 function OverviewIcon({ tone }: { tone: DiagnosticsOverviewModel["tone"] }): ReactElement {
   switch (tone) {

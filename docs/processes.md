@@ -2,7 +2,7 @@
 
 The Processes view shows the commands that run in the checkouts of the open workspaces. A user can open the local URL of a listening port, or stop a command with the processes that it started. The view uses live host data and saves nothing.
 
-Only a local shell can use the view. `packages/remote-host/src/remote-work-interface.ts` refuses `workspace_processes_list` and `workspace_process_stop` from a remote client.
+Local and paired clients with `processes.v1` can use `workspace_processes_list` and `workspace_process_stop`. Both commands name a runner. The server checks access to the selected runner. The runner checks checkout ownership and process identity before it stops a command. Cached lists and pending actions stay separate for each runner.
 
 ## Parts
 
@@ -11,7 +11,8 @@ The diagram shows the modules that read and stop processes.
 ```mermaid
 flowchart TD
   View["Processes view"] --> Query["frontend-core queries"]
-  Query --> Service["Host process service"]
+  Query --> Server["Server runner registry"]
+  Server --> Service["Runner process service"]
   Service --> Checkouts["Checkout coverage"]
   Service --> Port["ProcessInspectorPort"]
   Port --> Native["packages/process-native"]
@@ -178,7 +179,7 @@ The user checks the processes while working on something else, so no surface tak
 
 ## Browser links
 
-The host builds the URL from the listener address and port. It maps `0.0.0.0` to `127.0.0.1` and `::` to `[::1]`.
+Only a local client with the embedded runner can open a listener URL. The server does not tunnel ports. The runner builds the URL from the listener address and port. It maps `0.0.0.0` to `127.0.0.1` and `::` to `[::1]`.
 
 - Python `http.server` is HTTP, or HTTPS with `--tls-cert` in any form that argparse accepts.
 - A PostgreSQL server is not a web server.

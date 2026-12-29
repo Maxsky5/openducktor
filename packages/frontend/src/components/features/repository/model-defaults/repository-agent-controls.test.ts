@@ -118,7 +118,7 @@ describe("buildRepositoryAgentControls", () => {
     });
 
     expect(controls.profile.disabled).toBeTrue();
-    expect(controls.profile.placeholder).toBe("Loading agents…");
+    expect(controls.profile.placeholder).toBe("Select agent");
   });
 
   test("disables the variant control when the model has no variants", () => {

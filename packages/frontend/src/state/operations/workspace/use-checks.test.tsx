@@ -1,5 +1,8 @@
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckouts,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   type GitCheck,
   type PathCheck,
@@ -79,7 +82,7 @@ type ResolvedHookArgs = HookArgs &
 const createActiveWorkspace = (repoPath: string): ActiveWorkspace => ({
   workspaceId: repoPath.replace(/^\//, "").replaceAll("/", "-"),
   workspaceName: repoPath.split("/").filter(Boolean).at(-1) ?? "repo",
-  checkout: testWorkspaceRecordCheckout(repoPath),
+  checkouts: testWorkspaceRecordCheckouts(repoPath),
 });
 
 const buildHookArgs = (
@@ -99,6 +102,7 @@ const buildHookArgs = (
   return {
     ...previous,
     ...args,
+    runnerId: args.runnerId ?? previous?.runnerId ?? TEST_RUNNER_ID,
     activeWorkspace,
     pathCheck: args.pathCheck ?? previous?.pathCheck ?? pathCheckMock,
     gitCheck: args.gitCheck ?? previous?.gitCheck ?? gitCheckMock,
@@ -277,6 +281,7 @@ describe("use-checks", () => {
     const callbacks = new Set<() => void>();
     const runtimeStatus = Promise.withResolvers<HostRuntimeSnapshot>();
     const runtimeOwner = createHostRuntimeStatusOwner({
+      runnerId: TEST_RUNNER_ID,
       queryClient: runtimeQueryClient,
       ports: {
         subscribeRuntimeChanges: async () => () => {},
@@ -314,7 +319,8 @@ describe("use-checks", () => {
       expect(harness.getLatest().pathCheck.error).toBeNull();
       expect(harness.getLatest().gitCheck.error).toBeNull();
       expect(
-        runtimeQueryClient.getQueryState(hostRuntimeStatusQueryKeys.snapshot)?.error?.message,
+        runtimeQueryClient.getQueryState(hostRuntimeStatusQueryKeys.snapshot(TEST_RUNNER_ID))?.error
+          ?.message,
       ).toContain("Timed out");
       expect(runtimeOwner.getConnection().isRefreshing).toBe(false);
     } finally {

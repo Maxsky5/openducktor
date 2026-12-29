@@ -1,6 +1,6 @@
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceSession, WorkspaceSessionArchivePreview } from "@openducktor/contracts";
@@ -20,7 +20,7 @@ const minutesAgo = (minutes: number): number => NOW - minutes * 60_000;
 const workspace = {
   workspaceId: "alpha",
   workspaceName: "Alpha",
-  checkout: testWorkspaceRecordCheckout("/repos/alpha"),
+  checkouts: testWorkspaceRecordCheckouts("/repos/alpha"),
   abbreviation: null,
   tileColor: null,
   iconDataUrl: null,

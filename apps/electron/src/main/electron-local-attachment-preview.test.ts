@@ -1,473 +1,129 @@
-import { describe, expect, test } from "bun:test";
-import { HostValidationError } from "../../../../packages/host/src/effect/host-errors";
-import { Effect } from "effect";
-import { ElectronOperationError, ElectronValidationError } from "../effect/electron-errors";
+import { describe, expect, mock, test } from "bun:test";
+import { HostOperationError } from "@openducktor/host";
 import {
-  createElectronLocalAttachmentPreviewUrl,
+  LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE,
+  LOCAL_ATTACHMENT_NOT_STAGED_MESSAGE,
+} from "@openducktor/contracts";
+import { Effect } from "effect";
+import {
   ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL,
-  readElectronLocalAttachmentPreviewRequestPath,
-  readLocalAttachmentPreviewPath,
   registerElectronLocalAttachmentPreviewProtocol,
   resolveElectronLocalAttachmentPreview,
-  resolveHostLocalAttachmentPreviewPath,
 } from "./electron-local-attachment-preview";
 
 type PreviewProtocolHandler = (request: Request) => Response | Promise<Response>;
-/** The handler that the preview protocol registration received. */
-type RegisteredPreviewHandler = { handler: PreviewProtocolHandler | null };
-/** A host reply of the wrong shape, as an untyped IPC boundary can deliver it. */
-const invalidHostReply: string = JSON.parse("null");
+const runnerId = "00000000-0000-4000-8000-000000000001";
+const input = { runnerId, path: "staged.png" };
+const refuse = (message: string) =>
+  Effect.fail(new HostOperationError({ operation: "local-attachment-preview", message }));
 
-const captureThrown = (action: () => void): Error => {
-  try {
-    action();
-  } catch (error) {
-    return error instanceof Error ? error : new Error(String(error));
-  }
-  throw new Error("Expected action to fail.");
-};
+function register(
+  previewAttachment: Parameters<
+    typeof registerElectronLocalAttachmentPreviewProtocol
+  >[0]["previewAttachment"],
+) {
+  let read: PreviewProtocolHandler = () => {
+    throw new Error("Missing preview registration.");
+  };
+  registerElectronLocalAttachmentPreviewProtocol({
+    previewAttachment,
+    session: {
+      protocol: {
+        handle(scheme, handler) {
+          expect(scheme).toBe(ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL);
+          read = handler;
+        },
+      },
+    },
+  });
+  return (url: string) => read(new Request(url));
+}
 
 const failOnReport = (): never => {
   throw new Error("Expected preview state must not report a failure.");
 };
 
 describe("electron local attachment previews", () => {
-  test("resolves a staged attachment name with the runner attachments", async () => {
-    const requested: string[] = [];
-    const path = await resolveHostLocalAttachmentPreviewPath(
-      {
-        resolve: ({ path }) => {
-          requested.push(path);
-          return Effect.succeed({ path: "/tmp/openducktor-local-attachments/id-brief.pdf" });
-        },
-      },
-      "brief.pdf",
-    );
-
-    expect(path).toBe("/tmp/openducktor-local-attachments/id-brief.pdf");
-    expect(requested).toEqual(["brief.pdf"]);
-  });
-
-  test("keeps the field and message of a refused staged attachment", async () => {
-    const failure = await resolveHostLocalAttachmentPreviewPath(
-      {
-        resolve: () =>
-          Effect.fail(
-            new HostValidationError({
-              field: "path",
-              message: "Attachment path is not a staged local attachment.",
-            }),
-          ),
-      },
-      "../outside.png",
-    ).catch((cause: unknown) => cause);
-
-    expect(failure).toBeInstanceOf(ElectronValidationError);
-    expect(failure).toMatchObject({
-      field: "path",
-      message: "Attachment path is not a staged local attachment.",
-    });
-  });
-
-  test("returns a preview URL in a successful IPC result", async () => {
+  test("opens the resolved file on the same runner, including spaces and URL delimiters", async () => {
+    const path = "/tmp/staged screenshot #2?.png";
     const result = await resolveElectronLocalAttachmentPreview(
-      async (path) => {
-        expect(path).toBe("staged.png");
-        return "/tmp/openducktor-local-attachments/staged.png";
+      (request) => {
+        expect(request).toEqual(input);
+        return Effect.succeed({ path });
       },
-      " staged.png ",
+      { runnerId, path: " staged.png " },
       failOnReport,
     );
-
-    expect(result).toEqual({
-      ok: true,
-      src: `${ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL}://preview/%2Ftmp%2Fopenducktor-local-attachments%2Fstaged.png`,
+    if (!result.ok) throw new Error(result.message);
+    const preview = register((id, file) => {
+      expect({ runnerId: id, path: file }).toEqual({ runnerId, path });
+      return Effect.succeed({ bytes: new Uint8Array([5, 4, 3]), name: "image.png" });
     });
+    const response = await preview(result.src);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/png");
+    expect(response.headers.get("content-security-policy")).toBe("sandbox");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([5, 4, 3]));
   });
 
-  test("returns a short IPC error when a staged attachment is unavailable", async () => {
-    const result = await resolveElectronLocalAttachmentPreview(
-      async () => {
-        throw new ElectronValidationError({
-          operation: "electron.preview.resolve-staged-path",
-          message: "Attachment path is not a staged local attachment.",
-          field: "path",
-          cause: {
-            _tag: "HostValidationError",
-            field: "path",
-            message: "Attachment path is not a staged local attachment.",
-            details: { reason: "attachment_unavailable" },
-          },
-        });
-      },
-      "old-staged.png",
-      failOnReport,
-    );
+  test.each([LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE, LOCAL_ATTACHMENT_NOT_STAGED_MESSAGE])(
+    "preserves the unavailable message for %s",
+    async (message) => {
+      const result = await resolveElectronLocalAttachmentPreview(
+        () => refuse(message),
+        input,
+        failOnReport,
+      );
+      expect(result).toEqual({ ok: false, message: LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE });
+    },
+  );
 
-    expect(result).toEqual({
-      ok: false,
-      message: "This attachment cannot be opened.",
-    });
-  });
-
-  test("keeps other host path validation messages", async () => {
-    const result = await resolveElectronLocalAttachmentPreview(
-      async () => {
-        throw new ElectronValidationError({
-          operation: "electron.preview.resolve-staged-path",
-          message: "Attachment path must be a staged attachment filename token.",
-          field: "path",
-          cause: {
-            _tag: "HostValidationError",
-            field: "path",
-            message: "Attachment path must be a staged attachment filename token.",
-          },
-        });
-      },
-      "../brief.pdf",
-      failOnReport,
-    );
-
-    expect(result).toEqual({
-      ok: false,
-      message: "Attachment path must be a staged attachment filename token.",
-    });
-  });
-
-  test("reports an invalid host response without calling the attachment missing", async () => {
-    const failure = new ElectronValidationError({
-      operation: "electron.preview.resolve-host-path",
-      message: "Local attachment preview resolver returned an invalid response.",
-      field: "path",
-    });
+  test("keeps actionable resolver failures visible", async () => {
     const reported: unknown[] = [];
     const result = await resolveElectronLocalAttachmentPreview(
-      async () => {
-        throw failure;
-      },
-      "staged.png",
+      () => refuse("Reconnect Laptop."),
+      input,
       (cause) => reported.push(cause),
     );
-
-    expect(result).toEqual({
-      ok: false,
-      message: "Local attachment preview resolver returned an invalid response.",
-    });
-    expect(reported).toEqual([failure]);
+    expect(result).toEqual({ ok: false, message: "Reconnect Laptop." });
+    expect(reported).toHaveLength(1);
   });
 
-  test("keeps unexpected preview failures visible in the IPC result", async () => {
-    const failure = new ElectronOperationError({
-      operation: "electron.preview.resolve-host-path",
-      message: "Attachment storage is not readable.",
-    });
-    const reported: unknown[] = [];
-    const result = await resolveElectronLocalAttachmentPreview(
-      async () => {
-        throw failure;
-      },
-      "staged.png",
-      (cause) => reported.push(cause),
-    );
+  test.each([{ runnerId, path: " " }, { path: "x" }, { runnerId: "invalid", path: "x" }])(
+    "refuses a malformed preview request %p before dispatch",
+    async (request) => {
+      const result = await resolveElectronLocalAttachmentPreview(
+        failOnReport,
+        request,
+        failOnReport,
+      );
+      expect(result.ok).toBe(false);
+    },
+  );
 
-    expect(result).toEqual({ ok: false, message: "Attachment storage is not readable." });
-    expect(reported).toEqual([failure]);
+  const protocol = ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL;
+  test.each([
+    `${protocol}://preview/file.png`,
+    `${protocol}://preview/?runnerId=${runnerId}`,
+    `${protocol}://other/file.png?runnerId=${runnerId}`,
+    `https://preview/file.png?runnerId=${runnerId}`,
+    `${protocol}://preview/%?runnerId=${runnerId}`,
+    `${protocol}://preview/%20?runnerId=${runnerId}`,
+  ])("rejects a malformed direct preview URL %s before reading the file", async (url) => {
+    const read = mock(() => Effect.succeed({ bytes: new Uint8Array([1]), name: "file.png" }));
+    expect((await register(read)(url)).status).toBe(400);
+    expect(read).not.toHaveBeenCalled();
   });
 
-  test("returns a structured IPC error for a blank path without calling the host", async () => {
-    const result = await resolveElectronLocalAttachmentPreview(
-      async () => {
-        throw new Error("A blank path must not reach the host.");
-      },
-      " ",
-      failOnReport,
+  test.each([
+    [LOCAL_ATTACHMENT_NOT_STAGED_MESSAGE, 403],
+    [LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE, 404],
+    ["Reconnect Laptop.", 503],
+  ] as const)("reports %s without returning file data", async (message, status) => {
+    const result = await register(() => refuse(message))(
+      `${protocol}://preview/staged.png?runnerId=${runnerId}`,
     );
-
-    expect(result).toEqual({
-      ok: false,
-      message: "Local attachment preview path must be a non-empty string.",
-    });
-  });
-
-  test("creates an app protocol URL for staged attachment paths", () => {
-    const previewUrl = createElectronLocalAttachmentPreviewUrl(
-      "/tmp/openducktor-local-attachments/staged screenshot.png",
-    );
-
-    expect(previewUrl).toBe(
-      `${ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL}://preview/%2Ftmp%2Fopenducktor-local-attachments%2Fstaged%20screenshot.png`,
-    );
-    expect(readElectronLocalAttachmentPreviewRequestPath(previewUrl)).toBe(
-      "/tmp/openducktor-local-attachments/staged screenshot.png",
-    );
-  });
-
-  test("rejects missing or malformed preview paths", () => {
-    const blankPathError = captureThrown(() => readLocalAttachmentPreviewPath("  "));
-
-    expect(blankPathError).toBeInstanceOf(ElectronValidationError);
-    expect(blankPathError).toMatchObject({
-      _tag: "ElectronValidationError",
-      operation: "electron.preview.read-path",
-      message: "Local attachment preview path must be a non-empty string.",
-    });
-    const invalidUrlError = captureThrown(() =>
-      readElectronLocalAttachmentPreviewRequestPath(
-        "file:///tmp/openducktor-local-attachments/a.png",
-      ),
-    );
-    expect(invalidUrlError).toBeInstanceOf(ElectronValidationError);
-    expect(invalidUrlError).toMatchObject({
-      _tag: "ElectronValidationError",
-      operation: "electron.preview.validate-url",
-      field: "url",
-      message: "Invalid local attachment preview URL.",
-    });
-
-    const malformedUrlError = captureThrown(() =>
-      readElectronLocalAttachmentPreviewRequestPath(
-        `${ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL}://preview/%`,
-      ),
-    );
-    expect(malformedUrlError).toBeInstanceOf(ElectronValidationError);
-    expect(malformedUrlError).toMatchObject({
-      _tag: "ElectronValidationError",
-      operation: "electron.preview.decode-url-path",
-      field: "url",
-      message: "Invalid local attachment preview URL.",
-    });
-  });
-
-  test("resolves the protocol request through the host before serving the file", async () => {
-    const registered: RegisteredPreviewHandler = { handler: null };
-    const resolvedPaths: string[] = [];
-    const servedUrls: string[] = [];
-    const resolvedPath =
-      process.platform === "win32"
-        ? "C:/tmp/openducktor-local-attachments/resolved.png"
-        : "/tmp/openducktor-local-attachments/resolved.png";
-
-    registerElectronLocalAttachmentPreviewProtocol({
-      session: {
-        protocol: {
-          handle(scheme, handler) {
-            expect(scheme).toBe(ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL);
-            registered.handler = handler;
-          },
-        },
-      },
-      net: {
-        async fetch(url) {
-          servedUrls.push(url);
-          return new Response("image bytes", { status: 200 });
-        },
-      },
-      async resolveLocalAttachmentPath(filePath) {
-        resolvedPaths.push(filePath);
-        return resolvedPath;
-      },
-    });
-
-    const protocolHandler = registered.handler;
-    if (!protocolHandler) {
-      throw new Error("Preview protocol handler was not registered.");
-    }
-
-    const response = await protocolHandler(
-      new Request(
-        createElectronLocalAttachmentPreviewUrl("/tmp/openducktor-local-attachments/staged.png"),
-      ),
-    );
-
-    expect(resolvedPaths).toEqual(["/tmp/openducktor-local-attachments/staged.png"]);
-    expect(servedUrls).toEqual([
-      process.platform === "win32"
-        ? "file:///C:/tmp/openducktor-local-attachments/resolved.png"
-        : "file:///tmp/openducktor-local-attachments/resolved.png",
-    ]);
-    expect(await response.text()).toBe("image bytes");
-  });
-
-  test("returns structured error responses for invalid preview requests", async () => {
-    const registered: RegisteredPreviewHandler = { handler: null };
-
-    registerElectronLocalAttachmentPreviewProtocol({
-      session: {
-        protocol: {
-          handle(_scheme, handler) {
-            registered.handler = handler;
-          },
-        },
-      },
-      net: {
-        async fetch() {
-          throw new Error("Fetch should not run for invalid requests.");
-        },
-      },
-      async resolveLocalAttachmentPath() {
-        throw new Error("Resolve should not run for invalid requests.");
-      },
-    });
-
-    const protocolHandler = registered.handler;
-    if (!protocolHandler) {
-      throw new Error("Preview protocol handler was not registered.");
-    }
-
-    const response = await protocolHandler(new Request("file:///tmp/not-a-preview.png"));
-
-    expect(response.status).toBe(400);
-    expect(await response.text()).toBe("Invalid local attachment preview URL.");
-  });
-
-  test("returns structured error responses for rejected host resolution", async () => {
-    const registered: RegisteredPreviewHandler = { handler: null };
-
-    registerElectronLocalAttachmentPreviewProtocol({
-      session: {
-        protocol: {
-          handle(_scheme, handler) {
-            registered.handler = handler;
-          },
-        },
-      },
-      net: {
-        async fetch() {
-          throw new Error("Fetch should not run when resolution fails.");
-        },
-      },
-      async resolveLocalAttachmentPath() {
-        throw new ElectronValidationError({
-          operation: "electron.preview.resolve-host-path",
-          message: "Attachment path is not a staged local attachment.",
-          field: "path",
-        });
-      },
-    });
-
-    const protocolHandler = registered.handler;
-    if (!protocolHandler) {
-      throw new Error("Preview protocol handler was not registered.");
-    }
-
-    const response = await protocolHandler(
-      new Request(
-        createElectronLocalAttachmentPreviewUrl("/tmp/openducktor-local-attachments/outside.png"),
-      ),
-    );
-
-    expect(response.status).toBe(400);
-    expect(await response.text()).toBe("Attachment path is not a staged local attachment.");
-  });
-
-  test("returns structured error responses for host resolver operation failures", async () => {
-    const registered: RegisteredPreviewHandler = { handler: null };
-
-    registerElectronLocalAttachmentPreviewProtocol({
-      session: {
-        protocol: {
-          handle(_scheme, handler) {
-            registered.handler = handler;
-          },
-        },
-      },
-      net: {
-        async fetch() {
-          throw new Error("Fetch should not run when host resolution fails.");
-        },
-      },
-      async resolveLocalAttachmentPath() {
-        throw new ElectronOperationError({
-          operation: "electron.preview.resolve-host-path",
-          message: "Host command router failed.",
-        });
-      },
-    });
-
-    const protocolHandler = registered.handler;
-    if (!protocolHandler) {
-      throw new Error("Preview protocol handler was not registered.");
-    }
-
-    const response = await protocolHandler(
-      new Request(
-        createElectronLocalAttachmentPreviewUrl("/tmp/openducktor-local-attachments/staged.png"),
-      ),
-    );
-
-    expect(response.status).toBe(500);
-    expect(await response.text()).toBe("Host command router failed.");
-  });
-
-  test("returns structured error responses for invalid host resolver return shapes", async () => {
-    const registered: RegisteredPreviewHandler = { handler: null };
-
-    registerElectronLocalAttachmentPreviewProtocol({
-      session: {
-        protocol: {
-          handle(_scheme, handler) {
-            registered.handler = handler;
-          },
-        },
-      },
-      net: {
-        async fetch() {
-          throw new Error("Fetch should not run when resolution returns an invalid shape.");
-        },
-      },
-      async resolveLocalAttachmentPath() {
-        return invalidHostReply;
-      },
-    });
-
-    const protocolHandler = registered.handler;
-    if (!protocolHandler) {
-      throw new Error("Preview protocol handler was not registered.");
-    }
-
-    const response = await protocolHandler(
-      new Request(
-        createElectronLocalAttachmentPreviewUrl("/tmp/openducktor-local-attachments/staged.png"),
-      ),
-    );
-
-    expect(response.status).toBe(400);
-    expect(await response.text()).toBe("Local attachment preview path must be a non-empty string.");
-  });
-
-  test("returns structured error responses for preview file serving failures", async () => {
-    const registered: RegisteredPreviewHandler = { handler: null };
-
-    registerElectronLocalAttachmentPreviewProtocol({
-      session: {
-        protocol: {
-          handle(_scheme, handler) {
-            registered.handler = handler;
-          },
-        },
-      },
-      net: {
-        async fetch() {
-          throw new Error("Failed to load preview bytes.");
-        },
-      },
-      async resolveLocalAttachmentPath() {
-        return "/tmp/openducktor-local-attachments/resolved.png";
-      },
-    });
-
-    const protocolHandler = registered.handler;
-    if (!protocolHandler) {
-      throw new Error("Preview protocol handler was not registered.");
-    }
-
-    const response = await protocolHandler(
-      new Request(
-        createElectronLocalAttachmentPreviewUrl("/tmp/openducktor-local-attachments/staged.png"),
-      ),
-    );
-
-    expect(response.status).toBe(500);
-    expect(await response.text()).toBe("Failed to load preview bytes.");
+    expect(result.status).toBe(status);
+    expect(await result.text()).toContain(message);
   });
 });

@@ -90,7 +90,11 @@ export * from "./runner-operations/worktree-start-operation-schemas";
  */
 export const RUNNER_OPERATIONS = {
   /** The runner answers when it takes operations. */
-  "runner.ping": { input: emptyOperationInputSchema, result: voidOperationResultSchema },
+  "runner.ping": {
+    input: emptyOperationInputSchema,
+    result: voidOperationResultSchema,
+    access: "read",
+  },
   ...GIT_OPERATIONS,
   ...WORKTREE_FILE_OPERATIONS,
   ...REPOSITORY_FILE_OPERATIONS,
@@ -124,7 +128,25 @@ export const RUNNER_OPERATIONS = {
   ...SESSION_WORKTREE_OPERATIONS,
 } satisfies Record<string, RunnerLinkOperationSchema>;
 
+/** Losing a read leaves no change pending. Every other operation counts as a write. */
+export const RUNNER_READ_OPERATIONS: ReadonlySet<string> = new Set(
+  Object.entries(RUNNER_OPERATIONS)
+    .filter(([, operation]) => "access" in operation)
+    .map(([name]) => name),
+);
+
 export type RunnerOperationName = keyof typeof RUNNER_OPERATIONS;
+/** These operations need durable acceptance and recovery on both ends of a runner link. */
+export const RUNNER_REPLAY_OPERATIONS: ReadonlySet<string> = new Set<RunnerOperationName>([
+  "live.startSession",
+  "live.forkSession",
+  "live.resumeSession",
+  "live.continueInterruptedTurn",
+  "live.sendUserMessage",
+  "live.controlGoal",
+  "queueAttachments.list",
+]);
+
 export type RunnerOperationInput<Name extends RunnerOperationName> = ReadonlyInput<
   z.input<(typeof RUNNER_OPERATIONS)[Name]["input"]>
 >;

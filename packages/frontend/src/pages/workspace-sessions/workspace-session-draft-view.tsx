@@ -16,6 +16,7 @@ import {
 } from "@/components/features/workspace-picker/workspace-picker";
 import { WorkspaceTile, type WorkspaceTileSource } from "@/components/layout/workspace-tile";
 import { Button } from "@/components/ui/button";
+import { HeaderChip } from "@/components/ui/header-chip";
 import { InlineStartup } from "@/features/session-startup/inline-session-startup";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import type { ActiveWorkspace } from "@/types/state-slices";
@@ -122,7 +123,7 @@ function DraftWorkspaceHeading({
   const fallbackWorkspace: WorkspacePickerWorkspace = {
     workspaceId: workspace.workspaceId,
     workspaceName: workspace.workspaceName,
-    checkout: workspace.checkout,
+    checkouts: workspace.checkouts,
     abbreviation: workspaceTile.abbreviation,
     tileColor: workspaceTile.tileColor,
   };
@@ -132,27 +133,22 @@ function DraftWorkspaceHeading({
   const pickerWorkspaces = workspaces.length > 0 ? workspaces : [fallbackWorkspace];
 
   return (
-    <div className="mb-6 flex flex-col items-center gap-1.5 px-4 text-center">
-      <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-xl font-semibold tracking-tight text-foreground">
-        <h2>Start a new session</h2>
-        <div className="inline-flex min-w-0 items-center gap-1">
-          <span className="font-normal text-muted-foreground">in</span>
-          <WorkspacePicker
-            workspaces={pickerWorkspaces}
-            value={workspace.workspaceId}
-            onValueChange={onSwitchWorkspace ?? NOOP_SWITCH_WORKSPACE}
-            label="Workspace"
-            placeholder={workspace.workspaceName}
-            variant="inline"
-            align="center"
-            disabled={disabled || !onSwitchWorkspace}
-            className="h-8 rounded-lg px-2 text-xl font-semibold tracking-tight"
-          />
-        </div>
+    <div className="mb-6 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 px-4 text-center text-xl font-semibold tracking-tight text-foreground">
+      <h2>Start a new session</h2>
+      <div className="inline-flex min-w-0 items-center gap-1">
+        <span className="font-normal text-muted-foreground">in</span>
+        <WorkspacePicker
+          workspaces={pickerWorkspaces}
+          value={workspace.workspaceId}
+          onValueChange={onSwitchWorkspace ?? NOOP_SWITCH_WORKSPACE}
+          label="Workspace"
+          placeholder={workspace.workspaceName}
+          variant="inline"
+          align="center"
+          disabled={disabled || !onSwitchWorkspace}
+          className="h-8 rounded-lg px-2 text-xl font-semibold tracking-tight"
+        />
       </div>
-      <p className="text-sm text-muted-foreground">
-        Choose where the agent works and send your first message.
-      </p>
     </div>
   );
 }
@@ -271,6 +267,8 @@ function DraftComposerStage({
         {!showingTranscript ? (
           <div className="-mt-1.5 px-4">
             <DraftConfigurationBar
+              choice={controller.choice}
+              onSelectRunner={controller.selectRunner}
               optionsModel={controller.optionsModel}
               mcpControl={controller.mcpControl}
               disabled={isStarting}
@@ -322,10 +320,10 @@ export function WorkspaceSessionDraftView(props: WorkspaceSessionDraftViewProps)
             <h1 className="min-w-0 truncate text-sm font-semibold leading-5 text-foreground">
               New session
             </h1>
-            <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-xs text-muted-foreground">
+            <HeaderChip>
               <WorkspaceTile workspace={workspaceTile} size="xs" className="size-4 shadow-none" />
               <span className="truncate">{workspace.workspaceName}</span>
-            </span>
+            </HeaderChip>
           </div>
         )
       }

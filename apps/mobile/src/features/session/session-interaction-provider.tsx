@@ -32,8 +32,9 @@ export function SessionInteractionProvider({
   startupAttemptId: string | null;
 }): ReactElement {
   const gate = useCommandGate();
-  const readModel = useAgentSessionReadModelStateContext();
+  const readModel = useAgentSessionReadModelStateContext(target.identity.runnerId);
   const readiness = useRuntimeReadiness({
+    runnerId: target.identity.runnerId,
     hasWorkspace: true,
     runtimeTarget: runtimeReadinessTargetForRuntime(
       target.identity.runtimeKind,

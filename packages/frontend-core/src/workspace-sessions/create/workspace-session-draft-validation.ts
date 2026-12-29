@@ -55,6 +55,7 @@ export type WorkspaceSessionDraftFieldErrors = {
 };
 
 export type WorkspaceSessionDraftValidationInput = {
+  runnerId: string | null;
   workspaceId: string;
   isConnected: boolean;
   connectionBlockedReason?: string | null;
@@ -131,26 +132,23 @@ export function validateWorkspaceSessionDraft(
     defaultTarget,
   );
 
-  const connectionError = isConnected
-    ? null
-    : (connectionBlockedReason ?? "Wait for the host connection before starting a session.");
+  const connectionError = !input.runnerId
+    ? (connectionBlockedReason ?? "Select a runner before starting a session.")
+    : isConnected
+      ? null
+      : (connectionBlockedReason ?? "Wait for the host connection before starting a session.");
 
   const repoConfigError = repoConfig.isError
     ? (repoConfig.errorMessage ?? "Could not load workspace settings.")
     : null;
 
-  let runtimeError: string | null = runtimeSelectionError;
-  if (!runtimeError) {
-    if (!effectiveSelection?.runtimeKind) {
-      runtimeError =
-        repoConfig.isPending || isModelCatalogLoading
-          ? null
-          : "Select a runtime and model before sending.";
-    } else if (!isModelCatalogLoading && !selectedModelAvailable) {
-      runtimeError =
-        "The selected model is no longer available for this runtime. Choose another model.";
-    }
-  }
+  const missingSelection =
+    !effectiveSelection?.runtimeKind && !repoConfig.isPending && !isModelCatalogLoading;
+  const runtimeError =
+    runtimeSelectionError ??
+    (effectiveSelection?.runtimeKind && !isModelCatalogLoading && !selectedModelAvailable
+      ? "The selected model is no longer available for this runtime. Choose another model."
+      : null);
 
   let roleError: string | null = null;
   const selectedRoleId = options.customAgentRoleId;
@@ -278,6 +276,7 @@ export function validateWorkspaceSessionDraft(
     composerError ??
     repoConfigError ??
     runtimeError ??
+    (missingSelection ? "Select a runtime and model before sending." : null) ??
     roleError ??
     targetBranchError ??
     worktreeBranchErr ??
@@ -293,13 +292,19 @@ export function validateWorkspaceSessionDraft(
     startup,
     reservation,
   }) => {
-    if (!canSubmit || !effectiveSelection?.runtimeKind || !effectiveTargetBranch) {
+    if (
+      !input.runnerId ||
+      !canSubmit ||
+      !effectiveSelection?.runtimeKind ||
+      !effectiveTargetBranch
+    ) {
       return null;
     }
     const mcpServerOverrides = supportsSessionMcp
       ? compactSessionMcpOverrides(options.mcpServerOverrides)
       : undefined;
     const baseFields = {
+      runnerId: input.runnerId,
       workspaceId,
       draftId,
       ...reservation,

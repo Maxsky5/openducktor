@@ -75,9 +75,9 @@ type ForkSessionStartDecision = {
 };
 
 export type NewSessionStartDecision =
-  | FreshSessionStartDecision
-  | ReuseSessionStartDecision
-  | ForkSessionStartDecision
+  | ((FreshSessionStartDecision | ReuseSessionStartDecision | ForkSessionStartDecision) & {
+      runnerId?: string;
+    })
   | null;
 
 export type ResolvedSessionStartDecision = Exclude<NewSessionStartDecision, null>;

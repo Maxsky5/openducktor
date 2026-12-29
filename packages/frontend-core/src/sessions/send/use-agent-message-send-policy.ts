@@ -2,9 +2,10 @@ import { useCallback, useLayoutEffect, useRef } from "react";
 import { useRuntimeAvailabilityContext } from "../../app-state/app-state-contexts";
 import {
   useAgentSessionReadModelStateContext,
-  useHostRuntimeStatusContext,
+  useHostRuntimeStatusDirectory,
 } from "../session-contexts";
 import type { AgentMessageSendOptions } from "../../types/agent-orchestrator";
+import { sessionReadModelForRunner } from "../../types/agent-session-read-model";
 import { getAgentMessageSendBlockedReason } from "./agent-message-send-policy";
 import {
   deriveRuntimeReadiness,
@@ -15,7 +16,7 @@ export function useAgentMessageSendPolicy(): NonNullable<
   AgentMessageSendOptions["assertCanSubmit"]
 > {
   const runtime = useRuntimeAvailabilityContext();
-  const runtimeStatus = useHostRuntimeStatusContext();
+  const runtimeStatus = useHostRuntimeStatusDirectory();
   const readModel = useAgentSessionReadModelStateContext();
   const current = useRef({ runtime, runtimeStatus, readModel });
   useLayoutEffect(() => {
@@ -33,13 +34,13 @@ export function useAgentMessageSendPolicy(): NonNullable<
         runtimeDefinitions: runtime.allRuntimeDefinitions,
         isLoadingRuntimeDefinitions: runtime.isLoadingRuntimeDefinitions,
         runtimeDefinitionsError: runtime.runtimeDefinitionsError,
-        runtimeStatus,
+        runtimeStatus: runtimeStatus.forRunner(session.runnerId),
         runtimeTarget: runtimeReadinessTargetForRuntime(
           session.runtimeKind,
           session.runtimeProfileId,
         ),
       }),
-      readModel: readModel.sessionReadModelLoadState,
+      readModel: sessionReadModelForRunner(readModel, session.runnerId),
       readOnlyReason: fault?.source === "workspace-target" ? fault.message : null,
       pending: false,
     });

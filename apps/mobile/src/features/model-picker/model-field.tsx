@@ -204,6 +204,7 @@ export function SpeedField({
  * model name, with its runtime and provider below. It opens the model picker sheet.
  */
 export function ModelField({
+  runnerId,
   runtimes,
   favorites,
   lock = null,
@@ -218,6 +219,7 @@ export function ModelField({
   onOpen,
   onChoose,
 }: {
+  runnerId: string | null;
   runtimes: readonly ModelPickerRuntime[];
   favorites: readonly AgentModelFavorite[] | null;
   lock?: ModelPickerLock | null | undefined;
@@ -260,6 +262,7 @@ export function ModelField({
         accessibilityHint="Opens the models of the runtimes."
       />
       <ModelPickerSheet
+        runnerId={runnerId}
         visible={open}
         runtimes={runtimes}
         selection={selection}

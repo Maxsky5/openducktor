@@ -1,14 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createTextSegment } from "../drafts/agent-chat-composer-draft";
+import { draftHasMeaningfulContent } from "../drafts/agent-chat-composer-message-parts";
 import { AGENT_CHAT_DRAFT_STORAGE_MAX_BYTES } from "../drafts/agent-chat-draft-storage";
-import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
-import { createFeedbackFake } from "../test-support/feedback-fake";
 import { createMemoryClientStorage } from "../platform/client-storage";
+import { runnersListQueryOptions } from "../queries/runners";
+import { TEST_RUNNER_ID, testRunnersList } from "../test-support/runner-fixture";
+import { createFeedbackFake } from "../test-support/feedback-fake";
 import {
   createTestClientConnection,
   createTestHostConnection,
 } from "../test-support/test-client-connection";
-import { type ClientConnection, createClientConnection } from "./client-connection";
+import type { ClientConnection } from "./client-connection";
+import { createClientConnection } from "./create-client-connection";
 import { createClientQueryClient } from "./client-query-client";
 
 const identity = { workspaceId: "workspace", workspaceSessionId: "chat-1" };
@@ -31,6 +34,71 @@ afterEach(async () => {
 });
 
 describe("client connection chat drafts", () => {
+  test("discovery recovery restores only the embedded runner's drafts and preserves newer edits", async () => {
+    const storage = createMemoryClientStorage();
+    const session = {
+      workspaceId: "workspace",
+      workingDirectory: "/repo",
+      runtimeKind: "opencode",
+    } as const;
+    for (const externalSessionId of ["saved", "edited"]) {
+      storage.setItem(
+        `openducktor:agent-chat:draft:v2:workspace:${externalSessionId}|opencode|%2Frepo`,
+        JSON.stringify({
+          version: 2,
+          ...session,
+          externalSessionId,
+          taskId: "task-1",
+          updatedAt: new Date().toISOString(),
+          draft: draftOf("Saved before upgrade"),
+        }),
+      );
+    }
+    const local = { ...session, externalSessionId: "saved", runnerId: TEST_RUNNER_ID };
+    const edited = { ...local, externalSessionId: "edited" };
+    const remote = { ...local, runnerId: crypto.randomUUID() };
+    const unregistered = { ...local, runnerId: crypto.randomUUID() };
+    const list = testRunnersList();
+    list.runners.push({ ...list.runners[0]!, runnerId: remote.runnerId, kind: "remote" });
+    let offline = true;
+    const connection = createTestClientConnection({
+      storage,
+      scheduleTask: () => () => {},
+      client: {
+        runnersList: async () => {
+          if (offline) throw new Error("Cannot list runners");
+          return list;
+        },
+      },
+    });
+    connections.push(connection);
+    const {
+      queryClient,
+      drafts: { chat },
+    } = connection;
+    await queryClient.prefetchQuery(runnersListQueryOptions());
+    const waiting = chat.hydrate(local, "task-1");
+    expect(draftHasMeaningfulContent(waiting)).toBe(false);
+    // The composer reads the same snapshot until discovery or a user edit changes it.
+    expect(chat.hydrate(local, "task-1")).toBe(waiting);
+    chat.hydrate(edited, "task-1");
+    chat.set(edited, "task-1", draftOf("New content"));
+
+    offline = false;
+    await queryClient.fetchQuery(runnersListQueryOptions());
+    expect(draftHasMeaningfulContent(chat.hydrate(unregistered, "task-1"))).toBe(false);
+    expect(chat.readVersion(unregistered)).not.toBeNull();
+    expect(draftHasMeaningfulContent(chat.hydrate(remote, "task-1"))).toBe(false);
+    expect(chat.hydrate(local, "task-1")).toEqual(draftOf("Saved before upgrade"));
+    expect(chat.hydrate(edited, "task-1")).toEqual(draftOf("New content"));
+    await connection.saveDrafts();
+
+    const reopened = createTestClientConnection({ storage });
+    connections.push(reopened);
+    await reopened.queryClient.fetchQuery(runnersListQueryOptions());
+    expect(reopened.drafts.chat.hydrate(edited, "task-1")).toEqual(draftOf("New content"));
+  });
+
   test("tells the user on each save that a long draft is not kept", async () => {
     const { connection, feedback } = openConnection();
     const long = "x".repeat(AGENT_CHAT_DRAFT_STORAGE_MAX_BYTES);
@@ -80,6 +148,8 @@ describe("client connection session drafts", () => {
       saveDraftsOnDispose,
       forgetSessionDraftPanels: () => {},
     });
+    // The app reads the runner list before it shows a draft.
+    connection.queryClient.setQueryData(runnersListQueryOptions().queryKey, testRunnersList());
     const drafts = connection.drafts.newWorkspaceSessions;
     const withTerminal = drafts.createDraft("workspace");
     drafts.createDraft("workspace");

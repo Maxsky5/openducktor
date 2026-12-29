@@ -1,6 +1,7 @@
 import {
   type AgentToolPart,
   type JsonValue,
+  type RuntimeKind,
   isJsonObject,
   jsonValuesEqual,
   type SubagentStartReply,
@@ -187,9 +188,16 @@ export function resultBatch<T extends { view: SubagentRun; outcome: Outcome }>(
 }
 
 /** Only an actual completed tool result can prove that the waiting parent received the outcome. */
-export function inlineReceipt(part: AgentToolPart): SubagentRunKey | null {
+export function* inlineReceipts(
+  runtimeKind: RuntimeKind,
+  part: AgentToolPart,
+  lookup: SubagentRuns["lookup"],
+) {
+  if (runtimeKind === "opencode" && part.tool === "execute")
+    return yield* openCodeWaitReceipts(part, lookup);
   const reply = readSubagentStartReply(part);
-  return reply?.returned === "completed" ? runKey(reply.run) : null;
+  const run = reply?.returned === "completed" && lookup(reply.run);
+  if (run) yield run;
 }
 
 const completedWait = z.object({
@@ -198,7 +206,7 @@ const completedWait = z.object({
   input: z.object({ mode: z.literal("wait"), clientRequestId: z.string().trim() }),
 });
 
-export function* openCodeWaitReceipts(part: AgentToolPart, lookup: SubagentRuns["lookup"]) {
+function* openCodeWaitReceipts(part: AgentToolPart, lookup: SubagentRuns["lookup"]) {
   const calls = part.metadata?.toolCalls;
   if (part.status !== "completed" || !part.output || !Array.isArray(calls)) return;
   const requests = new Set<string>();
@@ -225,7 +233,7 @@ export function* openCodeWaitReceipts(part: AgentToolPart, lookup: SubagentRuns[
     const reply = subagentStartReplySchema.safeParse(value);
     if (!reply.success || reply.data.returned !== "completed") continue;
     const run = lookup(reply.data.run);
-    if (!run?.inline || !run.outcome || !requests.has(run.session.clientRequestId)) continue;
+    if (!run?.outcome || !requests.has(run.session.clientRequestId)) continue;
     if (jsonValuesEqual(reply.data.result, resultNotice(run.view, run.outcome))) yield run;
   }
 }

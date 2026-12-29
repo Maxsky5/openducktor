@@ -3,7 +3,8 @@ import { passthroughSessionMcpService } from "../../test-support/agent-asset-tes
 import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
 import { createNamingTestDependencies } from "../../test-support/naming-test-doubles";
 import { workspaceSessionOwnership } from "../../test-support/workspace-session-ownership";
-import { workspaceCheckoutCatalog } from "./test-support/workspace-checkout-catalog";
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
+import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import {
   builtinWorkflowRolePolicy,
@@ -100,10 +101,14 @@ describe("Workspace Session runtime rename through the real OpenCode live adapte
       sessionMcp: passthroughSessionMcpService(),
       naming: createNamingTestDependencies(),
       store,
-      settings: {
-        getWorkspaceCatalog: () =>
-          Effect.succeed(workspaceCheckoutCatalog("fairnest", database.repoPath)),
-      },
+      readOpenWorkspace: () => Effect.succeed(database.scope),
+      settings: savedRepoSettingsReads(
+        repoConfigFixture({
+          workspaceId: ref.workspaceId,
+          workspaceName: "Fairnest",
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: database.repoPath } }],
+        }),
+      ),
       checkoutReads: createTestRunnerPorts({
         git: createGitPortTestDouble({
           canonicalizePath: (value) => Effect.succeed(value),

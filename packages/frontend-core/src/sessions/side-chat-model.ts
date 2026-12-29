@@ -22,7 +22,10 @@ import {
   toAgentSessionIdentity,
 } from "../lib/agent-session-identity";
 import type { AgentSessionIdentity, AgentSessionState } from "../types/agent-orchestrator";
-import type { WorkspaceSessionLiveState } from "../workspace-activity/workspace-activity-state";
+import {
+  runnerSessionLiveState,
+  type WorkspaceLiveStates,
+} from "../workspace-activity/workspace-activity-state";
 import {
   workspaceSessionIdentity,
   workspaceSessionTitle,
@@ -36,6 +39,7 @@ export type SideChatRow = {
   identity: AgentSessionIdentity;
   links: readonly HandoffLink[] | undefined;
   title: string;
+  runnerId: AgentSessionIdentity["runnerId"];
   runtimeKind: RuntimeKind;
   runtimeProfileId?: RuntimeProfileId | undefined;
   pendingCount: number;
@@ -184,11 +188,12 @@ export function sideChatTitle(sideChat: SideChat) {
 
 export function sideChatRow(
   sideChat: SideChat,
-  live: WorkspaceSessionLiveState | undefined,
+  states: WorkspaceLiveStates | undefined,
 ): SideChatRow {
   const { identity, record, links } = activeSideChatSession(sideChat);
+  const live = runnerSessionLiveState(states, identity.runnerId);
   const key = agentSessionIdentityKey(identity);
-  const facts = live?.kind !== "unknown" ? live?.sessions.get(key) : undefined;
+  const facts = live.kind !== "unknown" ? live.sessions.get(key) : undefined;
   const pendingCount = facts?.pendingInputs.size ?? 0;
   let state: SideChatRow["state"] = "idle";
   if (sideChat.readOnly) state = "archived";
@@ -196,7 +201,7 @@ export function sideChatRow(
   else if (
     facts?.activityState === "error" ||
     facts?.fault ||
-    (live?.kind !== "unknown" && live?.faults.has(key))
+    (live.kind !== "unknown" && live.faults.has(key))
   )
     state = "failed";
   else if (facts?.activityState === "running" || facts?.activityState === "starting")
@@ -206,6 +211,7 @@ export function sideChatRow(
     identity,
     links,
     title: sideChatTitle(sideChat),
+    runnerId: identity.runnerId,
     runtimeKind: identity.runtimeKind,
     runtimeProfileId: record.runtimeProfileId,
     pendingCount,

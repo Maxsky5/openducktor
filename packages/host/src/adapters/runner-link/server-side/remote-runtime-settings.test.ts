@@ -1,10 +1,7 @@
-import { invokeHostCommand } from "../../../test-support/invoke-host-command";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
-  RELAYED_RUNNER_COMMANDS,
   settingsSnapshotSaveInputSchema,
   type HostEventEnvelope,
-  type RuntimeKind,
   type RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -14,8 +11,6 @@ import type {
 } from "../../../application/workspaces/workspace-settings-model";
 import { saveSettingsSnapshotWith } from "../../../application/workspaces/workspace-settings-snapshot";
 import { createDefaultGlobalConfig } from "../../../config/global-config";
-import { createEffectHostCommandRouter } from "../../../interface/router/host-command-router";
-import { createRunnerCommandRelay } from "../../../interface/runner-link/server/runner-command-relay";
 import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
 import type { RuntimeProfileDbWritePlan } from "../../../ports/runtime-profile-store-port";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
@@ -25,9 +20,13 @@ import {
   createRunnerRuntimeSettingsTestDouble,
   createUsageIndexTestDouble,
 } from "../../../test-support/runner-machine-test-ports";
-import { createRunnerStoreTestPorts } from "../../../test-support/runner-store-test-doubles";
+import {
+  createRunnerStoreTestPorts,
+  withTestInventory,
+} from "../../../test-support/runner-store-test-doubles";
 import { createTestRuntimeProfileService } from "../../../test-support/runtime-profile-test-support";
 import { createSettingsConfigTestDouble } from "../../../test-support/service-test-doubles";
+import { runOnTestRunner } from "../../../test-support/test-runner";
 import { testWorkflowSettings } from "../../../test-support/task-workflows";
 import type { UsageSourceLocation } from "../../../ports/usage-index-port";
 import { createRemoteRunnerSettings } from "./remote-runner-store";
@@ -139,7 +138,9 @@ describe("remote runtime profile settings", () => {
 describe("settings save over the runner link", () => {
   const workspace = repoConfigFixture({
     workspaceId: "one",
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repos/one", worktreeBasePath: "/w" },
+    checkouts: [
+      { runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repos/one", worktreeBasePath: "/w" } },
+    ],
   });
 
   /**
@@ -180,13 +181,12 @@ describe("settings save over the runner link", () => {
     });
     const profileEdit = { patch: edits.global?.runtimeProfiles };
     const profilePlan = await run(profiles.planPatch(profileEdit));
-    const saved = await run(
+    const saved = await runOnTestRunner(
       Effect.result(
         saveSettingsSnapshotWith(
           settingsConfig,
           {
-            runnerId: TEST_RUNNER_ID,
-            runnerSettings: {
+            runnerSettings: withTestInventory({
               readValues: () =>
                 Effect.succeed({
                   runnerId: TEST_RUNNER_ID,
@@ -194,7 +194,7 @@ describe("settings save over the runner link", () => {
                   runtimes: new Map(),
                 }),
               commitReviewed: runnerSettings.commitReviewed,
-            },
+            }),
           },
           testWorkflowSettings(),
           {
@@ -289,40 +289,30 @@ describe("remote Usage index", () => {
   });
 });
 
-describe("relayed runtime settings commands", () => {
-  /** A server router that relays the runtime settings commands to a runner with this index. */
-  const openRelay = async (sources: readonly UsageSourceLocation[]) => {
-    const link = await openRunnerCoreLink({
-      runtimeSettings: createRunnerRuntimeSettingsTestDouble({
-        runtimeProfiles: createTestRuntimeProfileService({ profiles: [codexWork] }),
-        createUsageIndex: () =>
-          createUsageIndexTestDouble({
-            beginReadScope: () => ({
-              syncEnabledRuntimes: () => Effect.void,
-              read: () => Effect.die(new Error("A Usage read is not expected in this test.")),
-            }),
-            resolveSources: () => Effect.succeed(sources),
+test("reads the Usage report on the runner", async () => {
+  const link = await openRunnerCoreLink({
+    runtimeSettings: createRunnerRuntimeSettingsTestDouble({
+      runtimeProfiles: createTestRuntimeProfileService({ profiles: [codexWork] }),
+      createUsageIndex: () =>
+        createUsageIndexTestDouble({
+          beginReadScope: () => ({
+            syncEnabledRuntimes: () => Effect.void,
+            read: () => Effect.die(new Error("A Usage read is not expected in this test.")),
           }),
-      }),
-    });
-    links.push(link);
-    const server = createEffectHostCommandRouter({
-      runnerId: TEST_RUNNER_ID,
-      handlers: createRunnerCommandRelay(link, RELAYED_RUNNER_COMMANDS),
-    });
-    return (args: { runtime: RuntimeKind | null; usageSourceId?: string }) =>
-      invokeHostCommand(server, "usage_report_read", {
-        runnerId: TEST_RUNNER_ID,
-        range: { kind: "last_7_days" },
-        ...args,
-      });
-  };
-
-  test("reads the Usage report on the runner", async () => {
-    const read = await openRelay([]);
-
-    const report = await run(read({ runtime: null }));
-
-    expect(report).toMatchObject({ sources: [], byRuntime: [], granularity: "day" });
+          resolveSources: () => Effect.succeed([]),
+        }),
+    }),
   });
+  links.push(link);
+
+  const report = await run(
+    link.runner.invoke("usage.read", {
+      timeZone: "UTC",
+      granularity: "day",
+      range: { start: "2026-01-01", end: "2026-01-07" },
+      runtime: null,
+    }),
+  );
+
+  expect(report).toMatchObject({ sources: [], byRuntime: [], granularity: "day" });
 });

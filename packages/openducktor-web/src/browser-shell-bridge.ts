@@ -1,6 +1,5 @@
 import { MEDIA_PREVIEW_PATH } from "@openducktor/contracts";
 import { createBrowserRemoteAccessBridge } from "./browser-remote-access-bridge";
-import type { HostClient } from "@openducktor/host-client";
 import { browserArtifactPreviewEnvironment } from "@openducktor/frontend/lib/artifact-preview-environment";
 import { getAppVersion } from "@openducktor/frontend/lib/app-version";
 import {
@@ -8,16 +7,12 @@ import {
   type ShellBridge,
 } from "@openducktor/frontend/lib/shell-bridge";
 import { Effect } from "effect";
-import type { QueryClient } from "@tanstack/react-query";
-import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
 import { getBrowserBackendUrlEffect } from "./browser-config";
 import { validateExternalBrowserUrlEffect } from "./browser-url-validation";
 import {
   errorMessage,
-  isWebError,
   runWebBoundary,
   WebDependencyError,
-  type WebDependencyErrorDetails,
   type WebError,
   WebValidationError,
 } from "@openducktor/remote-host/effect/web-errors";
@@ -47,37 +42,16 @@ const openExternalUrlEffect = (url: string): Effect.Effect<void, WebError> =>
     });
   });
 
-const hostCallError =
-  (fields: { operation: string; details?: WebDependencyErrorDetails }) => (cause: unknown) =>
-    isWebError(cause)
-      ? cause
-      : new WebDependencyError({
-          dependency: "local-web-host",
-          message: errorMessage(cause),
-          cause,
-          ...fields,
-        });
-
-const resolveLocalAttachmentPreviewSrcEffect = (
-  client: HostClient,
-  queryClient: QueryClient,
-  path: string,
-): Effect.Effect<string, WebError> =>
+const resolveLocalAttachmentPreviewSrcEffect = (input: {
+  runnerId: string;
+  path: string;
+}): Effect.Effect<string, WebError> =>
   Effect.gen(function* () {
-    // Local attachments are files of the computer that runs this page, so its runner reads them.
-    const runnerId = yield* Effect.tryPromise({
-      try: () => loadEmbeddedRunnerId(queryClient),
-      catch: hostCallError({ operation: "list-runners" }),
-    });
-    const resolvedPath = yield* Effect.tryPromise({
-      try: () => client.workspaceResolveLocalAttachmentPath({ runnerId, path }),
-      catch: hostCallError({ operation: "resolve-local-attachment-path", details: { path } }),
-    });
     yield* ensureLocalHostSessionDedupedEffect();
-    return buildLocalAttachmentPreviewUrl(yield* getBrowserBackendUrlEffect(), resolvedPath.path);
+    return buildLocalAttachmentPreviewUrl(yield* getBrowserBackendUrlEffect(), input);
   });
 
-export const createBrowserShellBridge = (queryClient: QueryClient): ShellBridge => {
+export const createBrowserShellBridge = (): ShellBridge => {
   const currentVersion = getAppVersion();
   if (!currentVersion) {
     throw new WebValidationError({
@@ -86,7 +60,6 @@ export const createBrowserShellBridge = (queryClient: QueryClient): ShellBridge 
     });
   }
   const { observeRemoteAccess, ...hostConnection } = localHostConnection;
-  const { client } = hostConnection;
 
   return {
     ...hostConnection,
@@ -109,11 +82,9 @@ export const createBrowserShellBridge = (queryClient: QueryClient): ShellBridge 
       src: (await runWebBoundary(getBrowserBackendUrlEffect())) + MEDIA_PREVIEW_PATH + streamId,
       crossOrigin: "use-credentials",
     }),
-    resolveLocalAttachmentPreview: async (path, signal) => {
+    resolveLocalAttachmentPreview: async (input, signal) => {
       signal.throwIfAborted();
-      const src = await runWebBoundary(
-        resolveLocalAttachmentPreviewSrcEffect(client, queryClient, path),
-      );
+      const src = await runWebBoundary(resolveLocalAttachmentPreviewSrcEffect(input));
       signal.throwIfAborted();
       return { kind: "url", src };
     },

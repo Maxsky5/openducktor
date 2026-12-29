@@ -1,3 +1,5 @@
+import { runnerWorkspaceKey } from "@openducktor/core";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import {
   REMOTE_SHARED_REPO_FILES_CAPABILITY,
   sharedSettingConfigValue,
@@ -8,21 +10,26 @@ import {
   type SharedRepoSettingsFile,
   type SharedSettingTarget,
   type SharedSettingValue,
-  type WorkspaceRef,
 } from "@openducktor/contracts";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import { runnerKeeps } from "@openducktor/frontend-core/queries/checkout-overrides";
+import { useFolderReview } from "@openducktor/frontend-core/queries/checkout-review";
 import {
-  useSharedRepoSettingsReview,
-  useSharedRepoSettingsReviews,
   useSharedRepoSettingsWrites,
+  useSharedRepoSettingsReviews,
 } from "@openducktor/frontend-core/queries/shared-repo-files";
 import { useState } from "react";
 import {
   actionsAfterEdit,
   actionsViewOf,
   fileAfterEdit,
+  followRepository,
+  hasOverride,
+  keptValueOf,
   localAfterEdit,
   modelDefaultsForReview,
+  machineSetting,
+  markServerEdits,
   repositoryEditedTargets,
   repositoryValueOf,
   reviewFileOf,
@@ -46,22 +53,28 @@ type SharedSettingState = {
   readonly status: SharingStatus;
   /** The value in the repository, or undefined when the file does not set it. */
   readonly repositoryValue: SharedSettingValue | undefined;
-  /** Copies the local value into the shared file. */
+  /** Copies the local value, or the list that the runner keeps, into the shared file. */
   readonly share: (() => void) | null;
   /** Removes the setting from the shared file. A repository value that applied becomes local. */
   readonly removeFromRepository: (() => void) | null;
   /** Uses the local value. Without one, the local value starts as a copy of the repository value. */
   readonly overrideLocally: (() => void) | null;
   readonly followRepository: (() => void) | null;
+  /** The value that this runner keeps while a saved server value replaces it. */
+  readonly keptValue: SharedSettingValue | undefined;
+  /** Clears the server value, so that the value that this runner keeps applies. Null without one. */
+  readonly followKept: (() => void) | null;
 };
 
 /** The shared files of the selected repository, for its sharing controls and its trust banner. */
 export type SelectedRepositorySharing = {
-  readonly scope: WorkspaceRef;
+  readonly scope: WorkspaceCheckoutRef;
   /** The name of the workspace, for the trust review. */
   readonly workspaceName: string;
   /** The latest review. Undefined until the first read ends. */
   readonly review: RepoSharedSettingsReview | undefined;
+  /** True until the first read ends. A later read shows the last review meanwhile. */
+  readonly firstRead: boolean;
   readonly readError: Error | null;
   readonly retry: () => void;
   /** The sharing of one setting. Null until the review loads. */
@@ -101,6 +114,11 @@ const settingState = (
   const status = sharingStatusOf(source, local, target);
   const repositoryValue = repositoryValueOf(source, target);
   const localValue = sharedSettingConfigValue(local, target);
+  const keptValue =
+    status === "local" || status === "untrusted" ? keptValueOf(source, target) : undefined;
+  // A list that the runner keeps applies while its field is empty, so it is the value to share.
+  const ownValue = Array.isArray(keptValue) && !hasOverride(local, target) ? keptValue : localValue;
+  const clearOverride = () => edit.local((current) => followRepository(current, target));
   const editable = source.file !== null;
   const writeFile = (value: SharedSettingValue | undefined) =>
     edit.file((file) => withSharedSettingFileValue(file, source.workspaceId, target, value));
@@ -109,10 +127,10 @@ const settingState = (
     status,
     repositoryValue,
     share:
-      editable && status === "local" && localValue !== undefined
+      editable && status === "local" && ownValue !== undefined
         ? () => {
-            writeFile(localValue);
-            edit.local((current) => withOverride(current, target, false));
+            writeFile(ownValue);
+            clearOverride();
           }
         : null,
     removeFromRepository:
@@ -125,7 +143,7 @@ const settingState = (
                   ? withSharedSettingConfigValue(current, target, repositoryValue)
                   : current,
                 target,
-                false,
+                machineSetting(target) && (status === "shared" || status === "override"),
               ),
             );
           }
@@ -142,10 +160,10 @@ const settingState = (
             ),
           )
       : null,
-    followRepository:
-      status === "override"
-        ? () => edit.local((current) => withOverride(current, target, false))
-        : null,
+    followRepository: status === "override" ? clearOverride : null,
+    // A kept value that applies shows with the other values of the runner.
+    keptValue: runnerKeeps(source.review, target) ? undefined : keptValue,
+    followKept: keptValue !== undefined && hasOverride(local, target) ? clearOverride : null,
   };
 };
 
@@ -169,13 +187,13 @@ export const useRepositorySharing = ({
   /** Open checkouts affected by exclusions in Agent runtimes. */
   inspectModelDefaults?: readonly SettingsRepoConfig[];
   /** The saved workspace of `local`. Null for the draft of a workspace that is gone. */
-  workspace: WorkspaceRef | null;
+  workspace: WorkspaceCheckoutRef | null;
   local: SettingsRepoConfig | null;
   updateLocal: UpdateRepoConfig;
 }): RepositorySharing => {
   const available = useHostCapability(REMOTE_SHARED_REPO_FILES_CAPABILITY);
-  const scope = available && open && workspace ? { workspaceId: workspace.workspaceId } : null;
-  const review = useSharedRepoSettingsReview(readFiles ? scope : null);
+  const scope = available && open ? workspace : null;
+  const review = useFolderReview(readFiles ? scope : null);
   const writes = useSharedRepoSettingsWrites();
   const [drafts, setDrafts] = useState(NO_DRAFTS);
   if (!open && drafts !== NO_DRAFTS) setDrafts(NO_DRAFTS);
@@ -184,9 +202,15 @@ export const useRepositorySharing = ({
   const dirty = Object.values(drafts).some(isDraftChanged);
   const checkouts = inspectModelDefaults ?? [];
   const reviews = useSharedRepoSettingsReviews(
-    available ? checkouts.map(({ workspaceId }) => ({ workspaceId })) : [],
+    available && workspace
+      ? checkouts.map(({ workspaceId }) => ({ workspaceId, runnerId: workspace.runnerId }))
+      : [],
   );
-  const modelDefaults = modelDefaultsForReview(checkouts, reviews, drafts);
+  const modelDefaults = modelDefaultsForReview(checkouts, reviews, (workspaceId) =>
+    workspace
+      ? drafts[runnerWorkspaceKey({ workspaceId, runnerId: workspace.runnerId })]?.file
+      : undefined,
+  );
   const save = async () => {
     // Each checkout has its own file, so the saves run together. A saved draft leaves.
     await Promise.all(
@@ -194,27 +218,30 @@ export const useRepositorySharing = ({
         .filter(isDraftChanged)
         .map(async (draft) => {
           await saveSharedDraft(writes, draft);
-          const { workspaceId } = draft.scope;
-          setDrafts(({ [workspaceId]: _saved, ...rest }) => rest);
+          setDrafts(({ [runnerWorkspaceKey(draft.scope)]: _saved, ...rest }) => rest);
         }),
     );
   };
   const state = { modelDefaults, dirty, save, discard };
   const data = review.data;
-  if (!scope || !local) return { view: local, update: updateLocal, selected: null, ...state };
+  const updateServer: UpdateRepoConfig = (updater) =>
+    updateLocal((current) => markServerEdits(current, updater(current)));
+  if (!scope || !local) return { view: local, update: updateServer, selected: null, ...state };
 
   const { workspaceId } = scope;
+  const key = runnerWorkspaceKey(scope);
   const selected = {
     scope,
     workspaceName: local.workspaceName,
     review: data,
+    firstRead: !review.isFetched,
     readError: review.error,
     retry: () => void review.refetch(),
   };
   if (!data)
     return {
       view: local,
-      update: updateLocal,
+      update: updateServer,
       selected: { ...selected, setting: () => null },
       ...state,
     };
@@ -222,21 +249,21 @@ export const useRepositorySharing = ({
   const source: SharingSource = {
     workspaceId,
     review: data,
-    file: drafts[workspaceId]?.file ?? reviewFileOf(data),
+    file: drafts[key]?.file ?? reviewFileOf(data),
   };
   const editFile = (change: (file: SharedRepoSettingsFile) => SharedRepoSettingsFile) =>
     setDrafts((current) => {
-      const draft = current[workspaceId] ?? newSharedDraft(scope, data.settings);
+      const draft = current[key] ?? newSharedDraft(scope, data.settings);
       if (!draft) return current;
       const file = change(draft.file);
-      return file === draft.file ? current : { ...current, [workspaceId]: { ...draft, file } };
+      return file === draft.file ? current : { ...current, [key]: { ...draft, file } };
     });
   const targets = repositoryEditedTargets(source, local);
   const sharedFile = source.file;
   if (!sharedFile)
     return {
       view: local,
-      update: updateLocal,
+      update: updateServer,
       selected: {
         ...selected,
         setting: (target) =>
@@ -250,7 +277,7 @@ export const useRepositorySharing = ({
     actions: actionsViewOf({ ...source, file }, current),
   });
   const update: UpdateRepoConfig = (updater) => {
-    updateLocal((current) => {
+    updateServer((current) => {
       const shown = showOf(current, sharedFile);
       const edited = updater(shown);
       const next = localAfterEdit(current, edited, targets);

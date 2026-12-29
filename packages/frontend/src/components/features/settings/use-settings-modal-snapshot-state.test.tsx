@@ -12,17 +12,133 @@ import {
   createRepoSettingsConfigFixture,
   createSettingsSnapshotFixture,
 } from "@/test-utils/shared-test-fixtures";
-import { useSettingsModalSnapshotState } from "./use-settings-modal-snapshot-state";
+import {
+  useSettingsModalSnapshotState,
+  useSettingsSnapshotReducer,
+} from "./use-settings-modal-snapshot-state";
 
 const createSnapshotHarness = (
   connection: ClientConnection,
-  props: Parameters<typeof useSettingsModalSnapshotState>[0],
+  props: Omit<Parameters<typeof useSettingsModalSnapshotState>[0], "retained">,
 ) =>
-  createHookHarness(useSettingsModalSnapshotState, props, {
-    wrapper: ({ children }) => (
-      <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-    ),
+  createHookHarness(
+    function useSnapshot(input) {
+      const { retained } = connection.drafts.settings;
+      return useSettingsModalSnapshotState({ ...input, retained }, useSettingsSnapshotReducer());
+    },
+    props,
+    {
+      wrapper: ({ children }) => (
+        <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
+      ),
+    },
+  );
+
+test("opens immediately on the selected runner's cached settings during refresh", async () => {
+  const pending = Promise.withResolvers<SettingsSnapshot>();
+  const connection = createTestClientConnection({
+    client: { workspaceGetSettingsSnapshot: () => pending.promise },
   });
+  const targetRunnerId = crypto.randomUUID();
+  const key = workspaceQueryKeys.settingsSnapshot(targetRunnerId);
+  const cached = createSettingsSnapshotFixture();
+  connection.queryClient.setQueryData(key, cached);
+  await connection.queryClient.invalidateQueries({ queryKey: key });
+  const harness = createSnapshotHarness(connection, {
+    open: true,
+    targetRunnerId,
+    workspaceSelectionPolicy: { kind: "preferred", workspaceId: null },
+  });
+  try {
+    await harness.mount();
+    expect(connection.queryClient.getQueryState(key)?.fetchStatus).toBe("fetching");
+    expect(harness.getLatest().isLoadingSettings).toBe(false);
+    expect(harness.getLatest().snapshotDraft).toEqual(cached);
+  } finally {
+    pending.resolve(cached);
+    await harness.unmount();
+    await connection.dispose();
+  }
+});
+
+test("a stale runner snapshot cannot switch the repository during a checkout change", async () => {
+  const atlas = createRepoSettingsConfigFixture("atlas", "/atlas");
+  const latest = createSettingsSnapshotFixture({
+    workspaces: { atlas, orion: createRepoSettingsConfigFixture("orion", "/orion") },
+  });
+  const outdated = createSettingsSnapshotFixture({ workspaces: { atlas } });
+  const nextRunner = crypto.randomUUID();
+  const nextKey = workspaceQueryKeys.settingsSnapshot(nextRunner);
+  const read = Promise.withResolvers<SettingsSnapshot>();
+  const connection = createTestClientConnection({
+    client: { workspaceGetSettingsSnapshot: () => read.promise },
+  });
+  const props = {
+    open: true,
+    workspaceSelectionPolicy: { kind: "preferred" as const, workspaceId: "atlas" },
+    targetRunnerId: crypto.randomUUID(),
+  };
+  connection.queryClient.setQueryData(
+    workspaceQueryKeys.settingsSnapshot(props.targetRunnerId),
+    latest,
+  );
+  connection.queryClient.setQueryData(nextKey, outdated);
+  await connection.queryClient.invalidateQueries({ queryKey: nextKey });
+  const harness = createSnapshotHarness(connection, props);
+  try {
+    await harness.mount();
+    await harness.run((state) => state.setSelectedWorkspaceId("orion"));
+    await harness.update({ ...props, targetRunnerId: nextRunner });
+    expect(harness.getLatest().isLoadingSettings).toBe(true);
+    await harness.run(() => read.resolve(latest));
+    await waitFor(() => expect(harness.getLatest().loadedSnapshot?.workspaces.orion).toBeDefined());
+    expect(harness.getLatest().selectedWorkspaceId).toBe("orion");
+  } finally {
+    await harness.unmount();
+    await connection.dispose();
+  }
+});
+
+test("a failed runner change hides the previous machine settings and keeps server edits", async () => {
+  const snapshot = createSettingsSnapshotFixture();
+  const connection = createTestClientConnection({
+    client: {
+      workspaceGetSettingsSnapshot: async () => {
+        throw new Error("Runner unavailable.");
+      },
+    },
+  });
+  const props = {
+    open: true,
+    workspaceSelectionPolicy: { kind: "preferred" as const, workspaceId: null },
+    targetRunnerId: crypto.randomUUID(),
+  };
+  connection.queryClient.setQueryData(
+    workspaceQueryKeys.settingsSnapshot(props.targetRunnerId),
+    snapshot,
+  );
+  const harness = createSnapshotHarness(connection, props);
+  try {
+    await harness.mount();
+    await harness.run((state) =>
+      state.setSnapshotDraft(() => ({
+        ...snapshot,
+        chat: { ...snapshot.chat, showThinkingMessages: !snapshot.chat.showThinkingMessages },
+      })),
+    );
+    await harness.update({ ...props, targetRunnerId: crypto.randomUUID() });
+    await waitFor(() => expect(harness.getLatest().settingsError).toBe("Runner unavailable."));
+    expect(harness.getLatest().snapshotDraft).toBeNull();
+    expect(harness.getLatest().loadedSnapshot).toBeNull();
+    await harness.update(props);
+    expect(harness.getLatest().snapshotDraft?.chat.showThinkingMessages).toBe(
+      !snapshot.chat.showThinkingMessages,
+    );
+  } finally {
+    await harness.unmount();
+    await connection.dispose();
+  }
+});
 
 test("a failed settings read ends loading and shows its error only while open", async () => {
   let rejectRead!: (cause: Error) => void;

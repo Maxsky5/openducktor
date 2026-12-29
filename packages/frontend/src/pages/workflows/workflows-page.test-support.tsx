@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   agentRoleDefinitionSchema,
@@ -165,7 +165,10 @@ const repositoryReview = (
   settings: { state: "missing", revision: "absent" },
   commands: { digest: null, items: [] },
   workflows,
+  overrides: {},
+  local: {},
   effective: {
+    environment: {},
     defaultTargetBranch: { remote: "origin", branch: "main" },
     branchPrefix: "odt",
     agentDefaults: {},
@@ -370,13 +373,13 @@ const workspaces = [
   createWorkspaceRecordFixture({
     ...mine,
     workspaceName: "OpenDucktor",
-    checkout: testWorkspaceRecordCheckout("/repo"),
+    checkouts: testWorkspaceRecordCheckouts("/repo"),
   }),
   createWorkspaceRecordFixture({
     ...team,
     workspaceName: "Team repo",
     isActive: false,
-    checkout: testWorkspaceRecordCheckout("/team"),
+    checkouts: testWorkspaceRecordCheckouts("/team"),
   }),
 ];
 

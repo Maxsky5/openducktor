@@ -97,6 +97,7 @@ describe("Combobox", () => {
     });
 
     const input = screen.getByPlaceholderText("Search...");
+    expect(document.activeElement).toBe(input);
 
     await act(async () => {
       fireEvent.input(input, { target: { value: "  GPT-5.4  " } });
@@ -172,39 +173,7 @@ describe("Combobox", () => {
     expect(screen.getByText("TASK-123")).toBeTruthy();
   });
 
-  test("hides the search field and keeps every option when searching is off", async () => {
-    render(
-      <Combobox
-        value="ready"
-        options={[
-          { value: "ready", label: "Ready" },
-          { value: "blocked", label: "Blocked" },
-        ]}
-        searchable={false}
-        onValueChange={() => {}}
-      />,
-    );
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button"));
-    });
-
-    const input = document.querySelector("[data-slot='command-input']");
-    if (!(input instanceof HTMLInputElement)) {
-      throw new Error("Expected the cmdk input to stay mounted for keyboard navigation");
-    }
-    expect(input.className).toContain("sr-only");
-
-    // Typing must not filter a fixed choice list, so both options stay visible.
-    await act(async () => {
-      fireEvent.input(input, { target: { value: "ready" } });
-    });
-
-    expect(screen.getAllByText("Ready").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("Blocked")).toBeTruthy();
-  });
-
-  test("selects an option with the keyboard when searching is off", async () => {
+  test("focuses the list for keyboard selection when search is off", async () => {
     const onValueChange = mock(() => {});
 
     render(
@@ -223,16 +192,18 @@ describe("Combobox", () => {
       fireEvent.click(screen.getByRole("button"));
     });
 
-    const input = document.querySelector("[data-slot='command-input']");
-    if (!(input instanceof HTMLInputElement)) {
-      throw new Error("Expected the cmdk input to stay mounted for keyboard navigation");
-    }
+    const list = screen.getByRole("listbox");
+    expect(document.activeElement).toBe(list);
+    expect(screen.queryByRole("combobox")).toBeNull();
 
     await act(async () => {
-      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(list, { key: "ArrowDown" });
     });
+    expect(list.getAttribute("aria-activedescendant")).toBe(
+      screen.getByRole("option", { name: "Blocked" }).id,
+    );
     await act(async () => {
-      fireEvent.keyDown(input, { key: "Enter" });
+      fireEvent.keyDown(list, { key: "Enter" });
     });
 
     expect(onValueChange).toHaveBeenCalledWith("blocked");

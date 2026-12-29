@@ -203,6 +203,42 @@ This section shares this host with the devices that you pair. For the steps, see
 - The default is blank. Local clients and `app.openducktor.dev` always work.
 - An invalid value shows `Enter web client URLs separated by commas, with no path or trailing slash.`
 
+## Runners [#runners]
+
+A runner is a computer that runs your agents. This section shows the status of each computer. Each change here saves when you confirm it, without **Save settings**.
+
+- Select **Connect runner** to add a computer. Run the command on that computer. Paste the one-time token when the terminal asks for it. Keep the terminal open while you use the runner.
+- Select a computer to see its repositories. If you have one computer, its repositories appear directly. Use the computer menu to rename it or copy its ID.
+- Select **Link repository** beside a workspace. Select **Existing folder** and open the Git folder on this computer. Select **Link folder** to attach it. To clone the configured repository instead, select **Clone**. Git uses the credentials on that computer.
+- You can also right-click the workspace icon in the sidebar and select **Link another runner**. The link does not change the current runner of the workspace. Existing tasks and sessions stay on their original runner.
+- Open a repository to review [shared files](#repository-sharing) and change settings for this computer. Each folder has its own trust decision.
+
+### Reconnect or remove a computer [#runner-access]
+
+- **Reconnect** shows on a computer that is offline. A runner that still runs reconnects by itself. If it stopped, run the shown command on that computer again.
+- **Revoke access** is in the computer menu. Confirm with **Revoke runner**. A connected runner stops with its agents and terminals. New work cannot start on that computer.
+- After you revoke access, select **Reconnect** to get a new token and register the same computer again with its original data.
+- **Forget runner** shows after you revoke access. Use it for a computer that you lost. It deletes the saved sessions of that computer, and you cannot undo it. The tasks stay and can start on another computer. The files on that computer do not change.
+
+### Repository folder [#repository-configuration-repository-path]
+
+- Shows the Git folder on this computer. If the repository moves, select **Change** and choose its new folder.
+- The workspace ID stays the same. Review the shared settings and workflows before you trust the new folder.
+
+### Worktree folder [#repository-configuration-worktree-base-path]
+
+- Select **Change** to set the folder for new worktrees on this computer. Enter an absolute path outside the repository or select **Browse**.
+- Clear the field to use the default folder shown in the field. Select **Save folder** to apply the change.
+
+### Settings for one computer [#runner-repository-settings]
+
+- Use **Repository actions**, **Before worktree removal** and **Files to copy to worktrees** to set commands and copied files on this computer.
+- Use **Environment variables** to change a [workspace variable](#repository-environment) on this computer. For example, use `BUILD_JOBS=2` on a laptop with fewer processors.
+- Select **Customize** to set a different value. Select **Reset** to use the workspace default or the trusted repository file again. A blank variable value sets an empty string.
+- Select **Set as default** to make an action the default action of the workspace.
+- An action from an earlier version can be on this computer only. It shows here and in the [Scripts](#repository-scripts) of the repository. Use **Move up** and **Move down** to change its order, or **Delete** to remove it. Select **Save in repository** to add it to the shared file.
+- **Before worktree removal** and **Files to copy to worktrees** also have **Edit**, **Delete** and **Save in repository** when an earlier version left their values on this computer only.
+
 ## Git [#git]
 
 This section sets the direct merge method and the cleanup when a task closes, for every workspace. See [Git and pull requests](/git-and-pull-requests/).
@@ -474,14 +510,16 @@ Sets what Antigravity approves without asking you. The change applies to Antigra
 
 ## Repositories [#repositories]
 
-This section holds the settings of one workspace. Select the workspace in the **Repository** list, then select **Configuration**, **Scripts**, **Git**, **Agents**, or **Repository prompts**.
+This section holds the defaults for a workspace, and the folders and scripts that a computer keeps for itself. To add a setting for one computer, open [Runners](#runners).
 
+- To switch repositories, select the repository name above **Configuration**.
+- If several computers have this repository, use **Runner** at the bottom of the repository menu to choose where to read branches and shared settings. This choice applies only to Settings.
 - The list shows only open workspaces. When no workspace is open, the section shows `Add a repository first, then configure repository settings.`
 - One save writes the changes of all workspaces in the draft.
 
 ### Configuration [#repository-configuration]
 
-The section has three groups: **Workspace** (name, tile, and ID), **Folders**, and **Branches**.
+Use **Workspace** to change the name and tile or copy the ID. Use **Folders** to change the [repository folder](#repository-configuration-repository-path) or the [worktree folder](#repository-configuration-worktree-base-path). A folder change saves without **Save settings**. Use **Branches** to set the branch prefix and the default target branch.
 
 #### Name [#repository-configuration-workspace-name]
 
@@ -502,18 +540,6 @@ The tile marks the workspace in the workspace rail, the sidebar, and session lis
 - Shows the fixed ID of the workspace. You cannot change it. [External MCP](/external-mcp/) clients use it.
 - To copy the ID, select the copy button next to it.
 - To choose another ID, open **Advanced** when you add the repository.
-
-#### Repository folder [#repository-configuration-repository-path]
-
-- Shows the folder of the Git repository.
-- When the repository moves, select **Change folder** and choose the new folder. The workspace ID stays the same.
-- The errors are `Workspace path does not exist:`, `Workspace is not a git repository:`, and `Repository path is already registered to workspace` with the ID. Choose another folder.
-
-#### Worktree folder [#repository-configuration-worktree-base-path]
-
-- Sets an absolute folder outside the repository for new worktrees. Type the folder, or select **Choose folder**. The field is optional.
-- The default is blank, which uses `~/.openducktor/worktrees/` followed by the workspace ID. The empty field shows that default folder.
-- To use the default again, clear the field.
 
 #### Branch prefix [#repository-configuration-branch-prefix]
 
@@ -537,6 +563,8 @@ Sets the repository actions and the worktree scripts. For the steps, see [Action
 #### Actions [#repository-scripts-actions]
 
 - Sets the commands that you run from the session top bar. Each run opens a new terminal in the task worktree, or in the directory of the workspace session.
+- The actions apply on every computer that has the workspace. An action can also belong to one computer. See [Settings for one computer](#runner-repository-settings).
+- When you update from a version without **Runners**, your actions stay on the computer that had them. They show below the actions of the workspace, under **Changes save immediately**. You can move, edit and delete them there. **Save settings** and **Cancel** do not change them.
 - The default is no actions.
 - The list order is the menu order and the run order at worktree creation. For the 5-minute limit of an action that the agent waits for, see [Run setup commands](/customize-openducktor/#run-setup-commands).
 - The first action is the [default action](/customize-openducktor/#add-repository-actions) until you select another one. When you delete the default action, the first action becomes the default again. A new action does not change the default.
@@ -556,7 +584,7 @@ The dialog errors are `Enter an action name.`, `Enter a command.`, and `Add a co
 
 - **Before worktree removal script (one command per line)** sets commands that run in a task worktree right before OpenDucktor removes that worktree.
 - **Close Task**, **Delete Task**, **Reset Task**, **Reset Implementation**, **Remove Worktree**, and the cleanup of a merged task run the script. A worktree that no longer exists has no script run.
-- The default is blank.
+- The default is blank. When the computer keeps its own commands, they show below the field as **In use**.
 - OpenDucktor runs the lines in order. Each line runs as a program, not in a shell, with a 5-minute limit.
 - For shell features, call a shell, for example `sh -c "npm run clean && rm -rf tmp"`.
 - The first failed command stops the removal. OpenDucktor keeps the worktree, deletes no branch, and does not change the task status. See [Before worktree removal script command failed:](/troubleshooting/#before-worktree-removal-failed).
@@ -564,9 +592,15 @@ The dialog errors are `Enter an action name.`, `Enter a command.`, and `Add a co
 #### Files copied to worktrees [#repository-scripts-files-copied-to-worktrees]
 
 - **Files copied to worktrees (one path per line)** sets the files and folders that OpenDucktor copies from the repository into each new task worktree or workspace session worktree, such as `.env`. A folder copies with its content.
-- The default is blank.
+- The default is blank. When the computer keeps its own list, it shows below the field as **In use**. Select **Edit** or **Delete** to change it at once. If you type in the field, **Save settings** replaces the list. Select **Use it** to go back.
 - Give each path relative to the repository root. Keep each path inside the repository, and leave out `.git`. The field lists each path that breaks a rule, with its fix, and you cannot save until you correct it.
 - Settings does not check that a file exists. A missing file stops the worktree setup with `Configured worktree copy source is unavailable:` and the path. Correct the line, then start the work again.
+
+#### Environment variables [#repository-environment]
+
+- Expand **Environment variables** to set workspace defaults. Select **Save settings** to apply your changes or **Cancel** to discard them.
+- New terminals, repository actions and worktree removal commands use these values. Keep secrets in runtime profiles.
+- To use a different value on one computer, open [Runners](#runner-repository-settings).
 
 ### Git [#repository-git]
 
@@ -602,7 +636,7 @@ The **GitLab setup** card has an **Enabled** switch, a **Project** step, and an 
 The **Azure DevOps setup** card has an **Enabled** switch and these fields. Its status is **Disabled**, **Link repository**, **Connect account**, **Check connection**, **Choose area**, **Save area**, or **Ready**. For the steps, see [Azure DevOps](/git-and-pull-requests/azure-devops/).
 
 - **Repository**: **Detect remote** or **Enter manually**. Choose **Azure DevOps Services** or **Azure DevOps Server**. Then enter the **Organization**, or the **Server address** and **Collection**, then the **Project** and the **Repository**.
-- **Connection**: **Save and continue** saves the mapping. Then connect with **Work or school account** through Microsoft Entra, or with **Personal Microsoft account** and a personal access token. Azure DevOps Server accepts only a personal access token. The token needs the scopes Code read and write, Build read, and Work Items read. The connection belongs to this repository only.
+- **Connection**: **Save and continue** saves the mapping. Then connect with **Work or school account** through Microsoft Entra, or with **Personal Microsoft account** and a personal access token. Azure DevOps Server accepts only a personal access token. The token needs the scopes Code read and write, Build read, and Work Items read. The connection belongs to this repository. A new workspace can [reuse its account](/git-and-pull-requests/azure-devops/#search) only with your approval.
 - **Work item area**: the **Area path** for work item imports. Imports include its child areas. Pull requests work without it, but imports need it.
 - **Advanced remote mappings**: when no local remote uses the Azure Repos URL, for example with an SSH host alias, select **Add mapping**. Enter the **Remote name**, its **Fetch URL**, and its **Push URLs**. The default is no mappings. **Remove mapping** deletes one.
 

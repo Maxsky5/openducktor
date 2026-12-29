@@ -1,131 +1,111 @@
-import { expect, mock, test } from "bun:test";
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { agentAssetQueryKeys } from "../agent-assets/agent-asset-query-keys";
+import { expect, test } from "bun:test";
+import { QueryClient, QueryObserver, type QueryKey } from "@tanstack/react-query";
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { waitForExpectation } from "../test-support/wait-for-expectation";
+import { agentSessionContextQueryKeys } from "./agent-session-context";
+import { agentSessionHistoryQueryKeys } from "./agent-session-history";
+import { agentSessionTodosQueryKeys } from "./agent-session-todos";
+import { checksQueryKeys } from "./checks";
+import { runtimeCatalogQueryKeys } from "./runtime-catalog";
 import {
-  invalidateRuntimeKindQueries,
+  invalidateRuntimeProfileQueries,
   refetchFailedRuntimeQueries,
 } from "./runtime-query-invalidation";
+import { workspaceSessionExternalQueryOptions } from "./workspace-session-import";
 
-const repoCatalogKey = [
-  "runtime-catalog",
-  "catalog",
-  "workspace-1",
-  TEST_RUNNER_ID,
-  "opencode",
-  "/repo",
-];
-const otherWorkspaceCatalogKey = [
-  "runtime-catalog",
-  "catalog",
-  "workspace-2",
-  TEST_RUNNER_ID,
-  "opencode",
-  "/other/wt",
-];
-const fileSearchKey = [
-  "runtime-catalog",
-  "file-search",
-  "workspace-1",
-  TEST_RUNNER_ID,
-  "opencode",
-  "/repo/worktree",
-  "file",
-];
-const sessionKeys = [
-  ["agent-session-todos", TEST_RUNNER_ID, "workspace-1", "opencode", "/repo/worktree", "session"],
-  ["agent-session-history", TEST_RUNNER_ID, "workspace-2", "opencode", "/other", "session"],
-  [
-    "agent-session-context",
-    TEST_RUNNER_ID,
-    "workspace-1",
-    "opencode",
-    "/repo",
-    "session",
-    null,
-    null,
-    null,
-  ],
-];
-const importKey = ["workspace-session-external", "workspace-1", "opencode", "catalog-1", "", null];
-const agentAssetKey = agentAssetQueryKeys.list("opencode", {
+const session = {
   runnerId: TEST_RUNNER_ID,
-  workspace: null,
-});
+  workspaceId: "workspace-1",
+  runtimeKind: "opencode",
+  workingDirectory: "/repo",
+  externalSessionId: "session",
+} as const;
+const repoCatalogKey = runtimeCatalogQueryKeys.catalog(session);
+const workProfile = { ...session, runtimeProfileId: "opencode:work" };
+const otherWorkspace = { ...session, workspaceId: "workspace-2", workingDirectory: "/other/wt" };
+const otherWorkspaceCatalogKey = runtimeCatalogQueryKeys.catalog(otherWorkspace);
+const todosKey = agentSessionTodosQueryKeys.todos(session);
+const checksKey = checksQueryKeys.taskStore(session);
 
-test("a stopped kind invalidates its reads in every workspace and cancels the old read", async () => {
+test("stopping a profile cancels its reads across workspaces on that runner only", async () => {
   const client = new QueryClient();
-  for (const key of [...sessionKeys, repoCatalogKey, otherWorkspaceCatalogKey, fileSearchKey]) {
-    client.setQueryData(key, ["cached"]);
-  }
-  client.setQueryData(importKey, ["cached"]);
-  client.setQueryData(agentAssetKey, ["cached"]);
-  client.setQueryData(["checks", "task-store", "/repo"], ["cached"]);
+  const remote = { ...session, runnerId: crypto.randomUUID() };
+  const catalogRequestId = crypto.randomUUID();
+  const importKey = (runnerId: string, runtimeProfileId?: string) =>
+    workspaceSessionExternalQueryOptions({
+      workspaceId: session.workspaceId,
+      runtimeKind: session.runtimeKind,
+      runnerId,
+      runtimeProfileId,
+      catalogRequestId,
+      search: "",
+      pageSize: 50,
+    }).queryKey;
+  const affected = [
+    todosKey,
+    agentSessionHistoryQueryKeys.history({
+      ...otherWorkspace,
+      runtimePolicy: { kind: "opencode" },
+    }),
+    agentSessionContextQueryKeys.usage(session),
+    repoCatalogKey,
+    otherWorkspaceCatalogKey,
+    importKey(session.runnerId),
+  ];
+  const unaffected = [
+    runtimeCatalogQueryKeys.catalog(remote),
+    agentSessionTodosQueryKeys.todos(remote),
+    importKey(remote.runnerId),
+    runtimeCatalogQueryKeys.catalog(workProfile),
+    importKey(workProfile.runnerId, workProfile.runtimeProfileId),
+    agentSessionTodosQueryKeys.todos({ ...session, runtimeKind: "codex" }),
+    runtimeCatalogQueryKeys.repoFileSearch(session, "file"),
+    checksKey,
+  ];
+  for (const key of [...affected, ...unaffected]) client.setQueryData(key, ["cached"]);
   const oldRead = Promise.withResolvers<string[]>();
-  const pending = client
-    .fetchQuery({ queryKey: sessionKeys[0]!, queryFn: () => oldRead.promise })
-    .catch(() => undefined);
-
-  await invalidateRuntimeKindQueries(client, "opencode", "stopped");
+  const pending = client.fetchQuery({ queryKey: todosKey, queryFn: () => oldRead.promise });
+  await invalidateRuntimeProfileQueries(client, "opencode", "opencode", "stopped", TEST_RUNNER_ID);
   oldRead.resolve(["obsolete"]);
 
   expect(await pending).toEqual(["cached"]);
-  for (const key of [
-    ...sessionKeys,
-    repoCatalogKey,
-    otherWorkspaceCatalogKey,
-    importKey,
-    agentAssetKey,
-  ]) {
-    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
-  }
-  expect(client.getQueryState(["checks", "task-store", "/repo"])?.isInvalidated).toBe(false);
-  expect(client.getQueryData<string[]>(repoCatalogKey)).toEqual(["cached"]);
-  expect(client.getQueryState(fileSearchKey)?.isInvalidated).toBe(false);
+  for (const key of affected) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  for (const key of unaffected) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+  client.clear();
 });
 
-test("a ready kind refetches an active catalog read", async () => {
+test("a named profile keeps its mounted catalog until it becomes ready", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-  client.setQueryData(repoCatalogKey, ["cached"]);
-  const readCatalog = mock(async () => ["replacement"]);
-  const observer = new QueryObserver(client, { queryKey: repoCatalogKey, queryFn: readCatalog });
+  const queryKey = runtimeCatalogQueryKeys.catalog(workProfile);
+  client.setQueryData(queryKey, ["cached"]);
+  const observer = new QueryObserver(client, {
+    queryKey,
+    queryFn: async () => ["replacement"],
+  });
   const unsubscribe = observer.subscribe(() => {});
-
-  try {
-    await invalidateRuntimeKindQueries(client, "opencode", "ready");
-
-    await waitForExpectation(() => expect(readCatalog).toHaveBeenCalledTimes(1));
-    await waitForExpectation(() =>
-      expect(client.getQueryData<string[]>(repoCatalogKey)).toEqual(["replacement"]),
+  const setState = (state: "stopped" | "ready") =>
+    invalidateRuntimeProfileQueries(
+      client,
+      "opencode",
+      workProfile.runtimeProfileId,
+      state,
+      TEST_RUNNER_ID,
     );
+  try {
+    await setState("stopped");
+    expect(observer.getCurrentResult().data).toEqual(["cached"]);
+    await setState("ready");
+    expect(observer.getCurrentResult().data).toEqual(["replacement"]);
   } finally {
     unsubscribe();
     client.clear();
   }
 });
 
-test("a change of one kind leaves the reads of another kind untouched", async () => {
-  const client = new QueryClient();
-  const otherKeys = [
-    ["runtime-catalog", "catalog", "workspace-1", TEST_RUNNER_ID, "codex", "/repo"],
-    ["agent-session-todos", TEST_RUNNER_ID, "workspace-1", "codex", "/repo", "session"],
-    ["workspace-session-external", "workspace-1", "codex", "catalog-1", "", null],
-    agentAssetQueryKeys.list("codex", { runnerId: TEST_RUNNER_ID, workspace: null }),
-  ];
-  for (const key of otherKeys) client.setQueryData(key, ["cached"]);
-
-  await invalidateRuntimeKindQueries(client, "opencode", "stopped");
-
-  for (const key of otherKeys) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
-});
-
 test("a return reads again only the shown runtime reads that failed", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const todosKey = sessionKeys[0]!;
-  const checksKey = ["checks", "task-store", "/repo"];
   const reads = { catalog: 0, todos: 0, checks: 0, hidden: 0 };
-  const observe = (queryKey: unknown[], read: keyof typeof reads, fails: () => boolean) => {
+  const observe = (queryKey: QueryKey, read: keyof typeof reads, fails: () => boolean) => {
     const observer = new QueryObserver(client, {
       queryKey,
       queryFn: async () => {
@@ -144,15 +124,13 @@ test("a return reads again only the shown runtime reads that failed", async () =
     observe(checksKey, "checks", () => failing),
   ];
   // A failed read without a view stays as it is.
-  await client
-    .fetchQuery({
-      queryKey: otherWorkspaceCatalogKey,
-      queryFn: async () => {
-        reads.hidden += 1;
-        throw new Error("hidden unavailable");
-      },
-    })
-    .catch(() => undefined);
+  await client.prefetchQuery({
+    queryKey: otherWorkspaceCatalogKey,
+    queryFn: async () => {
+      reads.hidden += 1;
+      throw new Error("hidden unavailable");
+    },
+  });
 
   try {
     await waitForExpectation(() => expect(client.getQueryState(todosKey)?.status).toBe("error"));
@@ -172,7 +150,6 @@ test("a return reads again only the shown runtime reads that failed", async () =
 
 test("a runtime read that runs at a return or a wake and then fails reads again", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const todosKey = sessionKeys[0]!;
   const sleepingRead = Promise.withResolvers<string[]>();
   let reads = 0;
   const observer = new QueryObserver(client, {
@@ -204,7 +181,6 @@ test("a runtime read that runs at a return or a wake and then fails reads again"
 test("a slow running runtime read does not delay the re-read of another failed read", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const catalogRead = Promise.withResolvers<string[]>();
-  const todosKey = sessionKeys[0]!;
   let todosReads = 0;
   const unsubscribes = [
     new QueryObserver(client, {

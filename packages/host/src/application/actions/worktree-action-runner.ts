@@ -77,7 +77,11 @@ export type WorktreeActionTerminals = Pick<
 >;
 
 /** The new worktree that a run sets up. */
-type WorktreeActionTarget = { worktreePath: string; branch: string };
+type WorktreeActionTarget = {
+  worktreePath: string;
+  branch: string;
+  environment?: Readonly<Record<string, string>> | undefined;
+};
 
 type WorktreeActionRunInput = {
   context: TerminalOwnedContext;
@@ -114,7 +118,6 @@ export type WorktreeActionRunner = {
   ): Effect.Effect<void, WorktreeKeptForRunningActionsError>;
 };
 
-/** Runs the actions in terminals of the embedded runner `runnerId`. */
 export const createWorktreeActionRunner = (
   terminals: WorktreeActionTerminals,
   runnerId: string,
@@ -144,7 +147,7 @@ export const createWorktreeActionRunner = (
         });
       }
     }),
-  createRun: ({ worktreePath }) => {
+  createRun: ({ worktreePath, environment }) => {
     const terminalIds: string[] = [];
     // Each started action reports its result once: when its command ends, or when its terminal
     // closes or fails first.
@@ -173,6 +176,7 @@ export const createWorktreeActionRunner = (
                 workingDir: worktreePath,
                 label: action.name,
                 commandLines,
+                ...(environment && { environment }),
                 startedBy: "host",
                 onResult: (result) => {
                   const succeeded =

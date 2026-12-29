@@ -15,7 +15,7 @@ import {
   applyModelPreferences,
   type ReadModelPreferences,
 } from "../../runtimes/runtime-model-selection";
-import { checkoutConfigOf } from "../../../config/server-settings";
+import { checkoutConfigOf, joinRepoConfig } from "../../../config/server-settings";
 import { requireCheckout } from "../../../domain/workspace-checkout";
 import { hasNestedNodeErrorCode } from "../../../effect/host-errors";
 import type { AgentRuntimeQueryPort } from "../../../ports/agent-runtime-query-port";
@@ -81,10 +81,12 @@ export const createRuntimeQueryReads = (
     Effect.gen(function* () {
       const { checkout, repoPath } = yield* dependencies.checkouts.read(input.workspaceId).pipe(
         Effect.flatMap((record) =>
-          requireCheckout({
-            workspaceId: input.workspaceId,
-            checkout: checkoutConfigOf(input.runnerId, record),
-          }),
+          requireCheckout(
+            joinRepoConfig(
+              { workspaceId: input.workspaceId },
+              checkoutConfigOf(input.runnerId, record),
+            ),
+          ),
         ),
         Effect.flatMap((checkout) =>
           dependencies.checkoutReads
@@ -144,7 +146,7 @@ export const createRuntimeQueryReads = (
           if (readsRemovedWorktree) {
             yield* requireManagedHistoryDirectoryOf(
               dependencies.managedWorktrees,
-              { workspaceId: input.workspaceId, checkout },
+              joinRepoConfig({ workspaceId: input.workspaceId }, checkout),
               {
                 sessionScope: input.sessionScope,
                 runnerId: input.runnerId,
@@ -220,13 +222,15 @@ export const createRuntimeQueryReads = (
       ),
     searchFiles: (input) =>
       read("searchFiles", input, DIRECT, (queries) => queries.searchFiles(input)),
-    loadSessionHistory: (input, access) =>
+    loadSessionHistory: (input, access, messageId) =>
       read("loadSessionHistory", input, access, (queries, runtime) =>
         queries
           .loadSessionHistory(input, { withDeniedToolParts: access.kind !== "staged_handoff" })
           .pipe(
             Effect.map((history) => ({
-              history,
+              history: messageId
+                ? history.filter((message) => message.messageId === messageId)
+                : history,
               exposesCompletionState:
                 runtime.descriptor.capabilities.history.exposesCompletionState,
             })),

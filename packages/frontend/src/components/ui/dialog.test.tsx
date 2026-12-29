@@ -64,6 +64,11 @@ describe("DialogContent", () => {
     expect(openingAnimation).not.toBe("none");
     expect(openingAnimation).not.toMatch(/\b(?:both|forwards)\b/);
 
+    const popover = styleDocument.createElement("div");
+    popover.dataset.slot = "popover-content";
+    surface.append(popover);
+    expect(getComputedStyle(surface).animationDuration).toBe("0s");
+
     surface.dataset.state = "closed";
     expect(getComputedStyle(surface).animation).toMatch(/\b(?:both|forwards)\b/);
 

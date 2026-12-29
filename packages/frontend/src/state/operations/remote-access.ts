@@ -31,7 +31,7 @@ function useRemoteAccessAction(bridge: RemoteAccessBridge) {
  * The listener choice, enable, and disable of the local host. Settings and Host connection share it,
  * so both start and stop Remote control the same way.
  */
-export function useRemoteAccessSetup(bridge: RemoteAccessBridge) {
+export function useRemoteAccessSetup(bridge: RemoteAccessBridge, onEnabled?: () => void) {
   const { state, error: stateError } = useRemoteAccess();
   const [draft, setDraft] = useState<RemoteAccessEnableInput | null>(null);
   const action = useRemoteAccessAction(bridge);
@@ -47,6 +47,10 @@ export function useRemoteAccessSetup(bridge: RemoteAccessBridge) {
       onSuccess: (result) => {
         if (result.status === "failed") return;
         setDraft(null);
+        if (result.status === "available" && onEnabled) {
+          onEnabled();
+          return;
+        }
         toast.success(
           result.status === "disabled" ? "Remote control is off" : "Remote control is on",
         );

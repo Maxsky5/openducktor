@@ -17,6 +17,7 @@ import { VisibleSessionTargetProvider } from "@openducktor/frontend-core/session
 import { SessionReadStateProvider } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import type { HostClient } from "@openducktor/host-client";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
 import { runtimeQueryKeys } from "@openducktor/frontend-core/queries/runtime";
 import { runtimeCatalogQueryKeys } from "@openducktor/frontend-core/queries/runtime-catalog";
 import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
@@ -41,7 +42,12 @@ import {
   taskSessionEntry,
   workspaceSessionEntry,
 } from "./session-navigation.test-support";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  testRunnersList,
+  testTwoRunnerWorkspace,
+  seedTestRunner,
+  TEST_RUNNER_ID,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const ref = {
   runnerId: TEST_RUNNER_ID,
@@ -153,7 +159,7 @@ const mountSidebar = (
     },
   });
   observers.push(observer);
-  observer.syncWorkspaces([betaWorkspace]);
+  observer.syncWorkspaces([betaWorkspace], testRunnersList());
   const emit = (envelope: AgentSessionLiveEnvelope) => {
     if (!listener) throw new Error("Workspace observer is not attached.");
     listener(envelope);
@@ -166,6 +172,7 @@ const mountSidebar = (
     sessions,
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  seedTestRunner(client);
   client.setQueryData(runtimeQueryKeys.definitions(), Object.values(RUNTIME_DESCRIPTORS_BY_KIND));
   const connection = createTestClientConnection({ client: hostClient, queryClient: client });
   const onOpen = mock(() => {});
@@ -211,6 +218,25 @@ const openPreview = async (row: HTMLElement) => {
 };
 
 describe("Sidebar session previews", () => {
+  test("the row and its open preview show the session runner when a second runner connects", async () => {
+    const entry = fixtureEntry();
+    const { client, row } = mountSidebar([session()], entry);
+    const preview = await openPreview(row);
+    expect(within(preview).queryByText("This computer")).toBeNull();
+    expect(within(row).queryByText("This computer")).toBeNull();
+
+    const { list } = testTwoRunnerWorkspace();
+    const name = "Build workstation · Stockholm 01";
+    list.runners[0]!.displayName = name;
+    list.runners.reverse();
+    act(() => {
+      client.setQueryData(runnerQueryKeys.list, { ...list, revision: 1 });
+    });
+    await within(preview).findByText(name);
+    expect(within(row).getByText(name)).toBeDefined();
+    expect(within(row).getByText(entry.workspace.workspaceName)).toBeDefined();
+  });
+
   test("a press on a row opens its session without its preview", () => {
     const { row } = mountSidebar([session()], fixtureEntry());
     fireEvent.pointerDown(row);

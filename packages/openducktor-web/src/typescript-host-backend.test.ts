@@ -1,7 +1,6 @@
 import { createMediaPreviews } from "@openducktor/remote-host/media-preview";
-import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
+import { testRunnerServices } from "../../remote-host/src/test-support/runner-services";
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { WebSocket as NodeWebSocket } from "ws";
 import * as host from "@openducktor/host";
@@ -17,7 +16,6 @@ import {
 import { createHostChannelSession } from "@openducktor/host-client/channel";
 import {
   RuntimeQueryError,
-  createLocalAttachmentAdapter,
   type EffectHostCommandRouter,
   type EffectNodeHostCommandRouter,
   type HostCommandHandlerError,
@@ -132,15 +130,10 @@ const unexpectedBrowserPreviews: BrowserPreviewProxies = {
   close: () => Promise.resolve(),
 };
 
-const unexpectedTerminalOperation = (operation: string): Effect.Effect<never> =>
-  Effect.die(new Error(`Unexpected terminal service operation: ${operation}`));
-
 const createTestNodeHostCommandRouter = (): EffectNodeHostCommandRouter => ({
   ...createTestHostCommandRouter(),
   hostInstanceId: "test-host",
-  runnerFeatures: { subagents: false, modelSelection: false, sessionDraftTools: false },
-  localAttachmentService: createLocalAttachmentService(createLocalAttachmentAdapter()),
-  localAttachments: createLocalAttachmentAdapter(),
+  ...testRunnerServices(),
   hostSettings: {
     readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),
     saveRemoteAccessSettings: () => Effect.void,
@@ -164,29 +157,6 @@ const createTestNodeHostCommandRouter = (): EffectNodeHostCommandRouter => ({
       replayBoundary: { epoch: "test-epoch", sequence: 0 },
       unsubscribe: () => {},
     }),
-  },
-  terminalService: {
-    acknowledge: () => unexpectedTerminalOperation("acknowledge"),
-    acquireTaskCleanup: () => unexpectedTerminalOperation("acquireTaskCleanup"),
-    acquireWorkspaceSessionCleanup: () =>
-      unexpectedTerminalOperation("acquireWorkspaceSessionCleanup"),
-    listBusyInWorkspaceSession: () => unexpectedTerminalOperation("listBusyInWorkspaceSession"),
-    attach: () => unexpectedTerminalOperation("attach"),
-    close: () => unexpectedTerminalOperation("close"),
-    closeByTaskScope: () => unexpectedTerminalOperation("closeByTaskScope"),
-    create: () => unexpectedTerminalOperation("create"),
-    detach: () => unexpectedTerminalOperation("detach"),
-    dispose: () => unexpectedTerminalOperation("dispose"),
-    restart: () => unexpectedTerminalOperation("restart"),
-    runnerId: TEST_RUNNER_ID,
-    hostInstanceId: "test-instance",
-    inspectWorkspaceActivity: () => unexpectedTerminalOperation("inspectWorkspaceActivity"),
-    list: () => unexpectedTerminalOperation("list"),
-    observeActivity: () => unexpectedTerminalOperation("observeActivity"),
-    observeList: () => unexpectedTerminalOperation("observeList"),
-    preparePathInput: () => unexpectedTerminalOperation("preparePathInput"),
-    resize: () => unexpectedTerminalOperation("resize"),
-    write: () => unexpectedTerminalOperation("write"),
   },
   browserService: createBrowserServiceFake(),
 });
@@ -262,7 +232,7 @@ const handleTestRequest = (
     browserPreviews: unexpectedBrowserPreviews,
     controlToken: options.controlToken ?? CONTROL_TOKEN,
     taskAssetReadService: options.taskAssetReadService ?? missingTaskAssetReadService,
-    localAttachments: createLocalAttachmentAdapter(),
+    previewAttachment: testRunnerServices().previewAttachment,
     logger: testLogger,
     request,
     sessionCookieSecure: options.sessionCookieSecure ?? false,
@@ -302,6 +272,14 @@ const createProductionCookieTestHarness = () => {
     const baseRouter = createTestNodeHostCommandRouter();
     const nodeRouter: EffectNodeHostCommandRouter = {
       ...baseRouter,
+      previewAttachment: (runnerId, file) => {
+        expect(runnerId).toBe(TEST_RUNNER_ID);
+        expect(file).toBe("preview.txt");
+        return Effect.succeed({
+          name: file,
+          bytes: new TextEncoder().encode("attachment preview"),
+        });
+      },
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
       notificationStream: { ...baseRouter.notificationStream, subscribe: () => Stream.never },
       taskAssetReadService: {
@@ -334,7 +312,6 @@ const createProductionCookieTestHarness = () => {
         configDirScope: "test",
         mcpBridgeDiscoveryMode: "production",
         runtimeDistribution: { mode: "source", workspaceRoot: "/repo" },
-        deferRemoteStartup: true,
         logger: testLogger,
         onBackgroundFailure: (failure) => failures.push(failure),
         ...options,
@@ -430,7 +407,6 @@ describe("TypeScript web host backend", () => {
       configDirScope: "test",
       mcpBridgeDiscoveryMode: "production",
       runtimeDistribution: { mode: "source", workspaceRoot: "/repo" },
-      deferRemoteStartup: true,
       logger: testLogger,
       onBackgroundFailure: (failure) => failures.push(failure),
     });
@@ -575,7 +551,7 @@ describe("TypeScript web host backend", () => {
       },
       fetch: (request, requestServer) =>
         handleHostFetch({
-          mediaPreviews: createMediaPreviews(),
+          mediaPreviews: createMediaPreviews(testRunnerServices().streamMedia),
           allowedHostnames: allowedHostnamesFor({
             bindHost,
             externalUrl: TERMINAL_UPGRADE_FRONTEND_ORIGIN,
@@ -588,7 +564,7 @@ describe("TypeScript web host backend", () => {
           createChannel: () => createTestChannel(),
           hostCommandRouter: createTestNodeHostCommandRouter(),
           taskAssetReadService: missingTaskAssetReadService,
-          localAttachments: createLocalAttachmentAdapter(),
+          previewAttachment: testRunnerServices().previewAttachment,
           logger: testLogger,
           basePath,
           onBackgroundFailure: () => {},
@@ -676,11 +652,6 @@ describe("TypeScript web host backend", () => {
     "keeps production cookies independent with base paths %s",
     async (prefixed) => {
       const harness = createProductionCookieTestHarness();
-      const stageDirectory = createLocalAttachmentAdapter().stageDirectory();
-      await mkdir(stageDirectory, { recursive: true });
-      const directory = await mkdtemp(path.join(stageDirectory, "cookie-test-"));
-      const preview = path.join(directory, "preview.txt");
-      await writeFile(preview, "attachment preview");
       try {
         const first = await harness.start(prefixed ? { basePath: "/one" } : {});
         const second = await harness.start(prefixed ? { basePath: "/two" } : {});
@@ -702,7 +673,7 @@ describe("TypeScript web host backend", () => {
                 "task asset",
               ],
               [
-                `/local-attachment-preview?path=${encodeURIComponent(preview)}`,
+                `/local-attachment-preview?runnerId=${TEST_RUNNER_ID}&path=preview.txt`,
                 "attachment preview",
               ],
             ] as const) {
@@ -780,7 +751,6 @@ describe("TypeScript web host backend", () => {
         for (const runner of [restarted, second]) await checkRunner(runner);
       } finally {
         await harness.close();
-        await rm(directory, { recursive: true, force: true });
       }
     },
   );
@@ -1028,7 +998,7 @@ describe("TypeScript web host backend", () => {
       },
       fetch: (request, requestServer) =>
         handleHostFetch({
-          mediaPreviews: createMediaPreviews(),
+          mediaPreviews: createMediaPreviews(testRunnerServices().streamMedia),
           allowedHostnames: allowedHostnamesFor({ bindHost: "127.0.0.1", externalUrl: undefined }),
           allowedOrigins: allowedFrontendOrigins(TERMINAL_UPGRADE_FRONTEND_ORIGIN),
           appSessionCookieName: APP_SESSION_COOKIE_NAME,
@@ -1039,7 +1009,7 @@ describe("TypeScript web host backend", () => {
             createTestChannel(createTestHostCommandRouter(() => Effect.succeed("linux"))),
           hostCommandRouter: createTestNodeHostCommandRouter(),
           taskAssetReadService: missingTaskAssetReadService,
-          localAttachments: createLocalAttachmentAdapter(),
+          previewAttachment: testRunnerServices().previewAttachment,
           logger: testLogger,
           basePath: "/api",
           onBackgroundFailure: () => {},
@@ -1224,7 +1194,7 @@ describe("TypeScript web host backend", () => {
           browserPreviews: unexpectedBrowserPreviews,
           controlToken: CONTROL_TOKEN,
           taskAssetReadService: missingTaskAssetReadService,
-          localAttachments: createLocalAttachmentAdapter(),
+          previewAttachment: testRunnerServices().previewAttachment,
           logger: testLogger,
           request: new TestServerRequest("http://127.0.0.1/session", {
             method: "OPTIONS",

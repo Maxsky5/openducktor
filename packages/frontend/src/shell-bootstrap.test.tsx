@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
-import type { SettingsSnapshot } from "@openducktor/contracts";
+import type { RunnersListResult, ThemePreference } from "@openducktor/contracts";
 import { createHostConnectionStore } from "@openducktor/frontend-core/connection/host-connection-state";
+import { testRunnersList } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { HostUnreachableError } from "@openducktor/host-client";
 import { act, fireEvent, screen } from "@testing-library/react";
 import * as appModule from "./App";
 import * as frontend from "./index";
 import { resolveRootElement } from "./shell-bootstrap-workflow";
 import { createShellBridgeFixture } from "@/test-utils/focused-fixture";
-import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 
 const noRemoteHost = () => {
   throw new Error("This test uses the local host.");
@@ -21,9 +21,10 @@ afterEach(async () => {
 });
 
 const bootLocalHost = async (
-  readSettings: () => Promise<SettingsSnapshot>,
+  getTheme: () => Promise<ThemePreference>,
   routerMode?: "hash",
   connectionState = createHostConnectionStore(),
+  runnersList: () => Promise<RunnersListResult> = async () => testRunnersList(),
 ): Promise<void> => {
   const rootElement = document.createElement("div");
   document.body.append(rootElement);
@@ -31,8 +32,13 @@ const bootLocalHost = async (
     const options: frontend.OpenDucktorShellBootstrapOptions = {
       createShellBridge: () =>
         createShellBridgeFixture({
-          client: { workspaceGetSettingsSnapshot: readSettings },
-          bridge: { connectionState },
+          // A slow runner holds the settings. The app must render without them.
+          client: {
+            getTheme,
+            runnersList,
+            workspaceGetSettingsSnapshot: () => new Promise(() => {}),
+          },
+          bridge: { connectionState, subscribeRunnerChanges: async () => () => {} },
         }),
       hosts: {
         localHost: "web",
@@ -47,7 +53,7 @@ const bootLocalHost = async (
 };
 
 describe("bootstrapOpenDucktorShell", () => {
-  test("applies the host theme before the app renders and dismisses the startup splash", async () => {
+  test("applies the host theme before the app renders without waiting for the settings, and dismisses the startup splash", async () => {
     const themes: boolean[] = [];
     const splash = document.createElement("div");
     splash.id = "openducktor-startup";
@@ -58,7 +64,7 @@ describe("bootstrapOpenDucktorShell", () => {
     });
     jest.useFakeTimers();
     try {
-      await bootLocalHost(async () => createSettingsSnapshotFixture({ theme: "dark" }));
+      await bootLocalHost(async () => "dark");
 
       expect(screen.getByText("App")).toBeTruthy();
       expect(themes[0]).toBe(true);
@@ -71,6 +77,17 @@ describe("bootstrapOpenDucktorShell", () => {
     }
   });
 
+  test("reads the runners during the start, not in a view of the app", async () => {
+    const runnersList = mock(async () => testRunnersList());
+    const appSpy = spyOn(appModule, "App").mockImplementation(() => <p>App</p>);
+    try {
+      await bootLocalHost(async () => "dark", undefined, undefined, runnersList);
+      expect(runnersList).toHaveBeenCalledTimes(1);
+    } finally {
+      appSpy.mockRestore();
+    }
+  });
+
   test("a hash-routed shell opens the hash Kanban route after an app crash", async () => {
     const appSpy = spyOn(appModule, "App").mockImplementation(() => {
       throw new Error("App render failed.");
@@ -78,7 +95,7 @@ describe("bootstrapOpenDucktorShell", () => {
     const consoleError = spyOn(console, "error").mockImplementation(() => {});
     const replace = spyOn(window.location, "replace").mockImplementation(() => {});
     try {
-      await bootLocalHost(async () => createSettingsSnapshotFixture(), "hash");
+      await bootLocalHost(async () => "light", "hash");
 
       fireEvent.click(screen.getByRole("button", { name: "Go to Kanban" }));
       expect(replace).toHaveBeenCalledWith("#/kanban");
@@ -90,8 +107,8 @@ describe("bootstrapOpenDucktorShell", () => {
     }
   });
 
-  test("reports a settings preload failure and still renders the app", async () => {
-    const preloadError = new Error("settings unavailable");
+  test("reports a theme read failure and still renders the app", async () => {
+    const preloadError = new Error("theme unavailable");
     const appSpy = spyOn(appModule, "App").mockImplementation(() => <p>App</p>);
     const consoleError = spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -101,7 +118,7 @@ describe("bootstrapOpenDucktorShell", () => {
 
       expect(await screen.findByText("App")).toBeDefined();
       expect(consoleError).toHaveBeenCalledWith(
-        "Failed to preload settings snapshot before app bootstrap.",
+        "Failed to load the theme before app bootstrap.",
         preloadError,
       );
     } finally {
@@ -110,7 +127,7 @@ describe("bootstrapOpenDucktorShell", () => {
     }
   });
 
-  test("renders the app when the settings preload loses the host", async () => {
+  test("renders the app when the theme read loses the host", async () => {
     const appSpy = spyOn(appModule, "App").mockImplementation(() => <p>App</p>);
     const consoleError = spyOn(console, "error").mockImplementation(() => {});
     const connectionState = createHostConnectionStore();

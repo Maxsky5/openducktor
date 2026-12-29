@@ -1,3 +1,4 @@
+import { taskCleanupRunner } from "../worktrees/task-placement";
 import { planBackgroundSteps } from "../../operation-progress/background-operation-progress";
 import { requireShared } from "../../workspaces/shared-repo-settings-reads";
 import { closeSettings } from "../../workspaces/shared-setting-needs";
@@ -47,16 +48,17 @@ export const createTaskCloseUseCase = ({
         return enrichTask(workflow, current);
       }
 
-      const dependencies = yield* requireDependencies(() =>
-        requireTaskCloseDependencies(gitPort, settingsConfig, workspaceSettingsService),
-      );
-      const repoConfig = yield* requireShared(
-        yield* dependencies.workspaceSettingsService.readRepoSettings(input),
-        closeSettings(removeWorktree, current),
-      );
-      const { repoPath: checkoutRepoPath } = yield* requireCheckout(repoConfig);
       const cleanupProgress = createTaskCleanupProgressState();
       const cleanup = Effect.gen(function* () {
+        if (!taskCleanupRunner(current)) return;
+        const dependencies = yield* requireDependencies(() =>
+          requireTaskCloseDependencies(gitPort, settingsConfig, workspaceSettingsService),
+        );
+        const repoConfig = yield* requireShared(
+          yield* dependencies.workspaceSettingsService.readRepoSettings(input),
+          closeSettings(removeWorktree, current),
+        );
+        const { repoPath: checkoutRepoPath } = yield* requireCheckout(repoConfig);
         const currentMetadata = yield* taskStore.getTaskMetadata(input);
         const currentSessions = currentMetadata.agentSessions;
         const hasWorkflowSessions = currentSessions.length > 0;

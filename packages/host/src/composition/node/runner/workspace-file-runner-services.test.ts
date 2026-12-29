@@ -85,7 +85,9 @@ const openWorkspaceFiles = async () => {
     {
       "settings.repoConfigRead": () =>
         Effect.succeed(
-          repoConfigFixture({ checkout: { runnerId: TEST_RUNNER_ID, repoPath: repo } }),
+          repoConfigFixture({
+            checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: repo } }],
+          }),
         ),
       "workspaceSessions.get": (input) =>
         Effect.sync(() => sessionReads.push(input)).pipe(

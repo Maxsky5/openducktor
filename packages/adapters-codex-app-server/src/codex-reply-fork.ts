@@ -1,6 +1,6 @@
 import type { CodexAppServerTurn } from "@openducktor/contracts";
 import { codexSubAgentSourceMetadata } from "./codex-app-server-threads";
-import { codexTurnItemsFromThreadRead } from "./codex-app-server-transcript";
+import { codexTurnItemsFromThreadRead, codexUserMessageId } from "./codex-app-server-transcript";
 import { parseCodexAsyncQuestionItem } from "./codex-async-questions";
 import type { CodexThreadInventoryReader } from "./codex-thread-inventory";
 import type {
@@ -13,6 +13,14 @@ type CodexReplyForkBoundary = {
   lastTurnId: string;
   turns: CodexAppServerTurn[];
 };
+
+/** Match the input as it appears in the transcript of both the parent and the child. */
+export const hasCodexForkInput = (turns: readonly CodexAppServerTurn[], messageId: string) =>
+  turns.some((turn) =>
+    turn.items.some(
+      (item) => item.type === "userMessage" && codexUserMessageId(item) === messageId,
+    ),
+  );
 
 export const resolveCodexReplyForkBoundary = (
   source: CodexThreadHistoryReadResponse,

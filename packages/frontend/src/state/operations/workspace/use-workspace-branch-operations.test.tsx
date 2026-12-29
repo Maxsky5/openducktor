@@ -14,11 +14,14 @@ import {
   workspaceFileTreeQueryOptions,
 } from "@openducktor/frontend-core/queries/filesystem";
 import { gitQueryKeys } from "@openducktor/frontend-core/queries/git";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
 import {
   TEST_RUNNER_ID,
+  seedTestRunner,
+  testRunnersList,
   testRunnerWorkspace,
   testWorkspaceCheckout,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   WorkspaceCheckoutMissingError,
@@ -43,8 +46,7 @@ const pathOf = ({ workspaceId }: RunnerWorkspaceRef): string => `/${workspaceId}
 
 type BranchHarnessArgs = {
   activeRepo: string | null;
-  /** True for a workspace whose checkout this computer does not have. */
-  withoutCheckout?: boolean;
+  checkouts?: ActiveWorkspace["checkouts"];
 };
 
 const createBranchHarness = (initialArgs: BranchHarnessArgs, client: Partial<HostClient> = {}) => {
@@ -54,12 +56,13 @@ const createBranchHarness = (initialArgs: BranchHarnessArgs, client: Partial<Hos
   const connection = createTestClientConnection({
     host: { ...createTestHostConnection(), client: Object.assign(workspaceHost, client) },
   });
+  seedTestRunner(connection.queryClient);
   const wrapper = ({ children }: PropsWithChildren) => (
     <QueryProvider connection={connection}>{children}</QueryProvider>
   );
 
   const Harness = ({ args }: { args: BranchHarnessArgs }) => {
-    const { activeRepo, withoutCheckout = false } = args;
+    const { activeRepo, checkouts } = args;
     const activeWorkspace = useMemo(
       (): ActiveWorkspace | null =>
         activeRepo === null
@@ -67,9 +70,9 @@ const createBranchHarness = (initialArgs: BranchHarnessArgs, client: Partial<Hos
           : {
               workspaceId: workspaceIdOf(activeRepo),
               workspaceName: workspaceIdOf(activeRepo),
-              checkout: withoutCheckout ? null : testWorkspaceRecordCheckout(activeRepo),
+              checkouts: checkouts ?? testWorkspaceRecordCheckouts(activeRepo),
             },
-      [activeRepo, withoutCheckout],
+      [activeRepo, checkouts],
     );
     latest = useWorkspaceBranchOperations({
       activeWorkspace,
@@ -108,6 +111,7 @@ const createBranchHarness = (initialArgs: BranchHarnessArgs, client: Partial<Hos
       return latest;
     },
     getQueryClient: () => connection.queryClient,
+    runnerSelection: connection.runnerSelection,
     waitFor: async (
       predicate: (value: ReturnType<typeof useWorkspaceBranchOperations>) => boolean,
     ) => {
@@ -124,9 +128,11 @@ describe("use-workspace-branch-operations", () => {
     const read = mock(async (): Promise<GitCurrentBranch> => ({ name: "main", detached: false }));
     workspaceHost.gitGetCurrentBranch = read;
     const toastError = spyOn(toast, "error").mockImplementation(() => "");
-    const harness = createBranchHarness({ activeRepo: "/repo-a", withoutCheckout: true });
+    const harness = createBranchHarness({ activeRepo: "/repo-a", checkouts: [] });
     try {
       await harness.mount();
+      await harness.run((value) => value.refreshBranches(false));
+      expect(toastError).not.toHaveBeenCalled();
       const failures: Error[] = [];
       await harness.run(async (value) => {
         await value.refreshBranches().catch((cause: Error) => {
@@ -872,6 +878,49 @@ describe("use-workspace-branch-operations", () => {
       ).toEqual(featureBranches);
     } finally {
       switchDeferred.resolve({ name: "feature", detached: false });
+      await harness.unmount();
+    }
+  });
+
+  test("a pending switch on one runner does not lock or change another checkout of the workspace", async () => {
+    const remote = crypto.randomUUID();
+    const list = testRunnersList();
+    list.runners.push({ ...list.runners[0]!, runnerId: remote, kind: "remote" });
+    const checkouts = testWorkspaceRecordCheckouts("/repo-a");
+    checkouts.push({ ...checkouts[0]!, runnerId: remote });
+    const local = Promise.withResolvers<GitCurrentBranch>();
+    const onLocalSwitch = mock(() => {});
+    const gitSwitchBranch = mock(async ({ runnerId }: RunnerWorkspaceRef, name: string) =>
+      runnerId === remote ? { name, detached: false } : local.promise,
+    );
+    const harness = createBranchHarness(
+      { activeRepo: "/repo-a", checkouts },
+      { gitSwitchBranch, gitGetBranches: async () => [] },
+    );
+    harness.getQueryClient().setQueryData(runnerQueryKeys.list, list);
+    harness.runnerSelection.select("repo-a", TEST_RUNNER_ID);
+    try {
+      await harness.mount();
+      let pending: Promise<void[]>;
+      await harness.run((value) => {
+        pending = Promise.all([
+          value.switchBranch("local", onLocalSwitch),
+          value.switchBranch("duplicate"),
+        ]);
+      });
+      expect(harness.getLatest().isSwitchingBranch).toBe(true);
+      await harness.run(() => harness.runnerSelection.select("repo-a", remote));
+      expect(harness.getLatest().isSwitchingBranch).toBe(false);
+      await harness.run((value) => value.switchBranch("remote"));
+      await harness.run(async () => {
+        local.resolve({ name: "local", detached: false });
+        await pending;
+      });
+      expect(gitSwitchBranch).toHaveBeenCalledTimes(2);
+      expect(onLocalSwitch).not.toHaveBeenCalled();
+      expect(harness.getLatest().activeBranch?.name).toBe("remote");
+    } finally {
+      local.resolve({ name: "local", detached: false });
       await harness.unmount();
     }
   });

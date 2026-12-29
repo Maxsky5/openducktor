@@ -14,4 +14,4 @@ export type FileMenuSource =
       /** The diff shows the file as deleted, so it has no content on disk. */
       deleted?: boolean;
     }
-  | { kind: "link"; resolve: () => Promise<FileActionTarget> };
+  | { kind: "link"; runnerId: string | null; resolve: () => Promise<FileActionTarget> };

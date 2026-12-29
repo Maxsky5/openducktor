@@ -811,7 +811,7 @@ function SessionPanelTabTrigger({
   };
   // A selected tab shows its prompts in its content, so only another tab needs the mark.
   const showsPromptMark = presentation.hasPrompts && !isSelected;
-  const profiles = useHostRuntimeProfiles();
+  const profiles = useHostRuntimeProfiles(presentation.child?.runnerId);
   const runtimeLabel =
     presentation.child && resolveSessionProfileBadge({ ...presentation.child, profiles }).ariaLabel;
   const baseAriaLabel = [view?.ariaLabel ?? presentation.ariaLabel, runtimeLabel]

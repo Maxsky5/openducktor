@@ -25,6 +25,7 @@ const taskCard = (): TaskCard => ({
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
+  pendingRunnerId: null,
   runnerId: null,
   workflow: specPlanBuildReference(),
   workflowSteps: [],
@@ -294,6 +295,7 @@ describe("createEventPublishingTaskService", () => {
         onBackgroundFailure: () => Effect.void,
         settingsConfig: {
           readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()),
+          readWorkspaceCatalogSnapshot: () => Effect.die("Unexpected task sync loop"),
         },
         workspaceSettingsService: {
           getWorkspaceCatalog: () =>
@@ -303,7 +305,6 @@ describe("createEventPublishingTaskService", () => {
               closedWorkspaces: [],
               incompleteRemovals: [],
             }),
-          listWorkspaces: () => Effect.succeed([]),
         },
       });
       const service = createEventPublishingTaskService({

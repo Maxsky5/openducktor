@@ -32,6 +32,7 @@ type ClientResult<Method extends keyof HostClientType> = Awaited<
 type HostWirePayload = ClientResult<keyof HostClientType> | JSONType | undefined;
 
 const makeTaskCardPayload = () => ({
+  pendingRunnerId: null,
   runnerId: null,
   workflow: { id: "openducktor-spec-plan-build", revision: 2 },
   workflowSteps: [],
@@ -119,6 +120,54 @@ describe("HostClient", () => {
     expect(calls).toEqual([
       { command: "side_chat_update_title", args: { ...rename, title: "New name" } },
       { command: "side_chat_update_title", args: { ...ref, action: "regenerate" } },
+    ]);
+  });
+
+  test("lists clone repositories of GitHub or one GitLab account", async () => {
+    const entries = [{ name: "group/api", url: "https://gitlab.com/group/api.git" }];
+    const { client, calls } = createClient(() => entries);
+    const github = { provider: "github" } as const;
+    const gitlab = {
+      provider: "gitlab",
+      accountId: "4b0b1d5a-1c49-4f43-9f7b-5f1d2d4f0c11",
+    } as const;
+    expect(await client.listCloneRepositories(github)).toEqual(entries);
+    expect(await client.listCloneRepositories(gitlab)).toEqual(entries);
+    await expect(client.listCloneRepositories({ ...gitlab, accountId: "alice" })).rejects.toThrow();
+    expect(calls).toEqual([
+      { command: "workspace_clone_repositories_list", args: github },
+      { command: "workspace_clone_repositories_list", args: gitlab },
+    ]);
+  });
+
+  test("opens an Azure DevOps organization connection only with approval", async () => {
+    const ref = { connectionId: "4b0b1d5a-1c49-4f43-9f7b-5f1d2d4f0c11" };
+    const result = { ...ref, organization: "contoso", state: { status: "disconnected" } };
+    const { client, calls } = createClient((command) =>
+      command === "azure_organization_connection_discard" ? null : result,
+    );
+    const input = {
+      organization: "contoso",
+      approved: true,
+      source: { kind: "workspace", workspaceId: "repo" },
+    } as const;
+    expect(await client.azureOrganizationConnectionOpen(input)).toMatchObject(ref);
+    expect(await client.azureOrganizationConnectionGet(ref)).toMatchObject(ref);
+    await client.azureOrganizationConnectionDiscard(ref);
+    for (const invalid of [
+      { ...input, approved: false },
+      { ...input, organization: "https://dev.azure.com/contoso" },
+    ])
+      expect(() =>
+        client.azureOrganizationConnectionOpen(
+          // @ts-expect-error The schema must reject a caller that skips the approval.
+          invalid,
+        ),
+      ).toThrow();
+    expect(calls).toEqual([
+      { command: "azure_organization_connection_open", args: input },
+      { command: "azure_organization_connection_get", args: ref },
+      { command: "azure_organization_connection_discard", args: ref },
     ]);
   });
 
@@ -1177,7 +1226,7 @@ describe("HostClient", () => {
             repo: {
               workspaceId: "repo",
               workspaceName: "Repo",
-              checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
+              checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
               branchPrefix: "obp",
               defaultTargetBranch: { remote: "origin", branch: "main" },
               git: {},
@@ -1214,7 +1263,7 @@ describe("HostClient", () => {
         return {
           workspaceId: "repo",
           workspaceName: "Repo",
-          checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
+          checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
           defaultTargetBranch: { remote: "origin", branch: "main" },
           agentStudioState: {
             openTaskIds: ["task-1"],
@@ -1263,7 +1312,7 @@ describe("HostClient", () => {
         return {
           workspaceId: "repo",
           workspaceName: "Repo",
-          checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
+          checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
           defaultTargetBranch: { remote: "origin", branch: "main" },
           agentStudioState: { openTaskIds: ["task-1"] },
         };
@@ -1309,33 +1358,28 @@ describe("HostClient", () => {
     ]);
   });
 
-  test("workspaceUpdateAgentModelFavorites validates and returns the saved favorites", async () => {
-    const favorites = [
-      {
-        runtimeKind: "codex" as const,
-        runtimeProfileId: "codex:work",
-        providerId: "codex",
-        modelId: "gpt-6.3-astra",
-      },
-    ];
+  test("workspaceUpdateAgentModelFavorites sends only one qualified change", async () => {
+    const target = {
+      runnerId: RUNNER_ID,
+      runtimeKind: "codex" as const,
+      runtimeProfileId: "codex:work",
+      providerId: "codex",
+      modelId: "gpt-6.3-astra",
+    };
+    const change = { target, favorite: true };
     const { client, calls } = createClient((command) => {
-      if (command === "workspace_update_agent_model_favorites") return favorites;
+      if (command === "workspace_update_agent_model_favorites") return [target];
       throw new Error(`Unexpected command: ${command}`);
     });
-    expect(await client.workspaceUpdateAgentModelFavorites(favorites)).toEqual(favorites);
+    expect(await client.workspaceUpdateAgentModelFavorites(change)).toEqual([target]);
     expect(calls).toEqual([
-      { command: "workspace_update_agent_model_favorites", args: { favorites } },
+      { command: "workspace_update_agent_model_favorites", args: { change } },
     ]);
-
     await expect(
-      client.workspaceUpdateAgentModelFavorites([
-        {
-          runtimeKind: "codex",
-          runtimeProfileId: "claude",
-          providerId: "codex",
-          modelId: "gpt-6.3-astra",
-        },
-      ]),
+      client.workspaceUpdateAgentModelFavorites({
+        target: { ...target, runtimeProfileId: "claude" },
+        favorite: false,
+      }),
     ).rejects.toThrow(/Runtime profile .*claude.* does not match runtime .*codex/);
     expect(calls).toHaveLength(1);
   });

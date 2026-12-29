@@ -1,16 +1,22 @@
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
+import { gitQueryKeys } from "@openducktor/frontend-core/queries/git";
+import { updateAgentSessionListQuery } from "@openducktor/frontend-core/queries/agent-sessions";
+import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { createWireTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
-import type { SessionPanelsModel } from "@/features/session-panels";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { DEFAULT_AGENT_RUNTIMES } from "@openducktor/contracts";
+import { DEFAULT_AGENT_RUNTIMES, checkoutBinding } from "@openducktor/contracts";
 import type { PropsWithChildren, ReactElement } from "react";
 import type { SessionStartModalModel } from "@openducktor/frontend-core/sessions/start/session-start-modal-model";
 import type { AgentStudioHeaderModel } from "@/components/features/agents/agent-studio-header";
 import type { AgentChatModel } from "@/components/features/agents/agent-chat";
-import type { ChatArtifactLinkOwner } from "@/components/features/agents/agent-chat/agent-chat-artifact-link-context";
 import type { TaskExecutionDocumentPanelModel } from "@/components/features/agents/task-execution-document-panel";
 import type { HumanReviewFeedbackModalModel } from "@openducktor/frontend-core/tasks/workflow/human-review-feedback-types";
-import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
+import {
+  agentSessionIdentityKey,
+  handoffNativeSessionOf,
+} from "@openducktor/frontend-core/lib/agent-session-identity";
 import { createAgentSessionCollection } from "@openducktor/frontend-core/sessions/agent-session-collection";
 import {
   type AgentSessionSummary,
@@ -55,8 +61,6 @@ import {
   createHookHarness as createSharedHookHarness,
   createTaskCardFixture,
 } from "../agent-studio-test-utils";
-import type { AgentsPageModalContentModel } from "./agents-page-modal-content";
-import type { AgentStudioRightPanelBridgeModel } from "./use-agent-studio-right-panel-bridge";
 import { BrowserRuntimeProvider } from "@/features/browser";
 import type { AgentStudioSessionQuickActionOption } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
 import {
@@ -72,11 +76,12 @@ import {
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 import {
   TEST_RUNNER_ID,
+  testRunnersList,
   testWorkspaceRecordCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type RepoSettingsStateContract = ReturnType<
-  typeof repoSettingsModule.useWorkspaceRepositorySettings
+  typeof import("@/state/queries/use-workspace-repository-settings").useWorkspaceRepositorySettings
 >;
 
 const task = createTaskCardFixture({ id: "task-1", title: "Task 1" });
@@ -184,22 +189,6 @@ type OrchestrationControllerArgs = {
 const agentStudioHeaderModel = createAgentStudioHeaderModelFixture();
 const agentChatModel = createAgentChatModelFixture();
 
-type AgentsPageShellModelState = {
-  chatArtifactLinkOwner: ChatArtifactLinkOwner | null;
-  activeWorkspace: WorkspaceStateContextValue["activeWorkspace"];
-  navigationPersistenceError: Error | null;
-  chatSettingsLoadError: Error | null;
-  gitProviderContextLoadError: Error | null;
-  onRetryNavigationPersistence: () => void;
-  onRetryChatSettingsLoad: () => void;
-  onRetryGitProviderContext: () => void;
-  hasSelectedTask: boolean;
-  chatHeaderModel: AgentStudioHeaderModel;
-  rightPanelBridge: AgentStudioRightPanelBridgeModel | null;
-  modalContent: AgentsPageModalContentModel;
-  panels: SessionPanelsModel;
-};
-
 let workspaceState: Pick<
   WorkspaceStateContextValue,
   "activeWorkspace" | "activeBranch" | "branches"
@@ -210,11 +199,13 @@ let workspaceState: Pick<
     abbreviation: null,
     tileColor: null,
     isActive: true,
-    checkout: {
-      ...testWorkspaceRecordCheckout(),
-      defaultWorktreeBasePath: "/tmp/default-worktrees",
-      effectiveWorktreeBasePath: "/tmp/default-worktrees",
-    },
+    checkouts: [
+      checkoutBinding({
+        ...testWorkspaceRecordCheckout(),
+        defaultWorktreeBasePath: "/tmp/default-worktrees",
+        effectiveWorktreeBasePath: "/tmp/default-worktrees",
+      }),
+    ],
   },
   activeBranch: { name: "main", detached: false },
   branches: [],
@@ -355,7 +346,6 @@ const baseSessionStartModal: SessionStartModalModel = {
   onContinueInBackground: () => {},
   onEditChoices: () => {},
   title: "Start Planner Session",
-  description: "Pick a model and launch a session.",
   confirmLabel: "Start session",
   selectedModelSelection: null,
   selectedRuntimeKind: "opencode",
@@ -430,7 +420,7 @@ let lastOrchestrationSelectionSource: OrchestrationShellArgs["routeSession"]["se
 let lastOrchestrationSelectionLoadingTasks: boolean | null = null;
 let lastOrchestrationSelection: OrchestrationSelection | null = null;
 let lastOrchestrationGitProviderReadError: string | null = null;
-let useAgentsPageShellModel: () => AgentsPageShellModelState;
+let useAgentsPageShellModel: typeof import("./use-agents-page-shell-model").useAgentsPageShellModel;
 
 const syncAgentSessionsStore = (): void => {
   sessionStore.setSessionCollection(() => createAgentSessionCollection(agentSessions));
@@ -565,7 +555,6 @@ const AppStateTestWrapper = ({ children }: PropsWithChildren): ReactElement => (
   </WorkspaceStateContext.Provider>
 );
 
-const repoSettingsModule = await import("@/state/queries/use-workspace-repository-settings");
 const routeSessionModule = await import("./use-agents-page-route-session-model");
 const orchestrationShellModule = await import("./use-agents-page-orchestration-shell-model");
 const buildToolsModule = await import("./use-agents-page-build-tools");
@@ -577,6 +566,10 @@ let buildToolsArgs: BuildToolsArgs[] = [];
 const registerModuleMocks = (): void => {
   shellModelSpies = [
     spyOn(routeSessionModule, "useAgentsPageRouteSessionModel").mockImplementation(() => ({
+      repository: repoSettingsState,
+      workspaceCheckout: workspaceState.activeWorkspace
+        ? workspaceCheckoutRef(workspaceState.activeWorkspace)
+        : null,
       navigationPersistenceError: querySyncState.navigationPersistenceError,
       navigationPersistenceOperation: "load" as const,
       isRetryingNavigationPersistence: false,
@@ -596,9 +589,6 @@ const registerModuleMocks = (): void => {
         },
       },
     })),
-    spyOn(repoSettingsModule, "useWorkspaceRepositorySettings").mockImplementation(
-      () => repoSettingsState,
-    ),
     spyOn(orchestrationShellModule, "useAgentsPageOrchestrationShellModel").mockImplementation(
       (args: OrchestrationShellArgs) => {
         const {
@@ -642,7 +632,6 @@ const registerModuleMocks = (): void => {
           sideChatController: {
             sideChats: args.sideChats,
             activeWorkspaceId,
-            branches: args.branches,
             runtimeDefinitions: args.runtimeDefinitions,
             repoSettings: args.repoSettings,
             gitProviderContext: args.gitProviderContext,
@@ -693,11 +682,13 @@ beforeEach(async () => {
       abbreviation: null,
       tileColor: null,
       isActive: true,
-      checkout: {
-        ...testWorkspaceRecordCheckout(),
-        defaultWorktreeBasePath: "/tmp/default-worktrees",
-        effectiveWorktreeBasePath: "/tmp/default-worktrees",
-      },
+      checkouts: [
+        checkoutBinding({
+          ...testWorkspaceRecordCheckout(),
+          defaultWorktreeBasePath: "/tmp/default-worktrees",
+          effectiveWorktreeBasePath: "/tmp/default-worktrees",
+        }),
+      ],
     },
     activeBranch: { name: "main", detached: false },
     branches: [],
@@ -850,10 +841,19 @@ afterEach(() => {
   shellModelSpies = [];
 });
 
-const createHookHarness = () =>
-  createSharedHookHarness(() => useAgentsPageShellModel(), undefined, {
+const createHookHarness = (connection = createTestClientConnection()) => {
+  const checkout =
+    workspaceState.activeWorkspace && workspaceCheckoutRef(workspaceState.activeWorkspace);
+  if (checkout)
+    connection.queryClient.setQueryData(
+      gitQueryKeys.currentBranch(checkout),
+      workspaceState.activeBranch,
+    );
+  return createSharedHookHarness(() => useAgentsPageShellModel(), undefined, {
+    connection,
     wrapper: AppStateTestWrapper,
   });
+};
 
 describe("useAgentsPageShellModel", () => {
   for (const panelState of ["another-tab", "hidden", "closed-tab"] as const) {
@@ -953,7 +953,7 @@ describe("useAgentsPageShellModel", () => {
       await harness.mount();
 
       const state = harness.getLatest();
-      expect(state.activeWorkspace?.checkout?.repoPath).toBe("/repo");
+      expect(state.activeWorkspace?.checkouts[0]?.checkout?.repoPath).toBe("/repo");
       expect(state.navigationPersistenceError).toBe(querySyncState.navigationPersistenceError);
       expect(state.chatSettingsLoadError).toBe(orchestrationState.chatSettingsLoadError);
       expect(state.gitProviderContextLoadError).toBe(repoSettingsState.gitProvider.error);
@@ -1109,13 +1109,54 @@ describe("useAgentsPageShellModel", () => {
       await harness.mount();
 
       const state = harness.getLatest();
-      expect(state.activeWorkspace?.checkout?.repoPath).toBe("/repo");
+      expect(state.activeWorkspace?.checkouts[0]?.checkout?.repoPath).toBe("/repo");
       expect(state.hasSelectedTask).toBe(false);
       // Without a selected task there is no panel owner, so the right panel does not show.
       expect(state.panels.right.isVisible).toBe(false);
       expect(state.panels.rightToggle).toBeNull();
     } finally {
       await harness.unmount();
+    }
+  });
+
+  test("reads an offline task draft from the first session after a runtime handoff", async () => {
+    const connection = createTestClientConnection();
+    const list = testRunnersList();
+    connection.queryClient.setQueryData(runnerQueryKeys.list, {
+      ...list,
+      runners: [{ ...list.runners[0]!, kind: "remote", status: "offline", instanceId: null }],
+    });
+    const workspace = { workspaceId: "workspace-repo" };
+    const active = sessionIdentity("after-handoff");
+    const first = { ...active, runtimeKind: "codex" as const, externalSessionId: "before-handoff" };
+    const link = {
+      runnerId: TEST_RUNNER_ID,
+      from: handoffNativeSessionOf(first),
+      to: handoffNativeSessionOf(active),
+      partialHistory: false,
+      firstMessageId: "message",
+    };
+    const record = {
+      role: "planner" as const,
+      startedAt: "2026-03-01T12:00:00Z",
+      selectedModel: null,
+    };
+    updateAgentSessionListQuery(connection.queryClient, workspace, {
+      taskId: "task-1",
+      agentSessions: [
+        { ...record, ...first, handoff: { links: [link] } },
+        { ...record, ...active },
+      ],
+    });
+    selectionState.view.selectedSession.identity = active;
+    const harness = createHookHarness(connection);
+    try {
+      await harness.mount();
+      expect(harness.getLatest().owner.reason).toContain("Runner offline");
+      expect(harness.getLatest().draftIdentity).toEqual({ ...first, ...workspace });
+    } finally {
+      await harness.unmount();
+      await connection.dispose();
     }
   });
 });

@@ -59,6 +59,7 @@ open_board() {
   open_app kanban
   press "$1"
   wait_for "the board of '$1' shows" --fn "!!($JS_ENABLED_BUTTON)($(js_string "New task in $1"))"
+  open_without_trusting
 }
 
 # Opens New task in workspace $1 and goes to its details step with the Task type. A workspace with

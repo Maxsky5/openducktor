@@ -79,6 +79,10 @@ import settingsGeneralLight from "./screens/settings-general-light.webp";
 import settingsGeneralDark from "./screens/settings-general-dark.webp";
 import settingsHarnessesLight from "./screens/settings-harnesses-light.webp";
 import settingsHarnessesDark from "./screens/settings-harnesses-dark.webp";
+import settingsRunnersLight from "./screens/settings-runners-light.webp";
+import settingsRunnersDark from "./screens/settings-runners-dark.webp";
+import runnerConnectDialogLight from "./screens/runner-connect-dialog-light.webp";
+import runnerConnectDialogDark from "./screens/runner-connect-dialog-dark.webp";
 import settingsModelsLight from "./screens/settings-models-light.webp";
 import settingsModelsDark from "./screens/settings-models-dark.webp";
 import settingsKanbanLight from "./screens/settings-kanban-light.webp";
@@ -340,6 +344,8 @@ export const SCREENS = {
   "settings-autopilot": { light: settingsAutopilotLight, dark: settingsAutopilotDark },
   "settings-general": { light: settingsGeneralLight, dark: settingsGeneralDark },
   "settings-harnesses": { light: settingsHarnessesLight, dark: settingsHarnessesDark },
+  "settings-runners": { light: settingsRunnersLight, dark: settingsRunnersDark },
+  "runner-connect-dialog": { light: runnerConnectDialogLight, dark: runnerConnectDialogDark },
   "settings-models": { light: settingsModelsLight, dark: settingsModelsDark },
   "settings-kanban": { light: settingsKanbanLight, dark: settingsKanbanDark },
   "settings-notifications": { light: settingsNotificationsLight, dark: settingsNotificationsDark },

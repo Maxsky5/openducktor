@@ -29,6 +29,8 @@ import { nativeHandoffAdmission } from "../../composition/node/server/native-han
 import type { AgentSessionOperationPolicy } from "./agent-session-operation-policy";
 import { SessionOperationError } from "../../ports/session-operation-error";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { runnerFailure } from "../runners/runner-failure";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 const timestamp = "2026-01-01T00:00:00.000Z";
 const source = {
@@ -51,6 +53,7 @@ const input: AgentChatHandoffSendInput = {
 const setup = ({
   failFirstCommit = false,
   failRelease = false,
+  disconnectAfterSend = false,
   unrecognizedReceipt = false,
   acceptedThenFailed = false,
   destinationWindow = 64_000,
@@ -64,6 +67,7 @@ const setup = ({
 }: {
   failFirstCommit?: boolean;
   failRelease?: boolean;
+  disconnectAfterSend?: boolean;
   unrecognizedReceipt?: boolean;
   acceptedThenFailed?: boolean;
   /** null: the runtime does not report the window. */
@@ -109,202 +113,210 @@ const setup = ({
   const unexpected = (): never => {
     throw new Error("Unexpected side chat operation");
   };
-  const commands = createRuntimeHandoffCommands({
-    ...(delegation && {
-      sideChats: {
-        start: unexpected,
-        list: unexpected,
-        discard: unexpected,
-        updateTitle: unexpected,
-        pendingPrefix: unexpected,
-        name: unexpected,
-        confirmQueued: unexpected,
-        send: unexpected,
-        inheritance: (child) =>
-          Effect.succeed({
-            row: {
-              workspaceId: child.workspaceId,
-              id: "review",
-              child,
-              parent: {
-                kind: "workspace_session",
+  const commands = serviceOnTestRunner(
+    createRuntimeHandoffCommands({
+      ...(delegation && {
+        sideChats: {
+          start: unexpected,
+          list: unexpected,
+          discard: unexpected,
+          updateTitle: unexpected,
+          pendingPrefix: unexpected,
+          name: unexpected,
+          prepareAcceptance: unexpected,
+          reconcileStarts: unexpected,
+          confirmQueued: unexpected,
+          send: unexpected,
+          inheritance: (child) =>
+            Effect.succeed({
+              row: {
                 workspaceId: child.workspaceId,
-                sessionId: "parent",
+                id: "review",
+                child,
+                parent: {
+                  kind: "workspace_session",
+                  workspaceId: child.workspaceId,
+                  sessionId: "parent",
+                },
+                firstMessageId: "original",
+                delegation: {
+                  firstRunId: "first",
+                  clientRequestId: "request",
+                  requestFingerprint: "hash",
+                  binding: delegation.saved,
+                },
               },
-              firstMessageId: "original",
-              delegation: {
-                firstRunId: "first",
-                clientRequestId: "request",
-                requestFingerprint: "hash",
-                binding: delegation.saved,
+              inherited: undefined,
+              copied: undefined,
+            }),
+        },
+      }),
+      worktreeReads: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
+      runtime: {
+        read: () => Effect.succeed({ type: "live", session: live }),
+        list: () => Effect.succeed([live]),
+        sendUserMessage: (request) =>
+          Effect.gen(function* () {
+            sent.push(request);
+            const accepted = {
+              type: "user_message",
+              externalSessionId: targetOverride.externalSessionId,
+              timestamp,
+              messageId: unrecognizedReceipt
+                ? "other-message"
+                : (request.handoff?.admissionId ?? "unmatched"),
+              message: "Continue the review.",
+              parts: [{ kind: "text", text: "Continue the review." }],
+              state: "read",
+            } as const;
+            const message = { ...accepted, parts: [...accepted.parts] };
+            return acceptedThenFailed
+              ? yield* new AgentSessionMessageAcceptedError(
+                  { sessionRef: targetOverride, acceptedMessage: message, stage: "live_update" },
+                  new Error("Destination projection failed"),
+                )
+              : message;
+          }),
+        releaseSession: (ref) =>
+          failRelease
+            ? Effect.fail(new HostValidationError({ message: "Test release failure" }))
+            : Effect.sync(() => {
+                released.push(ref.externalSessionId);
+              }),
+        publishOperation: (event) =>
+          disconnectAfterSend && sent.length
+            ? Effect.fail(runnerFailure(source.runnerId, "runner_offline"))
+            : Effect.sync(() => {
+                events.push(event);
+              }),
+        retainOperation: () =>
+          disconnectAfterSend
+            ? Effect.fail(runnerFailure(source.runnerId, "runner_offline"))
+            : Effect.void,
+      },
+      queries: {
+        loadRuntimeCatalog: (input) => {
+          catalogReads.push(input);
+          return Effect.succeed({
+            runtime: RUNTIME_DESCRIPTORS_BY_KIND.opencode,
+            models: {
+              status: "available",
+              catalog: {
+                defaultModelsByProvider: {},
+                models: [
+                  {
+                    id: "model",
+                    providerId: "provider",
+                    providerName: "Provider",
+                    modelId: "model",
+                    modelName: "Model",
+                    variants: ["balanced"],
+                    contextWindow: 64_000,
+                  },
+                ],
               },
             },
-            inherited: undefined,
-            copied: undefined,
+          });
+        },
+      },
+      readHistory: () =>
+        Effect.succeed([
+          {
+            role: "user",
+            state: "read",
+            messageId: "original",
+            timestamp,
+            text: "Review src/app.ts.",
+            displayParts: [],
+            parts: [],
+          },
+          {
+            role: "assistant",
+            messageId: "first-response",
+            timestamp,
+            text: "I found the affected test.",
+            parts: [
+              {
+                kind: "reasoning",
+                messageId: "first-response",
+                partId: "thinking",
+                text: "private reasoning",
+                completed: true,
+              },
+            ],
+          },
+          {
+            role: "system",
+            messageId: "runtime-error",
+            timestamp,
+            text: "The workspace could not be opened.",
+            parts: [],
+            notice: { tone: "error", reason: "session_error", title: "Error" },
+          },
+        ]),
+      creation: {
+        startSession: (request) =>
+          Effect.sync(() => {
+            started.push(request);
+            return {
+              ...targetOverride,
+              ...(delegation && { delegation: delegation.activated }),
+              startedAt: timestamp,
+              title: "Review",
+              status: "idle",
+              sessionAssociation: scope,
+            };
           }),
       },
-    }),
-    runnerId: TEST_RUNNER_ID,
-    worktreeReads: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
-    runtime: {
-      read: () => Effect.succeed({ type: "live", session: live }),
-      list: () => Effect.succeed([live]),
-      sendUserMessage: (request) =>
-        Effect.gen(function* () {
-          sent.push(request);
-          const accepted = {
-            type: "user_message",
-            externalSessionId: targetOverride.externalSessionId,
-            timestamp,
-            messageId: unrecognizedReceipt
-              ? "other-message"
-              : (request.handoff?.admissionId ?? "unmatched"),
-            message: "Continue the review.",
-            parts: [{ kind: "text", text: "Continue the review." }],
-            state: "read",
-          } as const;
-          const message = { ...accepted, parts: [...accepted.parts] };
-          return acceptedThenFailed
-            ? yield* new AgentSessionMessageAcceptedError(
-                { sessionRef: targetOverride, acceptedMessage: message, stage: "live_update" },
-                new Error("Destination projection failed"),
-              )
-            : message;
+      resolveOwner: () =>
+        Effect.succeed({
+          scope,
+          prepareSend,
+          requireWritable: Effect.void,
+          active: activeOverride ?? savedLinks.at(-1)?.to ?? expectedActive,
+          links: savedLinks,
         }),
-      releaseSession: (ref) =>
-        failRelease
-          ? Effect.fail(new HostValidationError({ message: "Test release failure" }))
-          : Effect.sync(() => {
-              released.push(ref.externalSessionId);
-            }),
-      publishOperation: (event) =>
-        Effect.sync(() => {
-          events.push(event);
-        }),
-      retainOperation: () => Effect.void,
-    },
-    queries: {
-      loadRuntimeCatalog: (input) => {
-        catalogReads.push(input);
-        return Effect.succeed({
-          runtime: RUNTIME_DESCRIPTORS_BY_KIND.opencode,
-          models: {
-            status: "available",
-            catalog: {
-              defaultModelsByProvider: {},
-              models: [
+      withRootLock,
+      requireDestinationAdmission: () => Effect.void,
+      policyFor: () => ({ run: (_ref, _operation, effect) => effect }),
+      resolveParts: Effect.succeed,
+      ensureNoScheduledWork: () => Effect.void,
+      checkActiveMember: () => Effect.void,
+      readDestinationBudget: () =>
+        Effect.succeed({ contextWindow: destinationWindow ?? undefined, usedTokens: 0 }),
+      readStagedHistory: () => {
+        const messageId = sent[0]?.handoff?.admissionId;
+        return Effect.succeed(
+          unrecognizedReceipt && messageId
+            ? [
                 {
-                  id: "model",
-                  providerId: "provider",
-                  providerName: "Provider",
-                  modelId: "model",
-                  modelName: "Model",
-                  variants: ["balanced"],
-                  contextWindow: 64_000,
+                  role: "user",
+                  state: "read",
+                  messageId,
+                  timestamp,
+                  text: "Continue the review.",
+                  displayParts: [],
+                  parts: [],
                 },
-              ],
-            },
-          },
-        });
+              ]
+            : [],
+        );
       },
-    },
-    readHistory: () =>
-      Effect.succeed([
-        {
-          role: "user",
-          state: "read",
-          messageId: "original",
-          timestamp,
-          text: "Review src/app.ts.",
-          displayParts: [],
-          parts: [],
-        },
-        {
-          role: "assistant",
-          messageId: "first-response",
-          timestamp,
-          text: "I found the affected test.",
-          parts: [
-            {
-              kind: "reasoning",
-              messageId: "first-response",
-              partId: "thinking",
-              text: "private reasoning",
-              completed: true,
-            },
-          ],
-        },
-        {
-          role: "system",
-          messageId: "runtime-error",
-          timestamp,
-          text: "The workspace could not be opened.",
-          parts: [],
-          notice: { tone: "error", reason: "session_error", title: "Error" },
-        },
-      ]),
-    creation: {
-      startSession: (request) =>
-        Effect.sync(() => {
-          started.push(request);
-          return {
-            ...targetOverride,
-            ...(delegation && { delegation: delegation.activated }),
-            startedAt: timestamp,
-            title: "Review",
-            status: "idle",
-            sessionAssociation: scope,
-          };
+      readPrefix: () => Effect.succeed(null),
+      commit: (value) =>
+        Effect.suspend(() => {
+          if (++commitAttempts === 1 && failFirstCommit) {
+            return Effect.fail(new HostValidationError({ message: "Test write failure" }));
+          }
+          return Effect.sync(() => {
+            committed.push(value);
+          });
         }),
-    },
-    resolveOwner: () =>
-      Effect.succeed({
-        scope,
-        prepareSend,
-        requireWritable: Effect.void,
-        active: activeOverride ?? savedLinks.at(-1)?.to ?? expectedActive,
-        links: savedLinks,
-      }),
-    withRootLock,
-    requireDestinationAdmission: () => Effect.void,
-    policyFor: () => ({ run: (_ref, _operation, effect) => effect }),
-    resolveParts: Effect.succeed,
-    ensureNoScheduledWork: () => Effect.void,
-    checkActiveMember: () => Effect.void,
-    readDestinationBudget: () =>
-      Effect.succeed({ contextWindow: destinationWindow ?? undefined, usedTokens: 0 }),
-    readStagedHistory: () => {
-      const messageId = sent[0]?.handoff?.admissionId;
-      return Effect.succeed(
-        unrecognizedReceipt && messageId
-          ? [
-              {
-                role: "user",
-                state: "read",
-                messageId,
-                timestamp,
-                text: "Continue the review.",
-                displayParts: [],
-                parts: [],
-              },
-            ]
-          : [],
-      );
-    },
-    readPrefix: () => Effect.succeed(null),
-    commit: (value) =>
-      Effect.suspend(() => {
-        if (++commitAttempts === 1 && failFirstCommit) {
-          return Effect.fail(new HostValidationError({ message: "Test write failure" }));
-        }
-        return Effect.sync(() => {
-          committed.push(value);
-        });
-      }),
-    publishOwner: () => Effect.void,
-    digestPrefix: (bytes) => createHash("sha256").update(bytes).digest("hex"),
-    admission: nativeHandoffAdmission,
-  });
+      publishOwner: () => Effect.void,
+      digestPrefix: (bytes) => createHash("sha256").update(bytes).digest("hex"),
+      admission: nativeHandoffAdmission,
+    }),
+  );
   return { commands, sent, committed, started, events, released, catalogReads };
 };
 
@@ -352,6 +364,24 @@ test("sends an attributed history and original draft exactly once to the selecte
     );
     expect(sent[0]?.handoff?.historyPrefix).not.toContain("private reasoning");
     expect(committed[0]?.link.firstMessageId).toBe(sent[0]?.handoff?.admissionId);
+  } finally {
+    await Effect.runPromise(commands.shutdown());
+  }
+});
+
+test("commits an accepted handoff once when the runner disconnects before publication", async () => {
+  const { commands, committed, sent } = setup({ disconnectAfterSend: true });
+  try {
+    const result = await Effect.runPromise(commands.send(input));
+    expect(result).toMatchObject({
+      pending: false,
+      nativeOutcome: "accepted",
+      handoff: { committed: true },
+      failure: { stage: "publish" },
+    });
+    expect(await Effect.runPromise(commands.check(input))).toEqual(result);
+    expect(committed).toHaveLength(1);
+    expect(sent).toHaveLength(1);
   } finally {
     await Effect.runPromise(commands.shutdown());
   }
@@ -573,9 +603,25 @@ test("does not start a destination while the source has uncertain native deliver
     expect(blocked.nativeOutcome).toBe("not_issued");
     expect(blocked.failure?.message).toContain("earlier operation with uncertain acceptance");
     expect(started).toHaveLength(0);
+    owner.forgetRunner(root.runnerId);
+    await Effect.runPromise(owner.requireStopSettled(root));
   } finally {
     await Effect.runPromise(commands.shutdown());
     await Effect.runPromise(owner.shutdown());
+  }
+});
+
+test("a removed runner releases its unconfirmed handoff and operation", async () => {
+  const { commands } = setup({ failFirstCommit: true });
+  try {
+    await Effect.runPromise(commands.send(input));
+    commands.forgetRunner(crypto.randomUUID());
+    expect(commands.hasUnresolvedWorkspaceHandoff(source.workspaceId)).toBe(true);
+    commands.forgetRunner(source.runnerId);
+    expect(commands.hasUnresolvedWorkspaceHandoff(source.workspaceId)).toBe(false);
+    expect(commands.stagedOwners()).toEqual([]);
+  } finally {
+    await Effect.runPromise(commands.shutdown());
   }
 });
 

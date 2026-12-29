@@ -5,7 +5,7 @@ import type {
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import type { HostError } from "../effect/host-errors";
-import type { GitProviderWorkspace } from "./git-provider-workspace";
+import type { GitProviderReadScope, GitProviderWorkspace } from "./git-provider-workspace";
 
 type AzureDevOpsAuthorization = {
   headerValue: string;
@@ -14,11 +14,11 @@ type AzureDevOpsAuthorization = {
 
 export type AzureDevOpsConnectionPort = {
   getAuthorization(
-    repoConfig: GitProviderWorkspace,
+    repoConfig: GitProviderReadScope,
     repository: AzureDevOpsRepository,
   ): Effect.Effect<AzureDevOpsAuthorization, HostError>;
   getState(
-    repoConfig: GitProviderWorkspace,
+    repoConfig: GitProviderReadScope,
     repository: AzureDevOpsRepository,
   ): Effect.Effect<AzureDevOpsConnectionState, HostError>;
   replacePat(
@@ -35,6 +35,19 @@ export type AzureDevOpsConnectionPort = {
     repoConfig: GitProviderWorkspace,
     repository: AzureDevOpsRepository,
   ): Effect.Effect<void, HostError>;
-  removeWorkspaceCredentials(repoConfig: GitProviderWorkspace): Effect.Effect<void, HostError>;
+  /** Removes each connection of the workspace. `repoPaths` finds those that predate the index. */
+  removeWorkspaceCredentials(
+    repoConfig: Pick<GitProviderWorkspace, "workspaceId" | "git">,
+    repoPaths: readonly string[],
+  ): Effect.Effect<void, HostError>;
+  /**
+   * Removes each connection that belongs to none of `folders`, the folders of every checkout of the
+   * workspace. `leftFolder` finds a connection of that folder that predates the index.
+   */
+  removeUnusedCredentials(
+    repoConfig: Pick<GitProviderWorkspace, "workspaceId" | "git">,
+    folders: readonly string[],
+    leftFolder?: string,
+  ): Effect.Effect<void, HostError>;
   shutdown(): Effect.Effect<void>;
 };

@@ -37,18 +37,17 @@ export const effectiveDefaultActionId = (
 /**
  * The actions that apply: the repository actions in file order, then the local actions that the
  * repository does not have, in local order. A local action with the ID of a repository action
- * replaces it only when `usesLocal` names its ID. The default follows `effectiveDefaultActionId`.
+ * replaces it only when `usesLocal` names its ID.
  */
 export const effectiveRepoActions = (
-  local: RepoActions,
+  local: readonly RepoAction[],
   repository: readonly RepoAction[],
   usesLocal: (id: string) => boolean,
-): RepoActions => {
-  const localById = new Map(local.items.map((action) => [action.id, action]));
+): RepoAction[] => {
+  const localById = new Map(local.map((action) => [action.id, action]));
   const repositoryIds = new Set(repository.map(({ id }) => id));
-  const items = [
+  return [
     ...repository.map((action) => (usesLocal(action.id) && localById.get(action.id)) || action),
-    ...local.items.filter(({ id }) => !repositoryIds.has(id)),
+    ...local.filter(({ id }) => !repositoryIds.has(id)),
   ];
-  return { items, defaultActionId: effectiveDefaultActionId(items, local.defaultActionId) };
 };

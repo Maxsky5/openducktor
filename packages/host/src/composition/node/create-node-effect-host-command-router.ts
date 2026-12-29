@@ -1,37 +1,26 @@
-import { Effect, Exit } from "effect";
+import { existsInRoot } from "./shared/service-directories";
+import { acquireForStartup } from "./shared/startup-resource";
+import { RUNNER_CAPABILITIES } from "@openducktor/contracts/runner-link";
+import type { RunnerConnection } from "../../ports/runner-registry-port";
+import type { RunnerLinkServerSide } from "../../ports/runner-link-channel-port";
+import { createSqliteJournalStore } from "../../adapters/sqlite/runner-store/sqlite-journal-store";
+import { createRunnerSessionJournal } from "../../infrastructure/runner-link/runner-session-journal";
+import { Effect } from "effect";
 import { createGeneratedImageWorkers } from "../../adapters/attachments/generated-image-worker-client";
 import { toHostOperationError } from "../../effect/host-errors";
-import { createNodeServerCore, type NodeServerCore } from "./server/create-node-server-core";
+import { createRemoteRunnerLifecycle } from "../../adapters/runner-link/server-side/remote-runner-lifecycle";
+import { createNodeServer } from "./create-node-server";
 import { createNodeMachinePorts } from "./runner/node-machine-ports";
 import { createNodeCommandTools, createNodeHostEnvironment } from "./shared/node-host-environment";
 import { toHostStorageStartupError } from "./shared/host-startup-storage-error";
-import { createNodeRunnerStore } from "./runner/runner-store-composition";
+import { createNodeRunnerStore, initializeRunnerProfiles } from "./runner/runner-store-composition";
 import { defaultLifecycleLogger } from "./shared/node-host-lifecycle-logger";
-import type {
-  CreateNodeHostCommandRouterInput,
-  EffectNodeHostCommandRouter,
-} from "./node-host-command-router-types";
+import type { CreateNodeHostCommandRouterInput } from "./node-host-command-router-types";
 import { createNodeSharedStorage } from "./server/node-shared-storage";
 import { createTaskWorkflowVersionCache } from "../../application/tasks/task-workflows";
 import { openEmbeddedRunnerLink } from "./shared/embedded-runner-link";
 import { createNodeRunner, type NodeRunnerCore } from "./runner/create-node-runner-core";
 import { lateBound } from "./shared/late-bound";
-
-/**
- * Opens one startup resource in the startup scope. A failed host start closes the open resources
- * from the last to the first. After a start, the host shutdown closes them, so the scope does not.
- * With `interruptible`, an interrupt can stop the open, as before the scope.
- */
-const acquireForStartup = <A, E, R>(
-  acquire: Effect.Effect<A, E, R>,
-  release: (resource: A) => Effect.Effect<unknown>,
-  options?: { readonly interruptible: true },
-) =>
-  Effect.acquireRelease(
-    acquire,
-    (resource, exit) => (Exit.isFailure(exit) ? release(resource) : Effect.void),
-    options,
-  );
 
 export const createNodeEffectHostCommandRouter = (input: CreateNodeHostCommandRouterInput) =>
   Effect.scoped(
@@ -65,15 +54,32 @@ export const createNodeEffectHostCommandRouter = (input: CreateNodeHostCommandRo
         Effect.sync(() => createNodeRunnerStore(configDir.root)),
         (store) => store.manager.dispose().pipe(Effect.orDie),
       );
+      const registered = (yield* storage.registrations.list()).find(
+        (row) => row.kind === "embedded",
+      );
+      if (registered && !(yield* existsInRoot(configDir.root, "runner.sqlite")))
+        return yield* toHostStorageStartupError(
+          new Error(`Restore runner.sqlite for embedded runner ${registered.runnerId}.`),
+        );
       const runnerId = yield* runnerStore.manager
         .runnerId()
         .pipe(Effect.mapError(toHostStorageStartupError));
+      if (!registered) yield* initializeRunnerProfiles(runnerStore, machine, environment);
       // The server and the embedded runner talk only through the runner link. The link reads each
       // core at each request, so it opens before the cores.
       const runnerCore = lateBound<NodeRunnerCore>(
         "The runner core is not ready for runner link requests.",
       );
-      const serverCore = lateBound<NodeServerCore>(
+      let reportRecoveryFault: ((cause: Error) => void) | undefined;
+      const { serverId } = storage;
+      const readCommitted = () => storage.journal.applied(runnerId);
+      const recovery = {
+        admission: { runnerId, serverId, appliedCursor: yield* readCommitted() },
+        durable: createRunnerSessionJournal(createSqliteJournalStore(runnerStore.manager)),
+        readCommitted,
+        onRecoveryFault: (cause: Error) => reportRecoveryFault?.(cause),
+      };
+      const serverSide = lateBound<RunnerLinkServerSide>(
         "The server core is not ready for runner link requests.",
       );
       const link = yield* acquireForStartup(
@@ -83,7 +89,8 @@ export const createNodeEffectHostCommandRouter = (input: CreateNodeHostCommandRo
               runnerId,
               appVersion: clientVersion,
               runnerSide: () => runnerCore.get().responder,
-              serverSide: () => serverCore.get().side,
+              recovery,
+              serverSide: () => serverSide.get(),
               // The link reports outside an Effect, so the report runs on its own fiber.
               reportFailure: (cause) => {
                 Effect.runFork(
@@ -124,7 +131,51 @@ export const createNodeEffectHostCommandRouter = (input: CreateNodeHostCommandRo
         ),
       );
       // The server builds its own ports and reaches the runner only through the link.
-      const server = serverCore.bind(yield* createNodeServerCore(input, storage, link.serverEnd));
+      const embedded: RunnerConnection = {
+        authority: { runnerId, kind: "embedded" },
+        instanceId: storage.hostInstanceId,
+        capabilities: RUNNER_CAPABILITIES,
+        link: link.serverEnd,
+        close: link.close,
+        advanceCommitted: link.advanceCommitted,
+      };
+      const server = yield* createNodeServer(input, storage, embedded);
+      const side = server.createSide(embedded, input.onBackgroundFailure);
+      serverSide.bind(side.side);
+      yield* server.runners.attach(embedded, {
+        platform: process.platform,
+        appVersion: clientVersion,
+      });
+      const stall = (cause: Error) =>
+        server.runners.setStatus(embedded, "recovering", cause.message);
+      reportRecoveryFault = (cause) => {
+        Effect.runFork(
+          stall(cause).pipe(
+            Effect.catch((error) =>
+              input.onBackgroundFailure(toHostOperationError(error, "runner.recovery")),
+            ),
+          ),
+        );
+      };
+      // A journal fault keeps the server data readable. The registry refuses runner work until a
+      // restart replays every fact. A pending fact can need the native history of its session, so
+      // the runtimes start before the replay.
+      const replayed = yield* Effect.result(
+        Effect.gen(function* () {
+          const last = yield* link.runnerEnd.journal.lastCursor();
+          if (last > (yield* readCommitted())) {
+            yield* createRemoteRunnerLifecycle(link.serverEnd.runner).start();
+            yield* runner.awaitRuntimeStartup();
+          }
+          yield* Effect.tryPromise({
+            try: link.startJournal,
+            catch: (cause) => toHostOperationError(cause, "journal.attach"),
+          });
+          yield* link.serverEnd.awaitJournalApplied(yield* link.runnerEnd.journal.lastCursor());
+        }),
+      );
+      if (replayed._tag === "Failure") yield* stall(replayed.failure);
+      else yield* server.runners.setStatus(embedded, "online");
       // The server shutdown calls the stop phases of the runner, so the link closes last.
       // The host stops once: a later dispose gets the result of the first one.
       const dispose = yield* Effect.cached(
@@ -133,20 +184,13 @@ export const createNodeEffectHostCommandRouter = (input: CreateNodeHostCommandRo
             Effect.sync(() => {
               link.close();
               // No host event arrives after the link closed.
-              server.closeHostEvents();
+              side.closeHostEvents();
+              server.runners.close();
             }),
           ),
         ),
       );
-      // The transports attach terminal streams and browser clients to the runner directly.
-      const host: EffectNodeHostCommandRouter = Object.assign(server, {
-        dispose: () => dispose,
-        terminalService: runner.terminalService,
-        browserService: runner.browserService,
-        // The transports read the staged and queued files of the embedded runner directly.
-        localAttachments: machine.localAttachments,
-        localAttachmentService: runner.localAttachmentService,
-      });
-      return host;
+      const { createSide: _createSide, runners: _runners, ...services } = server;
+      return { ...services, dispose: () => dispose, browserService: runner.browserService };
     }),
   );

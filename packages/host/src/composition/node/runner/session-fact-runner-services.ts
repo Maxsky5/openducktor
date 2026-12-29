@@ -11,10 +11,15 @@ import type { NodeRunnerLiveInputs } from "../../../adapters/runner-link/runner-
 export const createSessionFactRunnerServices = (
   link: Pick<ServerLinkPort, "journal">,
   /** The live sessions of the runner. They exist after the live inputs, so they are read later. */
-  live: () => Pick<AgentSessionLiveStateService, "reportPersistenceFault">,
+  live: () => Pick<
+    AgentSessionLiveStateService,
+    "reportPersistenceFault" | "mayNameWorkspaceSession"
+  >,
 ) => {
   const inputs: Pick<NodeRunnerLiveInputs, "persistence"> = {
-    persistence: createSessionFactProducer(link.journal.append),
+    persistence: createSessionFactProducer(link.journal.append, (ref) =>
+      live().mayNameWorkspaceSession(ref),
+    ),
   };
   return {
     inputs,

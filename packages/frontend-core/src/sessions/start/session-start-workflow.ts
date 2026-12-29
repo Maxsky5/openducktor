@@ -33,6 +33,7 @@ export type SessionStartWorkflowResult = AgentSessionIdentity & {
 export type WorkflowLaunchClient = Pick<HostClient, "agentSessionWorkflowLaunch">;
 
 type StartSessionWorkflowArgs = {
+  runnerId: string;
   request: SessionStartFlowRequest;
   decision: ResolvedSessionStartDecision;
   workspaceId: string;
@@ -42,6 +43,7 @@ type StartSessionWorkflowArgs = {
 
 /** The host completes the launch even if the browser leaves or changes its selection. */
 export const startSessionWorkflow = async ({
+  runnerId,
   request,
   decision,
   workspaceId,
@@ -50,6 +52,7 @@ export const startSessionWorkflow = async ({
 }: StartSessionWorkflowArgs): Promise<SessionStartWorkflowResult> => {
   request.assertBeforeLaunch?.();
   const launch: WorkflowLaunchRequest = {
+    runnerId,
     workspaceId,
     taskId: request.taskId,
     policy: {

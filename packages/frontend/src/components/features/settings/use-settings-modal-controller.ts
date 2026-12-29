@@ -1,21 +1,27 @@
-import { REMOTE_MODEL_SELECTION_CAPABILITY } from "@openducktor/contracts";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import { useIsMutating } from "@tanstack/react-query";
+import { checkoutMutationKey } from "@openducktor/frontend-core/workspaces/checkout-setup";
+import {
+  REMOTE_MODEL_SELECTION_CAPABILITY,
+  RUNNER_MODEL_SELECTION_CAPABILITY,
+  type GitBranch,
+  type GitProviderConfig,
+  type GitProviderRepository,
+  type SettingsRepoConfig,
+  type RuntimeDescriptor,
+  type RuntimeKind,
+  type RuntimeProfileId,
+  type SettingsSnapshot,
+  type WorkspaceRecord,
+} from "@openducktor/contracts";
+import type { RunnerChoice } from "@openducktor/frontend-core/queries/runners";
 import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow-settings";
 import { validateOpenCodePermissions } from "./opencode-permission-validation";
-import type {
-  GitBranch,
-  GitProviderConfig,
-  GitProviderRepository,
-  SettingsRepoConfig,
-  RuntimeDescriptor,
-  RuntimeKind,
-  RuntimeProfileId,
-  SettingsSnapshot,
-  WorkspaceRecord,
-} from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
-import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
-import { type WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import {
+  catalogCheckout,
+  type WorkspaceCheckoutRef,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useCallback, useMemo } from "react";
 import { useStableCallback } from "@/lib/use-stable-callback";
 import type { RuntimeImpactReviewState } from "@/components/features/runtimes/runtime-impact-review";
@@ -25,7 +31,8 @@ import {
   useRequiredContext,
   useRuntimeAvailabilityContext,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { WorkspaceStateContext } from "@/state/app-state-contexts";
+import type { WorkspaceStateContextValue } from "@/types/state-slices";
+import { WorkspaceStateContext, useWorkspacePresenceContext } from "@/state/app-state-contexts";
 import type { RuntimeExecutableValidationState } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
 import { useAgentModelFavorites } from "@openducktor/frontend-core/sessions/model-selection/use-agent-model-favorites";
 import {
@@ -67,16 +74,19 @@ import type { ReusablePromptValidationState } from "./use-settings-modal-reusabl
 import { useSettingsModalReusablePromptValidation } from "./use-settings-modal-reusable-prompt-validation";
 import type { RuntimeAvailabilityValidationState } from "./use-settings-modal-runtime-validation";
 import { useSettingsModalSaveOrchestration } from "./use-settings-modal-save-orchestration";
-import { useSettingsModalSnapshotState } from "./use-settings-modal-snapshot-state";
+import { useSettingsTarget } from "./use-settings-target";
 import { useSettingsRuntimeExecutableSetup } from "./use-settings-runtime-executable-setup";
 
 export type SettingsModalController = SettingsModalDraftActions & {
+  machine: RunnerChoice;
+  machineDirty: boolean;
+  hasUnsavedChanges: boolean;
+  chooseMachine: (id: string) => void;
   customAgentRoleValidationState: CustomAgentRoleValidationState;
   isLoadingSettings: boolean;
   isLoadingRuntimeDefinitions: boolean;
   isLoadingRuntimeExecutables: boolean;
   isCheckingRuntimeExecutables: boolean;
-  isLoadingCatalog: boolean;
   isSaving: boolean;
   runtimeReview: RuntimeImpactReviewState | null;
   confirmRuntimeReview: () => void;
@@ -88,6 +98,7 @@ export type SettingsModalController = SettingsModalDraftActions & {
   runtimeDiscoveryError: string | null;
   runtimeExecutableValidation: RuntimeExecutableValidationState;
   saveError: string | null;
+  savedSettings: SettingsSnapshot | null;
   snapshotDraft: SettingsSnapshot | null;
   runtimeDefinitions: RuntimeDescriptor[];
   availableRuntimeDefinitions: RuntimeDescriptor[];
@@ -120,8 +131,6 @@ export type SettingsModalController = SettingsModalDraftActions & {
   selectedWorkspace: WorkspaceRecord | null;
   /** The checkout of the selected workspace, or null when it has none on this computer. */
   selectedCheckout: WorkspaceCheckoutRef | null;
-  selectedRepoDefaultWorktreeBasePath: string | null;
-  selectedRepoEffectiveWorktreeBasePath: string | null;
   selectedRepoBranches: GitBranch[];
   isLoadingSelectedRepoBranches: boolean;
   selectedRepoBranchesError: string | null;
@@ -227,53 +236,42 @@ const buildControllerValidation = (
   },
 });
 
-const resolveSelectedWorkspaceContext = (
-  selectedWorkspaceId: string | null,
-  workspaces: WorkspaceRecord[],
-  selectedRepoConfig: SettingsSnapshot["workspaces"][string] | null,
-  draftBaseline: SettingsSnapshot | null,
-) => {
-  const selectedWorkspace = selectedWorkspaceId
-    ? (workspaces.find((workspace) => workspace.workspaceId === selectedWorkspaceId) ?? null)
-    : null;
-  const selectedRepoDefaultWorktreeBasePath =
-    selectedWorkspace?.checkout?.defaultWorktreeBasePath ?? null;
-  return {
-    selectedWorkspace,
-    selectedRepoDefaultWorktreeBasePath,
-    selectedRepoEffectiveWorktreeBasePath:
-      selectedRepoConfig?.checkout?.worktreeBasePath?.trim() || selectedRepoDefaultWorktreeBasePath,
-    savedSelectedRepoGitProvider: selectedWorkspaceId
-      ? (draftBaseline?.workspaces[selectedWorkspaceId]?.git.provider ?? null)
-      : null,
-  };
-};
-
-// Only profiles with exclusions need the shared defaults check.
-function settingsReads(
+function useSettingsReads(
   section: SettingsSectionId | null,
-  draft: SettingsSnapshot | null,
-  checkout: WorkspaceCheckoutRef | null,
-  supportsModelSelection: boolean,
+  target: ReturnType<typeof useSettingsTarget>,
+  { activeWorkspace, workspaces }: WorkspaceStateContextValue,
 ) {
+  const { machine, runnerId, selectedCheckout, selectedWorkspace, snapshotState } = target;
+  const { snapshotDraft: draft, draftBaseline } = snapshotState;
+  const { workspaceRecordsAreCurrent } = useWorkspacePresenceContext();
   const readFiles = section === "repositories";
+  const checkout =
+    section === "runtimes" && machine.ready && runnerId
+      ? catalogCheckout(runnerId, workspaces, selectedWorkspace ?? activeWorkspace)
+      : selectedCheckout;
+  const supportsModelSelection =
+    useHostCapability(REMOTE_MODEL_SELECTION_CAPABILITY) &&
+    machine.runner?.capabilities.includes(RUNNER_MODEL_SELECTION_CAPABILITY) === true &&
+    draftBaseline?.runtimeProfiles !== undefined &&
+    (checkout !== null || workspaceRecordsAreCurrent);
+  const readModels = section === "runtimes" && supportsModelSelection;
+  // Only profiles with exclusions need the shared defaults check.
   const inspectModelDefaults =
-    section === "runtimes" &&
-    supportsModelSelection &&
+    readModels &&
     checkout &&
     draft?.runtimeProfiles?.some((profile) => profile.disabledModels?.length)
-      ? Object.values(draft.workspaces).filter(
-          (config) => config.checkout?.runnerId === checkout.runnerId,
+      ? Object.values(draft.workspaces).filter((config) =>
+          config.checkouts.some((entry) => entry.runnerId === checkout.runnerId && entry.checkout),
         )
       : [];
   return {
-    loadCatalog: readFiles || (section === "runtimes" && supportsModelSelection),
+    checkout,
+    loadCatalog: readFiles || readModels,
     readFiles,
     inspectModelDefaults,
     modelSelection(
       resources: ProfileModelSelection["resources"],
       shared: ProfileModelSelection["snapshot"],
-      workspaces: WorkspaceRecord[],
     ): ProfileModelSelection | undefined {
       if (!supportsModelSelection) return undefined;
       return {
@@ -284,6 +282,56 @@ function settingsReads(
       };
     },
   };
+}
+
+function useSettingsRuntimePolicies(
+  open: boolean,
+  loadedSnapshot: SettingsSnapshot | null,
+  snapshotDraft: SettingsSnapshot | null,
+) {
+  const codexDangerState = useCodexDangerState({
+    open,
+    baseline: loadedSnapshot?.agentRuntimes.codex ?? null,
+    draft: snapshotDraft?.agentRuntimes.codex ?? null,
+  });
+  const claudePolicyState = useSettingsModalClaudePolicy({
+    open,
+    baseline: loadedSnapshot?.agentRuntimes.claude ?? null,
+    draft: snapshotDraft?.agentRuntimes.claude ?? null,
+  });
+  return { codexDangerState, claudePolicyState };
+}
+
+function useMachineTools(
+  open: boolean,
+  machine: RunnerChoice,
+  runtimeDefinitions: RuntimeDescriptor[],
+  snapshotDraft: SettingsSnapshot | null,
+) {
+  const { runnerId } = machine;
+  const availableRuntimeDefinitions = useMemo(
+    () =>
+      snapshotDraft
+        ? getAvailableRuntimeDefinitions({
+            runtimeDefinitions,
+            agentRuntimes: snapshotDraft.agentRuntimes,
+            runtimeProfiles: snapshotDraft.runtimeProfiles,
+          })
+        : [],
+    [runtimeDefinitions, snapshotDraft],
+  );
+  const runtimeExecutableSetup = useSettingsRuntimeExecutableSetup({
+    open: open && machine.ready,
+    runnerId,
+    runtimes: snapshotDraft?.agentRuntimes ?? null,
+    profiles: snapshotDraft?.runtimeProfiles,
+  });
+  const catalogRuntimeKinds = useMemo(
+    () => availableRuntimeDefinitions.map((runtime) => runtime.kind),
+    [availableRuntimeDefinitions],
+  );
+
+  return { availableRuntimeDefinitions, runtimeExecutableSetup, catalogRuntimeKinds };
 }
 
 export const useSettingsModalController = ({
@@ -302,26 +350,38 @@ export const useSettingsModalController = ({
     previewSettingsSnapshotRuntime,
     saveSettingsSnapshot,
   } = workspaceState;
-  const favoriteState = useAgentModelFavorites({ saveAgentModelFavorites });
   const workspacePolicy = useWorkspacePolicy(
     activeWorkspace?.workspaceId ?? null,
     workspaceSelectionPolicy,
   );
+  const target = useSettingsTarget({
+    open,
+    workspaces,
+    policy: workspacePolicy,
+    readFiles: section === "repositories",
+  });
+  const {
+    machine,
+    runnerId,
+    targetRunnerId,
+    select,
+    snapshotState,
+    selectedWorkspace,
+    selectedCheckout,
+  } = target;
+  // A save beside an edit of a value that a runner keeps is safe, so that edit does not lock Settings.
+  const checkoutBusy = useIsMutating({ mutationKey: checkoutMutationKey, exact: true }) > 0;
+  const favoriteState = useAgentModelFavorites({ runnerId, saveAgentModelFavorites });
   const {
     allRuntimeDefinitions: runtimeDefinitions,
     isLoadingRuntimeDefinitions,
     runtimeDefinitionsError,
     refreshRuntimeDefinitions,
-  } = useRuntimeAvailabilityContext();
+  } = useRuntimeAvailabilityContext(runnerId);
 
-  const snapshotState = useSettingsModalSnapshotState({
-    open,
-    workspaceSelectionPolicy: workspacePolicy,
-  });
   const {
     loadedSnapshot,
     draftBaseline,
-    unavailableTargetError,
     discardDraft,
     snapshotDraft,
     setSnapshotDraft,
@@ -344,23 +404,9 @@ export const useSettingsModalController = ({
     setGitProviderValidationErrorCount,
   } = useGitProviderValidation({ loadedSnapshot, snapshotDraft, selectedWorkspaceId });
 
-  const {
-    selectedWorkspace,
-    selectedRepoDefaultWorktreeBasePath,
-    selectedRepoEffectiveWorktreeBasePath,
-    savedSelectedRepoGitProvider,
-  } = useMemo(
-    () =>
-      resolveSelectedWorkspaceContext(
-        selectedWorkspaceId,
-        workspaces,
-        selectedRepoConfig,
-        draftBaseline,
-      ),
-    [draftBaseline, selectedRepoConfig, selectedWorkspaceId, workspaces],
-  );
-  const selectedCheckout = useWorkspaceCheckout(selectedWorkspace);
-
+  const savedSelectedRepoGitProvider = selectedWorkspaceId
+    ? (draftBaseline?.workspaces[selectedWorkspaceId]?.git.provider ?? null)
+    : null;
   const branchesState = useSettingsModalBranchesState({ open, selectedCheckout });
 
   const {
@@ -376,41 +422,16 @@ export const useSettingsModalController = ({
     hasPendingSecrets,
   } = useRuntimeProfileSecretsState({ open, snapshotDraft, draftBaseline });
 
-  const availableRuntimeDefinitions = useMemo(
-    () =>
-      snapshotDraft
-        ? getAvailableRuntimeDefinitions({
-            runtimeDefinitions,
-            agentRuntimes: snapshotDraft.agentRuntimes,
-            runtimeProfiles: snapshotDraft.runtimeProfiles,
-          })
-        : [],
-    [runtimeDefinitions, snapshotDraft],
-  );
-  const runtimeExecutableSetup = useSettingsRuntimeExecutableSetup({
-    open,
-    runtimes: snapshotDraft?.agentRuntimes ?? null,
-    profiles: snapshotDraft?.runtimeProfiles,
-  });
+  const { availableRuntimeDefinitions, runtimeExecutableSetup, catalogRuntimeKinds } =
+    useMachineTools(open, machine, runtimeDefinitions, snapshotDraft);
   const runtimeExecutableValidation = runtimeExecutableSetup.validation;
   const isLoadingRuntimeExecutables = runtimeExecutableSetup.isLoading;
   const runtimeExecutablesError = runtimeExecutableSetup.error;
   const runtimeRequestError = runtimeDefinitionsError ?? runtimeExecutablesError;
-  const catalogRuntimeKinds = useMemo(
-    () => availableRuntimeDefinitions.map((runtime) => runtime.kind),
-    [availableRuntimeDefinitions],
-  );
-
-  const supportsModelSelection = useHostCapability(REMOTE_MODEL_SELECTION_CAPABILITY);
-  const reads = settingsReads(
-    open ? section : null,
-    snapshotDraft,
-    selectedCheckout,
-    supportsModelSelection && draftBaseline?.runtimeProfiles !== undefined,
-  );
+  const reads = useSettingsReads(open ? section : null, target, workspaceState);
   const catalogState = useSettingsModalCatalogState({
     enabled: reads.loadCatalog,
-    selectedCheckout,
+    selectedCheckout: reads.checkout,
     runtimeKinds: catalogRuntimeKinds,
   });
 
@@ -430,16 +451,11 @@ export const useSettingsModalController = ({
     runtimeExecutableValidation,
     selectedWorkspaceId,
   });
-  const codexDangerState = useCodexDangerState({
+  const { codexDangerState, claudePolicyState } = useSettingsRuntimePolicies(
     open,
-    baseline: loadedSnapshot?.agentRuntimes.codex ?? null,
-    draft: snapshotDraft?.agentRuntimes.codex ?? null,
-  });
-  const claudePolicyState = useSettingsModalClaudePolicy({
-    open,
-    baseline: loadedSnapshot?.agentRuntimes.claude ?? null,
-    draft: snapshotDraft?.agentRuntimes.claude ?? null,
-  });
+    loadedSnapshot,
+    snapshotDraft,
+  );
   const draftActions = useSettingsModalDraftActions({
     selectedWorkspaceId,
     setSnapshotDraft,
@@ -448,17 +464,22 @@ export const useSettingsModalController = ({
     open,
     readFiles: reads.readFiles,
     inspectModelDefaults: reads.inspectModelDefaults,
-    workspace: selectedWorkspace,
+    workspace: selectedCheckout,
     local: selectedRepoConfig,
     updateLocal: draftActions.updateSelectedRepoConfig,
   });
+  if (target.forgotten) {
+    clearPendingSecrets();
+    sharing.discard();
+  }
   const worktreeCopyPathErrorCount = countCopyPathErrors(snapshotDraft, sharing.view);
-  const { dirtySections } = useSettingsModalDirtyState({
-    open,
-    baseline: draftBaseline,
-    draft: snapshotDraft,
-    hasPendingSecrets,
-  });
+  const { dirtySections, machineDirty, hasUnsavedChanges, unavailableTargetError } =
+    useSettingsModalDirtyState({
+      open,
+      target,
+      sharedFilesDirty: sharing.dirty,
+      hasPendingSecrets,
+    });
 
   const settingsSectionErrorCountByIdWithValidation = useMemo(
     () => ({
@@ -508,6 +529,7 @@ export const useSettingsModalController = ({
     claudePolicyState,
   );
   const saveOrchestration = useSettingsModalSaveOrchestration({
+    runnerId,
     open,
     loadedSnapshot: draftBaseline,
     unavailableTargetError,
@@ -519,8 +541,10 @@ export const useSettingsModalController = ({
     sharedFiles: sharing,
     validation: saveValidation,
     onRuntimeAvailabilityError,
-    previewSettingsSnapshotRuntime,
-    saveSettingsSnapshot,
+    previewSettingsSnapshotRuntime: (snapshot) =>
+      previewSettingsSnapshotRuntime(snapshot, targetRunnerId),
+    saveSettingsSnapshot: (snapshot, confirmation) =>
+      saveSettingsSnapshot(snapshot, confirmation, targetRunnerId),
     acknowledgeSave,
     retainDraft,
   });
@@ -543,7 +567,7 @@ export const useSettingsModalController = ({
   );
 
   const { detectSelectedRepoGithubRepository } = useSettingsModalRepositoryActions({
-    selectedWorkspace,
+    selectedWorkspace: selectedCheckout,
     detectGithubRepository,
     updateSelectedRepoConfig,
   });
@@ -553,6 +577,7 @@ export const useSettingsModalController = ({
   const { profileConfirmEntries, confirmProfileConfirm, cancelProfileConfirm } = saveOrchestration;
   const runtimeProfilesSlice = useMemo<RuntimeProfilesControllerSlice>(
     () => ({
+      runnerId,
       draft: runtimeProfilesDraft,
       baseline: baselineRuntimeProfiles,
       supportsRuntimeProfiles,
@@ -573,6 +598,7 @@ export const useSettingsModalController = ({
       confirmProfileConfirm,
       pendingRuntimeProfileSecrets,
       profileConfirmEntries,
+      runnerId,
       runtimeProfilesDraft,
       setActiveIncompleteEnvironmentRow,
       setRuntimeProfileSecretValue,
@@ -582,20 +608,28 @@ export const useSettingsModalController = ({
     ],
   );
 
+  const isSaving = saveOrchestration.isSaving || checkoutBusy;
   return {
+    machine,
+    machineDirty,
+    hasUnsavedChanges,
+    chooseMachine: (id) => {
+      if (machineDirty || isSaving) return;
+      select(id);
+    },
     customAgentRoleValidationState,
     isLoadingSettings: isLoadingSettings || !workflowMetadata.data,
     isLoadingRuntimeDefinitions,
     isLoadingRuntimeExecutables,
     isCheckingRuntimeExecutables: runtimeExecutableSetup.isCheckingDiscovery,
-    isLoadingCatalog: catalogState.isLoadingCatalog,
-    isSaving: saveOrchestration.isSaving,
+    isSaving,
     settingsError: settingsError ?? workflowMetadata.error?.message ?? null,
     runtimeDefinitionsError,
     runtimeExecutablesError,
     runtimeDiscoveryError: runtimeExecutableSetup.discoveryError,
     runtimeExecutableValidation,
     saveError: saveOrchestration.saveError,
+    savedSettings: loadedSnapshot,
     snapshotDraft,
     runtimeDefinitions,
     availableRuntimeDefinitions,
@@ -603,7 +637,7 @@ export const useSettingsModalController = ({
     getCatalogErrorForRuntime: catalogState.getCatalogErrorForRuntime,
     isCatalogLoadingForRuntime: catalogState.isCatalogLoadingForRuntime,
     catalogResources: catalogState.resources,
-    modelSelection: reads.modelSelection(catalogState.resources, sharing.modelDefaults, workspaces),
+    modelSelection: reads.modelSelection(catalogState.resources, sharing.modelDefaults),
     favoriteState,
     workspaces,
     workspaceIds,
@@ -615,8 +649,6 @@ export const useSettingsModalController = ({
     requiredWorkspaceId,
     selectedWorkspace,
     selectedCheckout,
-    selectedRepoDefaultWorktreeBasePath,
-    selectedRepoEffectiveWorktreeBasePath,
     selectedRepoBranches: branchesState.selectedRepoBranches,
     isLoadingSelectedRepoBranches: branchesState.isLoadingSelectedRepoBranches,
     selectedRepoBranchesError: branchesState.selectedRepoBranchesError,

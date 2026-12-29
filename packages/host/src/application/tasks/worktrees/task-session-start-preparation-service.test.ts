@@ -1,3 +1,4 @@
+import { assignedTaskPlacement } from "../../../test-support/task-placement-test-double";
 import { createExistingPathsFilesystemTestDouble } from "../../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
 import { createTestRunnerPorts } from "../../../test-support/test-runner-ports";
@@ -9,7 +10,7 @@ import {
 import { makePty } from "../../terminals/test-support/terminal-service-harness";
 import type { TerminalPtyPort } from "../../../ports/terminal-pty-port";
 import { disabledNamingService } from "../../../test-support/naming-test-doubles";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, onTestFinished, test } from "bun:test";
 import type { GitCurrentBranch, RepoActions } from "@openducktor/contracts";
 import { Effect, Fiber } from "effect";
 import { z } from "zod";
@@ -29,7 +30,13 @@ import {
   createTaskSessionLifecycleCoordinator,
   createWorktreeGates,
 } from "./task-session-lifecycle-coordinator";
+import { createTaskPlacement } from "./task-placement";
 import { createTaskSessionStartPreparationService } from "./task-session-start-preparation-service";
+import { BUILTIN_TASK_ASSIGNMENT } from "../task-workflows";
+import { createSqliteTaskStoreHarness } from "../../../adapters/sqlite/sqlite-task-store-test-support";
+import { createOperationGuard } from "../../../infrastructure/local-ipc/operation-guard";
+import { createAgentSessionRecord } from "../../../ports/task-store-port-contract.test-support";
+import { serviceOnTestRunner } from "../../../test-support/test-runner";
 
 const worktreePath = "/worktrees/repo/task-1";
 
@@ -44,30 +51,32 @@ const createService = (gitOverrides: Partial<MachineGitPort>) => {
     ...gitOverrides,
   };
   const settingsConfig = createBuildSettingsConfig();
-  return createTaskSessionStartPreparationService({
-    naming: disabledNamingService,
-    runnerId: TEST_RUNNER_ID,
-    taskWorkflows: builtinTaskWorkflows,
-    taskStore: createTaskStoreTestDouble({
-      getTask: () => Effect.succeed(task({ status: "human_review" })),
+  return serviceOnTestRunner(
+    createTaskSessionStartPreparationService({
+      placement: assignedTaskPlacement,
+      naming: disabledNamingService,
+      taskWorkflows: builtinTaskWorkflows,
+      taskStore: createTaskStoreTestDouble({
+        getTask: () => Effect.succeed(task({ status: "human_review" })),
+      }),
+      gitPort,
+      settingsConfig,
+      worktreeStart: createTestRunnerPorts({
+        git: gitPort,
+        filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo", worktreePath])),
+        worktreeFiles: createBuildStartWorktreeFiles(calls),
+        paths: settingsConfig,
+      }).worktreeStart,
+      workspaceSettingsService: createBuildWorkspaceSettingsService({
+        workspaceId: "repo",
+        repoPath: "/repo",
+        hooks: { beforeWorktreeRemoval: [] },
+      }),
+      runtimeDefinitionsService: createRuntimeDefinitionsService(),
+      runtimeRegistry: createBuildStartRuntimeRegistry(calls),
+      taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
     }),
-    gitPort,
-    settingsConfig,
-    worktreeStart: createTestRunnerPorts({
-      git: gitPort,
-      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo", worktreePath])),
-      worktreeFiles: createBuildStartWorktreeFiles(calls),
-      paths: settingsConfig,
-    }).worktreeStart,
-    workspaceSettingsService: createBuildWorkspaceSettingsService({
-      workspaceId: "repo",
-      repoPath: "/repo",
-      hooks: { beforeWorktreeRemoval: [] },
-    }),
-    runtimeDefinitionsService: createRuntimeDefinitionsService(),
-    runtimeRegistry: createBuildStartRuntimeRegistry(calls),
-    taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
-  });
+  );
 };
 
 const branches: GitCurrentBranch[] = [
@@ -204,6 +213,9 @@ const createNewWorktreeService = (
   terminalPty: TerminalPtyPort,
   actions = action(true),
   gitOverrides: Partial<MachineGitPort> = {},
+  saved: Partial<
+    Pick<Parameters<typeof createTaskSessionStartPreparationService>[0], "placement" | "taskStore">
+  > = {},
 ) => {
   // The folders on the runner. Git adds the worktree that it creates.
   const paths = new Set(["/repo"]);
@@ -215,45 +227,48 @@ const createNewWorktreeService = (
     ...gitOverrides,
   };
   const settingsConfig = createBuildSettingsConfig();
-  return createTaskSessionStartPreparationService({
-    naming: disabledNamingService,
-    taskWorkflows: builtinTaskWorkflows,
-    taskStore: createTaskStoreTestDouble({
-      getTask: () => Effect.succeed(task({ status: "ready_for_dev" })),
-      assignTaskRunner: (input) =>
-        Effect.sync(() => {
-          calls.push({ type: "assignTaskRunner", ...input });
-          return input.runnerId;
-        }),
-    }),
-    runnerId: TEST_RUNNER_ID,
-    gitPort,
-    settingsConfig,
-    worktreeStart: createTestRunnerPorts(
-      {
-        git: gitPort,
-        filesystem: {
-          ...createExistingPathsFilesystemTestDouble(paths),
-          stat: (path) => Effect.succeed({ isDirectory: paths.has(path) }),
-          homeDirectory: () => "/home",
-        },
-        worktreeFiles: createBuildStartWorktreeFiles(calls),
-        paths: settingsConfig,
-        workspaceTools: createRunnerWorkspaceToolsTestDouble({ terminalPty }),
+  return serviceOnTestRunner(
+    createTaskSessionStartPreparationService({
+      placement: {
+        prepare: (input, work) =>
+          Effect.sync(() => {
+            calls.push({ type: "reserve", ...input });
+          }).pipe(Effect.andThen(assignedTaskPlacement.prepare(input, work))),
       },
-      admitProcessStarts,
-    ).worktreeStart,
-    workspaceSettingsService: createBuildWorkspaceSettingsService({
-      workspaceId: "repo",
-      repoPath: "/repo",
-      hooks: { beforeWorktreeRemoval: [] },
-      worktreeCopyPaths: [".env"],
-      actions,
+      naming: disabledNamingService,
+      taskWorkflows: builtinTaskWorkflows,
+      taskStore: createTaskStoreTestDouble({
+        getTask: () => Effect.succeed(task({ status: "ready_for_dev" })),
+      }),
+      gitPort,
+      settingsConfig,
+      worktreeStart: createTestRunnerPorts(
+        {
+          git: gitPort,
+          filesystem: {
+            ...createExistingPathsFilesystemTestDouble(paths),
+            stat: (path) => Effect.succeed({ isDirectory: paths.has(path) }),
+            homeDirectory: () => "/home",
+          },
+          worktreeFiles: createBuildStartWorktreeFiles(calls),
+          paths: settingsConfig,
+          workspaceTools: createRunnerWorkspaceToolsTestDouble({ terminalPty }),
+        },
+        admitProcessStarts,
+      ).worktreeStart,
+      workspaceSettingsService: createBuildWorkspaceSettingsService({
+        workspaceId: "repo",
+        repoPath: "/repo",
+        hooks: { beforeWorktreeRemoval: [] },
+        worktreeCopyPaths: [".env"],
+        actions,
+      }),
+      runtimeDefinitionsService: createRuntimeDefinitionsService(),
+      runtimeRegistry: createBuildStartRuntimeRegistry(calls),
+      taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
+      ...saved,
     }),
-    runtimeDefinitionsService: createRuntimeDefinitionsService(),
-    runtimeRegistry: createBuildStartRuntimeRegistry(calls),
-    taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
-  });
+  );
 };
 
 const buildPreparation = {
@@ -268,6 +283,91 @@ const typedCallSchema = z.object({ type: z.string() });
 const callTypes = (calls: unknown[]): Array<string | null> =>
   calls.map((call) => typedCallSchema.safeParse(call).data?.type ?? null);
 
+describe("the runner of a rolled back first launch", () => {
+  const setup = async () => {
+    const h = await createSqliteTaskStoreHarness({ workspaceId: "repo", repoPath: "/repo" });
+    onTestFinished(h.cleanup);
+    const { store } = h;
+    const { id: taskId } = await Effect.runPromise(
+      store.createTask({
+        workspaceId: "repo",
+        status: "ready_for_dev",
+        workflow: BUILTIN_TASK_ASSIGNMENT,
+        task: { title: "Placement", issueType: "task", priority: 2 },
+      }),
+    );
+    const target = { workspaceId: "repo", taskId, runnerId: TEST_RUNNER_ID };
+    const announced: string[] = [];
+    const placement = createTaskPlacement({
+      store,
+      tryGuard: createOperationGuard(h.configDir),
+      inspect: () => Effect.die("The runner answered, so nothing needs an inspection."),
+      sync: {
+        runMutation: (_, work) => work,
+        publishTasksUpdated: () => Effect.succeed({ epoch: crypto.randomUUID(), sequence: 1 }),
+      },
+      notify: () =>
+        Effect.sync(() => {
+          announced.push(taskId);
+        }),
+    });
+    const calls: unknown[] = [];
+    const service = createNewWorktreeService(
+      calls,
+      recordedCommand(calls),
+      action(true),
+      {},
+      {
+        placement,
+        taskStore: store,
+      },
+    );
+    const owner = async () => {
+      const { runnerId, pendingRunnerId } = await Effect.runPromise(store.getTask(target));
+      return { runnerId, pendingRunnerId };
+    };
+    return { store, target, service, announced, owner };
+  };
+
+  test("becomes free when the launch removed the worktree that it created", async () => {
+    const { store, target, service, announced, owner } = await setup();
+    const prepared = await Effect.runPromise(
+      service.prepare({ ...buildPreparation, taskId: target.taskId }),
+    );
+    expect(await owner()).toEqual({ runnerId: TEST_RUNNER_ID, pendingRunnerId: null });
+    announced.length = 0;
+
+    await Effect.runPromise(prepared.rollback());
+
+    expect(await owner()).toEqual({ runnerId: null, pendingRunnerId: null });
+    expect(announced).toEqual([target.taskId]);
+    expect(await Effect.runPromise(store.reserveTaskRunner(target))).toBe("reserved");
+  });
+
+  test("stays when an earlier launch assigned the task or a session is saved", async () => {
+    const { store, target, service, owner } = await setup();
+    const prepare = () =>
+      Effect.runPromise(service.prepare({ ...buildPreparation, taskId: target.taskId }));
+    await Effect.runPromise(store.reserveTaskRunner(target));
+    await Effect.runPromise(store.settleTaskRunner(target, "prepared"));
+    await Effect.runPromise((await prepare()).rollback());
+    expect(await owner()).toEqual({ runnerId: TEST_RUNNER_ID, pendingRunnerId: null });
+
+    await Effect.runPromise(store.releaseTaskRunner(target));
+    expect((await owner()).runnerId).toBeNull();
+    const first = await prepare();
+    await Effect.runPromise(
+      store.upsertAgentSession({
+        ...target,
+        ownershipScope: { catalogRevision: 0, workspaces: [{ workspaceId: "repo" }] },
+        session: createAgentSessionRecord({ externalSessionId: "saved", role: "build" }),
+      }),
+    );
+    await Effect.runPromise(first.rollback());
+    expect((await owner()).runnerId).toBe(TEST_RUNNER_ID);
+  });
+});
+
 describe("task session preparation in a new worktree", () => {
   test("runs the worktree actions in the new worktree after configured files are copied", async () => {
     const calls: unknown[] = [];
@@ -276,9 +376,9 @@ describe("task session preparation in a new worktree", () => {
     const prepared = await Effect.runPromise(service.prepare(buildPreparation));
 
     expect(prepared.workingDirectory).toBe(worktreePath);
-    // The task runs on the runner of its first worktree.
+    // The dispatch starts only after the task has a reservation.
     expect(calls).toContainEqual({
-      type: "assignTaskRunner",
+      type: "reserve",
       workspaceId: "repo",
       taskId: "task-1",
       runnerId: TEST_RUNNER_ID,
@@ -286,6 +386,7 @@ describe("task session preparation in a new worktree", () => {
     expect(calls).toContainEqual({ type: "runWorktreeActions", worktreePath });
     const types = callTypes(calls);
     expect(types.filter((type) => type === "runWorktreeActions")).toHaveLength(1);
+    expect(types.indexOf("reserve")).toBeLessThan(types.indexOf("createWorktree"));
     expect(types.indexOf("copyConfiguredPaths")).toBeGreaterThan(types.indexOf("createWorktree"));
     expect(types.indexOf("runWorktreeActions")).toBeGreaterThan(
       types.indexOf("copyConfiguredPaths"),

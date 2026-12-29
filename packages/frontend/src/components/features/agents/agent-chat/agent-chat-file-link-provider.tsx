@@ -7,6 +7,7 @@ import {
   refreshLinkedFilePreview,
   resolvedPathQueryOptions,
 } from "@openducktor/frontend-core/queries/filesystem";
+import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import { ChatFileLinkContext, type ChatFileLinkOwner } from "./agent-chat-file-link-context";
 import { canonicalPathQueryOptions } from "@openducktor/frontend-core/queries/git";
 import {
@@ -179,8 +180,8 @@ export function ChatFileLinkProvider({
   const directory = workingDirectory ?? repoPath;
   const relativePathsAreWindows = directory !== null && isWindowsChatPath(directory);
   const links = useMemo(
-    () => ({ openFile, openMenu, relativePathsAreWindows }),
-    [openFile, openMenu, relativePathsAreWindows],
+    () => ({ runnerId, openFile, openMenu, relativePathsAreWindows }),
+    [runnerId, openFile, openMenu, relativePathsAreWindows],
   );
   const menuDestination = linkMenu ? parseChatFileLink(linkMenu.href) : null;
   let menu: ReactNode = null;
@@ -200,6 +201,7 @@ export function ChatFileLinkProvider({
         label={`Actions for ${linkMenu.href}`}
         source={{
           kind: "link",
+          runnerId,
           resolve: async () => {
             const target = await resolveLink(
               linkMenu.href,
@@ -215,7 +217,7 @@ export function ChatFileLinkProvider({
   }
   return (
     <ChatFileLinkContext value={links}>
-      {children}
+      <LocalImageRunnerContext value={runnerId}>{children}</LocalImageRunnerContext>
       {menu}
     </ChatFileLinkContext>
   );

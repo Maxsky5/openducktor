@@ -58,7 +58,7 @@ export const createNodeHostRouterLifecycle = ({
   initializeAdmission: () => Effect.Effect<void, WorkspaceSettingsError>;
   shutdownWorkspaceImports: () => Effect.Effect<void, HostOperationErrorAggregate>;
   shutdownWorkspaceSessionPersistence: () => Effect.Effect<void>;
-  /** Seals the session fact journal of the runner and waits until the server applied it. */
+  /** Waits until the last session facts of the runner and the subagent links are saved. */
   drainSessionFacts: () => Effect.Effect<void, HostError>;
   shutdownSubagents: () => Effect.Effect<void>;
   shutdownSessionLaunches: () => Effect.Effect<void>;
@@ -77,7 +77,7 @@ export const createNodeHostRouterLifecycle = ({
     shutdown(): Effect.Effect<void, import("../../../effect/host-errors").HostError>;
   };
   /** The runner. It starts and stops its own parts in the phases that the server calls. */
-  runner: RunnerLifecyclePort;
+  runner: RunnerLifecyclePort | null;
   lifecycleLogger: HostLifecycleLogger;
   startupSweep: () => Effect.Effect<void, TaskStoreError>;
   taskAssetStagingService: Pick<TaskAssetStagingService, "shutdownCleanup">;
@@ -114,7 +114,7 @@ export const createNodeHostRouterLifecycle = ({
         // Coverage starts before any runtime, so no agent can commit a change before it.
         yield* autopilot.initialize();
         // The runner starts its own parts, such as its shared runtimes, in its own order.
-        yield* runner.start();
+        if (runner) yield* runner.start();
         yield* notifications.initialize();
         if (!snoozesInitialized) {
           yield* sessionSnoozes.initialize();
@@ -142,7 +142,7 @@ export const createNodeHostRouterLifecycle = ({
               // The runner stops the work that gives results to the server, such as the
               // auto-resume. The session commands and runtimes that the auto-resume uses still
               // run.
-              { label: "runner work", runGroup: runner.quiesce },
+              ...(runner ? [{ label: "runner work", runGroup: runner.quiesce }] : []),
               // The snoozes send their notifications through the notification service.
               { label: "session snoozes", run: sessionSnoozes.dispose },
               { label: "notifications", run: notifications.dispose },
@@ -161,7 +161,7 @@ export const createNodeHostRouterLifecycle = ({
               { label: "Workspace provider setup", run: () => workspaceProviderSetup.shutdown() },
               // The runner stops its runtimes and its other work after the session launches.
               // The runner work ends before the task store closes.
-              { label: "runner services", runGroup: runner.stop },
+              ...(runner ? [{ label: "runner services", runGroup: runner.stop }] : []),
               {
                 label: "task asset staging",
                 run: () =>
@@ -176,12 +176,12 @@ export const createNodeHostRouterLifecycle = ({
                     ),
                   ),
               },
-              // The stopped runtimes journaled their last facts. They are saved before the store closes.
+              // The facts and subagent links are saved before the store closes, also without a runner.
               { label: "session fact journal", run: drainSessionFacts },
               assets.taskStoreConnectionShutdownStep,
               // The runner closes its store after the server applied the last runner facts. The
               // runner link closes last.
-              { label: "runner resources", runGroup: runner.close },
+              ...(runner ? [{ label: "runner resources", runGroup: runner.close }] : []),
             ],
             lifecycleLogger,
           ),

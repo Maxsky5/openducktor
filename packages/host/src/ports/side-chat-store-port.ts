@@ -78,6 +78,7 @@ export type SideChatStorePort = {
     filter?: { parent: AgentChatRef } | { id: string },
   ): Result<SavedSubagent[]>;
   findLaunch(parent: AgentChatRef, clientRequestId: string): Result<SavedSubagent | null>;
+  has(input: Ref): Result<boolean>;
   get(input: Ref): Result<SideChat>;
   find(chat: AgentChatRef): Result<SideChatRow | null>;
   findBySession(input: RunnerWorkspaceRef & HandoffNativeSession): Result<SideChatRow | null>;

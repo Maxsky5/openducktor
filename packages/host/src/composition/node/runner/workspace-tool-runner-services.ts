@@ -9,9 +9,10 @@ import {
 import { createRepoActionService } from "../../../application/actions/repo-action-service";
 import {
   readRepoSettingsOf,
-  readSavedRepoConfig,
+  readSavedCheckout,
 } from "../../../application/workspaces/shared-repo-settings-reads";
 import { createRepoActionCommandHandlers } from "../../../interface/commands/repo-action-command-handlers";
+import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-model";
 import type { RepositoryFilesPort } from "../../../ports/repository-files-port";
 import { createLocalAttachmentService } from "../../../application/attachments/local-attachment-service";
 import { createTaskWorktreeService } from "../../../application/tasks/worktrees/task-worktree-service";
@@ -59,7 +60,18 @@ export const createWorkspaceToolRunnerServices = (
   processStartAdmission: Parameters<typeof createNodeTerminalService>[0]["processStartAdmission"],
 ) => {
   const settings = createServerWorkspaceSettingsReads(link.server, machine);
+  const { checkouts } = machine.store;
+  const readRepoSettings: WorkspaceSettingsService["readRepoSettings"] = (workspace) =>
+    readSavedCheckout(
+      { settingsConfig: createServerSavedRepoConfigReads(link.server), runnerId, checkouts },
+      workspace,
+    ).pipe(
+      Effect.flatMap(({ config: saved, machine: inventory }) =>
+        readRepoSettingsOf({ files: machine.repositoryFiles, checkouts }, saved, inventory),
+      ),
+    );
   const terminalService = createNodeTerminalService({
+    readRepoSettings,
     runnerId,
     ports: { ...machine.workspaceTools, filesystem: machine.filesystem, git: machine.git },
     processStartAdmission,
@@ -83,27 +95,7 @@ export const createWorkspaceToolRunnerServices = (
       ...createTerminalCommandHandlers(terminalService),
       // The saved actions are workspace settings of the server and the settings file of the checkout.
       ...createRepoActionCommandHandlers(
-        createRepoActionService({
-          terminals: terminalService,
-          settings: {
-            readRepoSettings: (workspace) =>
-              readSavedRepoConfig(
-                {
-                  settingsConfig: createServerSavedRepoConfigReads(link.server),
-                  runnerId,
-                  checkouts: machine.store.checkouts,
-                },
-                workspace,
-              ).pipe(
-                Effect.flatMap((saved) =>
-                  readRepoSettingsOf(
-                    { files: machine.repositoryFiles, checkouts: machine.store.checkouts },
-                    saved,
-                  ),
-                ),
-              ),
-          },
-        }),
+        createRepoActionService({ terminals: terminalService, settings: { readRepoSettings } }),
       ),
       ...createLocalAttachmentCommandHandlers(attachments),
     },

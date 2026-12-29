@@ -17,7 +17,6 @@ import { useWorkflowSheetLifecycle } from "../use-workflow-sheet-lifecycle";
 import { startChoicesCancel } from "../sheet-cancel";
 import { GroupedSheet } from "@/navigation/grouped-sheet";
 import { useWorkflowSheetParams, WorkflowSheetFrame } from "../workflow-sheet-frame";
-import { RepoSettingsNotice } from "./repo-settings-notice";
 import type { SessionStartModalModel } from "@openducktor/frontend-core/sessions/start/session-start-modal-model";
 import { SessionStartSheet } from "./session-start-sheet";
 
@@ -81,7 +80,10 @@ function StartSessionContent({
   taskId: string;
   request: StartRequest;
 }): ReactElement {
-  const { flow, navigation, tasks, settings, branchesFailure } = useTaskStartFlow(workspace);
+  const { flow, navigation, tasks, settings, branchesFailure } = useTaskStartFlow(
+    workspace,
+    taskId,
+  );
   const { feedback } = useFeedbackStore();
   const task = tasks.find((entry) => entry.id === taskId) ?? null;
   const modal = flow.sessionStartModal;
@@ -131,14 +133,7 @@ function StartSessionContent({
   return (
     <SessionStartSheet
       model={modal}
-      blockedReason={settings.blockedReason}
-      notice={
-        <RepoSettingsNotice
-          error={settings.error}
-          refreshError={settings.refreshError}
-          onRetry={settings.retry}
-        />
-      }
+      settings={settings}
       branchesFailure={branchesFailure}
       onClose={choicesClose.close}
       onEdit={choicesClose.markEdited}

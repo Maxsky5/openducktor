@@ -14,7 +14,7 @@ import { resolvePageCommand } from "@/features/shortcuts/command-resolution";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, spyOn, test } from "bun:test";
 import { toast } from "sonner";
@@ -87,7 +87,7 @@ describe("Workspace Session metadata UI", () => {
             workspace={{
               workspaceId: "A",
               workspaceName: "Workspace",
-              checkout: testWorkspaceRecordCheckout("/repo"),
+              checkouts: testWorkspaceRecordCheckouts("/repo"),
             }}
             record={session}
             repoActions={null}
@@ -123,7 +123,7 @@ describe("Workspace Session metadata UI", () => {
     const workspace = {
       workspaceId: "A",
       workspaceName: "Workspace",
-      checkout: testWorkspaceRecordCheckout("/repo"),
+      checkouts: testWorkspaceRecordCheckouts("/repo"),
     };
     const header = (session: WorkspaceSession) => (
       <QueryProvider connection={createTestClientConnection()}>
@@ -179,7 +179,7 @@ describe("Workspace Session metadata UI", () => {
           workspace={{
             workspaceId: "A",
             workspaceName: "Workspace",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           }}
           record={record()}
         />
@@ -229,7 +229,7 @@ describe("Workspace Session metadata UI", () => {
           workspace={{
             workspaceId: "A",
             workspaceName: "Workspace",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           }}
           record={record()}
         />
@@ -296,7 +296,7 @@ describe("Workspace Session metadata UI", () => {
           workspace={{
             workspaceId: "filter-test",
             workspaceName: "Workspace",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           }}
           onOpenSession={() => {}}
           onClose={() => {}}
@@ -348,7 +348,7 @@ describe("Workspace Session metadata UI", () => {
           workspace={{
             workspaceId: "A",
             workspaceName: "Workspace",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           }}
           onOpenSession={() => {}}
           onClose={() => {}}
@@ -399,7 +399,7 @@ describe("Workspace Session metadata UI", () => {
           workspace={{
             workspaceId: "A",
             workspaceName: "Workspace",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           }}
           onOpenSession={() => {}}
           onClose={() => {}}
@@ -448,7 +448,7 @@ describe("Workspace Session metadata UI", () => {
           workspace={{
             workspaceId: "A",
             workspaceName: "Workspace",
-            checkout: testWorkspaceRecordCheckout("/repo"),
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
           }}
           record={record()}
         />
@@ -508,7 +508,7 @@ describe("Workspace Session metadata UI", () => {
                 workspace={{
                   workspaceId: "A",
                   workspaceName: "Workspace",
-                  checkout: testWorkspaceRecordCheckout("/repo"),
+                  checkouts: testWorkspaceRecordCheckouts("/repo"),
                 }}
                 record={record()}
               />

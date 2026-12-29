@@ -142,25 +142,14 @@ const stripProfileIdFromRecord = (
 
 const adaptLegacyFavoriteProfileArgs = (args: HostCommandArgs): HostCommandArgs => {
   const record = asJsonObjectArgs(args);
-  if (!record || !Array.isArray(record.favorites)) return args;
-  let changed = false;
-  const nextFavorites = record.favorites.map((entry) => {
-    if (!isJsonObject(entry) || !("runtimeProfileId" in entry)) return entry;
-    const profileId = entry.runtimeProfileId;
-    if (profileId !== undefined && profileId !== null && profileId !== "") {
-      const stringEntry = stringSchema.safeParse(profileId);
-      if (!stringEntry.success) throw unsupportedPerProfileFavoritesError();
-      assertDefaultProfileMatchesRecord(
-        stringEntry.data,
-        entry,
-        unsupportedPerProfileFavoritesError,
-      );
-    }
-    changed = true;
-    const { runtimeProfileId: _runtimeProfileId, ...rest } = entry;
-    return rest;
-  });
-  return changed ? { ...record, favorites: nextFavorites } : args;
+  const change = record?.change;
+  if (!isJsonObject(change) || !isJsonObject(change.target)) return args;
+  const { runtimeProfileId, ...target } = change.target;
+  if (runtimeProfileId === undefined) return args;
+  const profile = stringSchema.safeParse(runtimeProfileId);
+  if (!profile.success) throw unsupportedPerProfileFavoritesError();
+  assertDefaultProfileMatchesRecord(profile.data, target, unsupportedPerProfileFavoritesError);
+  return { ...record, change: { ...change, target } };
 };
 
 const adaptLegacyRuntimeProfileArgs = (command: string, args: HostCommandArgs): HostCommandArgs => {

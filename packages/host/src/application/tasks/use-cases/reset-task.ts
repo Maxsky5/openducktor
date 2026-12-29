@@ -1,99 +1,54 @@
+import { prepareManagedTaskCleanup } from "../support/managed-task-cleanup";
 import { backgroundStep } from "../../operation-progress/background-operation-progress";
-import { loadTaskSessions } from "../support/task-sessions";
-import { requireShared } from "../../workspaces/shared-repo-settings-reads";
-import { cleanupSettings } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
-import { requireCheckout } from "../../../domain/workspace-checkout";
 import { removedArtifactChanges } from "../artifact-changes";
-import { HostDependencyError } from "../../../effect/host-errors";
-import { requireDependencies } from "../support/required-task-dependencies";
-import { requireTaskDeleteDependencies } from "../support/task-cleanup-dependencies";
 import {
   appendTaskCleanupProgress,
   clearTaskResetDelivery,
   createTaskCleanupProgressState,
   planTaskResetSteps,
-  stopTaskSessionsWithProgress,
 } from "../support/task-cleanup-progress";
-import { planTaskCleanup, runTaskCleanup } from "../support/task-cleanup-plan";
-import { cleanupSessionDirectories, taskCleanupRoles } from "../support/task-cleanup-roles";
+import { runTaskCleanup } from "../support/task-cleanup-plan";
 import { enrichTask } from "../support/task-workflow-helpers";
+import { taskCleanupRunner } from "../worktrees/task-placement";
 import { requireNoUnpublishedDirectMerge } from "../support/direct-merge-block";
 import { coreTaskTransition, decideCoreTaskAction } from "../support/task-workflow-events";
 import { createTaskMutationProgressFailure } from "../task-mutation-progress-failure";
 import type { TaskService, TaskServiceUseCaseInput } from "../task-service";
-export const createTaskFullResetUseCase = ({
-  gitPort,
-  taskStore,
-  taskCleanup,
-  taskWorkflows,
-  taskActivityGuard: activityGuard,
-  settingsConfig,
-  terminalService,
-  workspaceSettingsService,
-  worktreeOwners,
-  taskSessionLifecycleCoordinator,
-  completionState,
-}: TaskServiceUseCaseInput) => ({
+
+export const createTaskFullResetUseCase = (services: TaskServiceUseCaseInput) => ({
   resetTask(input: Parameters<TaskService["resetTask"]>[0]) {
     return Effect.gen(function* () {
       const { workspaceId, taskId } = input;
-      const dependencies = yield* requireDependencies(() =>
-        requireTaskDeleteDependencies(gitPort, settingsConfig, workspaceSettingsService),
-      );
+      const {
+        taskSessionLifecycleCoordinator,
+        taskStore,
+        taskWorkflows,
+        taskCleanup,
+        terminalService,
+        completionState,
+      } = services;
       yield* taskSessionLifecycleCoordinator.acquireLifecycle(workspaceId, [taskId], "reset task");
       const current = yield* taskStore.getTask(input);
       const workflow = taskWorkflows.forTask(current);
       // A reset of an open task keeps the status and still clears the task.
       yield* Effect.fromResult(decideCoreTaskAction("reset", current));
       yield* requireNoUnpublishedDirectMerge(taskStore, input, current.status);
-      const currentSessions = yield* loadTaskSessions(taskStore, input);
-      const workflowRoles = taskCleanupRoles(workflow, currentSessions);
-      const repoSettings = yield* dependencies.workspaceSettingsService.readRepoSettings(input);
-      const repoConfig = yield* requireShared(repoSettings, cleanupSettings([current]));
-      const { repoPath: checkoutRepoPath } = yield* requireCheckout(repoConfig);
       const taskRef = { workspaceId, taskId };
-      const hasWorkflowSessions = currentSessions.length > 0;
-      if (hasWorkflowSessions && !activityGuard) {
-        return yield* Effect.fail(
-          new HostDependencyError({
-            dependency: "taskActivityGuard",
-            operation: "task_reset",
-            message:
-              "task_reset requires runtime session activity checks for tasks with spec, planner, build, or QA sessions.",
-            details: { workspaceId, taskId },
-          }),
-        );
-      }
-      const plan = yield* planTaskCleanup(
+      // Confirm ownership while the runner can still inspect the worktree that reset will remove.
+      if (current.pendingRunnerId)
+        yield* services.reconcileForReset({ ...taskRef, runnerId: current.pendingRunnerId });
+      const cleanupProgress = createTaskCleanupProgressState();
+      const { plan, workflowRoles, hasWorkflowSessions } = yield* prepareManagedTaskCleanup(
+        services,
         {
-          taskCleanup,
-          lifecycle: taskSessionLifecycleCoordinator,
-          worktreeOwners,
-        },
-        {
-          repoConfig,
-          checkoutRepoPath,
+          workspaceId,
           task: current,
-          worktrees: {
-            kind: "managed",
-            operationLabel: "reset task",
-            sessionDirectories: cleanupSessionDirectories(currentSessions, workflowRoles),
-          },
-          operationLabel: "reset",
-          branchOperationLabel: "reset task",
+          workflow,
+          operation: "reset",
+          progress: cleanupProgress,
         },
       );
-      const cleanupProgress = createTaskCleanupProgressState();
-      if (hasWorkflowSessions && activityGuard) {
-        yield* stopTaskSessionsWithProgress(
-          cleanupProgress,
-          activityGuard.cleanupTaskSessions({
-            workspaceId: input.workspaceId,
-            taskSessions: [{ taskId, sessions: currentSessions }],
-          }),
-        );
-      }
       let taskStoreWriteCompleted = false;
       const artifactIds = (yield* taskStore.listArtifacts(input)).map(
         (artifact) => artifact.artifactId,
@@ -103,10 +58,12 @@ export const createTaskFullResetUseCase = ({
         hasWorkflowSessions && { id: "session-records", label: "Remove task session links" },
       ]);
       return yield* Effect.gen(function* () {
-        yield* runTaskCleanup(
-          { taskCleanup, terminalService },
-          { plan, progress: cleanupProgress, operation: "task_reset" },
-        );
+        if (plan) {
+          yield* runTaskCleanup(
+            { taskCleanup, terminalService },
+            { plan, progress: cleanupProgress, operation: "task_reset" },
+          );
+        }
         yield* backgroundStep(
           { id: "artifacts", label: "Clear task artifacts" },
           taskStore.clearTaskArtifacts(taskRef),
@@ -127,6 +84,9 @@ export const createTaskFullResetUseCase = ({
           current,
           cleanupProgress,
         );
+        // Nothing of the task stays on its runner, so the next start can use another one.
+        const runnerId = taskCleanupRunner(current);
+        if (runnerId) yield* taskStore.releaseTaskRunner({ ...taskRef, runnerId });
         const updated = yield* backgroundStep(
           { id: "task-reset", label: "Reset task status" },
           taskStore.transitionTask({

@@ -4,7 +4,11 @@ import { createHostConnectionStore } from "@openducktor/frontend-core/connection
 import { followHostConnection } from "@openducktor/frontend-core/connection/query-online-state";
 import { refetchHostQueriesOnRecovery } from "@openducktor/frontend-core/recovery/state-recovery";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
@@ -203,6 +207,8 @@ const createImageHost = () => {
       },
     },
   });
+  // The app reads the runner list before it shows a chat.
+  connection.queryClient.setQueryData(runnerQueryKeys.list, testRunnersList());
   const settle = (path: string, run: (read: PromiseWithResolvers<LocalImageReadResult>) => void) =>
     act(async () => {
       const read = open.get(path);

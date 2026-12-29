@@ -75,9 +75,10 @@ test("a result on the current page moves focus to its section", async ({ page })
   await expect(result).toBeVisible();
   await result.click();
   await expect(page).toHaveURL(/\/autopilot\/#/);
-  const focused = await page.evaluate(() => document.activeElement?.id ?? "");
-  expect(focused).not.toBe("");
-  await expect(page.locator(`[id="${focused}"]`)).toBeInViewport();
+  // The dialog keeps the focus until it closes.
+  const section = page.locator(`[id="${new URL(page.url()).hash.slice(1)}"]`);
+  await expect(section).toBeFocused();
+  await expect(section).toBeInViewport();
 });
 
 test("a result in a closed accordion on the current page opens it", async ({ page }) => {

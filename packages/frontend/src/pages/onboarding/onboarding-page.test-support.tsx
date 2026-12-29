@@ -1,3 +1,8 @@
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
 import { expect, mock } from "bun:test";
 import {
   type AgentRuntimes,
@@ -111,6 +116,7 @@ export const createOnboardingTestHarness = () => {
     runtimes,
     client = {},
     saveSettingsSnapshot = mock(async () => savedSettingsResult()),
+    runners = testRunnersList(),
     prefillSettings = true,
     prefillDefinitions = true,
   }: {
@@ -118,14 +124,21 @@ export const createOnboardingTestHarness = () => {
     /** Host commands that the onboarding page may call. */
     client?: Partial<HostClient>;
     saveSettingsSnapshot?: WorkspaceStateContextValue["saveSettingsSnapshot"];
+    runners?: ReturnType<typeof testRunnersList>;
     prefillSettings?: boolean;
     prefillDefinitions?: boolean;
   }): QueryClient => {
     const connection = createTestClientConnection({ client });
     const queryClient = connection.queryClient;
+    queryClient.setQueryData(runnerQueryKeys.list, runners);
+    // ThemeProvider reads server preferences independently of the selected runner's profile settings.
+    queryClient.setQueryData(
+      settingsSnapshotQueryOptions().queryKey,
+      createSettingsSnapshotFixture({ agentRuntimes: runtimes }),
+    );
     if (prefillSettings) {
       queryClient.setQueryData(
-        settingsSnapshotQueryOptions().queryKey,
+        settingsSnapshotQueryOptions(TEST_RUNNER_ID).queryKey,
         createSettingsSnapshotFixture({ agentRuntimes: runtimes }),
       );
     }

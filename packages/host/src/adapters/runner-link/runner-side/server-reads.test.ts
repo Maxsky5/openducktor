@@ -30,14 +30,14 @@ import { createWorktreeBases } from "../../../application/runner-steps/worktrees
 const repoConfig = repoConfigFixture({
   branchPrefix: "shared/",
   worktreeCopyPaths: [".env"],
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
 });
 // The server keeps no checkout and no runtime machine value. The runner joins its own.
 const serverConfig = serverConfigOf({
   ...createDefaultGlobalConfig(),
   workspaces: { repo: repoConfig },
 });
-const { checkout: _checkout, ...serverRepo } = repoConfig;
+const { checkouts: _checkout, ...serverRepo } = repoConfig;
 /** The runner store of the runner: the checkout of `repo` and an enabled Codex. */
 const runnerCheckouts = createWorkspaceCheckoutsTestDouble([
   { workspaceId: "repo", repoPath: "/repo", worktreeBasePath: null },
@@ -135,6 +135,8 @@ const serverReads = createServerReadRequests(
         ]),
     },
   },
+  TEST_RUNNER_ID,
+  () => Effect.succeed(new Set(["repo"])),
 );
 
 const links: TestRunnerLink[] = [];
@@ -144,7 +146,7 @@ afterEach(() => {
 });
 
 /** The server port of a runner whose server serves the server reads. */
-const openServer = async () => {
+const openServer = async (requests = serverReads) => {
   const link = await openTestRunnerLink({
     runnerId: TEST_RUNNER_ID,
     appVersion: "1.0.0",
@@ -153,7 +155,7 @@ const openServer = async () => {
       invokeCommand: () => Promise.reject(new Error("The test relays no command.")),
     }),
     serverSide: () => ({
-      requests: { ...unservedServerRequests(), ...serverReads },
+      requests: { ...unservedServerRequests(), ...requests },
       onHostEvent: () => {},
       onHostEventBatch: () => {},
       applySessionFact: ignoreSessionFacts,
@@ -173,14 +175,28 @@ describe("server reads of the runner services", () => {
 
     const read = await run(settings.getLocalRepoConfig({ workspaceId: "repo" }));
 
-    expect(read).toMatchObject({ workspaceId: "repo", checkout: repoConfig.checkout });
+    expect(read).toMatchObject({ workspaceId: "repo", checkouts: repoConfig.checkouts });
     expect(read).not.toHaveProperty("branchPrefix");
     expect(read).not.toHaveProperty("worktreeCopyPaths");
     const catalog = await run(settings.getWorkspaceCatalog());
     expect(catalog.catalogRevision).toBe(3);
     expect(catalog.openWorkspaces).toMatchObject([
-      { workspaceId: "repo", checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" } },
+      {
+        workspaceId: "repo",
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
+      },
     ]);
+  });
+
+  test("reads version 1 favorites that predate multiple runners", async () => {
+    const favorite = { runtimeKind: "codex" as const, providerId: "provider", modelId: "same-id" };
+    const server = await openServer({
+      ...serverReads,
+      "settings.configRead": () =>
+        Effect.succeed({ ...serverConfig, agentModelFavorites: [favorite] }),
+    });
+    const config = await run(createServerSettingsConfigReads(server, runnerLocal).readConfig());
+    expect(config.agentModelFavorites).toEqual([{ ...favorite, runnerId: TEST_RUNNER_ID }]);
   });
 
   test("joins the settings and the catalog with the runner values, and reads runtime policies", async () => {
@@ -188,7 +204,7 @@ describe("server reads of the runner services", () => {
     const settingsConfig = createServerSettingsConfigReads(server, runnerLocal);
 
     const config = await run(settingsConfig.readConfig());
-    expect(config.workspaces.repo?.checkout).toEqual(repoConfig.checkout);
+    expect(config.workspaces.repo?.checkouts).toEqual(repoConfig.checkouts);
     expect(config.agentRuntimes.codex).toMatchObject({
       enabled: true,
       executablePath: "/bin/codex",
@@ -198,7 +214,7 @@ describe("server reads of the runner services", () => {
       catalogRevision: 3,
       workspaceOrder: ["repo"],
       activeWorkspace: "repo",
-      workspaces: [{ workspaceId: "repo", checkout: repoConfig.checkout }],
+      workspaces: [{ workspaceId: "repo", checkouts: repoConfig.checkouts }],
     });
     expect(await run(createServerAgentRuntimesReader(server).readAgentRuntimes())).toEqual(
       serverConfig.agentRuntimes,

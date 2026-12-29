@@ -8,11 +8,10 @@ import {
   workspaceTextFileReadResultSchema,
   type WorkspaceTextFileReadResult,
 } from "@openducktor/contracts";
-import { openMediaFileStream } from "@openducktor/host";
+import type { EffectNodeHostCommandRouter } from "@openducktor/host";
 import { Effect } from "effect";
 import type { z } from "zod";
 import type { HostChannelOptions } from "./host-channel";
-import { nodeReadableStream } from "./node-readable-stream";
 
 const MAX_MEDIA_PREVIEWS_PER_CHANNEL = 128;
 
@@ -37,6 +36,7 @@ function byteRange(header: string | null, size: number): Range | null {
 }
 
 type Lease = {
+  runnerId: string;
   /** `""` marks a native client, which sends neither `Origin` nor `Sec-Fetch-Site`. */
   origin: string;
   signal: AbortSignal;
@@ -46,7 +46,7 @@ type Lease = {
 const DOWNLOAD_COMMAND = "filesystem_prepare_file_download";
 
 /** One registry per listener. Each channel owns its media URLs until it closes. */
-export function createMediaPreviews() {
+export function createMediaPreviews(streamMedia: EffectNodeHostCommandRouter["streamMedia"]) {
   const leases = new Map<string, Lease>();
   function attach(options: HostChannelOptions, origin: string, stops: Set<() => void>) {
     const owned = new Map<string, string>();
@@ -65,7 +65,7 @@ export function createMediaPreviews() {
      */
     const lease = <Result>(
       command: string,
-      input: HostCommandInputRecord,
+      input: HostCommandInputRecord & { runnerId: string },
       revision: string,
       schema: z.ZodType<Result>,
       toFile: (result: Result) => StreamFile | null,
@@ -82,6 +82,7 @@ export function createMediaPreviews() {
         }
       }
       leases.set(streamId, {
+        runnerId: input.runnerId,
         origin: origin === "file://" ? "null" : origin,
         signal: lifetime,
         async read(signal) {
@@ -157,13 +158,30 @@ export function createMediaPreviews() {
     }
     const { start, end } = range;
     let body: ReadableStream<Uint8Array> | null = null;
-    // An empty file has no byte to stream.
     if (request.method === "GET" && file.size > 0) {
-      const opened = await Effect.runPromise(
-        Effect.result(openMediaFileStream({ ...file, start, end, signal })),
+      const { rootPath, relativePath, revision } = file;
+      const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+      const writer = writable.getWriter();
+      const cancelled = new AbortController();
+      void writer.closed.catch(() => cancelled.abort());
+      // Wait for the runner to open the checked revision before committing the HTTP status.
+      const opened = Promise.withResolvers<boolean>();
+      const transfer = streamMedia(
+        lease.runnerId,
+        { rootPath, relativePath, revision, start, end },
+        (bytes) => {
+          opened.resolve(true);
+          return writer.write(bytes);
+        },
       );
-      if (opened._tag === "Failure") return reject(410);
-      body = nodeReadableStream(opened.success);
+      void Effect.runPromise(transfer, { signal: AbortSignal.any([signal, cancelled.signal]) })
+        .then(() => writer.close())
+        .catch((cause) => {
+          opened.resolve(false);
+          return writer.abort(cause);
+        });
+      if (!(await opened.promise)) return reject(410);
+      body = readable;
     }
     headers.set("content-type", file.mime);
     headers.set("content-length", String(end - start + 1));

@@ -1,7 +1,6 @@
-import {
-  type ClientConnection,
-  createClientConnection,
-} from "@openducktor/frontend-core/connection/client-connection";
+import { runnersListQueryOptions } from "@openducktor/frontend-core/queries/runners";
+import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
+import { createClientConnection } from "@openducktor/frontend-core/connection/create-client-connection";
 import {
   createMemoryClientStorage,
   createPrefixedClientStorage,
@@ -9,7 +8,7 @@ import {
 import { connectedHostConnectionState } from "@openducktor/frontend-core/connection/host-connection-state";
 import { followHostConnection } from "@openducktor/frontend-core/connection/query-online-state";
 import { refetchHostQueriesOnRecovery } from "@openducktor/frontend-core/recovery/state-recovery";
-import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
+import { browserDraftFiles } from "./browser-draft-files";
 import type { QueryClient } from "@tanstack/react-query";
 import { forgetSessionDraftPanels } from "@/features/session-drafts/end-session-draft";
 import { createBrowserAttachmentStager } from "./local-attachment-files";
@@ -50,17 +49,26 @@ export const createShellConnection = (
     host: bridge,
     queryClient,
     storage: target.kind === "remote" ? createMemoryClientStorage() : localStorage,
+    preferences: localStorage,
     layoutStorage:
       target.kind === "remote"
         ? createPrefixedClientStorage(localStorage, remoteHostLayoutPrefix(target.endpoint))
         : localStorage,
     saveDraftsOnDispose: target.kind === "local",
     feedback: sonnerFeedback,
+    ...(target.kind === "local" && {
+      deviceFiles: {
+        store: browserDraftFiles,
+        serverId: async () => {
+          const { serverId } = await queryClient.ensureQueryData(runnersListQueryOptions());
+          if (!serverId)
+            throw new Error("Connect to a server with a stable identity to store draft files.");
+          return serverId;
+        },
+      },
+    }),
     forgetSessionDraftPanels,
-    // Staged files live on the machine of the host, so they go to its embedded runner.
-    stageAttachment: createBrowserAttachmentStager(bridge.client, () =>
-      loadEmbeddedRunnerId(queryClient),
-    ),
+    stageAttachment: createBrowserAttachmentStager(bridge.client),
     releaseHost: async () => {
       stopRefetch();
       stopOnlineState();

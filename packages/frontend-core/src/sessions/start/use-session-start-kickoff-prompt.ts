@@ -11,15 +11,20 @@ import {
 
 /** Builds the preview from cached settings. Only missing settings need preparation. */
 export function useSessionStartKickoffPrompt({
+  runnerId,
   kickoff,
   selectedTargetBranch,
 }: {
+  runnerId?: string | undefined;
   kickoff: SessionStartKickoffInput | undefined;
   selectedTargetBranch: string;
 }) {
   const workspaceId = kickoff?.workspaceId ?? null;
   const enabled = kickoff !== undefined && workspaceId !== null;
-  const config = useQuery({ ...repoConfigQueryOptions(workspaceId ?? ""), enabled });
+  const config = useQuery({
+    ...repoConfigQueryOptions(workspaceId ?? "", runnerId ?? kickoff?.task?.runnerId),
+    enabled,
+  });
   const settings = useQuery({ ...settingsSnapshotQueryOptions(), enabled });
   const isKickoffPromptLoading = enabled && (config.isPending || settings.isPending);
   const result = useMemo(() => {

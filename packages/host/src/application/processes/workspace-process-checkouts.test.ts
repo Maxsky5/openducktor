@@ -72,14 +72,18 @@ const workspace = (workspaceId: string, path: string): WorkspaceRecord => ({
   abbreviation: null,
   tileColor: null,
   isActive: false,
-  checkout: {
-    runnerId: TEST_RUNNER_ID,
-    repoPath: path,
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: null,
-    effectiveWorktreeBasePath: null,
-  },
+  checkouts: [
+    {
+      runnerId: TEST_RUNNER_ID,
+      checkout: {
+        repoPath: path,
+        hasConfig: true,
+        configuredWorktreeBasePath: null,
+        defaultWorktreeBasePath: null,
+        effectiveWorktreeBasePath: null,
+      },
+    },
+  ],
 });
 
 /** Like the settings adapter: a missing path is false, and any other failure stays a failure. */
@@ -119,7 +123,7 @@ const checkoutCoverageFixture = (
               entry.workspaceId,
               repoConfigFixture({
                 workspaceId: entry.workspaceId,
-                checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+                checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
                 branchPrefix: "odt",
               }),
             ]),

@@ -1,5 +1,4 @@
-import { and, eq } from "drizzle-orm";
-import { tasks } from "./sqlite-host-database-schema";
+import { createSqliteTaskPlacement } from "./sqlite-task-placement";
 import { clearTaskSideChats, type SideChatPublisher } from "./sqlite-side-chat-records";
 import { listAgentSessionsForTasks } from "./sqlite-task-session-queries";
 import type { ClearedQueues } from "../../ports/session-message-queue-store-port";
@@ -345,7 +344,7 @@ export const createSqliteTaskRepository = ({
           ),
     listTaskIds: (input) =>
       withReadDatabase(input, "sqliteTaskRepository.listTaskIds", ({ session, workspaceId }) =>
-        listTaskIdsInDatabase(session, workspaceId),
+        listTaskIdsInDatabase(session, workspaceId, input.runnerId),
       ),
     getTaskDelivery: (input) =>
       withReadDatabase(input, "sqliteTaskRepository.getTaskDelivery", ({ session, workspaceId }) =>
@@ -395,24 +394,7 @@ export const createSqliteTaskRepository = ({
         ({ session, workspaceId, taskWorkflows }) =>
           listTasksInDatabase(session, workspaceId, input, now, taskWorkflows),
       ),
-    assignTaskRunner: (input) =>
-      withDatabase(input, "sqliteTaskRepository.assignTaskRunner", ({ session, workspaceId }) =>
-        session.transaction("sqliteTaskRepository.assignTaskRunner", (transaction) =>
-          Effect.gen(function* () {
-            const row = yield* requireTaskRow(transaction, workspaceId, input.taskId);
-            if (row.runnerId !== null) return row.runnerId;
-            yield* transaction.execute(
-              (db) =>
-                db
-                  .update(tasks)
-                  .set({ runnerId: input.runnerId })
-                  .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, input.taskId))),
-              "sqliteTaskRepository.assignTaskRunner",
-            );
-            return input.runnerId;
-          }),
-        ),
-      ),
+    ...createSqliteTaskPlacement(withDatabase),
     setDirectMerge: (input) =>
       withDatabase(input, "sqliteTaskRepository.setDirectMerge", (context) =>
         commitTaskMutation(context, "sqliteTaskRepository.setDirectMerge", (session) =>

@@ -123,7 +123,7 @@ type AgentChatImageStripWithQueriesProps = AgentChatImageStripInternalProps & {
 type LocalTileQueryMap = Readonly<Record<string, LocalTileQueryState>>;
 
 type AgentChatImageStripViewProps = AgentChatImageStripInternalProps & {
-  hasLocalQueryClient: boolean;
+  queryClient: QueryClient | undefined;
   localQueryById: LocalTileQueryMap;
   deferredById: DeferredToolImageResolutionMap;
 };
@@ -151,7 +151,7 @@ const clampRatio = (width: number, height: number): number =>
 const resolveDesktopStripTile = (
   source: ToolImageSource,
   runnerId: RunnerId | null,
-  hasLocalQueryClient: boolean,
+  queryClient: QueryClient | undefined,
   localQueryById: LocalTileQueryMap,
   deferredById: DeferredToolImageResolutionMap,
   missingRunnerError: string,
@@ -185,7 +185,7 @@ const resolveDesktopStripTile = (
       if (resolved?.kind === "error") {
         return { kind: "error", id: source.id, label: source.name, message: resolved.message };
       }
-      if (!hasLocalQueryClient) {
+      if (!queryClient) {
         return {
           kind: "error",
           id: source.id,
@@ -196,7 +196,7 @@ const resolveDesktopStripTile = (
       return { kind: "loading", id: source.id, label: source.name, pending: false };
     }
     case "local_file": {
-      const known = getKnownLocalImageDimensions(source.path);
+      const known = getKnownLocalImageDimensions(queryClient, runnerId, source.path);
       const knownAspectRatio = known ? clampRatio(known.width, known.height) : undefined;
       if (source.pending) {
         return {
@@ -207,7 +207,7 @@ const resolveDesktopStripTile = (
           aspectRatio: knownAspectRatio,
         };
       }
-      if (runnerId === null || !hasLocalQueryClient) {
+      if (runnerId === null || !queryClient) {
         return {
           kind: "error",
           id: source.id,
@@ -280,7 +280,7 @@ function AgentChatImageStripRoot(props: AgentChatImageStripInternalProps): React
   return (
     <AgentChatImageStripView
       {...props}
-      hasLocalQueryClient={false}
+      queryClient={queryClient}
       localQueryById={EMPTY_LOCAL_QUERIES}
       deferredById={EMPTY_DEFERRED_RESOLUTIONS}
     />
@@ -375,7 +375,7 @@ function AgentChatImageStripWithQueries({
     <AgentChatImageStripView
       {...props}
       runnerId={runnerId}
-      hasLocalQueryClient
+      queryClient={queryClient}
       localQueryById={localQueryById}
       deferredById={deferredById}
     />
@@ -389,7 +389,7 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
   dialogTitle = "Images",
   missingRunnerError = DEFAULT_MISSING_RUNNER_ERROR,
   className,
-  hasLocalQueryClient,
+  queryClient,
   localQueryById,
   deferredById,
   renderFrame,
@@ -408,13 +408,13 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
         resolveDesktopStripTile(
           source,
           runnerId,
-          hasLocalQueryClient,
+          queryClient,
           localQueryById,
           deferredById,
           missingRunnerError,
         ),
       ),
-    [deferredById, hasLocalQueryClient, images, localQueryById, missingRunnerError, runnerId],
+    [deferredById, queryClient, images, localQueryById, missingRunnerError, runnerId],
   );
 
   const { readyCount, allFailedError } = useMemo(() => {

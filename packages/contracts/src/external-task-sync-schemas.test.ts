@@ -22,6 +22,7 @@ const card = (id: string): TaskCard => ({
   removeWorktreeOnClose: null,
   availableActions: [],
   labels: [],
+  pendingRunnerId: null,
   runnerId: null,
   artifactSummary: {
     spec: { present: false },

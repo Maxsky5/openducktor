@@ -437,7 +437,7 @@ const searchNodes = (
 
 const searchPullRequests = (
   githubCli: GithubCli,
-  repoPath: string,
+  repoPath: string | null,
   repository: GithubGitProviderRepository,
   query: PullRequestSearchQuery,
 ) =>

@@ -256,7 +256,9 @@ describe("workspace session worktree owners", () => {
             closed: repoConfigFixture({
               workspaceId: "closed",
               workspaceName: "Closed workspace",
-              checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/unavailable-repo" },
+              checkouts: [
+                { runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/unavailable-repo" } },
+              ],
               closed: true,
             }),
           },
@@ -290,7 +292,9 @@ describe("workspace session worktree owners", () => {
             other: repoConfigFixture({
               workspaceId: "other",
               workspaceName: "Other workspace",
-              checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/worktrees/other-repo" },
+              checkouts: [
+                { runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/worktrees/other-repo" } },
+              ],
             }),
           },
         }),
@@ -338,16 +342,22 @@ describe("workspace session worktree task owners", () => {
       workspace: repoConfigFixture({
         workspaceId: "workspace",
         workspaceName: "Workspace",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath: "/worktrees" },
+        checkouts: [
+          {
+            runnerId: TEST_RUNNER_ID,
+            checkout: { repoPath: "/repo", worktreeBasePath: "/worktrees" },
+          },
+        ],
       }),
       other: repoConfigFixture({
         workspaceId: "other",
         workspaceName: "Other",
-        checkout: {
-          runnerId: TEST_RUNNER_ID,
-          repoPath: "/other-repo",
-          worktreeBasePath: "/other-worktrees",
-        },
+        checkouts: [
+          {
+            runnerId: TEST_RUNNER_ID,
+            checkout: { repoPath: "/other-repo", worktreeBasePath: "/other-worktrees" },
+          },
+        ],
         closed: true,
       }),
     },
@@ -419,7 +429,7 @@ describe("workspace session worktree task owners", () => {
             checkout: repoConfigFixture({
               workspaceId: "checkout",
               workspaceName: "Checkout",
-              checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/aliases/shared" },
+              checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/aliases/shared" } }],
             }),
           },
         }),

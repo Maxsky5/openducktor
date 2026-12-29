@@ -5,18 +5,17 @@ import type {
   ModelPickerRuntime,
   ModelPickerValue,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
+import { useAreRuntimesPending } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { FlashList } from "@/ui/flash-list";
 import { type ReactElement, useCallback, useMemo } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { useAppTheme } from "@/theme/app-theme-context";
 import { InPlaceSheet } from "@/ui/in-place-sheet";
 import { Button } from "@/ui/button";
 import { KEEP_TOP_VISIBLE } from "@/ui/list-position";
 import { SearchField } from "@/ui/search-field";
 import { EmptyState } from "@/ui/states";
 import { Callout } from "@/ui/callout";
-import { Text } from "@/ui/text";
 import {
   type ModelPickerListRow,
   type ModelPickerLock,
@@ -34,11 +33,8 @@ const keyOf = (row: ModelPickerListRow): string => row.key;
 const INITIAL_SCROLL = { viewOffset: -120 };
 const typeOf = (row: ModelPickerListRow): string => row.type;
 
-/** The catalog state of the runtimes that the list shows: one loader, then each failure. */
+/** Show catalog failures with the models that are already available. */
 function CatalogNotices({ runtimes }: { runtimes: readonly ModelPickerRuntime[] }) {
-  const theme = useAppTheme();
-  const loading = runtimes.filter((runtime) => runtime.resource.status === "loading");
-  const first = loading[0];
   const notices = runtimes.flatMap((runtime) => {
     const { resource } = runtime;
     const label = runtime.descriptor.label;
@@ -73,20 +69,7 @@ function CatalogNotices({ runtimes }: { runtimes: readonly ModelPickerRuntime[] 
     }
     return [];
   });
-  if (!first && notices.length === 0) return null;
-  return (
-    <View style={styles.notices}>
-      {first ? (
-        <View style={styles.loading} accessibilityRole="progressbar">
-          <ActivityIndicator size="small" color={theme.desktop.mutedForeground} />
-          <Text variant="callout" tone="tertiary">
-            {loading.length === 1 ? `Loading ${first.descriptor.label} models…` : "Loading models…"}
-          </Text>
-        </View>
-      ) : null}
-      {notices}
-    </View>
-  );
+  return notices.length ? <View style={styles.notices}>{notices}</View> : null;
 }
 
 /** A failed favorites read or save, with its retry, as the desktop picker shows it. */
@@ -164,13 +147,15 @@ function emptyStateOf(
 }
 
 function ModelPickerContent({
+  runnerId,
   picker,
   disabled,
   onChoose,
 }: {
+  runnerId: string | null;
   picker: ModelPicker;
   disabled: boolean;
-  onChoose: (value: ModelPickerValue) => void;
+  onChoose: ((value: ModelPickerValue) => void) | undefined;
 }): ReactElement {
   const { rows } = picker;
   const valuesByKey = useMemo(
@@ -180,12 +165,12 @@ function ModelPickerContent({
   const choose = useCallback(
     (key: string) => {
       const value = valuesByKey.get(key);
-      if (value) onChoose(value);
+      if (value) onChoose?.(value);
     },
     [onChoose, valuesByKey],
   );
   // A star change is a host command, so it waits for a live host connection, as Send does.
-  const favoriteState = useModelFavorites();
+  const favoriteState = useModelFavorites(runnerId);
   const gate = useCommandGate();
   const favoriteDisabledReason = gate.open
     ? modelPickerFavoriteDisabledReason(favoriteState)
@@ -209,13 +194,13 @@ function ModelPickerContent({
       ) : (
         <ModelRow
           row={item}
-          disabled={disabled}
+          disabled={disabled || (!onChoose && favoriteDisabledReason !== null)}
           favoriteDisabledReason={favoriteDisabledReason}
-          onSelect={choose}
+          onSelect={onChoose ? choose : toggle}
           onToggleFavorite={toggle}
         />
       ),
-    [choose, disabled, favoriteDisabledReason, toggle],
+    [choose, disabled, favoriteDisabledReason, onChoose, toggle],
   );
   // A browsed list opens at the selected model, with the rows above it in view.
   const initialIndex = useMemo(
@@ -273,6 +258,8 @@ function ModelPickerContent({
  * adds or removes a favorite. A choice closes the sheet.
  */
 export function ModelPickerSheet({
+  title = "Model",
+  runnerId,
   visible,
   runtimes,
   selection,
@@ -282,6 +269,8 @@ export function ModelPickerSheet({
   onChoose,
   onClose,
 }: {
+  title?: string;
+  runnerId: string | null;
   visible: boolean;
   /** One runtime shows its models without a choice of runtime. */
   runtimes: readonly ModelPickerRuntime[];
@@ -292,36 +281,43 @@ export function ModelPickerSheet({
   lock?: ModelPickerLock | null | undefined;
   /** True while a choice cannot apply, such as while the host connection is down. */
   disabled?: boolean | undefined;
-  onChoose: (value: ModelPickerValue) => void;
+  /** Without it, the sheet edits the favorites: a row does the same as its star. */
+  onChoose?: ((value: ModelPickerValue) => void) | undefined;
   onClose: () => void;
 }): ReactElement {
+  const runtimesPending = useAreRuntimesPending(runnerId);
   const picker = useModelPicker({ visible, runtimes, selection, favorites, lock });
   const choose = useCallback(
     (value: ModelPickerValue) => {
-      onChoose(value);
+      onChoose?.(value);
       onClose();
     },
     [onChoose, onClose],
   );
   return (
     <InPlaceSheet
-      loading={picker.loading}
-      loadingLabel="Loading models…"
       visible={visible}
-      title="Model"
+      title={title}
       onClose={onClose}
       scrolls={false}
       padded={false}
       background="surface"
     >
       {runtimes.length === 0 ? (
-        <EmptyState
-          icon="cpu"
-          title="No runtime available"
-          message="No runtime is available. Open Settings on the host to enable one, then try again."
-        />
+        runtimesPending ? null : (
+          <EmptyState
+            icon="cpu"
+            title="No runtime available"
+            message="No runtime is available. Open Settings on the host to enable one, then try again."
+          />
+        )
       ) : (
-        <ModelPickerContent picker={picker} disabled={disabled} onChoose={choose} />
+        <ModelPickerContent
+          runnerId={runnerId}
+          picker={picker}
+          disabled={disabled}
+          onChoose={onChoose && choose}
+        />
       )}
     </InPlaceSheet>
   );
@@ -344,7 +340,6 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.space.sm,
     backgroundColor: theme.desktop.popover,
   },
-  loading: { flexDirection: "row", alignItems: "center", gap: theme.space.sm, minHeight: 32 },
   list: { flex: 1, backgroundColor: theme.desktop.popover },
   listContent: { paddingBottom: theme.space.xxxl },
 }));

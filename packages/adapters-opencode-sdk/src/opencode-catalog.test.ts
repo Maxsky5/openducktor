@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentInfo, ModelInfo, ProviderInfo, SkillInfo } from "@opencode/client";
-import { readModelCatalog } from "./opencode-catalog";
+import { readModelCatalog, readPreviewModelCatalog } from "./opencode-catalog";
 import { prepareFixture, readPreparedCatalogFixture } from "./opencode-v2-live.test-support";
-import { nativeClient, ref, response } from "./opencode-v2.test-support";
+import { eventChannel, nativeClient, ref, response } from "./opencode-v2.test-support";
 
 const nativeCatalog = (variants: ModelInfo["variants"] = []) =>
   new Map(
@@ -58,6 +58,50 @@ const nativeCatalog = (variants: ModelInfo["variants"] = []) =>
   );
 
 describe("OpenCode catalog", () => {
+  test("a preview waits for the checkout's plugins before its only model read", async () => {
+    const channel = eventChannel();
+    const data = nativeCatalog();
+    const directory = "/canonical/checkout";
+    const requests: string[] = [];
+    const client = nativeClient(({ url }) => {
+      requests.push(url.pathname);
+      if (url.pathname === "/api/plugin") {
+        // Activation can finish before the empty inventory response arrives.
+        channel.push({
+          type: "plugin.updated",
+          id: "activated",
+          created: 1,
+          location: { directory },
+          data: {},
+        });
+        return Response.json({ location: { directory }, data: [] });
+      }
+      return response(data.get(url.pathname));
+    });
+    client.event.subscribe = channel.subscribe;
+    const catalog = await readPreviewModelCatalog(client, "/repo/checkout");
+    expect(catalog.models[0]?.modelName).toBe("MiMo Flash");
+    expect(requests[0]).toBe("/api/plugin");
+    expect(requests.filter((path) => path === "/api/model")).toHaveLength(1);
+  });
+
+  test("a preview rejects a disconnected stream instead of returning a false empty catalog", async () => {
+    const channel = eventChannel();
+    const client = nativeClient(() => {
+      channel.push({
+        type: "plugin.updated",
+        id: "elsewhere",
+        created: 1,
+        location: { directory: "/other" },
+        data: {},
+      });
+      channel.end();
+      return Response.json({ location: { directory: "/repo" }, data: [] });
+    });
+    client.event.subscribe = channel.subscribe;
+    await expect(readPreviewModelCatalog(client, "/repo")).rejects.toThrow("event stream");
+  });
+
   test("reads catalog surfaces in parallel", async () => {
     const data = nativeCatalog();
     const lists = ["/api/model", "/api/command", "/api/agent", "/api/skill"];

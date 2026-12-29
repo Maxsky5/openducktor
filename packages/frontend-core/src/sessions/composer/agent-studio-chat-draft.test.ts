@@ -26,9 +26,6 @@ const createDraftStore = ({
 }: { storage?: ClientStorage; now?: () => Date } = {}): AgentChatDraftStore => {
   const store = createAgentChatDraftStore({
     storage,
-    stageAttachment: async (file) => {
-      throw new Error(`The test draft store cannot stage '${file.name}'.`);
-    },
     now,
   });
   stores.push(store);

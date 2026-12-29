@@ -1,3 +1,6 @@
+import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { RunnerOwner } from "@/components/features/runners/runner-owner";
 import { checkoutRuntimeRef } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-runtime-ref";
 import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
@@ -41,10 +44,11 @@ import { createHostRuntimeCatalogOperations } from "@openducktor/frontend-core/r
 import { workspaceSessionWorkingDirectory } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { useRuntimeModelCatalogQuery } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import { workspaceSessionRoleKindLabel } from "@openducktor/frontend-core/workspace-sessions/workspace-session-role-label";
-import type {
-  SessionNavigationEntry,
-  SessionNavigationSnooze,
-  SessionNavigationWorkspace,
+import {
+  sessionEntryRunnerId,
+  type SessionNavigationEntry,
+  type SessionNavigationSnooze,
+  type SessionNavigationWorkspace,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { useWorkspaceActivityProjection } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
 import { sessionEntryTimeText } from "@openducktor/frontend-core/sessions/navigation/session-navigation-entry-labels";
@@ -72,13 +76,19 @@ export function SessionPreviewContent({
   onOpenDialog: () => void;
   onCloseAutoFocus: (event: Event) => void;
 }): ReactElement {
-  const projection = useWorkspaceActivityProjection(entry.workspace.workspaceId);
+  const projection = useWorkspaceActivityProjection(
+    entry.workspace.workspaceId,
+    sessionEntryRunnerId(entry),
+  );
   const details = useMemo(() => buildSessionPreviewModel(entry, projection), [entry, projection]);
   const selectedRole = entry.target.kind === "task_session" ? entry.target.role : null;
   const selectedStepId = details.steps.find((step) => step.role === selectedRole)?.id ?? null;
   const task = entry.context.kind === "task" ? entry.context.task : null;
   const time = useMinuteClockLabel((now) => sessionEntryTimeText(entry, now));
-  const statusIssue = entry.status.kind === "unavailable" ? entry.status.reason : entry.fault;
+  // The header names a runner with a problem, which is why the status is unavailable.
+  const runnerProblem = useRunnerIdentity(sessionEntryRunnerId(entry))?.problem;
+  const unavailable = entry.status.kind === "unavailable" ? entry.status.reason : null;
+  const statusIssue = unavailable && runnerProblem ? null : (unavailable ?? entry.fault);
   return (
     <>
       <SessionPreviewHeader
@@ -155,6 +165,27 @@ function SessionPreviewSnooze({ snooze }: { snooze: SessionNavigationSnooze }): 
   );
 }
 
+function SessionPreviewWorkingDirectory({
+  workspace,
+  session,
+}: {
+  workspace: SessionNavigationWorkspace;
+  session: WorkspaceSession;
+}): ReactElement {
+  return (
+    <div
+      role="group"
+      aria-label="Working directory"
+      className="flex items-start gap-1.5 text-xs text-muted-foreground"
+    >
+      <Folder className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 break-all">
+        {workspaceSessionWorkingDirectory(workspace, session) ?? "Working directory unavailable"}
+      </span>
+    </div>
+  );
+}
+
 function SessionPreviewHeader({
   entry,
   titleId,
@@ -170,9 +201,10 @@ function SessionPreviewHeader({
   const workspaceSession = entry.context.kind === "workspace" ? entry.context.session : null;
   const workspaceDraft = entry.context.kind === "workspace_draft" ? entry.context : null;
   const sessionRole = workspaceSession?.roleSnapshot;
-  const workingDirectory = workspaceSession
-    ? workspaceSessionWorkingDirectory(entry.workspace, workspaceSession)
-    : null;
+  const runnerId = sessionEntryRunnerId(entry);
+  const runner = runnerId ? (
+    <RunnerOwner runnerId={runnerId} pending={!!task?.pendingRunnerId} expanded />
+  ) : null;
   return (
     <header className="space-y-3 p-4 pb-3">
       <div className="flex items-start gap-3">
@@ -185,7 +217,12 @@ function SessionPreviewHeader({
               {workspaceDraft.isStarting ? "Starting draft" : "Draft session"}
             </Badge>
           ) : null}
-          {task ? <TaskIdBadge taskId={task.id} className="max-w-full" /> : null}
+          {task ? (
+            <div className="flex min-h-6 flex-wrap content-start items-center gap-x-3 gap-y-1 pt-1.5">
+              <TaskIdBadge taskId={task.id} className="max-w-full" />
+              {runner}
+            </div>
+          ) : null}
           {sessionRole ? (
             <div
               role="group"
@@ -196,17 +233,12 @@ function SessionPreviewHeader({
               <span className="min-w-0 break-words">{sessionRole.name}</span>
             </div>
           ) : null}
+          {task ? null : runner}
           {workspaceSession ? (
-            <div
-              role="group"
-              aria-label="Working directory"
-              className="flex items-start gap-1.5 text-xs text-muted-foreground"
-            >
-              <Folder className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              <span className="min-w-0 break-all">
-                {workingDirectory ?? "Working directory unavailable"}
-              </span>
-            </div>
+            <SessionPreviewWorkingDirectory
+              workspace={entry.workspace}
+              session={workspaceSession}
+            />
           ) : null}
         </div>
         {task ? (
@@ -294,7 +326,10 @@ function resolveSessionPreviewRuntimeRef(
     if (runtimeProfileId) ref.runtimeProfileId = runtimeProfileId;
     return ref;
   }
-  const checkout = workspaceCheckoutRef(entry.workspace);
+  const checkout = workspaceCheckoutRef(
+    entry.workspace,
+    entry.context.kind === "workspace_draft" ? entry.context.runnerId : undefined,
+  );
   if (entry.context.kind === "workspace_draft" && draftModel?.runtimeKind && checkout) {
     return checkoutRuntimeRef(checkout, {
       runtimeKind: draftModel.runtimeKind,
@@ -324,10 +359,11 @@ function SessionPreviewModelDetails({
       : null;
   const effectiveModel = model ?? draftModel;
   const runtimeRef = resolveSessionPreviewRuntimeRef(entry, draftModel);
+  const owner = useRunnerSelection(entry.workspace, null, runtimeRef?.runnerId);
   const modelCatalog = useRuntimeModelCatalogQuery({
     runtimeRef,
     loadRuntimeCatalog,
-    enabled: effectiveModel !== null,
+    enabled: effectiveModel !== null && owner.ready,
     describedModel: effectiveModel,
   });
   let infoParts: string[];

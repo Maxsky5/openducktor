@@ -1,5 +1,7 @@
+import { retainDraftFiles } from "./draft-files";
 import {
   agentSessionModelSelectionSchema,
+  runnerIdSchema,
   type AgentSessionModelSelection,
   type GitTargetBranch,
   gitTargetBranchSchema,
@@ -52,6 +54,7 @@ export const DRAFT_TOOL_ITEM_KINDS = [
 export type DraftToolItemKind = (typeof DRAFT_TOOL_ITEM_KINDS)[number];
 
 export type WorkspaceSessionDraftOptions = {
+  runnerId?: string | undefined;
   location: WorkspaceSessionLocation;
   worktree: WorkspaceSessionWorktreeInput;
   existingWorktreeDirectory: string | null;
@@ -87,6 +90,7 @@ const persistedDraftSchema = z.strictObject({
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
   options: z.strictObject({
+    runnerId: runnerIdSchema.optional(),
     location: workspaceSessionLocationSchema,
     worktree: z.discriminatedUnion("mode", [
       z.strictObject({
@@ -118,6 +122,7 @@ const chatIdentityFor = (workspaceId: string, draftId: string) => ({
   newSessionDraftId: draftId,
 });
 
+/** The runner does not count, because the workspace remembers the last choice of the user. */
 const isDraftUntouched = (
   composer: AgentChatComposerDraft,
   options: WorkspaceSessionDraftOptions,
@@ -152,16 +157,18 @@ export const workspaceSessionDraftTitle = (
   return "New session";
 };
 
-const stripWorkspaceScopedReferences = (composer: AgentChatComposerDraft) => {
+const stripWorkspaceScopedReferences = (
+  composer: AgentChatComposerDraft,
+  keepWorkspaceLinks = false,
+) => {
   let removedReferenceCount = 0;
   const segments = composer.segments.filter((segment) => {
     if (
       segment.kind === "file_reference" ||
       segment.kind === "skill_mention" ||
       segment.kind === "subagent_reference" ||
-      segment.kind === "session_mention" ||
-      // A pull request belongs to the repository of its workspace.
-      segment.kind === "pull_request_reference"
+      (!keepWorkspaceLinks &&
+        (segment.kind === "session_mention" || segment.kind === "pull_request_reference"))
     ) {
       removedReferenceCount += 1;
       return false;
@@ -204,6 +211,9 @@ const hasToolItems = ({ toolItems }: DraftRecord): boolean =>
 const hasHostTools = ({ toolItems }: DraftRecord): boolean =>
   (["terminal", "browser"] as const).some((kind) => (toolItems.get(kind)?.size ?? 0) > 0);
 
+/** A draft with the runner of its terminals and web pages. An old draft has no runner. */
+export type SessionDraftRef = WorkspaceSessionRefInput & { runnerId?: string | undefined };
+
 export type NewWorkspaceSessionDraftStoreOptions = {
   storage: ClientStorage;
   chatDrafts: AgentChatDraftStore;
@@ -215,7 +225,7 @@ export type NewWorkspaceSessionDraftStoreOptions = {
      * again, so the user can discard it. Returns false when the draft has a session, which keeps
      * its panels and comments.
      */
-    releaseExpired(owner: WorkspaceSessionRefInput): Promise<boolean>;
+    releaseExpired(draft: SessionDraftRef): Promise<boolean>;
     /** Removes the saved panels and comments of a draft that ended without a session. */
     forget(owner: WorkspaceSessionRefInput): void;
     /** Restarts the expiry of the saved diff comments of a draft. */
@@ -240,6 +250,7 @@ export type NewWorkspaceSessionDraftStore = {
     draftId: string,
     patch: Partial<WorkspaceSessionDraftOptions>,
   ): WorkspaceSessionDraft | null;
+  switchRunner(draftId: string, runnerId: string): { removedReferenceCount: number };
   switchWorkspace(draftId: string, nextWorkspaceId: string): { removedReferenceCount: number };
   composerPersistence(draftId: string): AgentChatDraftPersistence;
   attachDraftView(draftId: string): () => void;
@@ -255,7 +266,9 @@ export type NewWorkspaceSessionDraftStore = {
   /** True for a draft in memory or in a saved record, which another page of this client can own. */
   hasDraft(workspaceId: string, draftId: string): boolean;
   /** The drafts of this run with a terminal or a web page, also a draft that starts. */
-  draftsWithHostTools(): WorkspaceSessionRefInput[];
+  draftsWithHostTools(): SessionDraftRef[];
+  /** True for a draft with panel items, and for a loaded draft before its page lists them. */
+  hasToolItems(draftId: string): boolean;
   /**
    * Unlists a draft whose session exists. Its panel items stay with the session. The returned
    * function removes the saved text. Until then, a reload finds the draft again.
@@ -430,7 +443,7 @@ export const createNewWorkspaceSessionDraftStore = ({
       else if (tools) {
         // The key stays until the host closed the tools, so a failed or cut release runs again.
         const owner = { workspaceId: data.workspaceId, sessionId: data.id };
-        void tools.releaseExpired(owner).then(
+        void tools.releaseExpired({ ...owner, runnerId: data.options.runnerId }).then(
           (isReleased) => {
             chatDrafts.clear(chatIdentityFor(data.workspaceId, data.id));
             removeKey(key);
@@ -670,6 +683,31 @@ export const createNewWorkspaceSessionDraftStore = ({
       publish();
       return record.draft;
     },
+    switchRunner(draftId, runnerId) {
+      ensureHydrated();
+      const record = records.get(draftId);
+      if (!record || isStarting(draftId) || record.draft.options.runnerId === runnerId)
+        return { removedReferenceCount: 0 };
+      const { composer, removedReferenceCount } = stripWorkspaceScopedReferences(
+        record.draft.composer,
+        true,
+      );
+      const { location, customAgentRoleId } = record.draft.options;
+      // The panel items belong to the first runner, so they do not move.
+      record.toolItems.clear();
+      record.draft = {
+        ...record.draft,
+        options: {
+          ...DEFAULT_WORKSPACE_SESSION_DRAFT_OPTIONS,
+          location,
+          customAgentRoleId,
+          runnerId,
+        },
+      };
+      updateComposer(draftId, composer);
+      if (removedReferenceCount) notifyComposer(draftId);
+      return { removedReferenceCount };
+    },
     switchWorkspace(draftId, nextWorkspaceId) {
       ensureHydrated();
       const record = records.get(draftId);
@@ -684,6 +722,7 @@ export const createNewWorkspaceSessionDraftStore = ({
         location: record.draft.options.location,
         customAgentRoleId: record.draft.options.customAgentRoleId,
       };
+      retainDraftFiles(nextComposer, reportError);
       chatDrafts.clear(chatIdentityFor(record.draft.workspaceId, draftId));
       if (draftHasMeaningfulContent(nextComposer)) {
         chatDrafts.set(chatIdentityFor(nextWorkspaceId, draftId), null, nextComposer);
@@ -813,9 +852,20 @@ export const createNewWorkspaceSessionDraftStore = ({
       ensureHydrated();
       return [...records.values()].flatMap((record) =>
         hasHostTools(record)
-          ? [{ workspaceId: record.draft.workspaceId, sessionId: record.draft.id }]
+          ? [
+              {
+                workspaceId: record.draft.workspaceId,
+                sessionId: record.draft.id,
+                runnerId: record.draft.options.runnerId,
+              },
+            ]
           : [],
       );
+    },
+    hasToolItems(draftId) {
+      ensureHydrated();
+      const record = records.get(draftId);
+      return record !== undefined && hasToolItems(record);
     },
     retireStarted({ workspaceId, sessionId }) {
       ensureHydrated();

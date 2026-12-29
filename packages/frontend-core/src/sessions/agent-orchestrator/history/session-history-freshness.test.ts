@@ -1,8 +1,10 @@
+import { createAgentSessionCollection, getAgentSession } from "../../agent-session-collection";
 import { expect, test } from "bun:test";
 import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import { createAgentSessionFixture } from "../../../test-support/shared-test-fixtures";
 import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import {
+  loseRunnerCoverage,
   markSessionHistoryStale,
   markSessionHistoryUnverified,
   settleUnverifiedSessionHistory,
@@ -101,4 +103,27 @@ test("only an unverified transcript settles", () => {
     const session = createAgentSessionFixture({ historyLoadState, status: "running" });
     expect(settledState(session, { executionEpisodeId: "episode-2" })).toBe(historyLoadState);
   }
+});
+
+test("losing a runner keeps its approval hold and invalidates only its transcript", () => {
+  const pending = createAgentSessionFixture({
+    livePresence: "present",
+    status: "running",
+    historyLoadState: "loaded",
+    pendingApprovals: [approval("approval")],
+  });
+  const other = { ...pending, runnerId: crypto.randomUUID() };
+  const updated = loseRunnerCoverage(
+    createAgentSessionCollection([pending, other]),
+    pending.runnerId,
+    "Runner offline.",
+  );
+  expect(getAgentSession(updated, pending)).toMatchObject({
+    livePresence: "unobserved",
+    status: "running",
+    statusUnavailableReason: "Runner offline.",
+    historyLoadState: "stale",
+    pendingApprovals: pending.pendingApprovals,
+  });
+  expect(getAgentSession(updated, other)).toBe(other);
 });

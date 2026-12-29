@@ -48,6 +48,7 @@ Browser sign-in works only on GitLab.com. You do not paste a token.
 An account belongs to a GitLab instance, not to a repository. Every repository on the instance can use it.
 
 - When the instance has one saved account, a new repository on that instance uses it. With more accounts, you choose one, or select <Action>Use another account</Action>.
+- When you clone a repository for a new workspace, choose a saved account to search its projects. The list shows the name and instance of each account. You do not sign in again.
 - <Action>Replace token</Action> changes the token for every repository that uses the account.
 - OpenDucktor keeps the token in the secure store of your system. When no repository uses an account anymore, the next save deletes it.
 - Seven days before a token expires, the card shows `The token expires on` a date. Replace the token before that date.
@@ -84,7 +85,8 @@ The [**CI Checks** tab](/git-and-pull-requests/#ci-checks) reads:
 - Browser sign-in works only on GitLab.com. A self-managed GitLab needs a token.
 - A self-managed GitLab must run GitLab 17.4 or later.
 - OpenDucktor does not follow redirects. Enter the final URL of your instance.
-- An `http://` instance sends the token without encryption. You must confirm it for that instance.
+- An `http://` instance sends the token without encryption. You must confirm it for that instance. Repository search is not available on it. Paste the SSH URL instead.
+- When you link another runner, a self-managed GitLab offers only the HTTPS address, because OpenDucktor does not know its SSH port. To use SSH, clone the repository on that computer, then link the folder.
 - A branch can have one open merge request. With more, OpenDucktor asks you to close the extra ones.
 
 ## Problems [#problems]

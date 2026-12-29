@@ -5,7 +5,7 @@ import {
 import {
   type SessionSubject,
   sessionSubjectId,
-  sessionWorkFolder,
+  type SessionWorkFolder,
 } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
 import {
   type TerminalScope,
@@ -17,17 +17,22 @@ import { useShellPlatform } from "@/lib/shell-platform";
 import type { ActiveWorkspace } from "@/types/state-slices";
 
 export function useWorkspaceSessionTerminals({
-  workspace,
+  workspace: { workspaceId },
   subject,
+  runnerId,
+  folder,
 }: {
-  workspace: ActiveWorkspace;
+  workspace: Pick<ActiveWorkspace, "workspaceId">;
   /** The session or the draft that the page shows, a stable object, or null. */
   subject: SessionSubject | null;
+  /** The runner of the subject. */
+  runnerId: string | null;
+  /** The folder of a new terminal, a stable object. */
+  folder: SessionWorkFolder;
 }): ReturnType<typeof useTerminals> {
   const { terminals } = useShellPlatform();
   const scope = useMemo((): TerminalScope | null => {
     if (!subject) return null;
-    const { workspaceId, checkout } = workspace;
     const key = sessionPanelOwnerKey({
       kind: "chat",
       workspaceId,
@@ -35,14 +40,14 @@ export function useWorkspaceSessionTerminals({
     });
     if (subject.kind === "session")
       return workspaceSessionTerminalScope({ key, workspaceId, record: subject.record });
-    if (!checkout) return null;
+    if (runnerId === null) return null;
     return sessionDraftTerminalScope({
       key,
-      runnerId: checkout.runnerId,
+      runnerId,
       workspaceId,
       draftId: subject.draft.id,
-      folder: sessionWorkFolder(subject, checkout.repoPath),
+      folder,
     });
-  }, [subject, workspace]);
+  }, [folder, runnerId, subject, workspaceId]);
   return useTerminals({ scope, isScopeLoading: false }, { terminalBridge: terminals });
 }

@@ -46,7 +46,7 @@ type Dependencies = {
     /** The saved workspace of a scope. It fails when the workspace no longer matches the scope. */
     getLocalRepoConfig(
       workspace: WorkspaceRef,
-    ): Effect.Effect<Pick<RepoConfig, "workspaceId" | "checkout">, HostError>;
+    ): Effect.Effect<Pick<RepoConfig, "workspaceId" | "checkouts">, HostError>;
   };
   /** Resolves the task worktree of a session start on this runner. */
   taskTargets: Pick<WorktreeStartPort, "resolveTaskTarget">;

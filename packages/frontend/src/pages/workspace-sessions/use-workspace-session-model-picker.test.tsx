@@ -29,6 +29,7 @@ import { createClientQueryClient } from "@openducktor/frontend-core/connection/c
 import { createHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import {
   createHostRuntimeStatusContextValue,
+  createHostRuntimeStatusFixture,
   createRuntimeCatalogFixture,
   createSettingsSnapshotFixture,
 } from "@/test-utils/shared-test-fixtures";
@@ -100,10 +101,16 @@ test("live model picker retains a disabled runtime and refreshes when catalog or
     update,
   };
   const connection = createSettingsConnection();
+  const status = createHostRuntimeStatusContextValue({
+    statusByKind: {
+      opencode: createHostRuntimeStatusFixture({ enabled: false, state: "disabled" }),
+      codex: createHostRuntimeStatusFixture({ kind: "codex" }),
+    },
+  });
   const wrapper = ({ children }: PropsWithChildren) => (
     <QueryProvider connection={connection}>
       <RuntimeDefinitionsContext value={definitions}>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>{children}</HostRuntimeStatusContext>
+        <HostRuntimeStatusContext value={status}>{children}</HostRuntimeStatusContext>
       </RuntimeDefinitionsContext>
     </QueryProvider>
   );

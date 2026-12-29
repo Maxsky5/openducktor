@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import path from "node:path";
-import { readSettingsConfigFile } from "../../adapters/settings/settings-config-file";
+import { checkSettingsConfigFile } from "../../adapters/settings/settings-config-file";
 import {
   resolveOpenDucktorBaseDir,
   type OpenDucktorConfigDirScope,
@@ -19,7 +19,7 @@ export const checkStartupSettingsEffect = (
         ? cause
         : toHostOperationError(cause, "settingsConfig.resolveConfigDirectory"),
   }).pipe(
-    Effect.flatMap(readSettingsConfigFile),
+    Effect.flatMap(checkSettingsConfigFile),
     Effect.asVoid,
     Effect.mapError(toHostStorageStartupError),
   );

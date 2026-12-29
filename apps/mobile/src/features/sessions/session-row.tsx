@@ -1,3 +1,9 @@
+import {
+  sessionEntryRunnerId,
+  type SessionNavigationEntry,
+} from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
+import { RunnerName } from "@/features/runners/runner-field";
+import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
 import type { WorkflowIcon } from "@openducktor/contracts";
 import { workflowRoleIcon } from "@openducktor/workflows";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
@@ -9,7 +15,6 @@ import {
   ATTENTION_REASON_LABELS,
   visibleAttentionReasons,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-entry-labels";
-import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { statusTone } from "@openducktor/frontend-core/tasks/presentation/task-status-presentation";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
@@ -83,9 +88,12 @@ function SessionStatusDot({
 function RowMetadata({
   entry,
   starting,
+  runnerProblem,
 }: {
   entry: SessionNavigationEntry;
   starting: boolean;
+  /** The runner line of the row already tells why the status is unavailable. */
+  runnerProblem: boolean;
 }): ReactElement | null {
   const { snooze } = entry;
   const label = useMinuteClockLabel((now) => sessionEntryShortTime(entry, now));
@@ -102,7 +110,7 @@ function RowMetadata({
       </View>
     );
   }
-  const mark = rowStatusMark(entry);
+  const mark = runnerProblem && entry.status.kind === "unavailable" ? null : rowStatusMark(entry);
   if (!mark && !snooze && !label) return null;
   return (
     <View style={styles.meta}>
@@ -267,7 +275,9 @@ export const SessionRow = memo(function SessionRow({
   onDismissFailure: () => void;
 }): ReactElement {
   const theme = useAppTheme();
-  const profiles = useHostRuntimeProfiles();
+  const runnerId = sessionEntryRunnerId(entry);
+  const runner = useRunnerIdentity(runnerId);
+  const profiles = useHostRuntimeProfiles(runnerId);
   const unread = useSessionUnread(entry);
   const profileBadge = useMemo(
     () =>
@@ -343,7 +353,7 @@ export const SessionRow = memo(function SessionRow({
             dimWhenDisabled={false}
             radius={radius.lg}
             accessibilityRole="button"
-            accessibilityLabel={label}
+            accessibilityLabel={runner ? `${label}, ${runner.label}` : label}
             accessibilityHint={notStarted ? "Starts the session, then opens it." : undefined}
             accessibilityState={{ busy: rowStarting }}
             accessibilityActions={accessibilityActions}
@@ -356,7 +366,7 @@ export const SessionRow = memo(function SessionRow({
                 {entry.workspace.workspaceName}
               </Text>
               <SessionContextBadge entry={entry} />
-              <RowMetadata entry={entry} starting={rowStarting} />
+              <RowMetadata entry={entry} starting={rowStarting} runnerProblem={!!runner?.problem} />
             </View>
             <View style={styles.line}>
               <View style={styles.iconFrame}>
@@ -390,6 +400,7 @@ export const SessionRow = memo(function SessionRow({
                 </View>
               ) : null}
             </View>
+            {runner ? <RunnerName identity={runner} iconStyle={styles.iconFrame} /> : null}
           </SessionListPress>
         </ActionMenu>
       </SwipeRow>

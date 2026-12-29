@@ -1,3 +1,4 @@
+import { workflowSettingsData } from "@openducktor/frontend-core/queries/workflow-settings";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import { afterEach, describe, expect, mock, test } from "bun:test";
@@ -22,18 +23,14 @@ import {
 } from "@/test-utils/workspace-provider-setup-fixture";
 import { createHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
-import {
-  WorkspaceCreationBackAction,
-  WorkspaceCreationFields,
-  WorkspaceCreationSubmitAction,
-} from "./workspace-creation-form";
+import { WorkspaceCreationBackAction, WorkspaceCreationStep } from "./workspace-creation-form";
 import { getModelWarnings } from "./workspace-model-warnings";
 import { useWorkspaceCreation } from "./use-workspace-creation";
 import {
   type WorkspaceCreationModelSurface,
   useWorkspaceCreationWithRecommendedDefault,
 } from "./use-workspace-creation-models";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const views = new Set<ReturnType<typeof render>>();
 afterEach(() => {
@@ -47,7 +44,7 @@ const record = (input: Omit<LocalWorkspaceDetails, "defaultTargetBranch">): Work
   abbreviation: input.abbreviation ?? null,
   tileColor: input.tileColor ?? null,
   isActive: true,
-  checkout: testWorkspaceRecordCheckout(input.repoPath),
+  checkouts: testWorkspaceRecordCheckouts(input.repoPath),
 });
 
 const catalog: AgentModelCatalog = {
@@ -67,6 +64,8 @@ const catalog: AgentModelCatalog = {
 };
 
 const surface: WorkspaceCreationModelSurface = {
+  roles: workflowSettingsData(builtinCompiledCatalogFixture).roles,
+  runnerId: null,
   availableRuntimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
   catalogResources: [
     {
@@ -91,8 +90,6 @@ const surface: WorkspaceCreationModelSurface = {
     retryRead: () => {},
     retryMutation: () => {},
   },
-  isLoadingRuntimeDefinitions: false,
-  isLoadingCatalog: false,
   errors: [],
   getCatalogForRuntime: () => catalog,
   isCatalogLoadingForRuntime: () => false,
@@ -152,9 +149,15 @@ function CreationHarness({
         Choose invalid model
       </button>
       <p data-testid="created-id">{creation.createdWorkspaceId ?? ""}</p>
-      <WorkspaceCreationFields controller={creation} modelSurface={modelSurface} />
-      <WorkspaceCreationBackAction controller={creation} />
-      <WorkspaceCreationSubmitAction controller={creation} />
+      <WorkspaceCreationStep controller={creation} models={modelSurface}>
+        {({ fields, action }) => (
+          <>
+            {fields}
+            <WorkspaceCreationBackAction controller={creation} />
+            {action}
+          </>
+        )}
+      </WorkspaceCreationStep>
     </>
   );
 }
@@ -193,19 +196,18 @@ const outcome = (
 });
 const chooseRepo = async () => {
   fireEvent.click(screen.getByRole("button", { name: "Choose repo" }));
-  await screen.findByRole("button", { name: "Skip Git provider setup" });
-};
-const skipProvider = async () => {
-  fireEvent.click(screen.getByRole("button", { name: "Skip Git provider setup" }));
   await screen.findByLabelText("Workspace name");
-  // The repository default branch loads after the details stage opens.
-  await screen.findByText("main");
+};
+/** Waits for the repository default branch, which the details step loads. */
+const continueToModels = async () => {
+  const next = screen.getByRole<HTMLButtonElement>("button", { name: "Continue" });
+  await waitFor(() => expect(next.disabled).toBe(false));
+  fireEvent.click(next);
+  await screen.findByRole("button", { name: "Create workspace" });
 };
 const advanceToModels = async () => {
   await chooseRepo();
-  await skipProvider();
-  fireEvent.click(screen.getByRole("button", { name: "Continue to models" }));
-  await screen.findByRole("button", { name: "Open repository" });
+  await continueToModels();
 };
 
 describe("workspace creation", () => {
@@ -295,12 +297,11 @@ describe("workspace creation", () => {
         await harness.run(async (state) => {
           await state.confirmRepo("/optional-model-test");
         });
+        await harness.waitFor((state) => state.canContinue);
         await harness.run(async (state) => {
           await state.skipProvider();
         });
-        await harness.waitFor((state) => state.defaultTargetBranch !== null);
         await harness.run((state) => {
-          state.next();
           if (runtime) {
             const model = {
               runtimeKind: runtime.kind,
@@ -316,7 +317,9 @@ describe("workspace creation", () => {
           }
         });
         await harness.run(async (state) => {
-          expect(getModelWarnings(state.modelDraft, modelSurface)).toHaveLength(warningCount);
+          const warnings = getModelWarnings(state.modelDraft, modelSurface);
+          expect(warnings).toHaveLength(warningCount);
+          if (warningCount) expect(warnings).toContainEqual(expect.stringMatching(/^QA /));
           await state.submit();
         });
         expect(harness.getLatest().error).toBeNull();
@@ -352,7 +355,7 @@ describe("workspace creation", () => {
     const commit = mock(async (input) => outcome(input));
     renderHarness({ commit });
     await advanceToModels();
-    fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
     await waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
     expect(commit.mock.calls[0]?.[0].defaultTargetBranch).toEqual({ branch: "main" });
   });
@@ -373,15 +376,15 @@ describe("workspace creation", () => {
       },
     );
     await chooseRepo();
-    fireEvent.click(screen.getByRole("button", { name: "Skip Git provider setup" }));
     expect(await screen.findByText(reason)).toBeTruthy();
-    const next = screen.getByRole("button", { name: "Continue to models" });
+    const next = screen.getByRole("button", { name: "Continue" });
     expect(next.hasAttribute("disabled")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Default target branch" }));
     fireEvent.click(await screen.findByRole("option", { name: /^origin\/develop/ }));
     expect(screen.queryByText(reason)).toBeNull();
+    await waitFor(() => expect(next.hasAttribute("disabled")).toBe(false));
     fireEvent.click(next);
-    fireEvent.click(await screen.findByRole("button", { name: "Open repository" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create workspace" }));
     await waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
     expect(commit.mock.calls[0]?.[0].defaultTargetBranch).toEqual({
       remote: "origin",
@@ -405,13 +408,11 @@ describe("workspace creation", () => {
       },
     );
     await chooseRepo();
-    fireEvent.click(screen.getByRole("button", { name: "Skip Git provider setup" }));
     expect(await screen.findByText(reason)).toBeTruthy();
     commits = 1;
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await chooseRepo();
-    await skipProvider();
+    await screen.findByText("main");
     expect(screen.queryByText(reason)).toBeNull();
   });
 
@@ -423,14 +424,14 @@ describe("workspace creation", () => {
     });
     renderHarness({ commit });
     await advanceToModels();
-    fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe(failure);
     expect(screen.getByRole("button", { name: "Read saved creation progress" })).toBeTruthy();
     expect(alert.classList.contains("whitespace-pre-line")).toBe(true);
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Back" }).disabled).toBe(false);
     expect(
-      screen.getByRole<HTMLButtonElement>("button", { name: "Open repository" }).disabled,
+      screen.getByRole<HTMLButtonElement>("button", { name: "Create workspace" }).disabled,
     ).toBe(false);
   });
 
@@ -471,11 +472,10 @@ describe("workspace creation", () => {
         await h.run(async (state) => {
           await state.confirmRepo(`/unmounted-commit-${failure.replaceAll(" ", "-")}`);
         });
+        await h.waitFor((state) => state.canContinue);
         await h.run(async (state) => {
           await state.skipProvider();
         });
-        await h.waitFor((state) => state.defaultTargetBranch !== null);
-        await h.run((state) => state.next());
         await h.run((state) => {
           submission = state.submit();
         });
@@ -498,7 +498,9 @@ describe("workspace creation", () => {
       workspaceProviderSetupBegin: begin,
       workspaceProviderSetupDetect: detect,
       workspaceProviderSetupStatus: status,
+      workspaceProviderSetupTargetBranches: branches,
     } = localOnlyProviderSetupClient();
+    const branchRead = Promise.withResolvers<void>();
     const reads = mock(async () => ({
       health: {
         providerId: "github" as const,
@@ -542,10 +544,22 @@ describe("workspace creation", () => {
         wrapper: providerSetupWrapper({
           workspaceProviderSetupBegin: async (input) => {
             const ref = await begin(input);
-            if (input.repoPath === "/early-provider-check") ownedId = ref.setupId;
+            if (input.kind === "folder" && input.repoPath === "/early-provider-check")
+              ownedId = ref.setupId;
             return ref;
           },
-          workspaceProviderSetupDetect,
+          workspaceProviderSetupDetect: async (ref) => {
+            await branchRead.promise;
+            return workspaceProviderSetupDetect(ref);
+          },
+          workspaceProviderSetupTargetBranches: async (ref) => {
+            // Provider detection changes the revision while the first branch read is in flight.
+            if (ref.revision === 0) {
+              branchRead.resolve();
+              throw new Error("Workspace setup changed.");
+            }
+            return branches(ref);
+          },
           workspaceProviderSetupStatus: async (ref) => {
             if (ref.setupId !== ownedId) return status(ref);
             return reads();
@@ -561,11 +575,12 @@ describe("workspace creation", () => {
       await h.waitFor((state) => !state.provider.detecting && state.provider.pending === null);
       expect(reads).toHaveBeenCalledTimes(1);
       await h.waitFor((state) => state.provider.status?.health?.available === true);
-      expect(h.getLatest().stage).toBe("provider");
+      await h.waitFor((state) => state.canContinue);
+      expect(h.getLatest().stage).toBe("details");
       await h.run(async (state) => {
-        await state.continueProvider();
+        await state.next();
       });
-      expect(h.getLatest().stage).toBe("information");
+      expect(h.getLatest().stage).toBe("models");
       expect(reads).toHaveBeenCalledTimes(1);
       await h.run((state) => {
         state.back();
@@ -582,16 +597,16 @@ describe("workspace creation", () => {
         throw new Error("Repository access failed");
       });
       await h.run(async (state) => {
-        await state.continueProvider();
+        await state.next();
       });
       expect(reads).toHaveBeenCalledTimes(2);
-      expect(h.getLatest().stage).toBe("provider");
+      expect(h.getLatest().stage).toBe("details");
       expect(h.getLatest().provider.error).toContain("Repository access failed");
       await h.run(async (state) => {
-        await state.continueProvider();
+        await state.next();
       });
       expect(reads).toHaveBeenCalledTimes(3);
-      expect(h.getLatest().stage).toBe("information");
+      expect(h.getLatest().stage).toBe("models");
     } finally {
       await h.unmount();
     }
@@ -688,22 +703,11 @@ describe("workspace creation", () => {
       });
       expect(h.getLatest().repoPath).toBe("");
       expect(h.getLatest().stage).toBe("repository");
-      await h.run((state) => {
-        state.openPicker();
-      });
-      await h.run((state) => {
-        state.closePicker();
-        state.reviewRepo();
-      });
-      expect(h.getLatest().stage).toBe("repository");
       await h.run(async (state) => {
         await state.confirmRepo("/abandoned-test");
       });
       expect(h.getLatest().provider.session?.setupId).not.toBe(oldId);
-      await h.run(async (state) => {
-        await state.skipProvider();
-      });
-      expect(h.getLatest().stage).toBe("information");
+      expect(h.getLatest().stage).toBe("details");
     } finally {
       await h.unmount();
     }
@@ -713,14 +717,14 @@ describe("workspace creation", () => {
     renderHarness({ commit });
     await chooseRepo();
     expect(screen.getByLabelText("Selected repository path").textContent).toBe("/repo");
-    await skipProvider();
     fireEvent.change(screen.getByLabelText("Workspace name"), { target: { value: "Renamed" } });
-    fireEvent.click(screen.getByRole("button", { name: "Continue to models" }));
-    expect(screen.getAllByRole("button", { name: "Select model, Select a model" })).toHaveLength(6);
+    await continueToModels();
+    expect(screen.getByRole("region", { name: "Default model" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByLabelText<HTMLInputElement>("Workspace name").value).toBe("Renamed");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    await skipProvider();
+    await chooseRepo();
+    expect(screen.getByLabelText<HTMLInputElement>("Workspace name").value).toBe("Renamed");
     fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     expect(screen.getByLabelText<HTMLInputElement>("Workspace ID").value).toBe("renamed");
     expect(commit).not.toHaveBeenCalled();
@@ -728,7 +732,6 @@ describe("workspace creation", () => {
   test("asks only for the name and branch, and keeps the ID under Advanced", async () => {
     renderHarness({ commit: mock(async (input) => outcome(input)) });
     await chooseRepo();
-    await skipProvider();
     expect(screen.queryByLabelText("Workspace ID")).toBeNull();
 
     const advanced = screen.getByRole("button", { name: "Advanced" });
@@ -746,26 +749,20 @@ describe("workspace creation", () => {
     fireEvent.click(advanced);
     expect(screen.queryByLabelText("Workspace ID")).toBeNull();
   });
-  test("keeps provider selection on its step until Continue", async () => {
+  test("creates without a provider after the chosen provider fails its check", async () => {
     const commit = mock(async (input) => outcome(input));
     renderHarness({ commit });
     await chooseRepo();
+    expect(screen.queryByRole("button", { name: "Retry detection" })).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "GitHub" }));
     await screen.findByRole("switch", { name: "Enable GitHub" });
-    fireEvent.click(screen.getByRole("radio", { name: "No provider" }));
-    expect(screen.getByRole("radio", { name: "No provider" }).getAttribute("aria-checked")).toBe(
-      "true",
-    );
-    expect(screen.queryByLabelText("Workspace name")).toBeNull();
-    expect(commit).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(
-        screen.getByRole<HTMLButtonElement>("button", { name: "Continue to workspace information" })
-          .disabled,
-      ).toBe(false),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Continue to workspace information" }));
-    await screen.findByLabelText("Workspace name");
+    const next = screen.getByRole<HTMLButtonElement>("button", { name: "Continue" });
+    await waitFor(() => expect(next.disabled).toBe(false));
+    fireEvent.click(next);
+    await screen.findByText(/Correct the provider fields or choose No provider/);
+    expect(screen.getByLabelText("Workspace name")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue without provider" }));
+    await screen.findByRole("button", { name: "Create workspace" });
     expect(commit).not.toHaveBeenCalled();
   });
   test("submits workspace details and current models only on the final action", async () => {
@@ -775,7 +772,7 @@ describe("workspace creation", () => {
     await advanceToModels();
     expect(commit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Choose model" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
     expect(commit).toHaveBeenCalledTimes(1);
     expect(commit.mock.calls[0]?.[0]).toMatchObject({
@@ -863,7 +860,7 @@ describe("workspace creation", () => {
 
     // Submitting sends both the proposed default model and the chosen naming model.
     // A browser focuses the action on mouse down, and the focus closes the open picker.
-    const openRepository = screen.getByRole("button", { name: "Open repository" });
+    const openRepository = screen.getByRole("button", { name: "Create workspace" });
     act(() => openRepository.focus());
     expect(screen.queryByRole("button", { name: "Select Opus 4.8 model" })).toBeNull();
     fireEvent.click(openRepository);
@@ -936,15 +933,14 @@ describe("workspace creation", () => {
     ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Continue to models" }));
-    await screen.findByRole("button", { name: "Open repository" });
+    await continueToModels();
     expect(
       within(screen.getByRole("region", { name: "Default model" })).getByRole("button", {
         name: "Select model, Select a model",
       }),
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
     expect(commit.mock.calls[0]?.[0].defaultModel).toBeUndefined();
   });
@@ -958,11 +954,11 @@ describe("workspace creation", () => {
     const onSuccess = mock(() => {});
     renderHarness({ commit, onSuccess });
     await advanceToModels();
-    fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
     await screen.findByText(/Credential transfer failed/);
     expect(screen.getByTestId("created-id").textContent).toBe("repo");
     expect(onSuccess).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
     expect(commit.mock.calls[1]?.[0].setupId).toBe(commit.mock.calls[0]?.[0].setupId);
   });
@@ -1011,11 +1007,10 @@ describe("workspace creation", () => {
           await state.confirmRepo(`/completion-${failure.replaceAll(" ", "-")}`);
         });
         ownedId = h.getLatest().provider.session?.setupId;
+        await h.waitFor((state) => state.canContinue);
         await h.run(async (state) => {
           await state.skipProvider();
         });
-        await h.waitFor((state) => state.defaultTargetBranch !== null);
-        await h.run((state) => state.next());
         await h.run(async (state) => {
           await state.submit();
         });
@@ -1064,13 +1059,13 @@ describe("workspace creation", () => {
         },
       );
       await advanceToModels();
-      fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
+      fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
       await waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
       expect(onSuccess).not.toHaveBeenCalled();
       acknowledgement.resolve();
       await screen.findByText(/Opening unavailable/);
       onSuccess.mockImplementation(() => {});
-      fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
+      fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
       await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(2));
       expect(commit).toHaveBeenCalledTimes(1);
     } finally {
@@ -1084,15 +1079,14 @@ describe("workspace creation", () => {
       modelSurface: { ...surface, catalogResources: [], getCatalogForRuntime: () => null },
     });
     await chooseRepo();
-    await skipProvider();
     fireEvent.change(screen.getByLabelText("Workspace name"), { target: { value: "" } });
     expect(screen.getByRole("alert").textContent).toContain("Workspace name cannot be blank");
     expect(screen.getByLabelText("Workspace name").getAttribute("aria-invalid")).toBe("true");
     fireEvent.change(screen.getByLabelText("Workspace name"), { target: { value: "repo" } });
-    fireEvent.click(screen.getByRole("button", { name: "Continue to models" }));
+    await continueToModels();
     fireEvent.click(screen.getByRole("button", { name: "Choose model" }));
     await screen.findByText(/Default model is unavailable/);
-    fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
     await waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
     expect(commit.mock.calls[0]?.[0].defaultModel).toEqual({
       runtimeKind: "codex",
@@ -1106,7 +1100,7 @@ describe("workspace creation", () => {
     renderHarness({ commit });
     await advanceToModels();
     fireEvent.click(screen.getByRole("button", { name: "Choose invalid model" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
     await screen.findByText(/Default Model.*runtime/);
     expect(commit).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Read saved creation progress" })).toBeNull();

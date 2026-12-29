@@ -204,7 +204,7 @@ export type OpenDucktorElectronApi = {
   appUpdates: OpenDucktorElectronAppUpdateApi;
   notifications: OpenDucktorElectronNotificationApi;
   openExternalUrl(url: string): Promise<void>;
-  resolveLocalAttachmentPreviewSrc(path: string): Promise<string>;
+  resolveLocalAttachmentPreviewSrc(input: { runnerId: string; path: string }): Promise<string>;
   terminals: OpenDucktorElectronTerminalApi;
   browser: OpenDucktorElectronBrowserApi;
   editorClipboard: {

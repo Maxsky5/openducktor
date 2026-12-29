@@ -125,6 +125,7 @@ const rowToTaskRecord = (
     const taskCard = {
       createdAt: row.createdAt.toISOString(),
       runnerId: row.runnerId,
+      pendingRunnerId: row.pendingRunnerId,
       description: row.description ?? "",
       artifactSummary,
       id: row.id,

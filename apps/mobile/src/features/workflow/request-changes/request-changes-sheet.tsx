@@ -4,7 +4,6 @@ import type { TaskWorkflowContinuation } from "@openducktor/frontend-core/tasks/
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import type { ReactElement } from "react";
 import { EmptyState } from "@/ui/states";
-import { RepoSettingsNotice } from "../start-session/repo-settings-notice";
 import { SessionStartSheet } from "../start-session/session-start-sheet";
 import { useTaskStartFlow } from "../use-task-start-flow";
 import { useWorkflowSheetLifecycle } from "../use-workflow-sheet-lifecycle";
@@ -51,7 +50,7 @@ function RequestChangesContent({
   request: HumanReviewFeedbackRequest | null;
 }): ReactElement {
   const { flow, navigation, tasks, settings, branchesFailure, backgroundAttemptId } =
-    useTaskStartFlow(workspace);
+    useTaskStartFlow(workspace, taskId);
   const task = tasks.find((entry) => entry.id === taskId) ?? null;
   const feedback = flow.humanReviewFeedbackModal;
   const start = flow.sessionStartModal;
@@ -89,18 +88,7 @@ function RequestChangesContent({
   }
   if (start?.open) {
     return (
-      <SessionStartSheet
-        model={start}
-        blockedReason={settings.blockedReason}
-        branchesFailure={branchesFailure}
-        notice={
-          <RepoSettingsNotice
-            error={settings.error}
-            refreshError={settings.refreshError}
-            onRetry={settings.retry}
-          />
-        }
-      />
+      <SessionStartSheet model={start} settings={settings} branchesFailure={branchesFailure} />
     );
   }
   if (!feedback) {

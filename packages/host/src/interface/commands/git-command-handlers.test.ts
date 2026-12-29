@@ -41,6 +41,10 @@ const createRecordingGitService = () => {
     input: unknown;
   }> = [];
   const promiseService: GitService = {
+    cancelClone(destination) {
+      calls.push({ method: "cancelClone", input: destination });
+      return Effect.succeed(true);
+    },
     canonicalizePath(input) {
       calls.push({ method: "canonicalizePath", input });
       return Effect.succeed(input.repoPath);
@@ -437,6 +441,12 @@ describe("createGitCommandHandlers", () => {
     ).resolves.toEqual({
       output: "Conflict operation aborted",
     });
+    await expect(
+      invokeHostCommand(router, "git_cancel_clone", {
+        runnerId: TEST_RUNNER_ID,
+        destination: "/repos/demo",
+      }),
+    ).resolves.toBe(true);
     expect(calls).toEqual([
       { method: "getBranches", input: { workspaceId: "repo" } },
       { method: "getCurrentBranch", input: { workspaceId: "repo" } },
@@ -528,6 +538,7 @@ describe("createGitCommandHandlers", () => {
           operation: "direct_merge_squash",
         },
       },
+      { method: "cancelClone", input: "/repos/demo" },
     ]);
   });
   test("passes the refresh ID of a branch read and rejects a malformed one", async () => {

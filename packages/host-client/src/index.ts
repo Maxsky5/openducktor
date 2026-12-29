@@ -11,8 +11,10 @@ import {
   type AutopilotStateReadInput,
   type NotificationOccurrence,
   type SelectedNotification,
-  type UsageReport,
+  type AggregateUsageReport,
   type UsageReportReadInput,
+  type UsageSource,
+  type RunnerId,
   usageReportReadInputSchema,
 } from "@openducktor/contracts";
 
@@ -52,6 +54,7 @@ export { HostInvokeError } from "./invoke-utils";
 export type { BackgroundOperationInvocation, InvokeFn, InvokeOptions } from "./invoke-utils";
 export { HostTerminalClientError } from "./terminal-client";
 export { HostBrowserClientError } from "./browser-client";
+export type { AzureDevOpsConnectionInput } from "./workspace-client";
 
 import { HostWorkspaceClient } from "./workspace-client";
 import { HostWorkspaceSessionClient } from "./workspace-session-client";
@@ -66,7 +69,8 @@ type HostClientApi = {
   notificationPublishAction(occurrence: NotificationOccurrence): Promise<SelectedNotification>;
   autopilotStateRead(input: AutopilotStateReadInput): Promise<AutopilotState>;
   autopilotRecoveryClaim(input: AutopilotRecoveryClaimInput): Promise<AutopilotRecoveryClaimResult>;
-  usageReportRead(input: UsageReportReadInput, signal?: AbortSignal): Promise<UsageReport>;
+  usageReportRead(input: UsageReportReadInput, signal?: AbortSignal): Promise<AggregateUsageReport>;
+  usageSourcesList(runnerId: RunnerId): Promise<UsageSource[]>;
 } & PublicMethods<HostWorkspaceClient> &
   PublicMethods<HostWorkspaceSessionClient> &
   PublicMethods<HostFilesystemClient> &
@@ -131,6 +135,7 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
       invokeFn("autopilot_state_read", autopilotStateReadInputSchema.parse(input)),
     autopilotRecoveryClaim: (input: AutopilotRecoveryClaimInput) =>
       invokeFn("autopilot_recovery_claim", autopilotRecoveryClaimInputSchema.parse(input)),
+    usageSourcesList: (runnerId) => invokeFn("usage_sources_list", { runnerId }),
     usageReportRead: (input: UsageReportReadInput, signal?: AbortSignal) =>
       invokeFn(
         "usage_report_read",
@@ -184,6 +189,21 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     customAgentRoleUpdate: workspaceClient.customAgentRoleUpdate.bind(workspaceClient),
     customAgentRoleDelete: workspaceClient.customAgentRoleDelete.bind(workspaceClient),
     workspaceList: workspaceClient.workspaceList.bind(workspaceClient),
+    runnerRename: workspaceClient.runnerRename.bind(workspaceClient),
+    runnerRevoke: workspaceClient.runnerRevoke.bind(workspaceClient),
+    runnerForgetPreview: workspaceClient.runnerForgetPreview.bind(workspaceClient),
+    runnerForget: workspaceClient.runnerForget.bind(workspaceClient),
+    runnerTokenList: workspaceClient.runnerTokenList.bind(workspaceClient),
+    runnerTokenCreate: workspaceClient.runnerTokenCreate.bind(workspaceClient),
+    runnerTokenRevoke: workspaceClient.runnerTokenRevoke.bind(workspaceClient),
+    workspaceCheckoutAttach: workspaceClient.workspaceCheckoutAttach.bind(workspaceClient),
+    azureOrganizationConnectionOpen:
+      workspaceClient.azureOrganizationConnectionOpen.bind(workspaceClient),
+    azureOrganizationConnectionGet:
+      workspaceClient.azureOrganizationConnectionGet.bind(workspaceClient),
+    azureOrganizationConnectionDiscard:
+      workspaceClient.azureOrganizationConnectionDiscard.bind(workspaceClient),
+    listCloneRepositories: workspaceClient.listCloneRepositories.bind(workspaceClient),
     runnersList: workspaceClient.runnersList.bind(workspaceClient),
     workspaceProviderSetupBegin: workspaceClient.workspaceProviderSetupBegin.bind(workspaceClient),
     workspaceProviderSetupSet: workspaceClient.workspaceProviderSetupSet.bind(workspaceClient),
@@ -265,6 +285,7 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     workspaceResolveLocalAttachmentPath:
       workspaceClient.workspaceResolveLocalAttachmentPath.bind(workspaceClient),
     localImageRead: workspaceClient.localImageRead.bind(workspaceClient),
+    getTheme: workspaceClient.getTheme.bind(workspaceClient),
     setTheme: workspaceClient.setTheme.bind(workspaceClient),
     filesystemListDirectory: filesystemClient.filesystemListDirectory.bind(filesystemClient),
     filesystemResolvePath: filesystemClient.filesystemResolvePath.bind(filesystemClient),
@@ -462,6 +483,7 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     agentAssetSetEnabled: agentAssetClient.agentAssetSetEnabled.bind(agentAssetClient),
     agentAssetMcpSignIn: agentAssetClient.agentAssetMcpSignIn.bind(agentAssetClient),
     agentAssetMcpSignInResult: agentAssetClient.agentAssetMcpSignInResult.bind(agentAssetClient),
+    gitCancelClone: gitClient.gitCancelClone.bind(gitClient),
     gitCanonicalizePath: gitClient.gitCanonicalizePath.bind(gitClient),
     gitGetBranches: gitClient.gitGetBranches.bind(gitClient),
     gitGetCurrentBranch: gitClient.gitGetCurrentBranch.bind(gitClient),

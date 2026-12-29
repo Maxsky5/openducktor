@@ -1,4 +1,4 @@
-import type { RuntimeProfileSettings } from "@openducktor/contracts";
+import type { RuntimeProfileSettings, RunnerSummary } from "@openducktor/contracts";
 import { RefreshCw, Save } from "lucide-react";
 import type { ReactElement } from "react";
 import { RuntimeImpactDialog } from "@/components/features/runtimes/runtime-impact-dialog";
@@ -38,6 +38,7 @@ export function SettingsRefreshErrorAlert({
 
 type SettingsConfirmationDialogsProps = {
   onCloseAutoFocus: (event: Event) => void;
+  runner: RunnerSummary | undefined;
   profileConfirmEntries: readonly RuntimeProfileConfirmEntry[] | null;
   onConfirmProfileConfirm: () => void;
   onCancelProfileConfirm: () => void;
@@ -49,6 +50,7 @@ type SettingsConfirmationDialogsProps = {
 
 export function SettingsConfirmationDialogs({
   onCloseAutoFocus,
+  runner,
   profileConfirmEntries,
   onConfirmProfileConfirm,
   onCancelProfileConfirm,
@@ -61,6 +63,7 @@ export function SettingsConfirmationDialogs({
     <>
       <RuntimeProfileConfirmDialog
         onCloseAutoFocus={onCloseAutoFocus}
+        runner={runner}
         open={profileConfirmEntries !== null}
         entries={profileConfirmEntries ?? []}
         onConfirm={onConfirmProfileConfirm}
@@ -68,6 +71,7 @@ export function SettingsConfirmationDialogs({
       />
       <RuntimeImpactDialog
         onCloseAutoFocus={onCloseAutoFocus}
+        runner={runner}
         open={runtimeReview !== null}
         title="Apply runtime changes"
         description="Saving these settings stops or replaces agent runtimes."

@@ -659,6 +659,7 @@ function createRetryHarness(
       const identity = toAgentSessionIdentity(builder);
       const parts: AgentUserMessagePart[] = [{ kind: "text", text: request.message ?? "" }];
       const workflow = await startSessionWorkflow({
+        runnerId: TEST_RUNNER_ID,
         workspaceId: args.workspaceId!,
         request,
         decision: {

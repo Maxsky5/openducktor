@@ -35,11 +35,16 @@ export const withServerMessageQueues = (
   };
 };
 
-/** A turn that ends without completion pauses the queue of its session. */
-const pausesQueue = (envelope: AgentSessionLiveEnvelope) =>
-  envelope.type === "transcript_event" &&
-  envelope.event.type === "session_turn_finished" &&
-  envelope.event.turnOutcome !== "completed";
+/** Apply the specific cause before its turn end, even in the middle of a batch. */
+const pausesQueue = (envelope: AgentSessionLiveEnvelope) => {
+  if (envelope.type !== "transcript_event") return false;
+  const { event } = envelope;
+  if (event.type === "turn_error") return true;
+  return (
+    (event.type === "session_turn_finished" || event.type === "session_idle") &&
+    (event.turnOutcome === "failed" || event.turnOutcome === "interrupted")
+  );
+};
 
 /** Gives the live changes of the runner to the message queues of the server. */
 export type LiveChangeQueueFeed = {
@@ -68,9 +73,7 @@ export type LiveChangeQueueFeed = {
 export const createLiveChangeQueueFeed = (
   messageQueues: Pick<AgentMessageDeliveryService, "observeChanges">,
 ): LiveChangeQueueFeed => {
-  // The server end of the runner link does not tell this feed when the link closes. A batch that
-  // a closed link did not end stays open, and the queues then read later changes only at the next
-  // batch end. Now the link closes only with the host. A reconnect must end this batch.
+  // This feed belongs to one link. Reconnection starts a new batch with a fresh snapshot.
   let batchOpen = false;
   // The published changes of the open batch that the queues did not read yet.
   const unread: AgentSessionLiveEnvelope[] = [];

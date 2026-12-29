@@ -1,3 +1,4 @@
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import type { SessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import { useSessionBackgroundTasks } from "@openducktor/frontend-core/sessions/background-tasks/use-session-background-tasks";
@@ -47,6 +48,7 @@ import {
   type AgentStudioChatDraftScope,
   agentStudioChatDraftScopeKey,
   createAgentStudioChatDraftPersistence,
+  taskDraftSession,
 } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
 import {
   deriveAgentStudioChatSurfaceState,
@@ -93,7 +95,6 @@ export type AgentStudioChatModelSelectionContext = {
   selectedModelSelection: AgentModelSelection | null;
   speed: AgentChatModel["composer"]["speed"];
   selectedModelDescriptor?: AgentChatModel["composer"]["selectedModelDescriptor"];
-  isSelectionCatalogLoading: boolean;
   supportsProfiles?: boolean;
   supportsAttachments: boolean;
   supportsSlashCommands: boolean;
@@ -210,11 +211,8 @@ function useAgentStudioHandoffTranscript({
   return {
     handoffTranscript,
     historicalRuntimeReason,
-    // Each session of a handoff runs on the runner of the selected session.
     draftIdentity:
-      handoff && selectedSessionIdentity
-        ? { ...handoff.chat.first, runnerId: selectedSessionIdentity.runnerId }
-        : selectedSessionIdentity,
+      selectedSessionIdentity && taskDraftSession(selectedSessionIdentity, handoff?.chat.first),
   };
 }
 
@@ -284,10 +282,11 @@ function resolvePendingSendOwner(
 
 function resolvePullRequestSource(
   workspaceId: string | null,
+  targetRunnerId: string | null,
   taskId: string,
 ): PullRequestPickerSource | null {
-  if (workspaceId === null) return null;
-  return { workspace: { workspaceId }, taskId: taskId || undefined };
+  if (!workspaceId || !targetRunnerId) return null;
+  return { workspace: { workspaceId, targetRunnerId }, taskId: taskId || undefined };
 }
 
 export function useAgentStudioChatModel({
@@ -302,8 +301,10 @@ export function useAgentStudioChatModel({
   const workspaceId = activeWorkspace?.workspaceId ?? null;
   const { loadAgentSessionHistory } = sessionActions;
   const selectedSessionState = selectedSession.selectedSession;
-  const { sessionReadModelLoadState, reloadSessionReadModel } = useAgentSessionReadModelState();
   const selectedSessionIdentity = selectedSessionState.identity;
+  const { sessionReadModelLoadState, reloadSessionReadModel } = useAgentSessionReadModelState(
+    selectedSessionIdentity?.runnerId,
+  );
   const goalRow = useSessionGoalRow({
     workspaceId,
     identity: selectedSessionIdentity,
@@ -533,9 +534,11 @@ export function useAgentStudioChatModel({
   );
   const pendingSendItems = pendingSendContext.pendingSendItems;
   const selectedTaskId = selectedSession.taskId;
+  const owner = useRunnerSelection(activeWorkspace, selectedSession.selectedTask);
+  const targetRunnerId = owner.ready ? owner.runnerId : null;
   const pullRequestSource = useMemo<PullRequestPickerSource | null>(
-    () => resolvePullRequestSource(workspaceId, selectedTaskId),
-    [selectedTaskId, workspaceId],
+    () => resolvePullRequestSource(workspaceId, targetRunnerId, selectedTaskId),
+    [selectedTaskId, workspaceId, targetRunnerId],
   );
 
   const taskClosed = selectedSession.selectedTask?.status === TASK_CLOSED_STATE;
@@ -578,7 +581,6 @@ export function useAgentStudioChatModel({
       selectedModelSelection: modelSelection.selectedModelSelection,
       speed: modelSelection.speed,
       selectedModelDescriptor: modelSelection.selectedModelDescriptor,
-      isSelectionCatalogLoading: modelSelection.isSelectionCatalogLoading,
       supportsProfiles: modelSelection.supportsProfiles ?? true,
       supportsAttachments: modelSelection.supportsAttachments,
       supportsSlashCommands: modelSelection.supportsSlashCommands,
@@ -623,7 +625,6 @@ export function useAgentStudioChatModel({
     selectedSessionState.loadedSession?.foregroundTurnActive,
     selectedSessionState.loadedSession?.statusUnavailableReason,
     modelSelection.agentOptions,
-    modelSelection.isSelectionCatalogLoading,
     modelSelection.isSlashCommandsLoading,
     modelSelection.isMcpPromptsLoading,
     modelSelection.isSkillsLoading,

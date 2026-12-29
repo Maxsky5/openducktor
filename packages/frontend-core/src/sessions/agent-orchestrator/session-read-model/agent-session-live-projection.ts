@@ -625,13 +625,16 @@ const isRetainedWithoutLiveSnapshot = (session: AgentSessionState): boolean =>
 export const buildAgentSessionLiveCollection = ({
   current,
   snapshots,
+  runnerId,
 }: {
+  runnerId?: string;
   current: AgentSessionCollection;
   snapshots: readonly AgentSessionLiveSnapshot[];
 }): AgentSessionCollection => {
   const liveSnapshots = agentSessionLiveSnapshotsByIdentityKey(snapshots);
   const collection = editAgentSessionCollection(current, (draft) => {
     for (const session of current.values()) {
+      if (runnerId !== undefined && runnerId !== session.runnerId) continue;
       const liveSnapshot = liveSnapshots.get(agentSessionIdentityKey(session));
       if (!liveSnapshot && !isRetainedWithoutLiveSnapshot(session)) {
         draft.remove(session);

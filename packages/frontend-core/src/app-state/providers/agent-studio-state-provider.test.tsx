@@ -1,3 +1,9 @@
+import { runnerQueryKeys } from "../../queries/runners";
+import {
+  observeStartupPreparation,
+  adoptStartupPreparedHandoff,
+  isStartupPreparedHandoffCurrent,
+} from "../../sessions/startup/startup-prepared-handoff";
 import "../../test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
 import type {
@@ -7,7 +13,8 @@ import type {
 } from "@openducktor/contracts";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import { QueryClient, useQuery } from "@tanstack/react-query";
-import { type PropsWithChildren, useSyncExternalStore } from "react";
+import { type PropsWithChildren, useSyncExternalStore, act } from "react";
+import { flushSync } from "react-dom";
 import type { ClientConnection } from "../../connection/client-connection";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import { createOpenCodeAgentEngineTestAdapter } from "../../sessions/agent-orchestrator/handlers/opencode-agent-engine.test-support";
@@ -19,7 +26,10 @@ import {
   useAgentSessionsContext,
 } from "../../sessions/session-contexts";
 import { AgentRuntimeTestAdapter } from "../../test-support/agent-runtime-test-adapter";
-import { createLiveSnapshotEnvelope } from "../../test-support/agent-session-live-fixture";
+import {
+  createLiveSessionStreams,
+  createLiveSnapshotEnvelope,
+} from "../../test-support/agent-session-live-fixture";
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import {
   createSettingsSnapshotFixture,
@@ -37,16 +47,20 @@ import {
 } from "../app-state-contexts";
 import { AgentStudioStateProvider, AgentStudioWorkspaceScope } from "./agent-studio-state-provider";
 import { WorkspaceActivityProvider } from "./workspace-activity-provider";
-import type { RunnerWorkspaceRef } from "@openducktor/contracts";
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+  seedTestRunner,
+  testWorkspaceRecordCheckouts,
+} from "../../test-support/runner-fixture";
 
 const workspaceA = createWorkspaceRecordFixture({
   workspaceId: "a",
-  checkout: testWorkspaceRecordCheckout("/a"),
+  checkouts: testWorkspaceRecordCheckouts("/a"),
 });
 const workspaceB = createWorkspaceRecordFixture({
   workspaceId: "b",
-  checkout: testWorkspaceRecordCheckout("/b"),
+  checkouts: testWorkspaceRecordCheckouts("/b"),
 });
 const record = (repoPath: string): WorkspaceSession => ({
   id: `chat-${repoPath}`,
@@ -125,29 +139,23 @@ const createHarness = () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
   });
-  const stops = new Map<string, number>();
-  const observe = mock(
-    async (
-      { runnerId, workspaceId }: RunnerWorkspaceRef,
-      listener: (envelope: AgentSessionLiveEnvelope) => void,
-    ) => {
-      listener(
-        createLiveSnapshotEnvelope({
-          runnerId,
-          workspaceId,
-          sequence: 1,
-          sessions: [live(`/${workspaceId}`)],
-        }),
-      );
-      return () => {
-        stops.set(workspaceId, (stops.get(workspaceId) ?? 0) + 1);
-      };
-    },
-  );
+  seedTestRunner(client);
+  const streams = createLiveSessionStreams();
   const connection = createTestClientConnection({
     queryClient: client,
     host: createTestHostConnection({
-      observeAgentSessionLive: observe,
+      observeAgentSessionLive: async (scope, listener) => {
+        const stop = streams.observe(scope, listener);
+        listener(
+          createLiveSnapshotEnvelope({
+            runnerId: scope.runnerId,
+            workspaceId: scope.workspaceId,
+            sequence: 1,
+            sessions: [live(`/${scope.workspaceId}`)],
+          }),
+        );
+        return stop;
+      },
       client: {
         tasksList: async () => [],
         workspaceSessionListActive: async (id) => [record(`/${id}`)],
@@ -170,7 +178,7 @@ const createHarness = () => {
   const harness = createHookHarness(
     () => {
       const store = useAgentSessionsContext();
-      const identity = live(scope.activeWorkspace!.checkout!.repoPath).ref;
+      const identity = live(scope.activeWorkspace!.checkouts[0]!.checkout!.repoPath).ref;
       const session = useSyncExternalStore(store.subscribe, () =>
         store.getSessionSnapshot(identity),
       );
@@ -182,15 +190,15 @@ const createHarness = () => {
   );
   return {
     ...harness,
-    observe,
-    stops,
+    client,
+    streams,
     select: async (next: typeof workspaceA) => {
       scope = { ...scope, activeWorkspace: next };
       await harness.update(undefined);
     },
     dispose: async () => {
       await harness.unmount();
-      client.clear();
+      await connection.dispose();
     },
   };
 };
@@ -200,25 +208,174 @@ test("strict mode releases replaced observations and keeps workspace controllers
   try {
     await state.mount();
     await state.waitFor(({ session }) => session?.historyLoadState === "loaded");
-    const observations = state.observe.mock.calls.length;
-    expect(observations).toBe(4);
+    const active = new Set(state.streams.active);
+    expect([...active].map((stream) => stream.workspaceId).sort()).toEqual(["a", "b"]);
     await state.select(workspaceB);
     await state.waitFor(({ session }) => session?.historyLoadState === "loaded");
     await state.select(workspaceA);
-    expect(state.observe).toHaveBeenCalledTimes(observations);
-    for (const workspaceId of ["a", "b"]) {
-      const opened = state.observe.mock.calls.filter(
-        ([input]) => input.workspaceId === workspaceId,
-      ).length;
-      expect(opened - (state.stops.get(workspaceId) ?? 0)).toBe(1);
-    }
+    expect(state.streams.active).toEqual(active);
   } finally {
     await state.dispose();
   }
-  expect([...state.stops.values()].reduce((total, count) => total + count, 0)).toBe(
-    state.observe.mock.calls.length,
-  );
+  expect(state.streams.active.size).toBe(0);
 });
+
+test("a new runner instance can confirm startup at a lower live sequence without reopening the workspace", async () => {
+  const state = createHarness();
+  const client = state.client;
+  const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "a" };
+  try {
+    await state.mount();
+    await state.waitFor(({ session }) => session?.historyLoadState === "loaded");
+    await observeStartupPreparation(client, scope, "earlier");
+    const original = state.streams.current(scope)!;
+    await act(async () =>
+      original.emit({ type: "session_upsert", session: live("/a"), sequence: 42 }),
+    );
+    const replacement = testRunnersList();
+    replacement.runners[0]!.instanceId = "restarted";
+    replacement.revision++;
+    await act(async () => {
+      client.setQueryData(runnerQueryKeys.list, replacement);
+    });
+    await state.waitFor(
+      () => !state.streams.active.has(original) && !!state.streams.current(scope),
+    );
+    const latest = state.streams.current(scope)!;
+    await observeStartupPreparation(client, scope, "after-restart");
+    const session = live("/a");
+    const prepared = { ref: session.ref, runtimeId: "runtime", liveStateSequence: 2 };
+    await act(async () => {
+      latest.emit({ type: "session_upsert", session, sequence: 2 });
+    });
+    await adoptStartupPreparedHandoff(client, {
+      context: { startupAttemptId: "after-restart", operationId: "op" },
+      hostInstanceId: replacement.hostInstanceId,
+      workspaceId: "a",
+      revision: 1,
+      scope: { kind: "task", taskId: "a-task", role: "build" },
+      phase: "completed",
+      steps: [],
+      ownership: { state: "not_saved" },
+      prepared,
+    });
+    expect(isStartupPreparedHandoffCurrent(client, "after-restart", prepared)).toBe(true);
+    expect(isStartupPreparedHandoffCurrent(client, "earlier", prepared)).toBe(false);
+  } finally {
+    await state.dispose();
+  }
+});
+
+test.each([
+  ["the activity provider first", false, "during"],
+  ["the session controller first, with its read still open", true, "after"],
+  ["the session controller first, with its read done", true, "during"],
+] as const)(
+  "a restarted host serves its sessions again when the new runner reaches %s",
+  async (_order, controllerFirst, readEnds) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    seedTestRunner(client);
+    const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "a" };
+    const streams = createLiveSessionStreams();
+    let tokens = 40;
+    let sequence = 40;
+    let read = Promise.resolve();
+    const current = () =>
+      createLiveSnapshotEnvelope({
+        ...scope,
+        sequence,
+        isConnectionSnapshot: true,
+        sessions: [{ ...live("/a"), contextUsage: { totalTokens: tokens } }],
+      });
+    const connection = createTestClientConnection({
+      queryClient: client,
+      host: createTestHostConnection({
+        observeAgentSessionLive: async (input, listener) => {
+          const stop = await streams.observe(input, listener);
+          listener(current());
+          return stop;
+        },
+        client: {
+          tasksList: async () => [],
+          workspaceSessionListActive: async () => [record("/a")],
+          agentSessionLiveAttach: async () => {
+            await read;
+            return current();
+          },
+          workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
+        },
+      }),
+    });
+    const scopeValue: WorkspaceScopeContextValue = {
+      workspaces: [workspaceA],
+      activeWorkspace: workspaceA,
+    };
+    const state = createHookHarness(
+      () => {
+        const store = useAgentSessionsContext();
+        return {
+          readModel: useAgentSessionReadModelStateContext(),
+          session: useSyncExternalStore(store.subscribe, () =>
+            store.getSessionSnapshot(live("/a").ref),
+          ),
+        };
+      },
+      undefined,
+      { wrapper: createProviders(connection, () => scopeValue) },
+    );
+    const isCurrent = (totalTokens: number) => {
+      const { readModel, session } = state.getLatest();
+      return (
+        readModel.runnerLoadStates?.get(TEST_RUNNER_ID)?.kind === "ready" &&
+        session?.contextUsage?.totalTokens === totalTokens
+      );
+    };
+    try {
+      await state.mount();
+      await state.waitFor(() => isCurrent(40));
+      const earlier = streams.current(scope)!;
+      const replacement = testRunnersList();
+      replacement.runners[0]!.instanceId = "restarted";
+      replacement.revision += 1;
+      tokens = 1;
+      sequence = 1;
+      const openRead = Promise.withResolvers<void>();
+      if (readEnds === "after") read = openRead.promise;
+      await state.run(async () => {
+        client.setQueryData(runnerQueryKeys.list, replacement);
+        // TanStack Query notifies its readers in the next task. A controller that renders before
+        // that for another reason already reads the new list, so it attaches before the provider.
+        if (controllerFirst)
+          flushSync(() =>
+            earlier.emit({
+              type: "fault",
+              ...scope,
+              ref: live("/a").ref,
+              message: "The runtime lost this session.",
+            }),
+          );
+        expect(streams.active.has(earlier)).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      await state.waitFor(() => !streams.active.has(earlier) && !!streams.current(scope));
+      openRead.resolve();
+      await state.waitFor(() => isCurrent(1));
+      const latest = streams.current(scope)!;
+      await state.run(() =>
+        latest.emit({
+          type: "session_upsert",
+          session: { ...live("/a"), contextUsage: { totalTokens: 2 } },
+          sequence: 2,
+        }),
+      );
+      expect(isCurrent(2)).toBe(true);
+      expect(streams.active.size).toBe(1);
+    } finally {
+      await state.unmount();
+      await connection.dispose();
+    }
+  },
+);
 
 test("an unresolved live-stream failure wins over a workspace task-list failure", async () => {
   const client = new QueryClient({

@@ -13,7 +13,10 @@ import type {
   WorkflowAgentSessionState,
 } from "../types/agent-orchestrator";
 import type { AgentSessionActivityState } from "../types/agent-session-activity";
-import type { AgentSessionReadModelLoadState } from "../types/agent-session-read-model";
+import {
+  type SessionReadModelLoadStates,
+  sessionReadModelForRunner,
+} from "../types/agent-session-read-model";
 import { isWorkflowAgentSession } from "./agent-orchestrator/support/workflow-session";
 import { sameSessionMcpOverrides } from "../session-mcp/session-mcp-overrides";
 
@@ -171,14 +174,18 @@ export function toAgentSessionSummary(session: AgentSessionState): AgentSessionS
  * the live state is unknown, the running session keeps the plain Running style.
  */
 export const observeAgentSessionSummaries = (
-  readModelLoadState: AgentSessionReadModelLoadState,
+  readModel: SessionReadModelLoadStates,
   summaries: AgentSessionSummary[],
 ): AgentSessionSummary[] => {
   const unobserved = (summary: AgentSessionSummary): boolean =>
-    summary.waitingOnBackground && !isAgentSessionLiveStateObserved(readModelLoadState, summary);
+    summary.waitingOnBackground &&
+    !isAgentSessionLiveStateObserved(
+      sessionReadModelForRunner(readModel, summary.runnerId),
+      summary,
+    );
   // The input keeps its identity when nothing changes, so selectors do not render again. The
   // common case allocates nothing.
-  if (readModelLoadState.kind === "ready" || !summaries.some(unobserved)) return summaries;
+  if (!summaries.some(unobserved)) return summaries;
   return summaries.map((summary) =>
     unobserved(summary) ? { ...summary, waitingOnBackground: false } : summary,
   );

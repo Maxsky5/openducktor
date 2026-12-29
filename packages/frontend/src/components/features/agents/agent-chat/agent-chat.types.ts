@@ -127,7 +127,6 @@ export type AgentChatComposerModel = {
   /** Null when no speed control is available. */
   speed: SpeedControlModel | null;
   selectedModelDescriptor?: AgentModelCatalog["models"][number] | null;
-  isSelectionCatalogLoading: boolean;
   supportsProfiles?: boolean;
   supportsAttachments: boolean;
   supportsSlashCommands: boolean;

@@ -57,6 +57,7 @@ export type MigrationHistoryRule = "exact" | "lastApplied";
 
 type ReorderedMigration = {
   originalIndex: number;
+  originalHash?: string;
   originalDate: number;
   currentIndex: number;
 };
@@ -113,16 +114,17 @@ const readPendingMigrations = <TSchema extends Record<string, AnySQLiteTable>, T
         return yield* unsupportedHistory(databasePath);
       return { pending: migrations.filter((migration) => migration.folderMillis > lastApplied) };
     }
-    let move: { migration: MigrationMeta; originalDate: number } | undefined;
+    let move: { migration: MigrationMeta; originalDate: number; originalHash: string } | undefined;
     const applied = history.data;
     const reordered = reorderedMigrations.find(
-      ({ originalIndex }) => originalIndex === applied.length - 1,
+      ({ originalIndex, originalDate }) =>
+        originalIndex === applied.length - 1 && applied[originalIndex]?.[1] === originalDate,
     );
     if (reordered) {
       const candidate = migrations[reordered.currentIndex];
       const old = applied[reordered.originalIndex];
-      if (candidate && old?.[0] === candidate.hash && old[1] === reordered.originalDate) {
-        move = { migration: candidate, originalDate: reordered.originalDate };
+      if (candidate && old && old[0] === (reordered.originalHash ?? candidate.hash)) {
+        move = { migration: candidate, originalDate: old[1], originalHash: old[0] };
       }
     }
     const prefix = move ? applied.slice(0, -1) : applied;
@@ -187,7 +189,7 @@ export const applyMigrations = <TSchema extends Record<string, AnySQLiteTable>, 
               yield* transaction.execute(
                 (db) =>
                   db.run(
-                    sql`UPDATE __drizzle_migrations SET created_at = ${migration.folderMillis} WHERE hash = ${migration.hash} AND created_at = ${move.originalDate}`,
+                    sql`UPDATE __drizzle_migrations SET created_at = ${migration.folderMillis}, hash = ${migration.hash} WHERE hash = ${move.originalHash} AND created_at = ${move.originalDate}`,
                   ),
                 "sqliteMigrations.moveRecordedMigration",
               );

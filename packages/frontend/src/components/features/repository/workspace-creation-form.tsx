@@ -1,311 +1,366 @@
-import {
-  ArrowLeft,
-  ArrowRight,
-  ChevronDown,
-  FolderGit2,
-  FolderOpen,
-  LoaderCircle,
-} from "lucide-react";
-import { type ReactElement, type ReactNode, useState } from "react";
-import { DefaultTargetBranchField } from "./default-target-branch-field";
+import { ArrowLeft, ArrowRight, ChevronDown, FolderGit2, RefreshCw } from "lucide-react";
+import { type ReactElement, useState } from "react";
 import {
   applyRepoAgentDefaultField,
   ensureDraftAgentDefault,
 } from "@/components/features/repository/model-defaults/model-defaults-model";
 import { RepositoryModelDefaultsFields } from "@/components/features/repository/model-defaults/repository-model-defaults-fields";
+import { LoadingStatus } from "./load-status";
+import { RunnerPicker, RunnerStatus } from "@/components/features/runners/runner-picker";
+import { SettingsRunnersSection } from "@/components/features/settings/settings-runners-section";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PathText } from "@/components/ui/path-text";
 import { Stepper, type StepperStep } from "@/components/ui/stepper";
+import { Switch } from "@/components/ui/switch";
+import { type RepositoryLayout, RepositorySource } from "./repository-source";
+import { Spinner } from "@/components/ui/spinner";
+import { DefaultTargetBranchField } from "./default-target-branch-field";
+import { FooterAction } from "./footer-action";
 import type { WorkspaceCreationController, WorkspaceCreationStage } from "./use-workspace-creation";
 import type { WorkspaceCreationModelSurface } from "./use-workspace-creation-models";
 import { getModelWarnings } from "./workspace-model-warnings";
 import { WorkspaceProviderFields } from "./workspace-provider-fields";
 
 const STAGES: readonly StepperStep<WorkspaceCreationStage>[] = [
-  { id: "repository", title: "Repository", shortTitle: "Repo", description: "Choose a Git folder" },
   {
-    id: "provider",
-    title: "Git provider",
-    shortTitle: "Provider",
-    description: "Connect an integration",
+    id: "repository",
+    title: "Repository",
+    shortTitle: "Repo",
+    description: "Open a folder or clone",
   },
   {
-    id: "information",
+    id: "details",
     title: "Workspace details",
     shortTitle: "Details",
-    description: "Name and branch",
+    description: "Name, branch and Git provider",
   },
   { id: "models", title: "Models", description: "Set your defaults" },
 ];
 
-type WorkspaceCreationFieldsProps = {
-  controller: WorkspaceCreationController;
-  picker?: ReactNode;
-  modelSurface?: WorkspaceCreationModelSurface | undefined;
+type ControllerProps = { controller: WorkspaceCreationController };
+
+export function WorkspaceCreationStepper({ stage }: { stage: WorkspaceCreationStage }) {
+  return (
+    <div className="-mx-1 min-w-0">
+      <Stepper steps={STAGES} step={stage} label="Workspace setup stages" fill />
+    </div>
+  );
+}
+
+type WorkspaceCreationStepProps = ControllerProps & {
+  models: WorkspaceCreationModelSurface;
+  children: RepositoryLayout;
 };
 
-export function WorkspaceCreationFields({
+export function WorkspaceCreationStep({
   controller,
-  picker,
-  modelSurface,
-}: WorkspaceCreationFieldsProps): ReactElement {
-  return (
-    <div className="flex min-w-0 flex-col gap-5">
-      <Stepper steps={STAGES} step={controller.stage} label="Workspace setup stages" fill />
-      <fieldset disabled={controller.busy} className="flex min-w-0 flex-col gap-5">
-        <WorkspaceCreationStageFields
-          controller={controller}
-          picker={picker}
-          modelSurface={modelSurface}
+  models,
+  children,
+}: WorkspaceCreationStepProps): ReactElement {
+  const { runner, stage } = controller;
+  if (stage === "repository") {
+    const machine =
+      runner.showRunner && runner.runner ? (
+        <RunnerPicker
+          choice={runner}
+          onSelect={(id) => void controller.chooseRunner(id)}
+          disabled={controller.busy}
+          showReason={false}
         />
-      </fieldset>
-      {controller.stage === "provider" && controller.provider.isStartingSignIn ? (
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!controller.canAbandon}
-          onClick={() => void controller.abandon()}
-        >
-          {controller.provider.isCancelling
-            ? "Cancelling provider setup..."
-            : "Cancel provider setup"}
-        </Button>
+      ) : null;
+    if (!runner.runner)
+      return children({
+        fields: (
+          <>
+            {machine}
+            <MissingRunner controller={controller} />
+          </>
+        ),
+        action: null,
+      });
+    return (
+      <RepositorySource
+        key={runner.runnerId}
+        runner={runner.runner}
+        runnerField={machine}
+        unavailable={runner.reason}
+        source={controller.source}
+        onSourceChange={controller.chooseSource}
+        initialPath={controller.repoPath || undefined}
+        onFolder={controller.confirmRepo}
+        onClone={controller.clone}
+        busy={controller.busy}
+        cloning={controller.cloning}
+        confirmLabel="Use this folder"
+      >
+        {({ fields, action, cancel }) =>
+          children({
+            fields: (
+              <>
+                {fields}
+                {controller.provider.error ? (
+                  <Alert variant="destructive" className="wrap-anywhere">
+                    {controller.provider.error} Retry the action.
+                  </Alert>
+                ) : null}
+              </>
+            ),
+            action,
+            cancel,
+          })
+        }
+      </RepositorySource>
+    );
+  }
+  return children({
+    fields: (
+      <>
+        {machineBlocked(controller) ? (
+          <Alert variant="warning" className="wrap-anywhere">
+            {runner.reason}
+          </Alert>
+        ) : null}
+        {stage === "details" ? (
+          <WorkspaceDetailsFields controller={controller} />
+        ) : (
+          <fieldset disabled={controller.fieldsLocked} className="grid min-w-0 gap-4">
+            <WorkspaceModelsFields controller={controller} surface={models} />
+            <CreationError controller={controller} />
+          </fieldset>
+        )}
+      </>
+    ),
+    action:
+      stage === "details" ? (
+        <ContinueAction controller={controller} />
+      ) : (
+        <CreateAction controller={controller} />
+      ),
+  });
+}
+
+/** After the commit, the last steps run on the server and need no runner. */
+const machineBlocked = ({ runner, committed }: WorkspaceCreationController) =>
+  !runner.ready && !committed;
+
+function MissingRunner({ controller }: ControllerProps): ReactElement {
+  const { list, reason, isPending } = controller.runner;
+  if (list?.runners.length === 0) return <SettingsRunnersSection />;
+  if (isPending) return <LoadingStatus>Loading runners…</LoadingStatus>;
+  return <Alert variant="warning">{reason}</Alert>;
+}
+
+export function WorkspaceCreationBackAction({ controller }: ControllerProps): ReactElement | null {
+  if (controller.stage === "repository") return null;
+  return (
+    <FooterAction
+      icon={ArrowLeft}
+      label="Back"
+      disabled={!controller.canGoBack}
+      onClick={controller.back}
+    />
+  );
+}
+
+function ContinueAction({ controller }: ControllerProps): ReactElement {
+  return (
+    <Button
+      type="button"
+      className="min-w-0 max-w-full"
+      disabled={!controller.canContinue || machineBlocked(controller)}
+      aria-busy={controller.continuing}
+      onClick={() => void controller.next()}
+    >
+      <span className="truncate">Continue</span>
+      {controller.continuing ? (
+        <Spinner className="size-4" />
+      ) : (
+        <ArrowRight data-icon="inline-end" />
+      )}
+    </Button>
+  );
+}
+
+function CreateAction({ controller }: ControllerProps): ReactElement {
+  const isSubmitting = controller.progress !== "idle";
+  let label = "Create workspace";
+  if (controller.progress === "creating") label = "Creating workspace...";
+  else if (controller.progress === "finishing") label = "Opening workspace...";
+  return (
+    <Button
+      type="button"
+      className="min-w-0 max-w-full"
+      disabled={
+        controller.busy || controller.validationError !== null || machineBlocked(controller)
+      }
+      aria-busy={isSubmitting}
+      onClick={() => void controller.submit()}
+    >
+      {isSubmitting ? (
+        <Spinner className="size-4" />
+      ) : (
+        <FolderGit2 data-icon="inline-start" aria-hidden="true" />
+      )}
+      <span className="truncate">{label}</span>
+    </Button>
+  );
+}
+
+/** The error of the last step, with the read of a creation whose result is unknown. */
+function CreationError({ controller }: ControllerProps): ReactElement | null {
+  const { error, provider } = controller;
+  if (!error && !provider.error) return null;
+  return (
+    <div className="grid min-w-0 justify-items-start gap-3">
+      {error ? (
+        <Alert variant="destructive" className="w-full whitespace-pre-line wrap-anywhere">
+          {error}
+        </Alert>
       ) : null}
-      {controller.error || (controller.stage === "information" && controller.validationError) ? (
-        <p className="whitespace-pre-line break-words text-sm text-destructive" role="alert">
-          {controller.error ?? controller.validationError}
-        </p>
-      ) : null}
-      {controller.stage === "models" && controller.error && controller.canRecoverCreation ? (
+      {error && controller.canRecoverCreation ? (
         <Button
           type="button"
           variant="outline"
           disabled={controller.busy}
           onClick={() => void controller.recoverCreation()}
         >
-          Read saved creation progress
+          <RefreshCw data-icon="inline-start" /> Read saved creation progress
         </Button>
       ) : null}
-      {controller.stage !== "provider" && controller.provider.error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {controller.provider.error} Retry the action.
-        </p>
+      {provider.error ? (
+        <Alert variant="destructive" className="w-full wrap-anywhere">
+          {provider.error} Retry the action.
+        </Alert>
       ) : null}
     </div>
   );
 }
 
-export function WorkspaceCreationBackAction({
-  controller,
-}: {
-  controller: WorkspaceCreationController;
-}): ReactElement | null {
-  if (controller.stage === "repository") return null;
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      disabled={controller.busy || controller.committed}
-      onClick={controller.back}
-    >
-      <ArrowLeft data-icon="inline-start" /> Back
-    </Button>
-  );
-}
-
-export function WorkspaceCreationSubmitAction({
-  controller,
-}: {
-  controller: WorkspaceCreationController;
-}): ReactElement | null {
-  if (controller.stage === "repository") {
-    return controller.repoPath && !controller.pickerOpen ? (
-      <Button type="button" disabled={controller.busy} onClick={controller.reviewRepo}>
-        Continue to Git provider <ArrowRight data-icon="inline-end" />
-      </Button>
-    ) : null;
-  }
-  if (controller.stage === "provider")
-    return (
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={controller.busy}
-          onClick={() => void controller.skipProvider()}
-        >
-          Skip Git provider setup
-        </Button>
-        <Button
-          type="button"
-          aria-label="Continue to workspace information"
-          disabled={controller.busy}
-          onClick={() => void controller.continueProvider()}
-        >
-          {controller.provider.pending === "Check provider readiness"
-            ? "Checking connection…"
-            : "Continue"}{" "}
-          <ArrowRight data-icon="inline-end" />
-        </Button>
-      </div>
-    );
-  if (controller.stage === "information") {
-    return (
-      <Button type="button" disabled={!controller.canContinue} onClick={controller.next}>
-        Continue to models <ArrowRight data-icon="inline-end" />
-      </Button>
-    );
-  }
-  let progressLabel = "Open repository";
-  if (controller.progress === "creating") progressLabel = "Creating workspace...";
-  else if (controller.progress === "saving") progressLabel = "Saving model defaults...";
-  else if (controller.progress === "finishing") progressLabel = "Opening repository...";
-  const isSubmitting = controller.progress !== "idle";
-  return (
-    <Button
-      type="button"
-      disabled={controller.busy || controller.validationError !== null}
-      aria-busy={isSubmitting}
-      onClick={() => void controller.submit()}
-    >
-      {isSubmitting ? (
-        <LoaderCircle data-icon="inline-start" className="animate-spin" aria-hidden="true" />
-      ) : (
-        <FolderOpen data-icon="inline-start" aria-hidden="true" />
-      )}
-      {progressLabel}
-    </Button>
-  );
-}
-
-function WorkspaceRepositoryChooser({
-  controller,
-}: {
-  controller: WorkspaceCreationController;
-}): ReactElement {
-  return (
-    <div className="mx-auto flex min-h-56 w-full max-w-2xl flex-col items-start justify-center gap-4 rounded-xl border border-border bg-card p-6 sm:p-8">
-      <div className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary-emphasis">
-        <FolderOpen className="size-6" aria-hidden="true" />
-      </div>
-      <div className="space-y-1">
-        <h3 className="text-base font-semibold text-foreground">Choose a repository</h3>
-        <p className="text-sm text-muted-foreground">
-          Select the local Git folder you want to use for this workspace.
-        </p>
-      </div>
-      {controller.repoPath ? (
-        <div className="grid w-full gap-1">
-          <Label htmlFor="workspace-selected-repo-path">Selected repository path</Label>
-          <Input id="workspace-selected-repo-path" value={controller.repoPath} readOnly />
-        </div>
-      ) : null}
-      <Button type="button" size="lg" className="w-full" onClick={controller.openPicker}>
-        <FolderOpen data-icon="inline-start" />
-        {controller.repoPath ? "Choose different repository" : "Choose repository folder"}
-      </Button>
-    </div>
-  );
-}
-
-/** The chosen repository folder as one muted line, with the full path in its title. */
-function WorkspaceRepositoryCaption({ repoPath }: { repoPath: string }): ReactElement {
-  return (
-    <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-      <FolderGit2 className="size-3.5 shrink-0" aria-hidden="true" />
-      <span className="shrink-0 font-medium text-foreground">Repository</span>
-      <span className="min-w-0 truncate font-mono" title={repoPath}>
-        {repoPath}
-      </span>
-    </div>
-  );
-}
-
-function WorkspaceRepositoryFields({
-  controller,
-}: {
-  controller: WorkspaceCreationController;
-}): ReactElement {
-  const invalidWorkspaceName = controller.invalidField === "workspaceName";
-  const invalidWorkspaceId = controller.invalidField === "workspaceId";
+function WorkspaceDetailsFields({ controller }: ControllerProps): ReactElement {
+  const { validationError, invalidField, provider, targetBranches } = controller;
+  const invalidName = invalidField === "workspaceName";
+  const invalidId = invalidField === "workspaceId";
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
   // An invalid ID keeps the section open, so its field is never hidden behind the error.
-  const showAdvanced = isAdvancedOpen || invalidWorkspaceId;
-  const changeAdvancedOpen = (open: boolean): void => {
-    setIsAdvancedOpen(open || invalidWorkspaceId);
-  };
+  const showAdvanced = isAdvancedOpen || invalidId;
   const isCommitted = controller.createdWorkspaceId !== null;
   return (
-    <div className="grid gap-5 rounded-xl border border-border bg-card p-5 sm:p-6">
-      <WorkspaceRepositoryCaption repoPath={controller.repoPath} />
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="workspace-name">Workspace name</Label>
-        <Input
-          id="workspace-name"
-          className="aria-invalid:border-destructive-border"
-          disabled={isCommitted}
-          value={controller.workspaceName}
-          aria-invalid={invalidWorkspaceName}
-          onChange={(event) => controller.updateWorkspaceName(event.currentTarget.value)}
-        />
-      </div>
-      <WorkspaceDefaultTargetBranchField controller={controller} />
-      <Collapsible open={showAdvanced} onOpenChange={changeAdvancedOpen}>
-        <CollapsibleTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="-ml-2 justify-start px-2 text-muted-foreground"
-          >
-            <ChevronDown
-              data-icon="inline-start"
-              className={showAdvanced ? "rotate-180" : undefined}
+    <fieldset disabled={controller.fieldsLocked} className="grid min-w-0 gap-6">
+      <div className="grid min-w-0 gap-4">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <p className="flex min-w-0 flex-1 basis-64 items-center gap-2 text-xs text-muted-foreground">
+            {controller.runner.showRunner && controller.runner.runner && (
+              <RunnerStatus
+                runner={controller.runner.runner}
+                compact
+                className="mr-1 max-w-[55%] shrink-0 border-r border-border pr-3"
+              />
+            )}
+            <FolderGit2 className="size-4 shrink-0" aria-hidden="true" />
+            <output aria-label="Selected repository path" className="min-w-0 font-mono">
+              <PathText path={controller.repoPath} />
+            </output>
+          </p>
+          {controller.canLinkAnotherRunner && (
+            <Label className="flex items-center gap-2 text-[13px]">
+              <Switch
+                checked={controller.linkAnotherRunner}
+                onCheckedChange={controller.setLinkAnotherRunner}
+                disabled={controller.fieldsLocked}
+              />
+              Link another runner after creation
+            </Label>
+          )}
+        </div>
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+          <div className="grid min-w-0 content-start gap-2">
+            <Label htmlFor="workspace-name">Workspace name</Label>
+            <Input
+              id="workspace-name"
+              className="aria-invalid:border-destructive-border"
+              disabled={isCommitted}
+              value={controller.workspaceName}
+              aria-invalid={invalidName}
+              aria-describedby={invalidName ? "workspace-name-error" : undefined}
+              onChange={(event) => controller.updateWorkspaceName(event.currentTarget.value)}
             />
-            Advanced
-          </Button>
-        </CollapsibleTrigger>
-        <CollapsibleContent className="pt-3">
-          <div className="flex flex-col gap-1.5">
+            {invalidName ? (
+              <p id="workspace-name-error" role="alert" className="text-xs text-destructive">
+                {validationError}
+              </p>
+            ) : null}
+          </div>
+          <DefaultTargetBranchField
+            value={controller.defaultTargetBranch}
+            branches={targetBranches.branches}
+            isLoading={targetBranches.isLoading}
+            error={targetBranches.error}
+            disabled={controller.fieldsLocked || isCommitted}
+            note={targetBranches.unknownReason}
+            onRetry={targetBranches.retry}
+            onChange={controller.updateDefaultTargetBranch}
+          />
+        </div>
+        <Collapsible
+          open={showAdvanced}
+          onOpenChange={(open) => setIsAdvancedOpen(open || invalidId)}
+        >
+          <CollapsibleTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="-ml-2 justify-start px-2 text-muted-foreground"
+            >
+              <ChevronDown
+                data-icon="inline-start"
+                className={showAdvanced ? "rotate-180" : undefined}
+              />
+              Advanced
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="grid gap-2 pt-3">
             <Label htmlFor="workspace-id">Workspace ID</Label>
             <Input
               id="workspace-id"
               className="font-mono aria-invalid:border-destructive-border"
               disabled={isCommitted}
               value={controller.workspaceId}
-              aria-invalid={invalidWorkspaceId}
-              aria-describedby="workspace-id-hint"
+              aria-invalid={invalidId}
+              aria-describedby={invalidId ? "workspace-id-error" : "workspace-id-hint"}
               onChange={(event) => controller.updateWorkspaceId(event.currentTarget.value)}
             />
-            <p id="workspace-id-hint" className="text-xs text-muted-foreground">
-              Agents and MCP clients use this ID. You cannot change it later.
-            </p>
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
-    </div>
-  );
-}
-
-function WorkspaceDefaultTargetBranchField({
-  controller,
-}: {
-  controller: WorkspaceCreationController;
-}): ReactElement {
-  const { branches, unknownReason, isLoading, error, retry } = controller.targetBranches;
-  return (
-    <DefaultTargetBranchField
-      value={controller.defaultTargetBranch}
-      branches={branches}
-      isLoading={isLoading}
-      error={error}
-      disabled={controller.busy || controller.createdWorkspaceId !== null}
-      note={unknownReason}
-      onRetry={retry}
-      onChange={controller.updateDefaultTargetBranch}
-    />
+            {invalidId ? (
+              <p id="workspace-id-error" role="alert" className="text-xs text-destructive">
+                {validationError}
+              </p>
+            ) : (
+              <p id="workspace-id-hint" className="text-xs text-muted-foreground">
+                Agents and MCP clients use this ID. You cannot change it later.
+              </p>
+            )}
+          </CollapsibleContent>
+        </Collapsible>
+      </div>
+      <WorkspaceProviderFields
+        provider={provider}
+        disabled={controller.busy}
+        onSkip={
+          controller.canContinue && !machineBlocked(controller)
+            ? () => void controller.skipProvider()
+            : undefined
+        }
+      />
+      {invalidField === null && validationError ? (
+        <Alert variant="destructive" className="wrap-anywhere">
+          {validationError}
+        </Alert>
+      ) : null}
+    </fieldset>
   );
 }
 
@@ -314,35 +369,30 @@ function WorkspaceModelsFields({
   surface,
 }: {
   controller: WorkspaceCreationController;
-  surface?: WorkspaceCreationModelSurface | undefined;
+  surface: WorkspaceCreationModelSurface;
 }): ReactElement {
-  if (!surface)
-    return (
-      <p className="text-sm text-muted-foreground">
-        Model choices are unavailable. You can open this repository without defaults.
-      </p>
-    );
+  const { defaultModelTouched, modelDraft } = controller;
+  const isProposalPending =
+    !defaultModelTouched &&
+    !modelDraft.defaultModel &&
+    surface.catalogResources.some((resource) => resource.isLoading);
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-        <WorkspaceRepositoryCaption repoPath={controller.repoPath} />
-        <span>Choose defaults for this workspace. You can leave every choice blank.</span>
-      </div>
+    <div className="grid min-w-0 gap-4">
       <RepositoryModelDefaultsFields
+        runnerId={surface.runnerId}
         presentation="creation"
+        defaultModelPlaceholder={isProposalPending ? "Loading models…" : undefined}
         showNamingModel
-        selectedRepoConfig={controller.modelDraft}
+        selectedRepoConfig={modelDraft}
         availableRuntimeDefinitions={surface.availableRuntimeDefinitions}
         catalogResources={surface.catalogResources}
         favoriteState={surface.favoriteState}
         loadingState={{
-          isLoadingRuntimeDefinitions: surface.isLoadingRuntimeDefinitions,
-          isLoadingCatalog: surface.isLoadingCatalog,
           isLoadingSettings: false,
           isSaving: controller.busy || controller.createdWorkspaceId !== null,
         }}
         runtimeDefinitionsError={null}
-        modelWarnings={[...surface.errors, ...getModelWarnings(controller.modelDraft, surface)]}
+        modelWarnings={[...surface.errors, ...getModelWarnings(modelDraft, surface)]}
         getCatalogForRuntime={surface.getCatalogForRuntime}
         isCatalogLoadingForRuntime={surface.isCatalogLoadingForRuntime}
         onUpdateSelectedRepoConfig={controller.updateModelDraft}
@@ -385,28 +435,15 @@ function WorkspaceModelsFields({
         onClearSelectedRepoDefaultModel={controller.clearDefaultModel}
       />
       {surface.errors.length > 0 ? (
-        <Button type="button" variant="outline" onClick={() => void surface.retry()}>
-          Retry model list
+        <Button
+          type="button"
+          variant="outline"
+          className="justify-self-start"
+          onClick={() => void surface.retry()}
+        >
+          <RefreshCw data-icon="inline-start" /> Retry model list
         </Button>
       ) : null}
     </div>
   );
-}
-
-function WorkspaceCreationStageFields({
-  controller,
-  picker,
-  modelSurface,
-}: WorkspaceCreationFieldsProps): ReactNode {
-  switch (controller.stage) {
-    case "repository":
-      if (picker !== undefined && controller.pickerOpen) return picker;
-      return <WorkspaceRepositoryChooser controller={controller} />;
-    case "provider":
-      return <WorkspaceProviderFields provider={controller.provider} disabled={controller.busy} />;
-    case "information":
-      return <WorkspaceRepositoryFields controller={controller} />;
-    case "models":
-      return <WorkspaceModelsFields controller={controller} surface={modelSurface} />;
-  }
 }

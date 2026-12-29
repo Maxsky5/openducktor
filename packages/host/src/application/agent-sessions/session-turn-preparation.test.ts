@@ -60,7 +60,7 @@ const setup = (brokenSharedFile = false, supportsSubagents = true) => {
   const readGlobalConfig = mock(() => Effect.succeed(settings));
   const getSettingsSnapshot = mock(() => Effect.succeed(toSettingsSnapshot(settings)));
   const preparation = createSessionTurnPreparation({
-    supportsSubagents,
+    supportsSubagents: Effect.succeed(supportsSubagents),
     taskWorkflows: builtinTaskWorkflows,
     settingsConfig: { readGlobalConfig },
     settings: createWorkspaceSettingsServiceTestDouble({
@@ -84,6 +84,7 @@ const setup = (brokenSharedFile = false, supportsSubagents = true) => {
         Effect.succeed(
           taskCardFixture({
             artifactSummary: emptyArtifactSummary(),
+            pendingRunnerId: null,
             runnerId: null,
             id: "task-1",
             title: "Current task",

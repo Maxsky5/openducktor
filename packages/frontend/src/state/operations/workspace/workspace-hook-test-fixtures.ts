@@ -1,4 +1,4 @@
-import type { WorkspaceRecord } from "@openducktor/contracts";
+import { checkoutBinding, type WorkspaceRecord } from "@openducktor/contracts";
 import { createTestHostConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import type { HostClient } from "@openducktor/host-client";
 import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -10,11 +10,13 @@ export const workspace = (repoPath: string, isActive = false): WorkspaceRecord =
   tileColor: null,
   iconDataUrl: null,
   isActive,
-  checkout: {
-    ...testWorkspaceRecordCheckout(repoPath),
-    defaultWorktreeBasePath: "/tmp/default-worktrees",
-    effectiveWorktreeBasePath: "/tmp/default-worktrees",
-  },
+  checkouts: [
+    checkoutBinding({
+      ...testWorkspaceRecordCheckout(repoPath),
+      defaultWorktreeBasePath: "/tmp/default-worktrees",
+      effectiveWorktreeBasePath: "/tmp/default-worktrees",
+    }),
+  ],
 });
 
 /** A host client that a test changes command by command. Other commands fail. */

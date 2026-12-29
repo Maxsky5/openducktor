@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { waitFor } from "@testing-library/react";
 import { taskQueryKeys } from "@openducktor/frontend-core/queries/tasks";
 import { createElement, type PropsWithChildren } from "react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { installReactActEnvironment } from "@openducktor/frontend-core/test-support/react-act-environment";
 import { createHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
+import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import {
   createTaskCardFixture,
   createWorkspaceRecordFixture,
@@ -12,6 +14,9 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { useTaskWorkflowComposer } from "./use-task-workflow-composer";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+
+// A closed form keeps its content until a timer ends its exit. The fake clock holds that timer.
+setupTestingLibraryFakeTimers();
 
 type Props = Parameters<typeof useTaskWorkflowComposer>[0];
 
@@ -77,7 +82,7 @@ describe("useTaskWorkflowComposer", () => {
     const closedTask = createTaskCardFixture({ ...task, status: "closed" });
     const hook = await mount({ ...inA, tasks: [] }, [closedTask]);
     await hook.run((state) => state.onEdit(task.id));
-    await hook.waitFor((state) => state.composer.open);
+    await waitFor(() => expect(hook.getLatest().composer.open).toBe(true));
     expect(hook.getLatest().composer).toMatchObject({
       open: true,
       task: closedTask,

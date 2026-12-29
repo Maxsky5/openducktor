@@ -1,3 +1,8 @@
+import {
+  workspaceSessionExternalListInputSchema,
+  workspaceSessionExternalReleaseInputSchema,
+  workspaceSessionImportInputSchema,
+} from "./workspace-session-command-schemas";
 import { z } from "zod";
 import { subagentStopSchema, subagentResultResendSchema } from "./managed-subagent-schemas";
 import { AGENT_ASSET_COMMAND_CONTRACTS } from "./agent-asset-schemas";
@@ -99,10 +104,19 @@ import {
   terminalRestartRequestSchema,
   terminalRunActionRequestSchema,
 } from "./terminal-schemas";
-import { usageReportReadInputSchema } from "./usage-schemas";
+import { workflowLaunchRequestSchema } from "./workflow-launch-schemas";
+import { workspaceSessionLaunchRequestSchema } from "./workspace-session-launch-schemas";
+import {
+  sharedRepoSettingsSaveInputSchema,
+  sharedRepoSettingsTrustInputSchema,
+} from "./shared-repo-settings-schemas";
+import { workflowLibraryInputSchemas } from "./workflow-library-schemas";
 import { workspaceResolvePathInputSchema } from "./workspace-lifecycle-schemas";
 import { workspaceProcessStopRequestSchema } from "./workspace-process-schemas";
-import { workspaceProviderSetupBeginSchema } from "./workspace-provider-setup-schemas";
+import {
+  workspaceProviderSetupBeginSchema,
+  workspaceCheckoutAttachSchema,
+} from "./workspace-provider-setup-schemas";
 import { workspaceSessionDraftRefInputSchema } from "./workspace-session-command-schemas";
 import { workspaceIdSchema } from "./workspace-id-schemas";
 
@@ -223,6 +237,7 @@ export const RUNNER_COMMAND_INPUT_SCHEMAS = {
   filesystem_write_text_file: workspaceTextFileWriteInputSchema,
   agent_session_stop: runnerRefSchema.extend({ request: agentSessionStopTargetSchema }),
   git_abort_conflict: gitConflictAbortRequestSchema,
+  git_cancel_clone: runnerRefSchema.extend({ destination: z.string().trim().min(1) }),
   git_canonicalize_path: runnerRefSchema.extend({ repoPath: z.string() }),
   git_commit_all: gitCommitAllRequestSchema,
   git_commits_ahead_behind: gitScopeInputSchema.extend({ targetBranch: z.string() }),
@@ -285,7 +300,19 @@ export const RUNNER_COMMAND_INPUT_SCHEMAS = {
   terminal_prepare_path_input: terminalPreparePathInputRequestSchema,
   terminal_restart: terminalRestartRequestSchema,
   terminal_run_action: terminalRunActionRequestSchema,
-  usage_report_read: usageReportReadInputSchema,
+  usage_sources_list: runnerRefSchema,
+  agent_session_workflow_launch: workflowLaunchRequestSchema,
+  workspace_session_worktrees_list: workspaceRefInputSchema,
+  workspace_session_external_list: workspaceSessionExternalListInputSchema,
+  workspace_session_external_release: workspaceSessionExternalReleaseInputSchema,
+  workspace_session_import: workspaceSessionImportInputSchema,
+  workspace_session_launch: workspaceSessionLaunchRequestSchema,
+  workspace_checkout_attach: workspaceCheckoutAttachSchema,
+  workspace_get_shared_repo_settings: workspaceRefInputSchema,
+  workspace_save_shared_repo_settings: sharedRepoSettingsSaveInputSchema,
+  workspace_set_shared_repo_settings_trust: sharedRepoSettingsTrustInputSchema,
+  workflow_repository_remove: workflowLibraryInputSchemas.workflow_repository_remove,
+  workflow_repository_save: workflowLibraryInputSchemas.workflow_repository_save,
   workspace_process_stop: workspaceProcessStopRequestSchema,
   workspace_processes_list: runnerRefSchema,
   workspace_provider_setup_begin: workspaceProviderSetupBeginSchema,

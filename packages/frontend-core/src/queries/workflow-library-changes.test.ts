@@ -1,4 +1,6 @@
 import "../test-support/dom-environment";
+import { sharedRepoFilesQueryKeys } from "./shared-repo-files";
+import { testRunnerWorkspace } from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { QueryObserver, type QueryKey } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
@@ -31,6 +33,8 @@ import {
 import { workspaceQueryKeys } from "./workspace";
 
 const scope = { workspaceId: "repo" };
+const reviewKey = sharedRepoFilesQueryKeys.review(testRunnerWorkspace(scope.workspaceId));
+const selectedSettings = workspaceQueryKeys.settingsSnapshot(testRunnerWorkspace().runnerId);
 const libraryKey = workflowLibraryQueryKeys.versions("alpha");
 
 const setup = async () => {
@@ -61,6 +65,8 @@ const setup = async () => {
   await queryClient.fetchQuery(workspaceWorkflowQueryOptions(scope));
   for (const key of [
     libraryKey,
+    reviewKey,
+    selectedSettings,
     workspaceQueryKeys.settingsSnapshot(),
     workspaceQueryKeys.repoConfig(scope.workspaceId),
     autopilotQueryKeys.settings(),
@@ -100,6 +106,8 @@ describe("workflow library changes", () => {
         expect(h.stale(workflowQueryKeys.catalog)).toBe(false);
         expect(h.stale(workflowQueryKeys.workspace(scope))).toBe(false);
         expect(h.stale(libraryKey)).toBe(true);
+        expect(h.stale(reviewKey)).toBe(true);
+        expect(h.stale(selectedSettings)).toBe(true);
         expect(h.stale(workspaceQueryKeys.settingsSnapshot())).toBe(true);
         expect(h.stale(workspaceQueryKeys.repoConfig(scope.workspaceId))).toBe(true);
         expect(h.stale(autopilotQueryKeys.settings())).toBe(true);
@@ -125,6 +133,7 @@ describe("workflow library changes", () => {
       await h.emit({ scope: "draft", workflowId: "alpha", draftUpdatedAtMs: 20 });
       for (const key of draftKeys) expect(h.stale(key)).toBe(true);
       expect(h.stale(libraryKey)).toBe(false);
+      expect(h.stale(reviewKey)).toBe(false);
       expect(h.stale(workflowQueryKeys.catalog)).toBe(false);
       expect(h.stale(workflowQueryKeys.workspace(scope))).toBe(false);
       expect(h.stale(taskQueryKeys.repoData(scope))).toBe(false);
@@ -190,6 +199,7 @@ describe("workflow library changes", () => {
     try {
       await h.emit(connectionReconnectedEvent(false, { hostChanged: false, missedEventNames: [] }));
       expect(h.stale(libraryKey)).toBe(false);
+      expect(h.stale(reviewKey)).toBe(false);
       await h.emit(connectionReconnectedEvent(true, { hostChanged: false, missedEventNames: [] }));
       expect(h.stale(libraryKey)).toBe(true);
       expect(h.stale(workspaceQueryKeys.settingsSnapshot())).toBe(true);

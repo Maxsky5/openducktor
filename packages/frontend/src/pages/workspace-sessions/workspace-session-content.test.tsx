@@ -7,7 +7,7 @@ import { expect, mock, spyOn, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
   testWorkspaceCheckout,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { QueryClient, useQuery } from "@tanstack/react-query";
@@ -66,6 +66,8 @@ import {
 } from "@/test-utils/session-panel-fixtures";
 import { sessionPanelOwnerKey } from "@/features/session-panels";
 import { fileEntryId } from "@/features/session-panels/session-panel-layout";
+import { sessionWorkFolder } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
+import { requireWorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
 function mockTools(
@@ -87,7 +89,7 @@ function mockTools(
 const workspace = {
   workspaceId: "workspace",
   workspaceName: "Workspace",
-  checkout: testWorkspaceRecordCheckout("/repo"),
+  checkouts: testWorkspaceRecordCheckouts("/repo"),
 };
 const record = {
   id: "chat",
@@ -112,6 +114,12 @@ const worktreeRecord: WorkspaceSession = {
     branchName: "main",
     worktreeState: "present",
   },
+};
+
+const sessionProps = (owner: ActiveWorkspace, sessionRecord: WorkspaceSession) => {
+  const runner = requireWorkspaceCheckoutRef(owner, sessionRecord.runnerId);
+  const subject = { kind: "session" as const, record: sessionRecord };
+  return { runner, subject, folder: sessionWorkFolder(subject, runner.repoPath) };
 };
 
 function WorkspaceChange({ apply }: { apply: () => Promise<boolean> }) {
@@ -176,7 +184,7 @@ function renderClosedSession(
           <Tabs value={currentRecord.id}>
             <WorkspaceSessionContent
               workspace={currentWorkspace}
-              subject={{ kind: "session", record: currentRecord }}
+              {...sessionProps(currentWorkspace, currentRecord)}
               draftMain={null}
               isActive={visible}
               panels={panels}
@@ -435,7 +443,7 @@ test("changing the workspace owner resets its chat input and active effects", ()
   const otherWorkspace = {
     workspaceId: "other",
     workspaceName: "Other",
-    checkout: testWorkspaceRecordCheckout("/other"),
+    checkouts: testWorkspaceRecordCheckouts("/other"),
   };
   for (const scope of [workspace, otherWorkspace]) {
     queryClient.setQueryData(
@@ -665,7 +673,7 @@ test("the tools panel stays beside the chat", () => {
           <Tabs value={record.id}>
             <WorkspaceSessionContent
               workspace={workspace}
-              subject={{ kind: "session", record }}
+              {...sessionProps(workspace, record)}
               draftMain={null}
               isActive
               panels={createSessionPanelsFixture()}
@@ -987,15 +995,20 @@ test.each(["records", "live"] as const)(
     const view = render(
       <AgentSessionReadModelStateContext
         value={{
-          sessionReadModelLoadState:
-            source === "live"
-              ? {
-                  kind: "failed",
-                  workspaceId: "workspace",
-                  message: "Live status failed",
-                  source: "live-stream",
-                }
-              : { kind: "ready", workspaceId: "workspace" },
+          sessionReadModelLoadState: { kind: "ready", workspaceId: "workspace" },
+          runnerLoadStates: new Map([
+            [
+              TEST_RUNNER_ID,
+              source === "live"
+                ? {
+                    kind: "failed",
+                    workspaceId: "workspace",
+                    message: "Live status failed",
+                    source: "live-stream",
+                  }
+                : { kind: "ready", workspaceId: "workspace" },
+            ],
+          ]),
           workspaceSessionRecordsError: "Chat records failed",
           getSessionFault: () => null,
           reloadSessionReadModel: () => {
@@ -1003,7 +1016,7 @@ test.each(["records", "live"] as const)(
           },
         }}
       >
-        <WorkspaceSessionReadModelNotice />
+        <WorkspaceSessionReadModelNotice runnerId={TEST_RUNNER_ID} />
       </AgentSessionReadModelStateContext>,
     );
     try {

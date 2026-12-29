@@ -51,6 +51,7 @@ export const testRunnerLiveDeps = (
   runtimeHost: {
     runtime: {
       initialize: unserved("runtime initialize"),
+      awaitStartup: unserved("runtime startup"),
       snapshot: unserved("runtimeHost.snapshot"),
       requireRuntime: unserved("runtime_require"),
       restartImpact: unserved("runtime_restart_impact"),

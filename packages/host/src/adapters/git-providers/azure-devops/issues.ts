@@ -8,7 +8,7 @@ import type { AzureAreaPathsPort } from "../../../ports/azure-area-paths-port";
 import type { GitProviderRepositoryPort, IssueReaderPort } from "../../../ports/git-provider-port";
 import type { AzureDevOpsRestClient } from "./rest-client";
 import type { AzureDevOpsJson } from "./json";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 
 type AreaNode = {
   name: string;
@@ -90,7 +90,7 @@ const areaPaths = (root: AreaNode, project: string): string[] => {
 
 const readAreaPaths = (
   client: AzureDevOpsRestClient,
-  config: GitProviderWorkspace,
+  config: GitProviderReadScope,
   repository: AzureDevOpsRepository,
 ) =>
   Effect.gen(function* () {
@@ -112,7 +112,7 @@ const readAreaPaths = (
     });
   });
 
-const selectedArea = (config: GitProviderWorkspace, paths: string[]) => {
+const selectedArea = (config: GitProviderReadScope, paths: string[]) => {
   const configured = config.git.provider?.settings?.areaPath;
   if (!configured) {
     throw new HostValidationError({
@@ -137,7 +137,7 @@ const TYPE_READS_TOGETHER = 8;
 
 const readStatesOfType = (
   client: AzureDevOpsRestClient,
-  config: GitProviderWorkspace,
+  config: GitProviderReadScope,
   repository: AzureDevOpsRepository,
   type: string,
 ) =>
@@ -157,7 +157,7 @@ const readStatesOfType = (
 
 const readTypeStates = (
   client: AzureDevOpsRestClient,
-  config: GitProviderWorkspace,
+  config: GitProviderReadScope,
   repository: AzureDevOpsRepository,
 ) =>
   Effect.gen(function* () {
@@ -280,7 +280,7 @@ const toIssue = (
 
 const requireAreaAndStates = (
   client: AzureDevOpsRestClient,
-  config: GitProviderWorkspace,
+  config: GitProviderReadScope,
   repository: AzureDevOpsRepository,
 ) =>
   Effect.gen(function* () {
@@ -298,7 +298,7 @@ const requireAreaAndStates = (
 
 const readIssue = (
   client: AzureDevOpsRestClient,
-  config: GitProviderWorkspace,
+  config: GitProviderReadScope,
   repository: AzureDevOpsRepository,
   area: string,
   states: TypeStates,
@@ -333,7 +333,7 @@ const readIssue = (
 const prepareAzureIssueGet = (
   client: AzureDevOpsRestClient,
   repositoryPort: GitProviderRepositoryPort<AzureDevOpsRepository>,
-  repoConfig: GitProviderWorkspace,
+  repoConfig: GitProviderReadScope,
 ) =>
   Effect.gen(function* () {
     const repository = yield* repositoryPort.getRepository(repoConfig);
@@ -350,7 +350,7 @@ export const createAzureDevOpsIssueReader = ({
 }): IssueReaderPort => {
   const pageMetadata = new Map<string, { area: string; states: TypeStates }>();
   const pageKey = (
-    repoConfig: GitProviderWorkspace,
+    repoConfig: GitProviderReadScope,
     repository: AzureDevOpsRepository,
     snapshot: string,
   ) =>

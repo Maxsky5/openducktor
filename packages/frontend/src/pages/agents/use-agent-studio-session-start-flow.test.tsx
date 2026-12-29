@@ -1,3 +1,4 @@
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 import type { AgentStudioQueryUpdate } from "./query-sync/agent-studio-navigation";
 import { useSessionStartWorkflowRunner } from "@openducktor/frontend-core/sessions/start/use-session-start-workflow-runner";
 import {
@@ -35,13 +36,13 @@ import {
 import { useAgentStudioSessionStartFlow as useSessionStartFlow } from "./session-start/use-agent-studio-session-start-flow";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceCheckout,
-  testWorkspaceRecordCheckout,
+  testLaunchWorkspace,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type ProductionHookArgs = Parameters<typeof useSessionStartFlow>[0];
 type HookArgs = Omit<ProductionHookArgs, "runSessionStartWorkflow"> & {
   workflow: AgentStudioWorkflowFixture;
+  config?: Parameters<typeof effectiveRepoConfigFixture>[0];
 };
 
 const createTask = (overrides = {}) => createTaskCardFixture(overrides);
@@ -154,6 +155,11 @@ const createInternalModalHookHarness = (
   const startupHost = createAgentStudioStartupTestHost(
     () => currentWorkflow,
     holdPreparedPublication,
+    {
+      gitGetBranches: async () => [],
+      workspaceGetRepoConfig: async (workspaceId) =>
+        effectiveRepoConfigFixture({ workspaceId, ...initialProps.config }),
+    },
   );
   const { connection } = startupHost;
   const checksStateContextValue = createChecksStateContextValue();
@@ -211,22 +217,9 @@ const createInternalModalHookHarness = (
   const harness = createCoreHookHarness(
     (props: HookArgs) => {
       currentWorkflow = props.workflow;
-      const { workspaceId, workspaceCheckout } = props;
       const workspace = useMemo(
-        () =>
-          workspaceId
-            ? {
-                workspaceId,
-                workspaceName: "Workspace",
-                checkout: workspaceCheckout
-                  ? {
-                      ...testWorkspaceRecordCheckout(workspaceCheckout.repoPath),
-                      runnerId: workspaceCheckout.runnerId,
-                    }
-                  : null,
-              }
-            : null,
-        [workspaceCheckout, workspaceId],
+        () => props.workspace && { ...props.workspace, workspaceName: "Workspace" },
+        [props.workspace],
       );
       const runSessionStartWorkflow = useSessionStartWorkflowRunner({
         workspace,
@@ -258,42 +251,9 @@ const MODEL_SELECTION = {
   profileId: "spec",
 };
 
-const REPO_SETTINGS = {
-  worktreeBasePath: "",
-  branchPrefix: "codex/",
-  defaultModel: {
-    runtimeKind: "opencode",
-    providerId: "openai",
-    modelId: "gpt-5",
-    variant: "",
-    profileId: "",
-  },
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  beforeWorktreeRemovalHooks: [],
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  agentDefaults: {
-    spec: null,
-    planner: null,
-    build: null,
-    qa: null,
-  },
-} satisfies HookArgs["repoSettings"];
-
 const createBaseArgs = (): HookArgs => ({
   workspaceId: "workspace-1",
-  workspaceCheckout: testWorkspaceCheckout(),
-  favoriteState: {
-    favorites: [],
-    isLoading: false,
-    readError: null,
-    isMutationPending: false,
-    mutationError: null,
-    canMutate: false,
-    toggleFavorite: () => {},
-    retryRead: () => {},
-    retryMutation: () => {},
-  },
+  workspace: testLaunchWorkspace(),
   taskId: "task-1",
   role: "spec",
   launchActionId: "spec_initial",
@@ -306,7 +266,7 @@ const createBaseArgs = (): HookArgs => ({
   selectionForNewSession: {
     ...MODEL_SELECTION,
   },
-  repoSettings: REPO_SETTINGS,
+  config: { defaultModel: { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" } },
   workflow: createWorkflowFixture(),
   scheduleQueryUpdate: () => {},
 });
@@ -316,7 +276,9 @@ const waitForSessionStartModal = async (
 ): Promise<NonNullable<ReturnType<typeof harness.getLatest>["sessionStartModal"]>> => {
   await harness.waitFor(
     (state) =>
-      state.sessionStartModal !== null &&
+      state.sessionStartModal?.workspace != null &&
+      !state.sessionStartModal.isKickoffPromptLoading &&
+      !state.sessionStartModal.checkoutPending &&
       state.sessionStartModal.isSelectionCatalogLoading === false,
   );
   const modal = harness.getLatest().sessionStartModal;
@@ -674,7 +636,7 @@ describe("useAgentStudioSessionStartFlow", () => {
     const scheduleQueryUpdate = mock((_updates: AgentStudioQueryUpdate) => {});
     const harness = createInternalModalHookHarness({
       ...createBaseArgs(),
-      repoSettings: null,
+      config: undefined,
       scheduleQueryUpdate,
       workflow: createWorkflowFixture({
         startAgentSession,
@@ -866,11 +828,9 @@ describe("useAgentStudioSessionStartFlow", () => {
         ...createBaseArgs(),
         selectionForNewSession: currentSelection,
         selectedSessionIdentity,
-        repoSettings: {
-          ...REPO_SETTINGS,
+        config: {
           agentDefaults: {
-            ...REPO_SETTINGS.agentDefaults,
-            planner: { profileId: "", ...plannerSelection },
+            planner: plannerSelection,
           },
         },
       });

@@ -25,8 +25,9 @@ import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { assignmentOf, createTaskWorkflowVersionCache } from "../tasks/task-workflows";
 import { withRepositoryWorkflows } from "./repository-workflow-catalog";
 import { exportWorkflowFile } from "./workflow-file-codec";
+import { runOnTestRunner } from "../../test-support/test-runner";
 
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
+const run = runOnTestRunner;
 
 let checkout: string;
 let harness: SqliteTaskStoreTestHarness;
@@ -42,7 +43,7 @@ beforeEach(async () => {
   trusted = true;
   const config = repoConfigFixture({
     workspaceId: harness.workspaceId,
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: checkout },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: checkout } }],
   });
   workflows = withRepositoryWorkflows(
     createSqliteWorkspaceWorkflows({
@@ -56,7 +57,6 @@ beforeEach(async () => {
       settingsConfig: {
         readRepoConfig: () => Effect.succeed(config),
       },
-      runnerId: TEST_RUNNER_ID,
       checkouts: {
         read: () =>
           Effect.succeed({ workspaceId: "repo", repoPath: checkout, worktreeBasePath: null }),
@@ -93,9 +93,38 @@ const writeWorkflow = async (label: string) => {
 };
 
 const workflowId = () => repositoryWorkflowId(harness.workspaceId, "design-flow");
+const reviewed = async () => {
+  const context = await run(workflows.context(harness.scope));
+  return context.repositorySources![workflowId()]!;
+};
 const designerId = () => repositoryRoleId(harness.workspaceId, "design-flow", "designer");
 
 describe("withRepositoryWorkflows", () => {
+  test("requires an explicit runner and a current reviewed file for each new task", async () => {
+    await writeWorkflow("Original");
+    const source = await reviewed();
+    expect(source.runnerId).toBe(TEST_RUNNER_ID);
+    await expect(run(workflows.newTaskWorkflow(harness.scope, workflowId()))).rejects.toThrow(
+      "Choose the trusted runner",
+    );
+    await expect(
+      run(workflows.newTaskWorkflow(harness.scope, workflowId(), { ...source, runnerId: "other" })),
+    ).rejects.toThrow("Choose the trusted runner");
+    await writeWorkflow("Modified");
+    await expect(
+      run(workflows.newTaskWorkflow(harness.scope, workflowId(), source)),
+    ).rejects.toThrow("bundled roles changed");
+    expect(
+      (await run(workflows.newTaskWorkflow(harness.scope, workflowId(), await reviewed())))
+        .definition.label,
+    ).toBe("Modified");
+  });
+  test("a context read without a runner offers only the host workflows", async () => {
+    await writeWorkflow("Design flow");
+    const context = await Effect.runPromise(workflows.context(harness.scope));
+    expect(context.newTaskWorkflows.map(({ id }) => id)).toEqual(["openducktor-spec-plan-build"]);
+    expect(context.repositoryIssues).toBeUndefined();
+  });
   test("a trusted checkout offers its workflow files after the host workflows", async () => {
     await writeWorkflow("Design flow");
     const context = await run(workflows.context(harness.scope));
@@ -133,7 +162,9 @@ describe("withRepositoryWorkflows", () => {
 
   test("a task keeps its version after the file changes, and the next read admits the new content", async () => {
     await writeWorkflow("Design flow");
-    const first = await run(workflows.newTaskWorkflow(harness.scope, workflowId()));
+    const first = await run(
+      workflows.newTaskWorkflow(harness.scope, workflowId(), await reviewed()),
+    );
     expect(first.reference).toEqual({ id: workflowId(), revision: 1 });
     const task = await run(
       harness.store.createTask({
@@ -163,7 +194,9 @@ describe("withRepositoryWorkflows", () => {
 
   test("an invalid file stops only new tasks: its tasks, board columns, and settings stay", async () => {
     await writeWorkflow("Design flow");
-    const first = await run(workflows.newTaskWorkflow(harness.scope, workflowId()));
+    const first = await run(
+      workflows.newTaskWorkflow(harness.scope, workflowId(), await reviewed()),
+    );
     await run(
       harness.store.createTask({
         ...harness.scope,
@@ -172,6 +205,7 @@ describe("withRepositoryWorkflows", () => {
         status: "open",
       }),
     );
+    const source = await reviewed();
     await writeFile(
       path.join(checkout, ".openducktor/workflows/design-flow.workflow.yaml"),
       "formatVersion: 1\n",
@@ -182,24 +216,54 @@ describe("withRepositoryWorkflows", () => {
     const owners = await run(workflows.settingsOwners());
     expect(owners.latest.map(({ reference }) => reference.id)).toContain(workflowId());
     expect(owners.roles.map(({ id }) => id)).toContain(designerId());
-    const error = await run(Effect.flip(workflows.newTaskWorkflow(harness.scope, workflowId())));
+    const error = await run(
+      Effect.flip(workflows.newTaskWorkflow(harness.scope, workflowId(), source)),
+    );
     expect(error.message).toContain("Fix the workflow file");
   });
 
   test("an untrusted checkout offers no file and refuses a repository workflow for a new task", async () => {
     await writeWorkflow("Design flow");
+    const source = await reviewed();
     trusted = false;
     const context = await run(workflows.context(harness.scope));
+    // Every client has Runners. Only desktop and web have Settings for a repository.
+    expect(context.repositoryIssues).toEqual([
+      "Open Runners and trust the shared files of this repository before you use its workflows.",
+    ]);
     expect(context.newTaskWorkflows.map(({ id }) => id)).not.toContain(workflowId());
-    const error = await run(Effect.flip(workflows.newTaskWorkflow(harness.scope, workflowId())));
+    const error = await run(
+      Effect.flip(workflows.newTaskWorkflow(harness.scope, workflowId(), source)),
+    );
     expect(error.message).toContain("not trusted");
+  });
+
+  test("an untrusted checkout without workflow files has no issue", async () => {
+    trusted = false;
+    await writeFile(path.join(checkout, ".openducktor.json"), '{ "version": 1 }');
+    const context = await run(workflows.context(harness.scope));
+    expect(context.repositoryIssues).toBeUndefined();
+    await rm(path.join(checkout, ".openducktor"), { recursive: true });
+    expect((await run(workflows.context(harness.scope))).repositoryIssues).toBeUndefined();
+  });
+
+  test("an untrusted checkout that the runner cannot open names its problem", async () => {
+    trusted = false;
+    await rm(checkout, { recursive: true });
+    const context = await run(workflows.context(harness.scope));
+    expect(context.repositoryIssues).toHaveLength(1);
+    expect(context.repositoryIssues![0]).not.toContain("trust");
   });
 
   test("a workflow without a file is not available for a new task", async () => {
     await writeWorkflow("Design flow");
     const missing = await run(
       Effect.flip(
-        workflows.newTaskWorkflow(harness.scope, repositoryWorkflowId(harness.workspaceId, "gone")),
+        workflows.newTaskWorkflow(
+          harness.scope,
+          repositoryWorkflowId(harness.workspaceId, "gone"),
+          await reviewed(),
+        ),
       ),
     );
     expect(missing.message).toContain("no longer in the repository");

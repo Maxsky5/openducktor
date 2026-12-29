@@ -11,7 +11,7 @@ import { createElement } from "react";
 import { MemoryRouter } from "react-router";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { createMessageCardElement } from "./agent-chat-message-card-test-harness";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const ADDRESS = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-1" };
 const LINK = formatSessionLink(ADDRESS);
@@ -19,7 +19,7 @@ const LINK = formatSessionLink(ADDRESS);
 const WORKSPACE = {
   workspaceId: "ws-1",
   workspaceName: "Repo",
-  checkout: testWorkspaceRecordCheckout("/repo"),
+  checkouts: testWorkspaceRecordCheckouts("/repo"),
 };
 
 /** Renders a call in a workspace whose directory knows the session of the call. */

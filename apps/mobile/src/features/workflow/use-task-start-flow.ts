@@ -1,4 +1,3 @@
-import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { useTaskActionTasks } from "@openducktor/frontend-core/queries/use-task-action-tasks";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import {
@@ -17,7 +16,6 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigation } from "expo-router";
 import { showNoSession } from "./task-action-routing";
-import { useModelFavorites } from "@/features/model-picker/use-model-favorites";
 import { useSheetNavigation } from "./use-sheet-navigation";
 import { useWorkspaceRepoSettings } from "./use-workspace-repo-settings";
 import { useVisibleHandoff } from "@/features/session-startup/use-visible-handoff";
@@ -25,28 +23,27 @@ import { useStartupAttempt } from "@openducktor/frontend-core/sessions/startup/u
 import { useStartupSheetClose } from "@/features/session-startup/startup-presentation-context";
 import { useRepairedStartupHandoff } from "@/features/session-startup/use-repaired-startup-handoff";
 
-export function useTaskStartFlow(workspace: WorkspaceRecord) {
+export function useTaskStartFlow(workspace: WorkspaceRecord, taskId: string) {
   const connection = useClientConnection();
   const [backgroundAttemptId, setBackgroundAttemptId] = useState<string | null>(null);
   const { tasks: boardTasks } = useRequiredContext(TasksStateContext, "useTaskStartFlow");
   const tasks = useTaskActionTasks(workspace, boardTasks);
   const sessions = useAgentSessionSummaries();
   const {
-    repoSettings,
     repoSettingsReady,
     repoSettingsError,
     repoSettingsRefreshError,
     retryRepoSettings,
-    branches,
     branchesFailure,
     gitProvider,
-  } = useWorkspaceRepoSettings(workspace);
-  const favoriteState = useModelFavorites();
+  } = useWorkspaceRepoSettings(
+    workspace,
+    tasks.find((task) => task.id === taskId),
+  );
   const navigation = useSheetNavigation(workspace.workspaceId);
   const routeNavigation = useNavigation();
   const visibleHandoff = useVisibleHandoff();
   const { workspaceId } = workspace;
-  const checkout = useWorkspaceCheckout(workspace);
   const runSessionStartWorkflow = useSessionStartWorkflowRunner({ workspace });
   const openTaskView = useCallback<OpenTaskView>(
     (target) => {
@@ -81,13 +78,10 @@ export function useTaskStartFlow(workspace: WorkspaceRecord) {
   );
   const flow = useTaskSessionStartFlow({
     activeWorkspaceId: workspaceId,
-    branches,
-    favoriteState,
-    repoSettings,
     tasks,
     sessions,
     openTaskView,
-    workspaceCheckout: checkout,
+    workspace,
     runSessionStartWorkflow,
     onBackgroundTransfer: setBackgroundAttemptId,
   });

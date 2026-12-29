@@ -1,5 +1,4 @@
-import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
-import { createLocalAttachmentAdapter } from "@openducktor/host";
+import { testRunnerServices } from "./test-support/runner-services";
 import { memoryApprovalStore } from "./remote-approval.test-support";
 import { afterAll, describe, expect, test } from "bun:test";
 import { type AddressInfo, createServer, type Server } from "node:net";
@@ -62,13 +61,10 @@ const startHost = async (settings: ReturnType<typeof createSettingsFile>) => {
       ...router,
       dispatch: commands.dispatch,
       hostInstanceId: crypto.randomUUID(),
-      runnerFeatures: { subagents: false, modelSelection: false, sessionDraftTools: false },
       hostSettings: settings.store,
-      terminalService: terminal.service,
+      ...testRunnerServices(terminal.service),
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
       notificationStream: createNotificationStream(),
-      localAttachmentService: createLocalAttachmentService(createLocalAttachmentAdapter()),
-      localAttachments: createLocalAttachmentAdapter(),
       taskAssetReadService: {
         read: () => Effect.succeed(null),
         readBatch: () => Effect.succeed({ kind: "missing", assetIds: [] }),

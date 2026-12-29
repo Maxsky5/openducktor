@@ -3,6 +3,7 @@ import {
   REMOTE_SOCKET_CONNECTION_PREFIX,
   REMOTE_SOCKET_AUTHORIZATION_PREFIX,
   remoteAccessEnableInputSchema,
+  serverAccessEnableInputSchema,
   type RemoteAccessEnableInput,
   type RemoteAccessConfiguration,
   type RemoteAccessNetwork,
@@ -64,7 +65,7 @@ export const remoteAccessConfiguration = (
 };
 
 /** Shared listener routes that only remote clients use. */
-const REMOTE_ROUTES = new Set(["/", "/connections"]);
+const REMOTE_ROUTES = new Set(["/", "/connections", "/runner/register", "/runner/link"]);
 const REMOTE_REQUEST_HEADERS = ["authorization", REMOTE_CONNECTION_HEADER];
 const REMOTE_SUBPROTOCOLS = [REMOTE_SOCKET_CONNECTION_PREFIX, REMOTE_SOCKET_AUTHORIZATION_PREFIX];
 
@@ -87,6 +88,7 @@ export const createRemoteAccessController = (
   services: RemoteHostServices,
   options: {
     shell: "electron" | "web";
+    headless?: boolean;
     appVersion: string;
     approvalStore: Effect.Effect<RemoteApprovalStore, RemoteApprovalStoreError>;
     frontendOrigins?: ReadonlySet<string>;
@@ -131,6 +133,19 @@ export const createRemoteAccessController = (
     ...admission.view(next.status === "available", connected),
     connectedClients: connected.size,
   });
+  /** The controls that correct a bind failure: options of `openducktor server`, or Settings. */
+  const nextActions = options.headless
+    ? {
+        port: "Choose another port with --port, or close the app that uses this port.",
+        address: "Set --host to an address of this computer.",
+        listener: "Check --host, --port and --remote-endpoint, then start the server again.",
+      }
+    : {
+        port: "Select Use another port, or close the app that uses this port.",
+        address: "Choose a network, then enable remote control again.",
+        listener:
+          "Check the listening address and port, correct the endpoint, then enable remote access again.",
+      };
   /** A bind failure names the port or the address that the operator can change. */
   const listenerFailure = (cause: unknown, listenHost: string, port: number): RemoteAccessError => {
     const code = cause instanceof Error && "code" in cause ? cause.code : undefined;
@@ -139,7 +154,7 @@ export const createRemoteAccessController = (
         failure: {
           code: "port_in_use",
           message: `Port ${port} is in use by another app.`,
-          nextAction: "Select Use another port, or close the app that uses this port.",
+          nextAction: nextActions.port,
         },
       });
     if (code === "EADDRNOTAVAIL")
@@ -147,7 +162,7 @@ export const createRemoteAccessController = (
         failure: {
           code: "unavailable",
           message: `The address ${listenHost} is not on this computer now.`,
-          nextAction: "Choose a network, then enable remote control again.",
+          nextAction: nextActions.address,
         },
       });
     return toFailure(cause);
@@ -157,8 +172,7 @@ export const createRemoteAccessController = (
       failure: {
         code: "unavailable",
         message: `Remote access failed: ${cause instanceof Error ? cause.message : String(cause)}`,
-        nextAction:
-          "Check the listening address and port, correct the endpoint, then enable remote access again.",
+        nextAction: nextActions.listener,
       },
     });
   const stop = (): Effect.Effect<void, RemoteAccessError> =>
@@ -183,7 +197,7 @@ export const createRemoteAccessController = (
         ),
       ),
     );
-  return {
+  const controller: RemoteAccessController = {
     readState: () =>
       lane.run(
         admission.load.pipe(
@@ -263,7 +277,11 @@ export const createRemoteAccessController = (
                 if (closed) return yield* toFailure(new Error("The shell host has stopped."));
                 yield* stop();
                 const parsed = yield* Effect.try({
-                  try: () => remoteAccessEnableInputSchema.parse(input),
+                  try: () =>
+                    (options.headless
+                      ? serverAccessEnableInputSchema
+                      : remoteAccessEnableInputSchema
+                    ).parse(input),
                   catch: (cause) =>
                     new RemoteAccessError({
                       failure: {
@@ -292,6 +310,7 @@ export const createRemoteAccessController = (
                     ...options,
                     hostId,
                     admission: admission.port,
+                    operator: controller,
                     publicEndpoint: configuration.publicEndpoint,
                     listenHost: parsed.listenHost,
                     frontendOrigins: new Set([
@@ -396,6 +415,7 @@ export const createRemoteAccessController = (
       return sharedWork.handle(request, requestServer);
     },
   };
+  return controller;
 };
 
 /** Partial configuration is a visible remote failure, never an implicit local default. */

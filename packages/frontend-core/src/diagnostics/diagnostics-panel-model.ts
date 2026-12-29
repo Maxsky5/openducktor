@@ -1,3 +1,4 @@
+import type { RunnerChoice } from "../queries/runners";
 import type {
   GitCheck,
   PathCheck,
@@ -11,13 +12,19 @@ import type { ObservedCheck } from "../types/diagnostics";
 import type { HostRuntimeStatusContextValue } from "../types/session-slices";
 import { buildHostModel, collectHostState } from "./diagnostics-host-model";
 import { buildDiagnosticsSummary, type DiagnosticsSummary } from "./diagnostics-summary";
-import { collectWorkspaceState } from "./diagnostics-workspace-model";
+import {
+  collectWorkspaceState,
+  type WorkspaceDiagnosticsState,
+} from "./diagnostics-workspace-model";
 
 export const buildDiagnosticsPanelModel = (
   input: BuildDiagnosticsPanelModelInput,
 ): DiagnosticsPanelModel => {
   const host = buildHostModel(input);
-  const hostState = collectHostState(input, host);
+  const runnerReason = input.runner?.reason;
+  const hostState = runnerReason
+    ? { reasons: [], isLoading: input.runner?.isPending ?? false }
+    : collectHostState(input, host);
   const workspace = collectWorkspaceState(input);
   const issues: DiagnosticsIssueModel[] = [
     ...hostState.reasons.map((message) => ({ scope: "host" as const, message })),
@@ -26,7 +33,9 @@ export const buildDiagnosticsPanelModel = (
   const isChecking = hostState.isLoading || workspace.isLoading;
 
   return {
+    runnerAvailable: !runnerReason,
     overview: buildOverview({
+      runnerReason,
       host,
       workspace,
       issues,
@@ -39,7 +48,7 @@ export const buildDiagnosticsPanelModel = (
     summaryState: buildDiagnosticsSummary({
       isChecking,
       hasCriticalIssues: issues.length > 0,
-      hasSetupIssues: workspace.hasWarning,
+      hasSetupIssues: !!runnerReason || workspace.setupWarning !== null,
     }),
     criticalReasons: issues.map((issue) => issue.message),
     hasHostBlockingFailure: hostState.reasons.length > 0,
@@ -51,14 +60,16 @@ const OUT_OF_DATE_DESCRIPTION =
   "These are the last results. They can be out of date until the host connection is live again.";
 
 const buildOverview = ({
+  runnerReason,
   host,
   workspace,
   issues,
   isChecking,
   connectionLive,
 }: {
+  runnerReason: string | null | undefined;
   host: DiagnosticsHostModel;
-  workspace: { model: DiagnosticsWorkspaceModel; hasWarning: boolean };
+  workspace: WorkspaceDiagnosticsState;
   issues: DiagnosticsIssueModel[];
   isChecking: boolean;
   connectionLive: boolean;
@@ -90,11 +101,18 @@ const buildOverview = ({
       issues: [],
     };
   }
-  if (workspace.hasWarning) {
+  if (runnerReason)
+    return {
+      tone: "warning",
+      title: "Runner unavailable",
+      description: runnerReason,
+      issues: [],
+    };
+  if (workspace.setupWarning) {
     return {
       tone: "warning",
       title: "Workspace setup needed",
-      description: "Configure the worktree path in repository settings.",
+      description: workspace.setupWarning,
       issues: [],
     };
   }
@@ -211,6 +229,7 @@ export type DiagnosticsOverviewModel = {
 };
 
 export type DiagnosticsPanelModel = {
+  runnerAvailable: boolean;
   overview: DiagnosticsOverviewModel;
   host: DiagnosticsHostModel;
   workspace: DiagnosticsWorkspaceModel;
@@ -222,6 +241,7 @@ export type DiagnosticsPanelModel = {
 };
 
 export type BuildDiagnosticsPanelModelInput = {
+  runner?: Pick<RunnerChoice, "runnerId" | "reason" | "isPending">;
   /**
    * False while the host connection is lost or not restored yet. Every read then fails, so the
    * model shows the last results as out of date and does not count read failures as issues.

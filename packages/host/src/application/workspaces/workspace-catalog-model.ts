@@ -56,12 +56,11 @@ export const sortedWorkspaceIds = (config: CatalogConfig<ServerCatalogRepo>): st
   }
   return orderedIds;
 };
-const workspaceRecordFromRepo = (
+export const workspaceRecordFromRepo = (
   config: Pick<WorkspaceCatalogSnapshot, "activeWorkspace">,
   workspaceId: string,
   repo: ReportedCatalogRepo,
 ): WorkspaceRecord => {
-  const { checkout } = repo;
   return workspaceRecordSchema.parse({
     workspaceId: repo.workspaceId,
     workspaceName: repo.workspaceName,
@@ -69,14 +68,16 @@ const workspaceRecordFromRepo = (
     tileColor: repo.tileColor ?? null,
     iconDataUrl: null,
     isActive: config.activeWorkspace === workspaceId,
-    checkout: checkout && {
-      runnerId: checkout.runnerId,
-      repoPath: checkout.repoPath,
-      hasConfig: true,
-      configuredWorktreeBasePath: checkout.worktreeBasePath ?? null,
-      defaultWorktreeBasePath: checkout.defaultWorktreeBasePath,
-      effectiveWorktreeBasePath: checkout.effectiveWorktreeBasePath,
-    },
+    checkouts: repo.checkouts.map(({ runnerId, checkout }) => ({
+      runnerId,
+      checkout: checkout && {
+        repoPath: checkout.repoPath,
+        hasConfig: true,
+        configuredWorktreeBasePath: checkout.worktreeBasePath ?? null,
+        defaultWorktreeBasePath: checkout.defaultWorktreeBasePath,
+        effectiveWorktreeBasePath: checkout.effectiveWorktreeBasePath,
+      },
+    })),
   });
 };
 const workspaceRecordsInEffectiveOrder = (config: CatalogConfig): WorkspaceRecord[] =>
@@ -105,22 +106,22 @@ export const openWorkspacesInEffectiveOrder = <Repo extends ServerCatalogRepo>(
     const workspace = config.workspaces[workspaceId];
     return workspace && !isBlockedWorkspace(config, workspaceId) ? [workspace] : [];
   });
-const snapshotConfig = <Repo extends ServerCatalogRepo>(
-  snapshot: Pick<WorkspaceCatalogSnapshot, "workspaceOrder" | "activeWorkspace"> & {
-    workspaces: Repo[];
-  },
+const indexCatalog = <Repo extends ServerCatalogRepo>(
+  snapshot: Omit<ServerCatalogSnapshot, "workspaces"> & { workspaces: Repo[] },
 ): CatalogConfig<Repo> => ({
-  workspaceOrder: snapshot.workspaceOrder,
-  activeWorkspace: snapshot.activeWorkspace,
+  ...snapshot,
   workspaces: Object.fromEntries(
     snapshot.workspaces.map((workspace) => [workspace.workspaceId, workspace]),
   ),
 });
-/** The IDs of the open workspaces of a snapshot, in the order of the workspace rail. */
+
+export const openWorkspacesFromSnapshot = (snapshot: ServerCatalogSnapshot) =>
+  openWorkspacesInEffectiveOrder(indexCatalog(snapshot));
+
 export const openWorkspaceIdsOf = (snapshot: ServerCatalogSnapshot): string[] =>
-  openWorkspacesInEffectiveOrder(snapshotConfig(snapshot)).map(({ workspaceId }) => workspaceId);
+  openWorkspacesFromSnapshot(snapshot).map(({ workspaceId }) => workspaceId);
 export const buildWorkspaceCatalog = (snapshot: WorkspaceCatalogSnapshot): WorkspaceCatalog => {
-  const config = snapshotConfig(snapshot);
+  const config = indexCatalog(snapshot);
   const records = workspaceRecordsInEffectiveOrder(config);
   return {
     catalogRevision: snapshot.catalogRevision,

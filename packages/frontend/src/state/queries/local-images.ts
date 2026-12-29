@@ -6,7 +6,7 @@ import {
   SKIPPED_QUERY_KEY_SEGMENT,
   skippedQueryOptions,
 } from "@openducktor/frontend-core/queries/skipped-query";
-import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
+import { hashKey, type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
 import {
   getCachedBase64ImageUrl,
   getCachedThumbnailImageUrl,
@@ -15,29 +15,43 @@ import {
 
 export type LocalImageDimensions = { readonly width: number; readonly height: number };
 
-const MAX_KNOWN_DIMENSIONS = 512;
-const knownDimensionsByPath = new Map<string, LocalImageDimensions>();
-
-/** Remembers natural pixel dimensions of a local host image path to stabilize future placeholders. */
-const rememberLocalImageDimensions = (path: string, width?: number, height?: number): void => {
-  if (!width || !height || width <= 0 || height <= 0) return;
-  if (knownDimensionsByPath.has(path)) {
-    knownDimensionsByPath.delete(path);
-  } else if (knownDimensionsByPath.size >= MAX_KNOWN_DIMENSIONS) {
-    const oldest = knownDimensionsByPath.keys().next().value;
-    if (oldest !== undefined) knownDimensionsByPath.delete(oldest);
-  }
-  knownDimensionsByPath.set(path, { width, height });
-};
-
-/** Last known natural pixel dimensions for a local host image path, if seen in this session. */
-export const getKnownLocalImageDimensions = (path: string): LocalImageDimensions | undefined =>
-  knownDimensionsByPath.get(path);
-
 export const localImageQueryKeys = {
   image: (runnerId: RunnerId, path: string) => ["local-image", runnerId, path] as const,
   skipped: ["local-image", SKIPPED_QUERY_KEY_SEGMENT] as const,
 };
+
+const MAX_KNOWN_DIMENSIONS = 512;
+const dimensionsByClient = new WeakMap<QueryClient, Map<string, LocalImageDimensions>>();
+
+/** Keep placeholder sizes after image bytes leave the cache, scoped to the same connection and runner. */
+const rememberLocalImageDimensions = (
+  client: QueryClient,
+  queryKey: QueryKey,
+  { width, height }: LocalImageReadResult,
+): void => {
+  if (!width || !height || width <= 0 || height <= 0) return;
+  let sizes = dimensionsByClient.get(client);
+  if (!sizes) {
+    sizes = new Map();
+    dimensionsByClient.set(client, sizes);
+  }
+  const key = hashKey(queryKey);
+  sizes.delete(key);
+  if (sizes.size >= MAX_KNOWN_DIMENSIONS) {
+    const oldest = sizes.keys().next().value;
+    if (oldest !== undefined) sizes.delete(oldest);
+  }
+  sizes.set(key, { width, height });
+};
+
+export const getKnownLocalImageDimensions = (
+  client: QueryClient | undefined,
+  runnerId: RunnerId | null,
+  path: string,
+): LocalImageDimensions | undefined =>
+  client && runnerId
+    ? dimensionsByClient.get(client)?.get(hashKey(localImageQueryKeys.image(runnerId, path)))
+    : undefined;
 
 /**
  * An image file of a runner, such as an agent screenshot that a reply, tool strip, or browser card
@@ -68,7 +82,7 @@ export const localImageQueryOptions = (runnerId: RunnerId | null, path: string) 
       ) {
         return existing;
       }
-      rememberLocalImageDimensions(path, result.width, result.height);
+      rememberLocalImageDimensions(client, queryKey, result);
       recordCachedImageBytes(client, queryKey, Math.ceil((result.bytesBase64.length * 3) / 4));
       // Warm the decoded blob URL and downscaled strip thumbnail before settling so first paint
       // has zero blank-frame flicker and thumbnails stay lightweight in the GPU decode cache.

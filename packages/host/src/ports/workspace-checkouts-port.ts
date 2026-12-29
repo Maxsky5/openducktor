@@ -1,6 +1,11 @@
+import type { MachineEdits } from "@openducktor/contracts";
 import type { SharedFilesTrustChange } from "@openducktor/contracts/runner-link";
 import type { Effect } from "effect";
-import type { SettingsConfigError, SharedFilesTrustRecord } from "./settings-config-port";
+import type {
+  RunnerCheckoutValues,
+  SettingsConfigError,
+  SharedFilesTrustRecord,
+} from "./settings-config-port";
 
 /** The checkout of one workspace on a runner: its folder and the worktree folder override. */
 export type WorkspaceCheckoutRecord = {
@@ -18,7 +23,7 @@ export type RunnerWorkspaceCheckoutsPort = {
   /** The runner that keeps these checkouts. */
   readonly runnerId: () => Effect.Effect<string, SettingsConfigError>;
   list(): Effect.Effect<readonly WorkspaceCheckoutRecord[], SettingsConfigError>;
-  read(workspaceId: string): Effect.Effect<WorkspaceCheckoutRecord | null, SettingsConfigError>;
+  read(workspaceId: string): Effect.Effect<CheckoutInventory | null, SettingsConfigError>;
   /** The checkouts whose folder is `repoPath`. More than one is a broken registration. */
   findByRepoPath(
     repoPath: string,
@@ -41,6 +46,7 @@ export type RunnerWorkspaceCheckoutsPort = {
   updateTrust(
     workspaceId: string,
     change: SharedFilesTrustChange,
+    expectedRepoPath?: string,
   ): Effect.Effect<void, SettingsConfigError>;
   /** The worktree that a stopped workspace removal removes next. */
   readPendingRemovalWorktree(
@@ -50,6 +56,13 @@ export type RunnerWorkspaceCheckoutsPort = {
     workspaceId: string,
     worktreePath: string | null,
   ): Effect.Effect<void, SettingsConfigError>;
+};
+
+export type CheckoutInventory = WorkspaceCheckoutRecord & RunnerCheckoutValues;
+
+export type ReviewedCheckout = WorkspaceCheckoutRecord & {
+  readonly expectedRepoPath?: string | undefined;
+  readonly overrides?: MachineEdits | undefined;
 };
 
 /** The checkouts that the server calls. Each method is one runner operation. */

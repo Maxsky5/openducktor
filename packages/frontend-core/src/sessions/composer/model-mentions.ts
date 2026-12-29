@@ -7,15 +7,15 @@ import {
 } from "@openducktor/contracts";
 import { findCatalogModel } from "@openducktor/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { use, useMemo } from "react";
+import { useMemo } from "react";
 import { connectionHost } from "../../connection/client-connection";
 import { modelProfileName } from "../../lib/runtime-profile-labels";
 import {
   type RuntimeModelCatalogQueryResource,
   useRuntimeModelCatalogs,
 } from "../../queries/use-runtime-model-catalogs";
-import type { HostRuntimeStatusContextValue } from "../../types/session-slices";
-import { HostRuntimeStatusContext, useHostRuntimeProfiles } from "../session-contexts";
+import type { RunnerRuntimeStatus } from "../../types/session-slices";
+import { useOptionalHostRuntimeStatus, useHostRuntimeProfiles } from "../session-contexts";
 import type { SessionMentionScope } from "./session-mentions";
 
 export type ModelMenuItem = {
@@ -172,7 +172,7 @@ export function modelMentionDisplay(
 type ModelMentionCatalogs = {
   profiles: readonly RuntimeProfileEntry[];
   resources: RuntimeModelCatalogQueryResource[] | null;
-  status: HostRuntimeStatusContextValue | null;
+  status: RunnerRuntimeStatus | null;
 };
 
 export function useModelMentionCatalogs(
@@ -180,8 +180,9 @@ export function useModelMentionCatalogs(
   requested: "all" | readonly ModelTarget[],
 ): ModelMentionCatalogs {
   const client = useQueryClient();
-  const profiles = useHostRuntimeProfiles();
-  const status = use(HostRuntimeStatusContext);
+  const runnerId = scope?.modelCheckout?.runnerId;
+  const profiles = useHostRuntimeProfiles(runnerId);
+  const status = useOptionalHostRuntimeStatus(runnerId);
   // Live events can populate a partial snapshot before the baseline arrives.
   const checkout = status?.snapshot && status.isCurrent ? scope?.modelCheckout : null;
   const targets = checkout

@@ -138,7 +138,10 @@ export function useAgentStudioPageModels({
 
   const activeWorkspace = useActiveWorkspace();
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
-  const mcpWorkspaceRef = useWorkspaceCheckout(activeWorkspace);
+  const mcpWorkspaceRef = useWorkspaceCheckout(
+    activeWorkspace,
+    selectedSession.selectedTask?.runnerId ?? selectedSession.selectedTask?.pendingRunnerId,
+  );
   const selectedSessionIdentity = selectedSession.selectedSession.identity;
   const mcpNotices = selectedSession.selectedSession.loadedSession?.mcpNotices;
   const runtimeKind = modelSelection.selectedModelSelection?.runtimeKind ?? null;

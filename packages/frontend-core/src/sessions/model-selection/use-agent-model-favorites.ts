@@ -1,137 +1,143 @@
 import {
   type AgentModelFavorite,
+  type AgentModelFavoriteEdit,
+  type ModelProfileRef,
+  modelProfileKey,
   isSameAgentModelFavorite,
   type SettingsSnapshot,
 } from "@openducktor/contracts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import {
+  type MutationState,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useCallback, useMemo, useState } from "react";
 import { errorMessage } from "../../lib/errors";
-import { settingsSnapshotQueryOptions } from "../../queries/workspace";
+import {
+  settingsSnapshotQueryOptions,
+  writeAgentModelFavoritesToQueries,
+} from "../../queries/workspace";
 import { AGENT_MODEL_FAVORITES_MUTATION_KEY } from "./agent-model-favorites";
+import type { ModelPickerFavoriteState } from "./model-picker-model";
 
-type UseAgentModelFavoritesArgs = {
-  saveAgentModelFavorites: (favorites: AgentModelFavorite[]) => Promise<AgentModelFavorite[]>;
-};
-
-type FavoriteMutationIntent = {
-  favorite: AgentModelFavorite;
-  savedFavorites: AgentModelFavorite[];
-  shouldBeFavorite: boolean;
-};
-
-export type AgentModelFavoritesState = {
-  favorites: AgentModelFavorite[] | null;
-  isLoading: boolean;
-  readError: string | null;
-  isMutationPending: boolean;
-  mutationError: string | null;
-  canMutate: boolean;
-  isFavorite: (favorite: AgentModelFavorite) => boolean;
-  toggleFavorite: (
-    favorite: AgentModelFavorite,
-    savedFavorites?: readonly AgentModelFavorite[],
-  ) => void;
-  retryRead: () => void;
-  retryMutation: () => void;
-};
-
-const applyFavoriteMutationIntent = (
-  favorites: AgentModelFavorite[],
-  intent: FavoriteMutationIntent,
-): AgentModelFavorite[] => {
-  const targets = [intent.favorite, ...intent.savedFavorites];
-  const withoutTarget = favorites.filter(
-    (favorite) => !targets.some((target) => isSameAgentModelFavorite(favorite, target)),
-  );
-  return intent.shouldBeFavorite ? [...withoutTarget, intent.favorite] : withoutTarget;
+export type AgentModelFavoritesState = ModelPickerFavoriteState & {
+  isFavorite: (model: ModelProfileRef) => boolean;
 };
 
 export function useAgentModelFavorites({
+  runnerId,
   saveAgentModelFavorites,
-}: UseAgentModelFavoritesArgs): AgentModelFavoritesState {
-  const queryClient = useQueryClient();
-  const settingsOptions = settingsSnapshotQueryOptions();
-  const settingsQuery = useQuery(settingsOptions);
-  const mutation = useMutation({
-    mutationKey: AGENT_MODEL_FAVORITES_MUTATION_KEY,
+}: {
+  runnerId: string | null;
+  saveAgentModelFavorites: (change: AgentModelFavoriteEdit) => Promise<AgentModelFavorite[]>;
+}): AgentModelFavoritesState {
+  const client = useQueryClient();
+  const options = settingsSnapshotQueryOptions();
+  const { data, error, refetch, isLoading } = useQuery(options);
+  const mutationKey = [...AGENT_MODEL_FAVORITES_MUTATION_KEY, runnerId];
+  const pending = useMutationState<MutationState<void, Error, AgentModelFavoriteEdit>>({
+    filters: { mutationKey, status: "pending" },
+  });
+  // Project the queued clicks over confirmed settings. A failed edit drops out on its own.
+  const favorites = useMemo(() => {
+    if (!data) return null;
+    const rows = new Map<string, AgentModelFavorite>();
+    for (const row of data.agentModelFavorites) {
+      if (row.runnerId === runnerId) rows.set(modelProfileKey(row), row);
+    }
+    for (const { variables } of pending) {
+      if (!variables) continue;
+      const { target, favorite } = variables;
+      const key = modelProfileKey(target);
+      if (favorite) rows.set(key, target);
+      else rows.delete(key);
+    }
+    return [...rows.values()];
+  }, [data, runnerId, pending]);
+
+  const [failure, setFailure] = useState<{ edit: AgentModelFavoriteEdit; message: string } | null>(
+    null,
+  );
+  const { mutate } = useMutation({
+    mutationKey,
     scope: { id: AGENT_MODEL_FAVORITES_MUTATION_KEY[0] },
-    mutationFn: async (intent: FavoriteMutationIntent) => {
-      const currentSnapshot = queryClient.getQueryData<SettingsSnapshot>(settingsOptions.queryKey);
-      if (!currentSnapshot) {
-        throw new Error("Cannot update model favorites before settings are available.");
-      }
-      return saveAgentModelFavorites(
-        applyFavoriteMutationIntent(currentSnapshot.agentModelFavorites, intent),
+    onError: (cause, edit) => setFailure({ edit, message: errorMessage(cause) }),
+    onSuccess: (_, edit) => {
+      setFailure((current) =>
+        current && isSameAgentModelFavorite(current.edit.target, edit.target) ? null : current,
       );
     },
-    onMutate: async () => {
-      await queryClient.cancelQueries({ queryKey: settingsOptions.queryKey, exact: true });
-    },
-    onSuccess: (agentModelFavorites) => {
-      queryClient.setQueryData<SettingsSnapshot>(settingsOptions.queryKey, (current) =>
-        current ? { ...current, agentModelFavorites } : current,
-      );
+    mutationFn: async (change: AgentModelFavoriteEdit) => {
+      const baseline = client.getQueryData<SettingsSnapshot>(options.queryKey);
+      const agentModelFavorites = await saveAgentModelFavorites(change);
+      const current = client.getQueryData<SettingsSnapshot>(options.queryKey);
+      // A change event or a read that arrived first already holds this edit.
+      if (baseline?.agentModelFavorites === current?.agentModelFavorites)
+        await writeAgentModelFavoritesToQueries(client, agentModelFavorites);
     },
   });
-  const favorites = settingsQuery.data?.agentModelFavorites ?? null;
-  const readError = settingsQuery.error ? errorMessage(settingsQuery.error) : null;
-  const { mutate, isPending, variables } = mutation;
-  const { refetch, isLoading } = settingsQuery;
-  const mutationError = mutation.error ? errorMessage(mutation.error) : null;
-
   const isFavorite = useCallback(
-    (favorite: AgentModelFavorite): boolean =>
-      favorites?.some((entry) => isSameAgentModelFavorite(entry, favorite)) ?? false,
+    (model: ModelProfileRef) =>
+      favorites?.some((row) => modelProfileKey(row) === modelProfileKey(model)) ?? false,
     [favorites],
   );
-
+  const canMutate = Boolean(runnerId && favorites && !error);
+  const failed =
+    failure?.edit.target.runnerId === runnerId &&
+    !pending.some(
+      ({ variables }) =>
+        variables && isSameAgentModelFavorite(failure.edit.target, variables.target),
+    )
+      ? failure
+      : null;
   const toggleFavorite = useCallback(
-    (
-      favorite: AgentModelFavorite,
-      savedFavorites: readonly AgentModelFavorite[] = [favorite],
-    ): void => {
-      if (favorites === null || readError !== null || isPending) {
-        return;
-      }
-      const saved = savedFavorites.filter(isFavorite);
-      mutate({ favorite, savedFavorites: saved, shouldBeFavorite: saved.length === 0 });
+    (model: ModelProfileRef, saved?: readonly AgentModelFavorite[]) => {
+      if (!canMutate || !runnerId) return;
+      const existing =
+        saved?.find((row) => row.runnerId === runnerId && isFavorite(row)) ??
+        favorites?.find((row) => modelProfileKey(row) === modelProfileKey(model));
+      const { runtimeKind, runtimeProfileId, providerId, modelId } = model;
+      const target = existing ?? {
+        runnerId,
+        runtimeKind,
+        providerId,
+        modelId,
+        ...(runtimeProfileId && { runtimeProfileId }),
+      };
+      mutate({ target, favorite: !existing });
     },
-    [favorites, isFavorite, isPending, mutate, readError],
+    [runnerId, canMutate, isFavorite, favorites, mutate],
   );
-
-  const retryRead = useCallback((): void => {
-    void refetch();
-  }, [refetch]);
-
-  const retryMutation = useCallback((): void => {
-    if (favorites !== null && readError === null && variables && !isPending) {
-      mutate(variables);
-    }
-  }, [favorites, isPending, mutate, readError, variables]);
-
   return useMemo(
     () => ({
       favorites,
-      isLoading,
-      readError,
-      isMutationPending: isPending,
-      mutationError,
-      canMutate: favorites !== null && readError === null && !isPending,
       isFavorite,
       toggleFavorite,
-      retryRead,
-      retryMutation,
+      isLoading,
+      canMutate,
+      isMutationPending: pending.length > 0,
+      readError: error ? errorMessage(error) : null,
+      mutationError: failed?.message ?? null,
+      retryRead: () => {
+        void refetch();
+      },
+      retryMutation: () => {
+        if (canMutate && failed) mutate(failed.edit);
+      },
     }),
     [
+      canMutate,
+      error,
+      failed,
       favorites,
-      isLoading,
-      readError,
-      isPending,
-      mutationError,
       isFavorite,
+      isLoading,
+      mutate,
+      pending.length,
+      refetch,
       toggleFavorite,
-      retryRead,
-      retryMutation,
     ],
   );
 }

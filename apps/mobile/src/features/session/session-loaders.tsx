@@ -47,7 +47,7 @@ export function SessionLoaders(): ReactElement | null {
   const { target, interaction } = useSessionScreen();
   const session = useSessionSelector(target.identity, wholeSession, sameLoadFacts);
   const { sessionReadModelLoadState: readModel, reloadSessionReadModel } =
-    useAgentSessionReadModelStateContext();
+    useAgentSessionReadModelStateContext(target.identity.runnerId);
   const load = { session, runtimeReadinessState: interaction.runtimeReadiness.state };
   useSelectedSessionHistoryLoad(load);
   const contextError = useSelectedSessionContextLoad(

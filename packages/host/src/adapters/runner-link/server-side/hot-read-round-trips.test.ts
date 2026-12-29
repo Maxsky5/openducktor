@@ -23,6 +23,7 @@ import {
   createRunnerSettingsTestDouble,
   createRunnerStoreTestPorts,
   createWorkspaceCheckoutsTestDouble,
+  withTestInventory,
 } from "../../../test-support/runner-store-test-doubles";
 import { unexpectedRuntimeQueries } from "../../../test-support/runtime-query-test-doubles";
 import {
@@ -177,7 +178,10 @@ const openServer = async () => {
   });
   const settings = createWorkspaceSettingsService(
     createSettingsConfigTestDouble({ readConfig: () => Effect.succeed(config) }),
-    { ...ports, runnerId: TEST_RUNNER_ID },
+    {
+      ...ports,
+      runnerSettings: withTestInventory(ports.runnerSettings),
+    },
     () => Effect.die(new Error("The test reads no workflow settings.")),
     ports.repositoryFiles,
     ports.runtimeProfiles,

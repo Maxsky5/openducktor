@@ -33,27 +33,32 @@ export const createRunningTaskSessionsReader =
   (): Effect.Effect<RunningTaskSession[], HostError> =>
     Effect.gen(function* () {
       const catalog = yield* settings.getWorkspaceCatalog();
-      const running = yield* Effect.forEach(catalog.openWorkspaces, ({ workspaceId, checkout }) =>
-        Effect.gen(function* () {
-          if (!checkout) return [];
-          const working = (yield* live.list({ runnerId: checkout.runnerId, workspaceId })).filter(
-            ({ activity }) => activity !== "idle",
-          );
-          if (working.length === 0) return [];
-          const liveKeys = new Set(working.map(({ ref }) => agentSessionRefKey(ref)));
-          const roots = yield* readSessionRootRefs({ runnerId: checkout.runnerId, workspaceId });
-          return roots.flatMap(({ sessionScope, ...ref }) =>
-            sessionScope.kind === "workflow" && liveKeys.has(agentSessionRefKey(ref))
-              ? [
-                  {
-                    workspaceId: sessionScope.workspaceId,
-                    taskId: sessionScope.taskId,
-                    role: sessionScope.role,
-                  },
-                ]
-              : [],
-          );
-        }),
+      const running = yield* Effect.forEach(
+        catalog.openWorkspaces.flatMap(({ workspaceId, checkouts }) =>
+          checkouts.flatMap(({ runnerId, checkout }) =>
+            checkout ? [{ runnerId, workspaceId }] : [],
+          ),
+        ),
+        ({ workspaceId, runnerId }) =>
+          Effect.gen(function* () {
+            const working = (yield* live.list({ runnerId, workspaceId })).filter(
+              ({ activity }) => activity !== "idle",
+            );
+            if (working.length === 0) return [];
+            const liveKeys = new Set(working.map(({ ref }) => agentSessionRefKey(ref)));
+            const roots = yield* readSessionRootRefs({ runnerId, workspaceId });
+            return roots.flatMap(({ sessionScope, ...ref }) =>
+              sessionScope.kind === "workflow" && liveKeys.has(agentSessionRefKey(ref))
+                ? [
+                    {
+                      workspaceId: sessionScope.workspaceId,
+                      taskId: sessionScope.taskId,
+                      role: sessionScope.role,
+                    },
+                  ]
+                : [],
+            );
+          }),
       );
       return running.flat();
     });

@@ -1,3 +1,4 @@
+import { requireSelectedRunner } from "@openducktor/frontend-core/queries/runners";
 import {
   type AgentRuntimes,
   RUNTIME_DESCRIPTORS_BY_KIND,
@@ -40,7 +41,13 @@ const runtimeStageActivity = ({
   return "idle";
 };
 
-export const useOnboardingRuntimeSetup = ({ onContinue }: { onContinue: () => void }) => {
+export const useOnboardingRuntimeSetup = ({
+  runnerId,
+  onContinue,
+}: {
+  runnerId: string;
+  onContinue: () => void;
+}) => {
   const queryClient = useQueryClient();
   const { saveSettingsSnapshot } = useWorkspaceState();
   const [runtimeDraftOverride, setRuntimeDraftOverride] = useState<AgentRuntimes | null>(null);
@@ -55,7 +62,7 @@ export const useOnboardingRuntimeSetup = ({ onContinue }: { onContinue: () => vo
   const explicitRuntimeChoices = useRef(new Set<RuntimeKind>());
   const editedRuntimePaths = useRef(new Set<RuntimeKind>());
   const settingsQuery = useQuery({
-    ...settingsSnapshotQueryOptions(),
+    ...settingsSnapshotQueryOptions(runnerId),
     enabled: true,
   });
   const definitionsQuery = useQuery({
@@ -64,7 +71,12 @@ export const useOnboardingRuntimeSetup = ({ onContinue }: { onContinue: () => vo
   });
   const savedAgentRuntimes = settingsQuery.data?.agentRuntimes;
   const runtimeDraft = runtimeDraftOverride ?? savedAgentRuntimes ?? null;
-  const runtimeValidation = useRuntimeExecutableValidation(runtimeDraft, runtimeDraft !== null);
+  const runtimeValidation = useRuntimeExecutableValidation(
+    runtimeDraft,
+    runtimeDraft !== null,
+    undefined,
+    runnerId,
+  );
   const checkResults = runtimeValidation.results;
   const checkingRuntimeKinds = runtimeValidation.checkingRuntimeKinds;
 
@@ -112,8 +124,9 @@ export const useOnboardingRuntimeSetup = ({ onContinue }: { onContinue: () => vo
     setStageError(null);
     setRuntimeDiscoveryError(null);
     try {
-      const checked = await queryClient.fetchQuery(runtimeDiscoveryQueryOptions());
-      writeRuntimeExecutableValidationCache(queryClient, checked);
+      await requireSelectedRunner(queryClient, undefined, undefined, runnerId);
+      const checked = await queryClient.fetchQuery(runtimeDiscoveryQueryOptions(runnerId));
+      writeRuntimeExecutableValidationCache(queryClient, runnerId, checked);
       if (runtimeDraft) {
         const rows = new Map(checked.runtimes.map((row) => [row.kind, row]));
         let nextDraft = replaceRuntimeExecutablePaths(runtimeDraft, checked.runtimes);
@@ -188,6 +201,8 @@ export const useOnboardingRuntimeSetup = ({ onContinue }: { onContinue: () => vo
             { ...settingsQuery.data, agentRuntimes: runtimeDraft },
             settingsQuery.data,
           ),
+          undefined,
+          runnerId,
         ),
       );
       reportSettingsSaveFollowUps(saved, (title, description) =>

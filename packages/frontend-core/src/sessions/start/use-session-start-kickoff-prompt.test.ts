@@ -19,7 +19,7 @@ const configFor = (workspaceId = "a", template = "Repo {{task.id}}") =>
   effectiveRepoConfigFixture({
     workspaceId,
     workspaceName: workspaceId,
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: `/${workspaceId}` },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: `/${workspaceId}` } }],
     branchPrefix: "odt",
     promptOverrides: {
       [specPlanBuildPromptKey("messages.spec_start")]: {
@@ -74,7 +74,10 @@ describe("useSessionStartKickoffPrompt", () => {
     const connection = createTestClientConnection({
       client: { workspaceGetRepoConfig: readConfig },
     });
-    connection.queryClient.setQueryData(workspaceQueryKeys.repoConfig("a"), configFor());
+    connection.queryClient.setQueryData(
+      workspaceQueryKeys.repoConfig("a", TEST_RUNNER_ID),
+      configFor(),
+    );
     seedSettings(connection);
     const harness = renderPrompt(inputFor(), connection);
     try {
@@ -90,7 +93,7 @@ describe("useSessionStartKickoffPrompt", () => {
   test("adds the global and repository appends to the preview", async () => {
     const connection = createTestClientConnection();
     const key = specPlanBuildPromptKey("messages.spec_start");
-    connection.queryClient.setQueryData(workspaceQueryKeys.repoConfig("a"), {
+    connection.queryClient.setQueryData(workspaceQueryKeys.repoConfig("a", TEST_RUNNER_ID), {
       ...configFor(),
       promptAppends: { [key]: { text: "Repo extra", enabled: true } },
     });
@@ -172,9 +175,13 @@ describe("useSessionStartKickoffPrompt", () => {
     const connection = createTestClientConnection({
       client: { workspaceGetRepoConfig: async () => refresh.promise },
     });
-    connection.queryClient.setQueryData(workspaceQueryKeys.repoConfig("a"), configFor(), {
-      updatedAt: 0,
-    });
+    connection.queryClient.setQueryData(
+      workspaceQueryKeys.repoConfig("a", TEST_RUNNER_ID),
+      configFor(),
+      {
+        updatedAt: 0,
+      },
+    );
     seedSettings(connection);
     const harness = renderPrompt(inputFor(), connection);
     try {
@@ -196,7 +203,7 @@ describe("useSessionStartKickoffPrompt", () => {
     });
     seedSettings(connection);
     connection.queryClient.setQueryData(
-      workspaceQueryKeys.repoConfig("b"),
+      workspaceQueryKeys.repoConfig("b", TEST_RUNNER_ID),
       configFor("b", "Current {{task.id}}"),
     );
     const harness = renderPrompt(inputFor("a"), connection);
@@ -218,7 +225,10 @@ describe("useSessionStartKickoffPrompt", () => {
 
   test("rebuilds branch choices at once without fetching settings again", async () => {
     const connection = createTestClientConnection();
-    connection.queryClient.setQueryData(workspaceQueryKeys.repoConfig("a"), configFor());
+    connection.queryClient.setQueryData(
+      workspaceQueryKeys.repoConfig("a", TEST_RUNNER_ID),
+      configFor(),
+    );
     seedSettings(connection);
     const input = inputFor();
     input.kickoff!.request = {

@@ -1,10 +1,16 @@
-import type { AgentTurnOutcome, RuntimeKind, SubagentRunKey } from "@openducktor/contracts";
+import type {
+  AgentTurnOutcome,
+  RunnerWorkspaceRef,
+  RuntimeKind,
+  SubagentRunKey,
+} from "@openducktor/contracts";
 import type { AgentModelSelection } from "@openducktor/core";
 import type { Effect } from "effect";
 import type { HostError } from "../effect/host-errors";
 
 /** The runtime session that a turn belongs to. */
 export type AgentSessionTurnSessionKey = {
+  readonly runnerId: string;
   readonly runtimeKind: RuntimeKind;
   readonly externalSessionId: string;
 };
@@ -62,4 +68,8 @@ export type AgentSessionTurnStorePort = {
   readonly listTurns: (
     session: AgentSessionTurnSessionKey,
   ) => Effect.Effect<AgentSessionTurnRecord[], HostError>;
+  /** The subagent sessions with a run whose result no saved turn of a parent has. */
+  readonly listUnreportedSubagents: (
+    scope: RunnerWorkspaceRef,
+  ) => Effect.Effect<AgentSessionTurnSessionKey[], HostError>;
 };

@@ -1,4 +1,11 @@
 import {
+  runners,
+  runnerReference,
+  runnerRegistrationTokens,
+  runnerCredentials,
+  runnerJournalCursors,
+} from "./sqlite-runner-registry-schema";
+import {
   PROMPT_OWNER_KINDS,
   REPO_ACTION_ICON_VALUES,
   type AgentModelDefault,
@@ -25,10 +32,17 @@ export * from "./sqlite-runtime-settings-schema";
 export * from "./sqlite-global-prompt-schema";
 export * from "./sqlite-host-autopilot-schema";
 
-/** The runners that the server knows. The embedded runner registers at each start. */
-export const runners = sqliteTable("runners", {
-  runnerId: text("runner_id").primaryKey().notNull(),
-});
+export {
+  runners,
+  runnerRegistrationTokens,
+  runnerCredentials,
+  runnerJournalCursors,
+} from "./sqlite-runner-registry-schema";
+
+const workspaceReference = () =>
+  text("workspace_id")
+    .notNull()
+    .references(() => workspaces.workspaceId, { onDelete: "cascade" });
 
 export const workspaces = sqliteTable(
   "workspaces",
@@ -45,6 +59,25 @@ export const workspaces = sqliteTable(
     closed: integer("closed", { mode: "boolean" }).notNull(),
   },
   (table) => [check("chk_workspaces_closed", booleanCheck(table.closed))],
+);
+
+export const workspaceRunners = sqliteTable(
+  "workspace_runners",
+  {
+    workspaceId: workspaceReference(),
+    runnerId: runnerReference(),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.runnerId] })],
+);
+
+export const workspaceEnvironment = sqliteTable(
+  "workspace_environment",
+  {
+    workspaceId: workspaceReference(),
+    name: text("name").notNull(),
+    value: text("value").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.name] })],
 );
 
 export const workspaceDefaultModels = sqliteTable("workspace_default_models", {
@@ -437,6 +470,11 @@ export const hostSettingsSchema = {
   ...globalPromptSchema,
   ...hostAutopilotAndRolesSchema,
   runners,
+  runnerCredentials,
+  runnerJournalCursors,
+  runnerRegistrationTokens,
+  workspaceRunners,
+  workspaceEnvironment,
   workspaces,
   workspaceDefaultModels,
   workspaceRoleDefaults,

@@ -15,6 +15,13 @@
       "when": 1797231124530,
       "tag": "0001_disabled_models",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797782400001,
+      "tag": "0002_runner_recovery",
+      "breakpoints": true
     }
   ]
 }

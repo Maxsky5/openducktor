@@ -18,13 +18,15 @@ import {
   DEFAULT_CHAT_SETTINGS,
   DEFAULT_ANTIGRAVITY_RUNTIME_POLICY,
   DEFAULT_CODEX_RUNTIME_POLICY,
+  effectiveRepoConfigSchema,
   type GlobalConfig,
+  type RepoAction,
   type RepoConfig,
   type SettingsSnapshotSaveInput,
   settingsSnapshotSaveInputSchema,
   workflowDefinitionSchema,
 } from "@openducktor/contracts";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createSettingsConfigAdapter } from "../../adapters/settings/settings-config-adapter";
 import { createSharedSettingsFixture } from "../../test-support/shared-settings-fixture";
@@ -48,9 +50,13 @@ import type { WorkspaceCheckoutsPort } from "../../ports/workspace-checkouts-por
 import { createFilesystemAdapter } from "../../adapters/filesystem/filesystem-adapter";
 import { createFilesystemPortTestDouble } from "../../test-support/service-test-doubles";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createTestRunnerRegistry } from "../../test-support/runner-registry";
+import { selectedRunnerId } from "../../ports/runner-registry-port";
+import { readRunnerInventory } from "./runner-settings-reads";
 import {
   createRunnerSettingsTestDouble,
   createWorkspaceCheckoutsTestDouble,
+  withTestInventory,
 } from "../../test-support/runner-store-test-doubles";
 import { serverConfigOf } from "../../config/server-settings";
 import {
@@ -67,6 +73,7 @@ import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/
 import { createMachinePaths } from "../../adapters/filesystem/machine-paths-adapter";
 import { withReportedCheckouts } from "../../test-support/worktree-bases";
 import type { MachinePathsPort } from "../../ports/machine-paths-port";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 /** The paths of the test runner, which resolve the worktree bases of its checkouts. */
 const testRunnerPaths: MachinePathsPort = {
@@ -86,7 +93,6 @@ type TestRunner = Omit<WorkspaceSettingsRunner, "runnerSettings"> & {
 const emptyRunner = (): TestRunner => {
   const checkouts = createWorkspaceCheckoutsTestDouble();
   return {
-    runnerId: TEST_RUNNER_ID,
     checkouts,
     runnerSettings: createRunnerSettingsTestDouble(checkouts),
     filesystem: createFilesystemPortTestDouble({}),
@@ -97,7 +103,6 @@ const fixtureRunner = (fixture: {
   checkouts: WorkspaceCheckoutsPort;
   runnerSettings: RunnerSettingsPort & RunnerSettingsReadPort;
 }): TestRunner => ({
-  runnerId: TEST_RUNNER_ID,
   checkouts: fixture.checkouts,
   runnerSettings: fixture.runnerSettings,
   filesystem: createFilesystemAdapter(),
@@ -110,12 +115,31 @@ const createWorkspaceSettingsService = (
   const settings = createTestRunnerProfileSettings(runner.runnerSettings, {
     runnerValues: runner.runnerSettings,
   });
-  return createEffectWorkspaceSettingsService(
-    settingsConfig,
-    { ...runner, runnerSettings: settings.runnerSettings },
-    workflowSettings,
-    createRepositoryFilesAdapter(),
-    settings.runtimeProfiles,
+  return serviceOnTestRunner(
+    createEffectWorkspaceSettingsService(
+      settingsConfig,
+      {
+        ...runner,
+        runnerSettings: settings.runnerSettings,
+        favoriteModels: () =>
+          Effect.succeed({
+            defaultModelsByProvider: {},
+            models: [
+              {
+                id: "gpt-5",
+                providerId: "openai",
+                providerName: "OpenAI",
+                modelId: "gpt-5",
+                modelName: "GPT-5",
+                variants: [],
+              },
+            ],
+          }),
+      },
+      workflowSettings,
+      createRepositoryFilesAdapter(),
+      settings.runtimeProfiles,
+    ),
   );
 };
 const saveWith = <A, E>(
@@ -140,10 +164,8 @@ const repoConfig = (
 ): RepoConfig => ({
   workspaceId,
   workspaceName: workspaceId,
-  checkout:
-    worktreeBasePath === undefined
-      ? { runnerId: TEST_RUNNER_ID, repoPath }
-      : { runnerId: TEST_RUNNER_ID, repoPath, worktreeBasePath },
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath, worktreeBasePath } }],
+  environment: {},
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -243,16 +265,18 @@ const createFakeSettingsConfig = ({
   // runtime machine settings, which a runtime profile commit saves.
   let currentConfig: ServerConfig = serverConfigOf(config);
   const checkouts = createWorkspaceCheckoutsTestDouble(
-    Object.values(config.workspaces).flatMap(({ workspaceId, checkout }) =>
-      checkout
-        ? [
-            {
-              workspaceId,
-              repoPath: checkout.repoPath,
-              worktreeBasePath: checkout.worktreeBasePath ?? null,
-            },
-          ]
-        : [],
+    Object.values(config.workspaces).flatMap(({ workspaceId, checkouts }) =>
+      checkouts.flatMap(({ checkout }) =>
+        checkout
+          ? [
+              {
+                workspaceId,
+                repoPath: checkout.repoPath,
+                worktreeBasePath: checkout.worktreeBasePath ?? null,
+              },
+            ]
+          : [],
+      ),
     ),
   );
   const runtimes = new Map(
@@ -353,6 +377,29 @@ describe("createWorkspaceSettingsService", () => {
       Object.keys((await Effect.runPromise(service.getSettingsSnapshot())).workspaces),
     ).toEqual(["alpha", "beta"]);
   });
+  test("a server read of a default action that only a checkout has gives a valid default", async () => {
+    const dev: RepoAction = {
+      id: "dev",
+      icon: "play",
+      name: "Dev",
+      command: "bun dev",
+      runOnWorktreeCreate: false,
+      waitBeforeAgentStart: false,
+    };
+    const named = (items: RepoAction[]) => ({
+      ...repoConfig("alpha", "/repo"),
+      actions: { items, defaultActionId: "lint" },
+    });
+    const read = async (items: RepoAction[]) => {
+      const service = createWorkspaceSettingsService(
+        createFakeSettingsConfig({ config: globalConfig({ workspaces: { alpha: named(items) } }) }),
+      );
+      const config = await Effect.runPromise(service.getEffectiveRepoConfig("alpha", "server"));
+      return effectiveRepoConfigSchema.parse(config).actions.defaultActionId;
+    };
+    expect(await read([])).toBeNull();
+    expect(await read([dev])).toBe("dev");
+  });
   test("validates a changed repository path before writing and keeps its canonical path", async () => {
     const port = createFakeSettingsConfig({
       config: globalConfig({
@@ -392,11 +439,11 @@ describe("createWorkspaceSettingsService", () => {
     );
     const snapshot = await Effect.runPromise(service.getSettingsSnapshot());
     expect(snapshot.workspaces.alpha).toMatchObject({
-      checkout: { repoPath: "/canonical/new" },
+      checkouts: [{ checkout: { repoPath: "/canonical/new" } }],
       workspaceName: "Renamed",
       abbreviation: "NEW",
     });
-    expect(snapshot.workspaces.beta?.checkout?.repoPath).toBe("/beta");
+    expect(snapshot.workspaces.beta?.checkouts[0]?.checkout?.repoPath).toBe("/beta");
     expect(snapshot.chat.showThinkingMessages).toBe(false);
   });
 
@@ -487,8 +534,7 @@ describe("createWorkspaceSettingsService", () => {
     expect(saved.customAgentRoles).toEqual([
       { id: "reviewer", name: "Code reviewer", systemPrompt: "Another host's prompt" },
     ]);
-    expect(saved.workspaces.alpha?.checkout).toEqual({
-      runnerId: TEST_RUNNER_ID,
+    expect(saved.workspaces.alpha?.checkouts[0]?.checkout).toEqual({
       repoPath: "/repos/alpha",
     });
     expect(saved.workspaces.alpha?.defaultTargetBranch).toEqual({ branch: "main" });
@@ -872,26 +918,38 @@ describe("createWorkspaceSettingsService", () => {
         theme: "dark",
         recentWorkspaces: ["repo"],
         agentModelFavorites: [
-          { runtimeKind: "claude", providerId: "anthropic", modelId: "claude-opus" },
+          {
+            runnerId: TEST_RUNNER_ID,
+            runtimeKind: "claude",
+            providerId: "anthropic",
+            modelId: "claude-opus",
+          },
         ],
       }),
     });
     const service = createWorkspaceSettingsService(settingsConfig);
 
     const snapshot = await Effect.runPromise(
-      service.updateAgentModelFavorites([
-        { runtimeKind: "opencode", providerId: " openai ", modelId: " gpt-5 " },
-        { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
-        { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
-      ]),
+      service.updateAgentModelFavorites({
+        favorite: true,
+        target: {
+          runnerId: TEST_RUNNER_ID,
+          runtimeKind: "opencode",
+          providerId: " openai ",
+          modelId: " gpt-5 ",
+        },
+      }),
     );
-
     expect(snapshot).toEqual([
-      { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
-      { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
+      {
+        runnerId: TEST_RUNNER_ID,
+        runtimeKind: "claude",
+        providerId: "anthropic",
+        modelId: "claude-opus",
+      },
+      { runnerId: TEST_RUNNER_ID, runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
     ]);
-    expect(settingsConfig.writtenConfigs).toHaveLength(1);
-    expect(settingsConfig.writtenConfigs[0]).toMatchObject({
+    expect(await Effect.runPromise(settingsConfig.readConfig())).toMatchObject({
       theme: "dark",
       recentWorkspaces: ["repo"],
       agentModelFavorites: snapshot,
@@ -1026,13 +1084,17 @@ describe("createWorkspaceSettingsService", () => {
     expect(records[0]).toMatchObject({
       workspaceId: "repo-b",
       isActive: true,
-      checkout: {
-        configuredWorktreeBasePath: "~/worktrees",
-        defaultWorktreeBasePath: "/home/dev/.openducktor/worktrees/repo-b",
-        effectiveWorktreeBasePath: "/home/dev/worktrees",
-      },
+      checkouts: [
+        {
+          checkout: {
+            configuredWorktreeBasePath: "~/worktrees",
+            defaultWorktreeBasePath: "/home/dev/.openducktor/worktrees/repo-b",
+            effectiveWorktreeBasePath: "/home/dev/worktrees",
+          },
+        },
+      ],
     });
-    expect(records[1]?.checkout?.effectiveWorktreeBasePath).toBe(
+    expect(records[1]?.checkouts[0]?.checkout?.effectiveWorktreeBasePath).toBe(
       "/home/dev/.openducktor/worktrees/repo-a",
     );
   });
@@ -1094,7 +1156,7 @@ describe("createWorkspaceSettingsService", () => {
     const reordered = await Effect.runPromise(service.reorderWorkspaces(["repo-b", "repo-a"]));
     expect(added).toMatchObject({
       workspaceId: "repo-b",
-      checkout: { repoPath: "/canonical/b" },
+      checkouts: [{ checkout: { repoPath: "/canonical/b" } }],
       isActive: true,
     });
     expect(addedRepoConfig.defaultModel).toBeUndefined();
@@ -1212,7 +1274,7 @@ describe("createWorkspaceSettingsService", () => {
       ),
     ).rejects.toThrow("Repository path is already registered to workspace repo-a: /repos/a");
   });
-  test("forgets the new runner checkout when the server cannot register the workspace", async () => {
+  test("keeps an unconfirmed checkout for an explicit retry of the same workspace", async () => {
     let locked = true;
     const settingsConfig = createFakeSettingsConfig({
       config: globalConfig({
@@ -1239,7 +1301,7 @@ describe("createWorkspaceSettingsService", () => {
 
     const failed = await add("repo-b");
     locked = false;
-    const retried = await add("repo-c");
+    const retried = await add("repo-b");
 
     expect(failed._tag).toBe("Failure");
     expect(retried._tag).toBe("Success");
@@ -1247,7 +1309,7 @@ describe("createWorkspaceSettingsService", () => {
       (await Effect.runPromise(settingsConfig.runner.checkouts.findByRepoPath("/repos/b"))).map(
         (checkout) => checkout.workspaceId,
       ),
-    ).toEqual(["repo-c"]);
+    ).toEqual(["repo-b"]);
   });
   test("keeps a runner checkout that existed before a failed workspace registration", async () => {
     const settingsConfig = createFakeSettingsConfig({
@@ -1344,7 +1406,6 @@ describe("createWorkspaceSettingsService", () => {
       Effect.runPromise(
         Effect.result(
           createWorkspaceSettingsService(settingsConfig, undefined, {
-            runnerId: TEST_RUNNER_ID,
             checkouts,
             runnerSettings,
             filesystem: createFilesystemAdapter(),
@@ -1637,7 +1698,7 @@ describe("createWorkspaceSettingsService", () => {
       Effect.runPromise(service.getLocalRepoConfigByRepoPath("/repo")),
     ).resolves.toMatchObject({
       workspaceId: "repo",
-      checkout: { repoPath: "/canonical/repo" },
+      checkouts: [{ checkout: { repoPath: "/canonical/repo" } }],
     });
     await expect(Effect.runPromise(service.getLocalRepoConfigByRepoPath("/other"))).rejects.toThrow(
       "Workspace is not configured for repository: /other",
@@ -1753,7 +1814,7 @@ describe("createWorkspaceSettingsService", () => {
     expect(removeConfig.writtenConfigs.at(-1)?.activeWorkspace).toBeUndefined();
     expect(removeConfig.writtenConfigs.at(-1)?.workspaces).toEqual({});
   });
-  test("reopens a closed workspace, validates its repository, and selects it", async () => {
+  test("reopens and selects the workspace registration", async () => {
     const settingsConfig = createFakeSettingsConfig({
       config: globalConfig({
         activeWorkspace: "repo-b",
@@ -1776,21 +1837,6 @@ describe("createWorkspaceSettingsService", () => {
       "repo-b",
     ]);
     expect(catalog.closedWorkspaces).toEqual([]);
-  });
-  test("rejects reopening a closed workspace whose repository is unavailable", async () => {
-    const service = createWorkspaceSettingsService(
-      createFakeSettingsConfig({
-        config: globalConfig({
-          workspaces: {
-            "repo-a": { ...repoConfig("repo-a", "/repos/a"), closed: true },
-          },
-        }),
-      }),
-    );
-
-    await expect(Effect.runPromise(service.reopenWorkspace("repo-a"))).rejects.toThrow(
-      "Workspace path does not exist: /repos/a",
-    );
   });
   test("rejects selecting a closed workspace", async () => {
     const service = createWorkspaceSettingsService(
@@ -2076,13 +2122,13 @@ describe("createWorkspaceSettingsService", () => {
         workspaces: {
           repo: {
             ...repoSnapshot,
-            checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repos/repo" },
+            checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repos/repo" } }],
           },
         },
       }),
     );
     expect(records).toHaveLength(1);
-    expect(records[0]?.checkout?.repoPath).toBe("/repos/repo");
+    expect(records[0]?.checkouts[0]?.checkout?.repoPath).toBe("/repos/repo");
     expect(settingsConfig.writtenConfigs[0]).toMatchObject({
       version: 4,
       system: {},
@@ -2192,6 +2238,109 @@ describe("createWorkspaceSettingsService", () => {
     expect(settingsConfig.writtenConfigs).toHaveLength(0);
   });
 
+  test("saving an Agent Studio tab reads only the online checkouts of its workspace", async () => {
+    const config = createFakeSettingsConfig({
+      config: globalConfig({ workspaces: { repo: repoConfig("repo", "/repos/repo") } }),
+    });
+    const offline = crypto.randomUUID();
+    const runners = createTestRunnerRegistry([
+      { workspaceId: "repo", runnerId: TEST_RUNNER_ID },
+      { workspaceId: "repo", runnerId: offline },
+      { workspaceId: "other", runnerId: crypto.randomUUID() },
+    ]);
+    try {
+      const { registry } = runners;
+      await Effect.runPromise(
+        registry.resolve({ runnerId: offline }).pipe(Effect.flatMap(runners.detached)),
+      );
+      const reads: string[] = [];
+      const { runnerSettings, runtimeProfiles } = createTestRunnerProfileSettings(
+        config.runner.runnerSettings,
+      );
+      const readInventory = readRunnerInventory(registry, {
+        readValues: () =>
+          Effect.gen(function* () {
+            const runnerId = yield* selectedRunnerId;
+            reads.push(runnerId);
+            return { ...(yield* runnerSettings.readValues()), runnerId };
+          }),
+      });
+      const service = createEffectWorkspaceSettingsService(
+        config,
+        {
+          ...config.runner,
+          runnerSettings: { ...runnerSettings, readInventory, viewInventory: readInventory },
+        },
+        testWorkflowSettings(builtinTaskWorkflows),
+        createRepositoryFilesAdapter(),
+        runtimeProfiles,
+      );
+      const saved = await Effect.runPromise(
+        service.applyAgentStudioStateAction("repo", { type: "ensure_tab", taskId: "task-1" }),
+      );
+      expect(saved.agentStudioState.openTaskIds).toEqual(["task-1"]);
+      expect(saved.checkouts).toMatchObject([
+        { runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repos/repo" } },
+        { runnerId: offline, checkout: null },
+      ]);
+      expect(reads).toEqual([TEST_RUNNER_ID]);
+    } finally {
+      runners.close();
+    }
+  });
+
+  test("a slow runner holds no other settings write", async () => {
+    const config = createFakeSettingsConfig({
+      config: globalConfig({
+        workspaces: {
+          slow: repoConfig("slow", "/repos/slow"),
+          fast: repoConfig("fast", "/repos/fast"),
+        },
+      }),
+    });
+    const { runnerSettings, runtimeProfiles } = createTestRunnerProfileSettings(
+      config.runner.runnerSettings,
+    );
+    const release = Deferred.makeUnsafe<void>();
+    const reads: (string | undefined)[] = [];
+    const service = createEffectWorkspaceSettingsService(
+      config,
+      {
+        ...config.runner,
+        runnerSettings: {
+          ...runnerSettings,
+          viewInventory: (workspaceId) =>
+            Effect.suspend(() => {
+              reads.push(workspaceId);
+              return workspaceId === "slow" ? Deferred.await(release) : Effect.void;
+            }).pipe(Effect.andThen(withTestInventory(runnerSettings).viewInventory())),
+        },
+      },
+      testWorkflowSettings(builtinTaskWorkflows),
+      createRepositoryFilesAdapter(),
+      runtimeProfiles,
+    );
+    const tab = Effect.runPromise(
+      service.applyAgentStudioStateAction("slow", { type: "ensure_tab", taskId: "task-1" }),
+    );
+    const slow = Effect.runPromise(service.selectWorkspace("slow"));
+
+    const fast = await Effect.runPromise(service.selectWorkspace("fast"));
+    await Effect.runPromise(service.setTheme("dark"));
+    expect(fast).toMatchObject({
+      workspaceId: "fast",
+      isActive: true,
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repos/fast" } }],
+    });
+
+    Effect.runSync(Deferred.succeed(release, undefined));
+    expect((await tab).agentStudioState.openTaskIds).toEqual(["task-1"]);
+    expect((await slow).checkouts).toMatchObject([{ checkout: { repoPath: "/repos/slow" } }]);
+    // The writes keep the call order, so the last selection stays active.
+    expect(config.writtenConfigs.at(-1)).toMatchObject({ activeWorkspace: "fast", theme: "dark" });
+    expect(reads).toEqual(["slow", "slow", "fast"]);
+  });
+
   test("replaces only the selected workspace Agent Studio state", async () => {
     const settingsConfig = createFakeSettingsConfig({
       config: globalConfig({
@@ -2224,7 +2373,7 @@ describe("createWorkspaceSettingsService", () => {
       },
     });
     expect(settingsConfig.writtenConfigs[0]?.theme).toBe("dark");
-    const { checkout: _checkout, ...other } = repoConfig("other", "/repos/other");
+    const { checkouts: _checkout, ...other } = repoConfig("other", "/repos/other");
     expect(settingsConfig.writtenConfigs[0]?.workspaces.other).toEqual(other);
   });
   test("opens a started task after an earlier tab close finishes saving", async () => {
@@ -2434,99 +2583,49 @@ describe("createWorkspaceSettingsService", () => {
     expect(persisted.theme).toBe("light");
     expect(persisted.general.openAgentStudioTabOnBackgroundSessionStart).toBe(false);
   });
-  test("preserves a queued favorite update when a full settings save starts first", async () => {
-    let markSettingsWriteStarted: (() => void) | undefined;
-    let releaseSettingsWrite: (() => void) | undefined;
-    const settingsWriteStarted = new Promise<void>((resolve) => {
-      markSettingsWriteStarted = resolve;
-    });
-    const settingsWriteGate = new Promise<void>((resolve) => {
-      releaseSettingsWrite = resolve;
-    });
-    const oldFavorite = {
-      runtimeKind: "opencode" as const,
-      providerId: "openai",
-      modelId: "gpt-4",
-    };
-    const newFavorite = {
-      runtimeKind: "codex" as const,
-      providerId: "openai",
-      modelId: "gpt-5",
-    };
-    const settingsConfig = createFakeSettingsConfig({
-      config: globalConfig({ agentModelFavorites: [oldFavorite] }),
-      beforeWrite: async (nextConfig) => {
-        if (!nextConfig.general.openAgentStudioTabOnBackgroundSessionStart) {
-          markSettingsWriteStarted?.();
-          await settingsWriteGate;
-        }
-      },
-    });
-    const service = createWorkspaceSettingsService(settingsConfig);
-    const staleSnapshot = await Effect.runPromise(service.getSettingsSnapshot());
+  test.each(["settings", "favorite"] as const)(
+    "preserves both edits when the %s write starts first",
+    async (first) => {
+      const started = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const original = {
+        runnerId: TEST_RUNNER_ID,
+        runtimeKind: "opencode" as const,
+        providerId: "openai",
+        modelId: "gpt-4",
+      };
+      const target = { ...original, runtimeKind: "codex" as const, modelId: "gpt-5" };
+      const config = createFakeSettingsConfig({
+        config: globalConfig({ agentModelFavorites: [original] }),
+        beforeWrite: () => {
+          started.resolve();
+          return release.promise;
+        },
+      });
+      const service = createWorkspaceSettingsService(config);
+      const snapshot = await Effect.runPromise(service.getSettingsSnapshot());
+      const save = () =>
+        Effect.runPromise(
+          saveSettingsSnapshot(service, {
+            ...snapshot,
+            general: { openAgentStudioTabOnBackgroundSessionStart: false },
+          }),
+        );
+      const favorite = () =>
+        Effect.runPromise(service.updateAgentModelFavorites({ favorite: true, target }));
 
-    const settingsWrite = Effect.runPromise(
-      saveSettingsSnapshot(service, {
-        ...staleSnapshot,
-        general: { openAgentStudioTabOnBackgroundSessionStart: false },
-      }),
-    );
-    await settingsWriteStarted;
-    const favoriteWrite = Effect.runPromise(service.updateAgentModelFavorites([newFavorite]));
-    releaseSettingsWrite?.();
+      const pending = first === "settings" ? save() : favorite();
+      await started.promise;
+      const next = first === "settings" ? favorite() : save();
+      release.resolve();
+      await Promise.all([pending, next]);
 
-    await Promise.all([settingsWrite, favoriteWrite]);
-    const persisted = await Effect.runPromise(service.getSettingsSnapshot());
-    expect(persisted.general.openAgentStudioTabOnBackgroundSessionStart).toBe(false);
-    expect(persisted.agentModelFavorites).toEqual([newFavorite]);
-  });
-  test("keeps a concurrent favorite update when saving edited settings fields", async () => {
-    let markFavoriteWriteStarted: (() => void) | undefined;
-    let releaseFavoriteWrite: (() => void) | undefined;
-    const favoriteWriteStarted = new Promise<void>((resolve) => {
-      markFavoriteWriteStarted = resolve;
-    });
-    const favoriteWriteGate = new Promise<void>((resolve) => {
-      releaseFavoriteWrite = resolve;
-    });
-    const oldFavorite = {
-      runtimeKind: "opencode" as const,
-      providerId: "openai",
-      modelId: "gpt-4",
-    };
-    const newFavorite = {
-      runtimeKind: "codex" as const,
-      providerId: "openai",
-      modelId: "gpt-5",
-    };
-    const settingsConfig = createFakeSettingsConfig({
-      config: globalConfig({ agentModelFavorites: [oldFavorite] }),
-      beforeWrite: async (nextConfig) => {
-        if (nextConfig.agentModelFavorites[0]?.modelId === newFavorite.modelId) {
-          markFavoriteWriteStarted?.();
-          await favoriteWriteGate;
-        }
-      },
-    });
-    const service = createWorkspaceSettingsService(settingsConfig);
-    const staleSnapshot = await Effect.runPromise(service.getSettingsSnapshot());
+      const persisted = await Effect.runPromise(service.getSettingsSnapshot());
+      expect(persisted.general.openAgentStudioTabOnBackgroundSessionStart).toBe(false);
+      expect(persisted.agentModelFavorites).toEqual([original, target]);
+    },
+  );
 
-    const favoriteWrite = Effect.runPromise(service.updateAgentModelFavorites([newFavorite]));
-    await favoriteWriteStarted;
-    const settingsWrite = Effect.runPromise(
-      saveSettingsSnapshot(service, {
-        ...staleSnapshot,
-        general: { openAgentStudioTabOnBackgroundSessionStart: false },
-      }),
-    );
-    releaseFavoriteWrite?.();
-
-    await favoriteWrite;
-    await settingsWrite;
-    const persisted = await Effect.runPromise(service.getSettingsSnapshot());
-    expect(persisted.general.openAgentStudioTabOnBackgroundSessionStart).toBe(false);
-    expect(persisted.agentModelFavorites).toEqual([newFavorite]);
-  });
   test("rejects invalid Codex snapshot settings without writing config", async () => {
     const settingsConfig = createFakeSettingsConfig({
       config: globalConfig(),
@@ -2597,18 +2696,20 @@ describe("createWorkspaceSettingsService", () => {
         },
       ],
     });
-    const service = createEffectWorkspaceSettingsService(
-      config,
-      {
-        ...config.runner,
-        runnerSettings: {
-          readValues: () => config.runner.runnerSettings.readValues(),
-          ...createRunnerSettingsCommit(runtimeProfileService, config.runner.runnerSettings),
+    const service = serviceOnTestRunner(
+      createEffectWorkspaceSettingsService(
+        config,
+        {
+          ...config.runner,
+          runnerSettings: {
+            ...withTestInventory(config.runner.runnerSettings),
+            ...createRunnerSettingsCommit(runtimeProfileService, config.runner.runnerSettings),
+          },
         },
-      },
-      testWorkflowSettings(builtinTaskWorkflows),
-      createRepositoryFilesAdapter(),
-      createRunnerRuntimeProfileSettings(runtimeProfileService),
+        testWorkflowSettings(builtinTaskWorkflows),
+        createRepositoryFilesAdapter(),
+        createRunnerRuntimeProfileSettings(runtimeProfileService),
+      ),
     );
 
     const firstDraft = await Effect.runPromise(

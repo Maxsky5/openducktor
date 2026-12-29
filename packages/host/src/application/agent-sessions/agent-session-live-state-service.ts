@@ -72,7 +72,6 @@ export const createAgentSessionLiveStateService = ({
   batchPublications,
   liveSequence = { value: 0 },
   observeWorkflowInput,
-  projectLiveEnvelope,
   coordinator = createLiveStateCoordinator(),
   persistence,
   onRuntimeRegistered,
@@ -103,7 +102,7 @@ export const createAgentSessionLiveStateService = ({
   const executionEpisodes = createAgentSessionExecutionEpisodes();
   const engagement = createRuntimeSessionEngagement();
   // One publication position lets independent live consumers compare the history they applied.
-  const publishProjected = createAgentSessionLiveEnvelopePublisher(
+  const publishEnvelopeResult = createAgentSessionLiveEnvelopePublisher(
     (envelope) => {
       if (
         envelope.type === "transcript_event" &&
@@ -127,10 +126,6 @@ export const createAgentSessionLiveStateService = ({
     faultLog,
     persistence,
   );
-  const publishEnvelopeResult: typeof publishProjected = (envelope, provenance) =>
-    (projectLiveEnvelope?.(envelope) ?? Effect.succeed(envelope)).pipe(
-      Effect.flatMap((projected) => publishProjected(projected, provenance)),
-    );
   const publishEnvelope = (envelope: AgentSessionLiveEnvelope) =>
     publishEnvelopeResult(
       envelope.type === "snapshot" ? { ...envelope, ...observations.snapshot(envelope) } : envelope,
@@ -354,6 +349,7 @@ export const createAgentSessionLiveStateService = ({
     }),
     readStartedRoots: startedRoots.read,
     sessionActivations: startedRoots.activations,
+    mayNameWorkspaceSession: startedRoots.mayNameWorkspaceSession,
     resolvePendingApproval: (input) =>
       resolveProfileId(input).pipe(
         Effect.flatMap((runtimeProfileId) =>

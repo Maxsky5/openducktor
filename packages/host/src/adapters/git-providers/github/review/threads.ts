@@ -294,7 +294,7 @@ const parseReviewThreadCommentsPage = (payload: string): ParsedReviewThreadComme
 
 type GithubReviewThreadsReadInput = {
   githubCli: GithubCli;
-  repoPath: string;
+  repoPath: string | null;
   repository: GithubGitProviderRepository;
   pullRequestNumber: number;
 };

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { EffectiveRepoConfig, RepoAction } from "@openducktor/contracts";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -20,12 +21,16 @@ const testAction: RepoAction = {
 
 const renderActions = (config: EffectiveRepoConfig) => {
   const connection = createTestClientConnection();
-  connection.queryClient.setQueryData(repoConfigQueryOptions("repo").queryKey, config);
+  connection.queryClient.setQueryData(
+    repoConfigQueryOptions("repo", TEST_RUNNER_ID).queryKey,
+    config,
+  );
   return render(
     <ClientConnectionProvider connection={connection}>
       <SettingsModalContext.Provider value={{ openSettings: () => {} }}>
         <TooltipProvider>
           <SessionRepoActions
+            runnerId={TEST_RUNNER_ID}
             workspace={{ workspaceId: "repo" }}
             terminal={{ startBlockedReason: null, onRunAction: () => {} }}
           />

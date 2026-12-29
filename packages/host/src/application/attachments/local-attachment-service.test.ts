@@ -71,7 +71,7 @@ const createFakeLocalAttachmentPort = (options: FakeLocalAttachmentPortOptions =
     readFile(path) {
       const file = files.get(path);
       return file
-        ? Effect.succeed(file.bytes)
+        ? Effect.succeed(new Uint8Array(file.bytes))
         : Effect.die(new Error(`missing file fixture: ${path}`));
     },
     isAbsolutePath(path) {

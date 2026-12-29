@@ -4,11 +4,11 @@ import { workspaceWorkflowQueryOptions } from "@openducktor/frontend-core/querie
 import { useSessionTarget } from "../session-target";
 
 export const useToolTaskWorkflow = (taskId: string | null) => {
-  const { workspace: owner } = useSessionTarget();
+  const { workspace: owner, identity } = useSessionTarget();
   const { workspaceId } = owner;
   const task = useTaskWorkflowContextQuery({ workspaceId }, taskId ?? "", taskId !== null);
   const workspace = useQuery({
-    ...workspaceWorkflowQueryOptions({ workspaceId }),
+    ...workspaceWorkflowQueryOptions({ workspaceId }, identity.runnerId),
     enabled: taskId !== null,
   });
   return {

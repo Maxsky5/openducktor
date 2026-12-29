@@ -231,6 +231,7 @@ export const createRunnerWorkspaceToolsTestDouble = (
       materialize: (parts) => Effect.succeed(parts),
       prune: () => Effect.void,
       removeWorkspace: () => Effect.void,
+      list: () => Effect.succeed([]),
       sweep: () => Effect.void,
     },
     ...ports,

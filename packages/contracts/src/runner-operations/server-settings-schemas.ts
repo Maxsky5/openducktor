@@ -44,7 +44,7 @@ export const serverAgentRuntimesSchema = z
     antigravity: value.antigravity ?? runtimePolicySchemas.antigravity.parse({}),
   }));
 
-export const serverRepoConfigSchema = repoConfigSchema.omit({ checkout: true });
+export const serverRepoConfigSchema = repoConfigSchema.omit({ checkouts: true });
 
 /** The settings that the server keeps. */
 export const serverConfigSchema = globalConfigSchema

@@ -624,7 +624,12 @@ describe("useAgentStudioChatComposer", () => {
       }),
       {
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
-        availableRuntimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
+        runtimeStatus: createHostRuntimeStatusContextValue({
+          statusByKind: {
+            opencode: createHostRuntimeStatusFixture({ enabled: false, state: "disabled" }),
+            codex: createHostRuntimeStatusFixture({ kind: "codex" }),
+          },
+        }),
       },
     );
 

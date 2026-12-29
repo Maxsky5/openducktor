@@ -167,6 +167,22 @@ checkout_fingerprint() {
 # The launcher output of the last launch.
 launch_output() { tail -c +"$((LOG_OFFSET + 1))" "$LOG_FILE"; }
 
+# A runtime that cannot start opens Diagnostics over the page, up to 30 seconds after the launch. So a
+# journey waits until each runtime that the host starts is ready, and names a runtime that failed.
+require_ready_runtimes() {
+  local name state started=$SECONDS
+  for name in $(launch_output | sed -n 's/.* Starting the \([A-Za-z]*\) runtime with .*/\1/p' | sort -u); do
+    while true; do
+      state=$(launch_output | grep -E "Starting the $name runtime with |The $name runtime (.* is ready|failed during start):" | tail -n 1)
+      [[ $state != *" is ready:"* ]] || break
+      [[ $state != *" failed during start:"* ]] ||
+        fail "The $name runtime did not start, so Diagnostics covers the page. Read $LOG_FILE, then run: odt-verify stop $RUN && odt-verify launch $RUN"
+      ((SECONDS - started < 60)) || fail "The $name runtime is not ready after 60s. Read $LOG_FILE."
+      sleep 1
+    done
+  done
+}
+
 count_workspaces() {
   local where=1
   [[ -z ${1:-} ]] || where="workspace_id = '$1'"
@@ -218,6 +234,8 @@ source "$SCRIPT_DIR/lib/seed.sh"
 source "$SCRIPT_DIR/lib/ui.sh"
 # shellcheck source=lib/journey.sh
 source "$SCRIPT_DIR/lib/journey.sh"
+# shellcheck source=lib/runner.sh
+source "$SCRIPT_DIR/lib/runner.sh"
 
 mcp_call() {
   OPENDUCKTOR_CONFIG_DIR="$CONFIG_DIR" OPENDUCKTOR_CHANNEL=dev OPENDUCKTOR_DEV_INSTANCE="$INSTANCE_ID" \
@@ -334,7 +352,7 @@ cmd_onboard() {
   press "Configure coding agents"
   press "Continue to notifications"
   press "Continue to workspace"
-  open_repository_folder "$REPO_DIR" "Choose This Folder" "$WORKSPACE_NAME"
+  open_repository_folder "$REPO_DIR" "$WORKSPACE_NAME"
   wait_for "the Kanban page opens" --url "**/kanban"
   press "Close"
   wait_for "the welcome tour closes" --fn "!document.querySelector('[role=dialog]')"
@@ -348,8 +366,9 @@ cmd_add_scratch() {
   [[ $(count_workspaces "$WORKSPACE_NAME") == 0 ]] || fail "Run '$RUN' already has workspace '$WORKSPACE_NAME'."
   open_app kanban
   press "Open repository"
-  press "Choose repository folder"
-  open_repository_folder "$REPO_DIR" "Use this folder" "$WORKSPACE_NAME"
+  # The dialog lists the closed workspaces first when there are some.
+  [[ $(db_value "select count(*) from workspaces where closed = 1") == 0 ]] || press "New workspace"
+  open_repository_folder "$REPO_DIR" "$WORKSPACE_NAME"
   wait_for "the dialog closes" --fn "!document.querySelector('[role=dialog]')"
   wait_for "workspace '$WORKSPACE_NAME' is selected" "button[aria-label=\"New task in $WORKSPACE_NAME\"]"
   confirm_scratch_workspace add-scratch.png
@@ -373,6 +392,7 @@ cmd_journey() {
   fi
   [[ -f $SCRIPT_DIR/journeys/$journey.sh ]] ||
     fail "No journey '$journey'. Journeys: $(cd "$SCRIPT_DIR/journeys" && ls | sed 's/\.sh$//' | tr '\n' ' ')"
+  require_ready_runtimes
   E=$RUN_DIR/evidence/$journey
   # Keep the evidence of the try before, so a rerun does not hide a failure.
   rm -rf "$E.previous"

@@ -406,7 +406,8 @@ export const codexThreadStartResultFixture = (
     serviceTier: null,
     thread: codexThreadFixture({
       id: threadId,
-      status: method === "thread/resume" ? { type: "active", activeFlags: [] } : { type: "idle" },
+      status:
+        firstTurnStatus === "inProgress" ? { type: "active", activeFlags: [] } : { type: "idle" },
       historyMode,
     }),
   };
@@ -426,6 +427,7 @@ export const requestThreadId = (params: { threadId: string }): string => params.
 export class RecordingTransport implements CodexJsonRpcTransport {
   readonly calls: CodexJsonRpcRequest[] = [];
   readonly turnStartDeferred = Promise.withResolvers<CodexAppServerTurnStartResult | null>();
+  resumeStatus?: CodexAppServerThread["status"];
   firstTurnStatus: "completed" | "inProgress" | "interrupted" | null = "completed";
   historyMode: "paginated" | "legacy" = "paginated";
   /** The failure of the next goal requests, like a JSON-RPC error answer of Codex. */
@@ -550,8 +552,8 @@ export class RecordingTransport implements CodexJsonRpcTransport {
           method === "thread/resume" ? this.firstTurnStatus : undefined,
           this.historyMode,
         );
-        return threadId === "thread-idle"
-          ? { ...result, thread: codexThreadFixture({ id: threadId, status: { type: "idle" } }) }
+        return method === "thread/resume" && this.resumeStatus
+          ? { ...result, thread: { ...result.thread, status: this.resumeStatus } }
           : result;
       }
       case "thread/sample":

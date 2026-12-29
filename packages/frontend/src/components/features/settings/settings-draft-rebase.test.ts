@@ -73,7 +73,7 @@ test("keeps edits of a removed workspace by ID while refreshing saved fields", (
 
   expect(rebased.workspaces.removed).toMatchObject({
     workspaceId: "removed",
-    checkout: { repoPath: "/repos/shared" },
+    checkouts: [{ checkout: { repoPath: "/repos/shared" } }],
     workspaceName: "",
     branchPrefix: "UNSAVED",
   });

@@ -1,10 +1,13 @@
-import type { AgentSessionRecord, TaskWorktreeSummary } from "@openducktor/contracts";
-import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import {
+  checkoutForRunner,
+  type AgentSessionRecord,
+  type TaskWorktreeSummary,
+} from "@openducktor/contracts";
+import type { TaskPlacement } from "../../connection/runner-selection";
 import { normalizePathForComparison } from "@openducktor/path-support";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useActiveWorkspaceContext } from "../../app-state/app-state-contexts";
-import { taskRunnerId } from "../../workspaces/workspace-runner";
 import { agentSessionListQueryOptions } from "../../queries/agent-sessions";
 import { taskWorktreeQueryOptions } from "../../queries/build-runtime";
 import { terminalListByFilterQueryOptions } from "../../queries/terminals";
@@ -156,16 +159,22 @@ export const getTaskCleanupImpactFromSessionQueries = (
 
 /** The cleanup impact of the tasks. The terminals of each task run on the runner of that task. */
 export function useTaskCleanupImpact(
-  tasks: ReadonlyArray<Pick<TaskCard, "id" | "runnerId">>,
+  tasks: ReadonlyArray<TaskPlacement & { id: string }>,
   enabled: boolean,
 ): TaskCleanupImpact {
   const { activeWorkspace } = useActiveWorkspaceContext();
-  const taskIds = useMemo(() => tasks.map((task) => task.id), [tasks]);
   const queryClient = useQueryClient();
-  // The repository folder tells task worktrees from the checkout itself.
-  const workspaceRepoPath = activeWorkspace?.checkout?.repoPath ?? null;
+  const owned = useMemo(
+    () =>
+      tasks.flatMap(({ id, runnerId, pendingRunnerId }) => {
+        const owner = runnerId ?? pendingRunnerId;
+        return owner ? [{ id, runnerId: owner }] : [];
+      }),
+    [tasks],
+  );
+  const taskIds = useMemo(() => owned.map((task) => task.id), [owned]);
   const queryScope = { workspaceId: activeWorkspace?.workspaceId ?? "disabled" };
-  const shouldLoadImpact = enabled && Boolean(workspaceRepoPath);
+  const shouldLoadImpact = enabled && Boolean(activeWorkspace);
   const sessionLists = useAgentSessionLists({
     workspaceId: activeWorkspace?.workspaceId ?? null,
     taskIds,
@@ -193,9 +202,9 @@ export function useTaskCleanupImpact(
   );
   const terminalQueries = useQueries(
     {
-      queries: tasks.map((task) =>
+      queries: owned.map((task) =>
         terminalListByFilterQueryOptions({
-          runnerId: taskRunnerId(task, activeWorkspace),
+          runnerId: task.runnerId,
           filter: {
             kind: "task",
             workspaceId: queryScope.workspaceId,
@@ -209,17 +218,41 @@ export function useTaskCleanupImpact(
   );
 
   return useMemo((): TaskCleanupImpact => {
-    const sessionImpact = getTaskCleanupImpactFromSessionQueries(
-      shouldLoadImpact ? workspaceRepoPath : null,
-      taskIds,
-      taskSessionObservers.map((query) => ({
-        ...query,
-        error: sessionLists.error ?? query.error,
-        isLoading: sessionLists.isPending || query.isLoading,
-      })),
-      taskWorktreeQueries,
-    );
-    if (!shouldLoadImpact || taskIds.length === 0 || !workspaceRepoPath) return sessionImpact;
+    if (!shouldLoadImpact || taskIds.length === 0) return EMPTY_CLEANUP_IMPACT;
+    const groups = new Map<string, number[]>();
+    for (const [index, { runnerId }] of owned.entries()) {
+      const items = groups.get(runnerId) ?? [];
+      items.push(index);
+      groups.set(runnerId, items);
+    }
+    const sessionImpact = { ...EMPTY_CLEANUP_IMPACT };
+    for (const [runnerId, indices] of groups) {
+      const path = checkoutForRunner(activeWorkspace, runnerId)?.repoPath;
+      if (!path)
+        return {
+          ...EMPTY_CLEANUP_IMPACT,
+          impactError: "Reconnect the task runner to check worktree cleanup.",
+        };
+      const group = getTaskCleanupImpactFromSessionQueries(
+        path,
+        indices.map((i) => taskIds[i]!),
+        indices.map((i) => {
+          const query = taskSessionObservers[i]!;
+          return {
+            ...query,
+            error: sessionLists.error ?? query.error,
+            isLoading: sessionLists.isPending || query.isLoading,
+          };
+        }),
+        indices.map((i) => taskWorktreeQueries[i]!),
+      );
+      sessionImpact.hasCanonicalWorktree ||= group.hasCanonicalWorktree;
+      sessionImpact.hasManagedSessionCleanup ||= group.hasManagedSessionCleanup;
+      sessionImpact.isLoadingImpact ||= group.isLoadingImpact;
+      sessionImpact.impactError ??= group.impactError;
+      sessionImpact.managedWorktreeCount += group.managedWorktreeCount;
+      sessionImpact.legacyWorktreeCount += group.legacyWorktreeCount;
+    }
     if (terminalQueries.some((query) => query.error != null)) {
       return {
         ...sessionImpact,
@@ -238,7 +271,8 @@ export function useTaskCleanupImpact(
       ),
     };
   }, [
-    workspaceRepoPath,
+    owned,
+    activeWorkspace,
     shouldLoadImpact,
     taskIds,
     sessionLists.error,

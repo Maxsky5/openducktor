@@ -48,11 +48,13 @@ When a command of a task listens on a web port, a ports button shows in the head
 
 ## Processes and background tasks [#background-tasks]
 
-The Processes view lists the processes of all your checkouts, also the commands that you started yourself. The **Background tasks** bar of a session lists only the work that its agent waits on. See [Background tasks](/coding-sessions/#background-tasks).
+The Processes view lists the processes of all your checkouts on that computer, also the commands that you started yourself. The **Background tasks** bar of a session lists only the work that its agent waits on. See [Background tasks](/coding-sessions/#background-tasks).
 
 ## Limits [#limits]
 
-- The view works only on the local host. A [remote client](/remote-control/) and the [mobile app](/mobile/) do not show it.
+- The view lists the commands of one computer, the [runner](/settings-reference/#runners) of the selected workspace. To see another computer, right-click the workspace icon and select its runner.
+- A [remote client](/remote-control/) can see and stop the commands. You can open a port only in the app on the computer that runs the command.
+- The [mobile app](/mobile/) does not show the view.
 - The view does not show the harnesses, their MCP servers and tools, or OpenDucktor itself.
 - On Windows, a stop is forced. The processes cannot save their work.
 

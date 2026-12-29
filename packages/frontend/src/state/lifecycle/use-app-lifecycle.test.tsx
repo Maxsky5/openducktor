@@ -27,7 +27,7 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import type { TaskStreamControllerFactory } from "@openducktor/frontend-core/tasks/use-host-task-stream";
 import { useAppLifecycle } from "./use-app-lifecycle";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const lifecycleScope = (repoPath: string): WorkspaceRef =>
   workspaceRefFixture(
@@ -38,7 +38,7 @@ const lifecycleScope = (repoPath: string): WorkspaceRef =>
 const openWorkspace = (workspaceId: string, repoPath: string, isActive: boolean) => ({
   workspaceId,
   workspaceName: workspaceId,
-  checkout: testWorkspaceRecordCheckout(repoPath),
+  checkouts: testWorkspaceRecordCheckouts(repoPath),
   isActive,
 });
 
@@ -76,7 +76,7 @@ describe("useAppLifecycle task stream", () => {
       activeWorkspace: {
         workspaceId: "workspace-a",
         workspaceName: "Old name",
-        checkout: testWorkspaceRecordCheckout("/repo-a"),
+        checkouts: testWorkspaceRecordCheckouts("/repo-a"),
       },
       refreshBranches,
       refreshTaskStoreCheckForRepo,
@@ -118,7 +118,7 @@ describe("useAppLifecycle task stream", () => {
       activeWorkspace: {
         workspaceId: "workspace-a",
         workspaceName: "Repository A",
-        checkout: testWorkspaceRecordCheckout("/repo-a"),
+        checkouts: testWorkspaceRecordCheckouts("/repo-a"),
       },
       loadWorkspaceTasks,
       taskStreamControllerFactory: factory,
@@ -140,7 +140,7 @@ describe("useAppLifecycle task stream", () => {
         activeWorkspace: {
           workspaceId: "workspace-b",
           workspaceName: "Repository B",
-          checkout: testWorkspaceRecordCheckout("/repo-b"),
+          checkouts: testWorkspaceRecordCheckouts("/repo-b"),
         },
       });
 
@@ -184,7 +184,7 @@ describe("useAppLifecycle task stream", () => {
         activeWorkspace: {
           workspaceId: "workspace-a",
           workspaceName: "Repository A",
-          checkout: testWorkspaceRecordCheckout("/repo-a"),
+          checkouts: testWorkspaceRecordCheckouts("/repo-a"),
         },
       });
 
@@ -221,7 +221,7 @@ describe("useAppLifecycle task stream", () => {
     const activeWorkspace = {
       workspaceId: "workspace-a",
       workspaceName: "Repository A",
-      checkout: testWorkspaceRecordCheckout("/repo-a"),
+      checkouts: testWorkspaceRecordCheckouts("/repo-a"),
     };
     const initialArgs: Parameters<typeof useAppLifecycle>[0] = {
       ...lifecycleArgs,
@@ -270,7 +270,7 @@ describe("useAppLifecycle task stream", () => {
       activeWorkspace: {
         workspaceId: "workspace-1",
         workspaceName: "Repository",
-        checkout: testWorkspaceRecordCheckout("/repo"),
+        checkouts: testWorkspaceRecordCheckouts("/repo"),
       },
       loadWorkspaceTasks,
       refreshTaskStoreCheckForRepo,
@@ -364,7 +364,7 @@ describe("useAppLifecycle task stream", () => {
       activeWorkspace: {
         workspaceId: "workspace-1",
         workspaceName: "Repository",
-        checkout: testWorkspaceRecordCheckout("/repo"),
+        checkouts: testWorkspaceRecordCheckouts("/repo"),
       },
       loadWorkspaceTasks,
       refreshTaskStoreCheckForRepo,
@@ -399,7 +399,7 @@ describe("useAppLifecycle task stream", () => {
       activeWorkspace: {
         workspaceId: "workspace-1",
         workspaceName: "Repository",
-        checkout: testWorkspaceRecordCheckout("/repo"),
+        checkouts: testWorkspaceRecordCheckouts("/repo"),
       },
       loadWorkspaceTasks,
       taskStreamControllerFactory: factory,
@@ -495,7 +495,7 @@ describe("useAppLifecycle task stream", () => {
       activeWorkspace: {
         workspaceId: "workspace-a",
         workspaceName: "A",
-        checkout: testWorkspaceRecordCheckout("/repo-a"),
+        checkouts: testWorkspaceRecordCheckouts("/repo-a"),
       },
       openWorkspaces: [
         openWorkspace("workspace-a", "/repo-a", true),
@@ -524,7 +524,7 @@ describe("useAppLifecycle task stream", () => {
         activeWorkspace: {
           workspaceId: "workspace-b",
           workspaceName: "B",
-          checkout: testWorkspaceRecordCheckout("/repo-b"),
+          checkouts: testWorkspaceRecordCheckouts("/repo-b"),
         },
         openWorkspaces: [
           openWorkspace("workspace-a", "/repo-a", false),
@@ -551,7 +551,7 @@ describe("useAppLifecycle task stream", () => {
       activeWorkspace: {
         workspaceId: "workspace-a",
         workspaceName: "A",
-        checkout: testWorkspaceRecordCheckout("/repo-a"),
+        checkouts: testWorkspaceRecordCheckouts("/repo-a"),
       },
       // The description names an open workspace with its repository folder.
       openWorkspaces: [
@@ -665,12 +665,12 @@ describe("useAppLifecycle open workspaces", () => {
   const workspaceA = {
     workspaceId: "workspace-a",
     workspaceName: "A",
-    checkout: testWorkspaceRecordCheckout("/repo-a"),
+    checkouts: testWorkspaceRecordCheckouts("/repo-a"),
   };
   const workspaceB = {
     workspaceId: "workspace-b",
     workspaceName: "B",
-    checkout: testWorkspaceRecordCheckout("/repo-b"),
+    checkouts: testWorkspaceRecordCheckouts("/repo-b"),
   };
   const idleController: TaskStreamControllerFactory = () => ({
     start: async () => {},

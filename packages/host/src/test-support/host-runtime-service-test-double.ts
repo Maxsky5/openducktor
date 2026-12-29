@@ -8,6 +8,7 @@ export const createHostRuntimeServiceTestDouble = (
   overrides: Partial<HostRuntimeService> = {},
 ): HostRuntimeService => ({
   initialize: unexpectedCall("initialize"),
+  awaitStartup: unexpectedCall("awaitStartup"),
   snapshot: unexpectedCall("snapshot"),
   requireRuntime: unexpectedCall("requireRuntime"),
   restartImpact: unexpectedCall("restartImpact"),

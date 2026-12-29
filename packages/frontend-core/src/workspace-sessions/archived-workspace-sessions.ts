@@ -1,4 +1,4 @@
-import type { GitTargetBranch, RunnerWorkspaceRef, WorkspaceSession } from "@openducktor/contracts";
+import type { GitTargetBranch, WorkspaceSession } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useHostClient } from "../connection/client-connection-react";
 import { useSingleFlightMutation } from "../lib/use-single-flight";
@@ -47,6 +47,7 @@ export const filterWorkspaceSessions = (
 };
 
 type RestoreWorkspaceSessionInput = {
+  runnerId: string;
   sessionId: string;
   /** Saves this branch as the session target first. Restore recreates a removed worktree from it. */
   targetBranch?: GitTargetBranch;
@@ -56,8 +57,7 @@ type RestoreWorkspaceSessionInput = {
  * Restore an archived chat and refresh the chat lists, its terminals, and the branches. It
  * restores one chat at a time.
  */
-export const useRestoreWorkspaceSession = (checkout: RunnerWorkspaceRef) => {
-  const { workspaceId } = checkout;
+export const useRestoreWorkspaceSession = (workspaceId: string) => {
   const host = useHostClient();
   const queryClient = useQueryClient();
   return useSingleFlightMutation({
@@ -86,8 +86,8 @@ export const useRestoreWorkspaceSession = (checkout: RunnerWorkspaceRef) => {
         }),
       ]);
     },
-    onSettled: () => {
-      void invalidateRepoBranchesQuery(queryClient, checkout);
+    onSettled: (_data, _error, { runnerId }) => {
+      void invalidateRepoBranchesQuery(queryClient, { workspaceId, runnerId });
     },
   });
 };

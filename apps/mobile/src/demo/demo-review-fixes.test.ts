@@ -259,6 +259,7 @@ describe("demo backend review fixes", () => {
     await observeLive(demo);
     const ready = await taskOf(demo, "Restore focus after closing search");
     const launch = demo.client.agentSessionWorkflowLaunch({
+      runnerId: DEMO_RUNNER_ID,
       ...FIELDNOTES,
       taskId: ready.id,
       policy: {
@@ -284,6 +285,7 @@ describe("demo task worktree owners", () => {
     const worktree = await demo.client.taskWorktreeGet(FIELDNOTES, reviewed.id);
     if (!worktree) throw new Error("The task has no worktree.");
     const shared = await demo.client.workspaceSessionLaunch({
+      runnerId: DEMO_RUNNER_ID,
       workspaceId: "fieldnotes",
       draftId: "draft-shared-chat",
       location: "existing_worktree",
@@ -311,6 +313,7 @@ describe("demo task worktree owners", () => {
 describe("demo QA fixes", () => {
   const buildLaunch = (demo: Demo, taskId: string, extra: { goal?: { objective: string } } = {}) =>
     demo.client.agentSessionWorkflowLaunch({
+      runnerId: DEMO_RUNNER_ID,
       ...FIELDNOTES,
       taskId,
       policy: {
@@ -377,6 +380,7 @@ describe("demo QA fixes", () => {
     await observeLive(demo);
     const ready = await taskOf(demo, "Restore focus after closing search");
     const launch = demo.client.agentSessionWorkflowLaunch({
+      runnerId: DEMO_RUNNER_ID,
       ...FIELDNOTES,
       taskId: ready.id,
       policy: {
@@ -705,6 +709,7 @@ describe("demo QA fixes", () => {
 
     const { chat, ref } = await chatOf(demo, "Why do tags drop on sync?");
     await demo.client.workspaceSessionLaunch({
+      runnerId: DEMO_RUNNER_ID,
       workspaceId: "fieldnotes",
       draftId: "draft-shared-archive",
       location: "existing_worktree",
@@ -736,6 +741,7 @@ describe("demo QA fixes", () => {
     const reviewed = await taskOf(demo, "Open search with a keyboard shortcut");
     const worktree = await demo.client.taskWorktreeGet(FIELDNOTES, reviewed.id);
     await demo.client.workspaceSessionLaunch({
+      runnerId: DEMO_RUNNER_ID,
       workspaceId: "fieldnotes",
       draftId: "draft-on-the-task",
       location: "existing_worktree",
@@ -919,6 +925,7 @@ describe("demo QA fixes", () => {
       worktree?.workingDirectory ?? "",
     );
     const created = demo.client.workspaceSessionLaunch({
+      runnerId: DEMO_RUNNER_ID,
       workspaceId: "fieldnotes",
       draftId: "draft-on-shortcut",
       location: "local_worktree",
@@ -947,6 +954,7 @@ describe("demo QA fixes", () => {
     await observeLive(demo);
     const { chat } = await chatOf(demo, "Why do tags drop on sync?");
     const secondLaunch = await demo.client.workspaceSessionLaunch({
+      runnerId: DEMO_RUNNER_ID,
       workspaceId: "fieldnotes",
       draftId: "draft-second-chat",
       location: "existing_worktree",

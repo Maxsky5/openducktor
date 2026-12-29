@@ -8,7 +8,6 @@ import type {
 import type {
   ActiveWorkspace,
   AgentOperationsContextValue,
-  AgentSessionReadModelStateContextValue,
   ChecksStateContextValue,
   WorkspaceBranchStateContextValue,
   WorkspacePresenceContextValue,
@@ -135,5 +134,4 @@ export const useDocumentState = (): DocumentStateContextValue =>
 
 export const useAgentOperations = (): AgentOperationsContextValue => useAgentOperationsContext();
 
-export const useAgentSessionReadModelState = (): AgentSessionReadModelStateContextValue =>
-  useAgentSessionReadModelStateContext();
+export const useAgentSessionReadModelState = useAgentSessionReadModelStateContext;

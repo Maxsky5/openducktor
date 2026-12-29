@@ -62,14 +62,14 @@ const { NotificationContext } =
 const fixtures = await import("../../frontend/src/test-utils/shared-test-fixtures");
 const { createAgentOperationsFixture } =
   await import("@openducktor/frontend-core/test-support/agent-operations-fixture");
-const { TEST_RUNNER_ID, testWorkspaceRecordCheckout } =
+const { TEST_RUNNER_ID, testRunnersList, testWorkspaceRecordCheckouts } =
   await import("@openducktor/frontend-core/test-support/runner-fixture");
 const { createTerminalTransportController } =
   await import("@openducktor/frontend-core/terminals/terminal-transport-controller");
 const { createRemoteShellBridge } = await import("@openducktor/frontend/lib/remote/shell-bridge");
 const workspace = fixtures.createWorkspaceRecordFixture({
   workspaceId: "alpha",
-  checkout: testWorkspaceRecordCheckout("/repo"),
+  checkouts: testWorkspaceRecordCheckouts("/repo"),
 });
 const snapshot: HostRuntimeSnapshot = {
   hostInstanceId: "host-a",
@@ -163,7 +163,7 @@ try {
     const channel = createFakeHostChannel({
       invoke: (command) => {
         if (command === "runners_list")
-          return { result: { runners: [{ runnerId: TEST_RUNNER_ID, embedded: true }] } };
+          return { result: { ...testRunnersList(), hostInstanceId: "host-a" } };
         if (command === "runtime_status") {
           runtimeReads += 1;
           if (!recovering) return { result: snapshot };
@@ -391,8 +391,8 @@ try {
       assert.equal(connection.readState().status, "synchronizing");
       await act(async () => {
         await controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId: "terminal-1" }, 4);
+        await Promise.all([runtimeStarted.promise, autopilotStarted.promise]);
       });
-      await Promise.all([runtimeStarted.promise, autopilotStarted.promise]);
       assert.equal(view!.getByTestId("runtime-current").textContent, "false");
       if (result === "runtime-first" || result === "autopilot-fails") {
         await act(async () => {

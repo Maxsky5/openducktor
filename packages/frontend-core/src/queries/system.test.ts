@@ -1,56 +1,54 @@
-import { describe, expect, mock, test } from "bun:test";
-import type { SystemOpenInToolInfo } from "@openducktor/contracts";
+import { describe, expect, jest, mock, test } from "bun:test";
+import type { AppPlatform, SystemOpenInToolInfo } from "@openducktor/contracts";
 import { createTestClientConnection } from "../test-support/test-client-connection";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import {
   openInToolsQueryOptions,
   platformQueryOptions,
   refreshOpenInToolsFromQuery,
-  systemQueryKeys,
 } from "./system";
-import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 describe("system queries", () => {
-  test("uses a global query key for Open In tool discovery", () => {
-    expect(systemQueryKeys.openInTools()).toEqual(["system", "open-in-tools"]);
-    expect(systemQueryKeys.platform()).toEqual(["system", "platform"]);
-  });
+  const otherRunner = crypto.randomUUID();
 
-  test("loads the process platform with a process-lifetime cache", async () => {
-    const systemGetPlatform = mock(async () => "darwin" as const);
-    const { queryClient } = createTestClientConnection({ client: { systemGetPlatform } });
-    const queryOptions = platformQueryOptions();
-
-    expect(queryOptions.gcTime).toBe(Number.POSITIVE_INFINITY);
-    expect(queryOptions.staleTime).toBe(Number.POSITIVE_INFINITY);
-    await expect(queryClient.fetchQuery(queryOptions)).resolves.toBe("darwin");
-    await expect(queryClient.fetchQuery(queryOptions)).resolves.toBe("darwin");
-
-    expect(systemGetPlatform).toHaveBeenCalledTimes(1);
-    expect(systemGetPlatform).toHaveBeenCalledWith(TEST_RUNNER_ID);
-    queryClient.clear();
-  });
-
-  test("refreshOpenInToolsFromQuery bypasses the cached discovery result", async () => {
-    const systemListOpenInTools = mock(
-      async (_runnerId: string, forceRefresh = false) =>
-        [
-          {
-            toolId: forceRefresh ? "zed" : "finder",
-            iconDataUrl: null,
-          },
-        ] satisfies Array<SystemOpenInToolInfo>,
+  test("remembers each runner's platform across visits", async () => {
+    const systemGetPlatform = mock(async (id: string): Promise<AppPlatform> =>
+      id === TEST_RUNNER_ID ? "darwin" : "linux",
     );
-    const { queryClient } = createTestClientConnection({ client: { systemListOpenInTools } });
+    const connection = createTestClientConnection({ client: { systemGetPlatform } });
+    const read = (id: string) => connection.queryClient.fetchQuery(platformQueryOptions(id));
 
-    const [first, refreshed] = await Promise.all([
-      queryClient.fetchQuery(openInToolsQueryOptions()),
-      refreshOpenInToolsFromQuery(queryClient),
-    ]);
+    jest.useFakeTimers();
+    try {
+      expect(await read(TEST_RUNNER_ID)).toBe("darwin");
+      expect(await read(otherRunner)).toBe("linux");
+      jest.advanceTimersByTime(24 * 60 * 60 * 1000);
+      expect(await read(TEST_RUNNER_ID)).toBe("darwin");
+      expect(systemGetPlatform).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+      await connection.dispose();
+    }
+  });
 
-    expect(first[0]?.toolId).toBe("finder");
-    expect(refreshed[0]?.toolId).toBe("zed");
-    expect(systemListOpenInTools).toHaveBeenNthCalledWith(1, TEST_RUNNER_ID);
-    expect(systemListOpenInTools).toHaveBeenNthCalledWith(2, TEST_RUNNER_ID, true);
-    queryClient.clear();
+  test("refreshing Open In tools updates only the selected runner's cached list", async () => {
+    const connection = createTestClientConnection({
+      client: {
+        systemListOpenInTools: async (id, forceRefresh): Promise<SystemOpenInToolInfo[]> => [
+          { toolId: id === otherRunner ? "explorer" : forceRefresh ? "zed" : "finder" },
+        ],
+      },
+    });
+    const { queryClient } = connection;
+    const tools = (id: string) => queryClient.fetchQuery(openInToolsQueryOptions(id));
+    try {
+      expect(await tools(TEST_RUNNER_ID)).toEqual([{ toolId: "finder" }]);
+      expect(await tools(otherRunner)).toEqual([{ toolId: "explorer" }]);
+      await refreshOpenInToolsFromQuery(queryClient, TEST_RUNNER_ID);
+      expect(await tools(TEST_RUNNER_ID)).toEqual([{ toolId: "zed" }]);
+      expect(await tools(otherRunner)).toEqual([{ toolId: "explorer" }]);
+    } finally {
+      await connection.dispose();
+    }
   });
 });

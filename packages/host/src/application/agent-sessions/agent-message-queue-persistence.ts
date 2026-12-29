@@ -1,13 +1,19 @@
-import type { AgentMessageTarget, AgentSessionUserMessagePart } from "@openducktor/contracts";
-import { Effect, Equal } from "effect";
-import { errorMessage, type HostError } from "../../effect/host-errors";
-import { createSerialGate } from "../../effect/serial-gate";
+import type { RunOnRunner } from "../../ports/runner-registry-port";
+import type { SessionFact } from "@openducktor/contracts/runner-link";
+import { agentSessionRefKey } from "@openducktor/core";
+import { applyQueueFact } from "./queue-fact";
 import type {
+  RecoveredQueue,
   ClearedQueueEntry,
   PersistedQueueEntry,
   PersistedQueueState,
   SessionMessageQueueStorePort,
 } from "../../ports/session-message-queue-store-port";
+import type { TryGuard } from "../../ports/operation-guard-port";
+import type { AgentMessageTarget, AgentSessionUserMessagePart } from "@openducktor/contracts";
+import { Effect, Equal, Scope } from "effect";
+import { errorMessage, type HostError } from "../../effect/host-errors";
+import { createSerialGate } from "../../effect/serial-gate";
 import type { QueueAttachments } from "../../ports/queue-attachment-port";
 import {
   actionError,
@@ -21,6 +27,12 @@ import type { createQueueRegistry } from "./agent-message-queue-registry";
 export type QueuePersistenceDependencies = {
   store: SessionMessageQueueStorePort;
   attachments: QueueAttachments;
+  tryGuard: TryGuard;
+  /** Tells how the last turn of a recovered session ended, when no live completion was seen. */
+  checkRelease: (
+    target: AgentMessageTarget,
+  ) => Effect.Effect<"completed" | "unfinished" | "not_ready", HostError>;
+  onRunner: RunOnRunner;
   ownsQueue: (target: AgentMessageTarget) => Effect.Effect<boolean, HostError>;
   onBackgroundFailure: (failure: HostError) => void;
 };
@@ -58,8 +70,16 @@ export const createQueuePersistence = (
 ) => {
   const gate = createSerialGate();
   const report = (failure: HostError) => Effect.sync(() => storage.onBackgroundFailure(failure));
-  const prune = (entry: ClearedQueueEntry, parts: readonly AgentSessionUserMessagePart[]) =>
-    storage.attachments.prune(entry, parts).pipe(Effect.catch(report));
+  const guard = ({ runnerId, workspaceId, submissionId }: ClearedQueueEntry) =>
+    storage.tryGuard(["queue", runnerId, workspaceId, submissionId]);
+  const prune = (entry: ClearedQueueEntry, held = false) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        if (!held && !(yield* guard(entry))) return;
+        const saved = yield* storage.store.attachmentParts(entry);
+        yield* storage.onRunner(entry.runnerId, storage.attachments.prune(entry, saved));
+      }),
+    ).pipe(Effect.catch(report));
 
   const mutate = <A, E>(
     queue: MessageQueue,
@@ -74,24 +94,38 @@ export const createQueuePersistence = (
   ) =>
     gate.run(
       queue.key,
-      Effect.uninterruptible(
-        Effect.gen(function* () {
-          if (registry.find(queue.key) !== queue)
-            return options?.onObsolete
-              ? options.onObsolete()
-              : yield* actionError("This message is no longer in the queue.");
-          const workspaceId = queue.target.sessionScope.workspaceId;
-          const before = savedState(queue);
-          const draft = { ...queue, entries: queue.entries.map((entry) => ({ ...entry })) };
-          // Entries whose attachment folder this change wrote to.
-          const kept = new Set<string>();
-          const keep: KeepAttachments = (entry, retainOnFailure = false) => {
-            if (!queue.durable) return Effect.void;
-            kept.add(entry.submissionId);
-            if (!hasAttachments(entry.content.parts)) return Effect.void;
-            return storage.attachments
-              .keep({ workspaceId, submissionId: entry.submissionId }, entry.content.parts)
-              .pipe(
+      Effect.scoped(
+        Effect.uninterruptible(
+          Effect.gen(function* () {
+            const scope = yield* Effect.scope;
+            if (registry.find(queue.key) !== queue)
+              return options?.onObsolete
+                ? options.onObsolete()
+                : yield* actionError("This message is no longer in the queue.");
+            const filesOf = (submissionId: string): ClearedQueueEntry => ({
+              runnerId: queue.target.runnerId,
+              workspaceId: queue.target.sessionScope.workspaceId,
+              submissionId,
+            });
+            const before = savedState(queue);
+            const draft = { ...queue, entries: queue.entries.map((entry) => ({ ...entry })) };
+            // Entries whose attachment folder this change wrote to.
+            const kept = new Set<string>();
+            const keep: KeepAttachments = (entry, retainOnFailure = false) => {
+              if (!queue.durable) return Effect.void;
+              if (!hasAttachments(entry.content.parts)) return Effect.void;
+              return Effect.gen(function* () {
+                const ref = filesOf(entry.submissionId);
+                if (!(yield* Scope.provide(guard(ref), scope)))
+                  return yield* actionError(
+                    "Another host is changing the files of this submission. Try again after it finishes.",
+                  );
+                kept.add(entry.submissionId);
+                return yield* storage.attachments.keep(
+                  { workspaceId: ref.workspaceId, submissionId: ref.submissionId },
+                  entry.content.parts,
+                );
+              }).pipe(
                 Effect.map((parts) => {
                   entry.content = { ...entry.content, parts };
                 }),
@@ -105,98 +139,148 @@ export const createQueuePersistence = (
                   return Effect.void;
                 }),
               );
-          };
-          const savedParts = (submissionId: string) =>
-            before.entries.find((entry) => entry.submissionId === submissionId)?.parts;
-          let committed = false;
-          const commitMemory = () => {
-            queue.entries = draft.entries;
-            queue.pause = draft.pause;
-            committed = true;
-            options?.onCommitted?.();
-          };
-          const value = yield* Effect.gen(function* () {
-            const value = yield* apply(draft, keep);
-            const write = { target: queue.target, before, after: savedState(draft) };
-            if (options?.commit) {
-              if (!queue.durable || queue.target.sessionScope.kind !== "workflow")
-                return yield* actionError("Queued feedback requires a saved workflow session.");
-              yield* options.commit(write, commitMemory);
+            };
+            let committed = false;
+            const commitMemory = () => {
+              queue.entries = draft.entries;
+              queue.pause = draft.pause;
+              committed = true;
+              options?.onCommitted?.();
+            };
+            const value = yield* Effect.gen(function* () {
+              const value = yield* apply(draft, keep);
+              const write = { target: queue.target, before, after: savedState(draft) };
+              if (options?.commit) {
+                if (!queue.durable || queue.target.sessionScope.kind !== "workflow")
+                  return yield* actionError("Queued feedback requires a saved workflow session.");
+                yield* options.commit(write, commitMemory);
+                return value;
+              }
+              if (queue.durable && (options?.confirmWrite || !Equal.equals(before, write.after)))
+                yield* storage.store.write(write);
+              commitMemory();
               return value;
-            }
-            if (queue.durable && (options?.confirmWrite || !Equal.equals(before, write.after)))
-              yield* storage.store.write(write);
-            commitMemory();
-            return value;
-          }).pipe(
-            Effect.onExit(() =>
-              committed
-                ? Effect.void
-                : Effect.forEach(
-                    kept,
-                    (submissionId) =>
-                      prune({ workspaceId, submissionId }, savedParts(submissionId) ?? []),
-                    { discard: true },
-                  ),
-            ),
-          );
-          // Delete the files that no saved entry names anymore.
-          for (const entry of before.entries) {
-            if (!hasAttachments(entry.parts)) continue;
-            const current = queue.entries.find(
-              (candidate) => candidate.submissionId === entry.submissionId,
+            }).pipe(
+              Effect.onExit(() =>
+                committed
+                  ? Effect.void
+                  : Effect.forEach(kept, (submissionId) => prune(filesOf(submissionId), true), {
+                      discard: true,
+                    }),
+              ),
             );
-            if (!current || kept.has(entry.submissionId))
-              yield* prune(
-                { workspaceId, submissionId: entry.submissionId },
-                current?.content.parts ?? [],
+            // Delete the files that no saved entry names anymore.
+            for (const entry of before.entries) {
+              if (!hasAttachments(entry.parts)) continue;
+              const current = queue.entries.find(
+                (candidate) => candidate.submissionId === entry.submissionId,
               );
-          }
-          return value;
-        }),
+              if (
+                !current ||
+                !hasAttachments(current.content.parts) ||
+                kept.has(entry.submissionId)
+              )
+                yield* prune(filesOf(entry.submissionId), kept.has(entry.submissionId));
+            }
+            return value;
+          }),
+        ),
       ),
     );
+
+  const restore = (queue: MessageQueue, { pause, entries }: PersistedQueueState) => {
+    queue.pause = pause;
+    queue.entries = entries.map((entry): QueueEntry => {
+      const current = queue.entries.find((saved) => saved.submissionId === entry.submissionId);
+      if (current && Equal.equals(savedEntry(current), entry)) return current;
+      return {
+        submissionId: entry.submissionId,
+        state: entry.state,
+        queuedAt: entry.queuedAt,
+        content: { ...queue.target, submissionId: entry.submissionId, parts: entry.parts },
+        ...(entry.error !== null && { error: entry.error }),
+        ...(entry.unknownMessageId !== null && { unknownMessageId: entry.unknownMessageId }),
+      };
+    });
+  };
+
+  /** Take the session gate before the SQLite writer. Never contact a runner inside the transaction. */
+  const reconcile = (
+    fact: SessionFact,
+    commit: (effect: Effect.Effect<void, HostError>) => Effect.Effect<unknown, HostError>,
+  ) => {
+    if (fact.kind === "session_activity") return commit(Effect.void).pipe(Effect.asVoid);
+    const ref = fact.ref;
+    return gate.run(
+      agentSessionRefKey(ref),
+      Effect.gen(function* () {
+        const changed: RecoveredQueue[] = [];
+        const removed: ClearedQueueEntry[] = [];
+        const apply = Effect.gen(function* () {
+          if (fact.kind === "turn_ended" && fact.outcome === "completed") return;
+          const saved = yield* storage.store.read(ref);
+          if (!saved) return;
+          const { target, ...before } = saved;
+          const after = applyQueueFact(before, fact);
+          if (after === before) return;
+          yield* storage.store.write({ target, before, after });
+          changed.push({ target, ...after });
+          for (const entry of before.entries) {
+            if (!hasAttachments(entry.parts) || after.entries.includes(entry)) continue;
+            removed.push({
+              runnerId: ref.runnerId,
+              workspaceId: ref.workspaceId,
+              submissionId: entry.submissionId,
+            });
+          }
+        });
+        yield* commit(apply);
+        for (const saved of changed) {
+          const queue = registry.findFor(ref) ?? registry.hydrate(saved.target);
+          restore(queue, saved);
+          registry.publish(queue);
+        }
+        yield* Effect.forEach(removed, (entry) => prune(entry), { discard: true });
+      }),
+    );
+  };
 
   const initialize = (recovered: (queue: MessageQueue) => void) =>
     Effect.gen(function* () {
       const saved = yield* storage.store.loadAndRecoverAll();
       for (const { target, entries, pause } of saved) {
         const queue = registry.hydrate(target);
-        queue.pause = pause;
-        queue.entries = yield* Effect.forEach(entries, (entry) =>
-          storage.attachments.verify(entry.parts).pipe(
-            Effect.map((missing): QueueEntry => ({
-              submissionId: entry.submissionId,
-              state: entry.state,
-              queuedAt: entry.queuedAt,
-              content: {
-                ...queue.target,
-                submissionId: entry.submissionId,
-                parts: entry.parts,
-              },
-              ...(entry.error !== null && { error: entry.error }),
-              ...(entry.unknownMessageId !== null && {
-                unknownMessageId: entry.unknownMessageId,
-              }),
-              ...(missing.length && { unavailableAttachmentIds: missing.map(({ id }) => id) }),
-            })),
-          ),
-        );
+        restore(queue, { entries, pause });
         recovered(queue);
       }
-      yield* storage.attachments
-        .sweep(
-          saved.flatMap(({ target, entries }) =>
-            entries.map((entry) => ({
-              entry: {
-                workspaceId: target.sessionScope.workspaceId,
-                submissionId: entry.submissionId,
-              },
-              parts: entry.parts,
-            })),
+    });
+
+  const verifyRunner = (runnerId: string) =>
+    Effect.gen(function* () {
+      yield* Effect.forEach(
+        registry.all().filter((queue) => queue.target.runnerId === runnerId),
+        (queue) =>
+          gate.run(
+            queue.key,
+            Effect.gen(function* () {
+              if (registry.find(queue.key) !== queue) return;
+              let changed = false;
+              for (const entry of queue.entries) {
+                if (!hasAttachments(entry.content.parts)) continue;
+                const missing = yield* storage.attachments.verify(entry.content.parts);
+                const ids = missing.map((item) => item.id);
+                if (Equal.equals(ids, entry.unavailableAttachmentIds ?? [])) continue;
+                if (ids.length) entry.unavailableAttachmentIds = ids;
+                else delete entry.unavailableAttachmentIds;
+                changed = true;
+              }
+              if (changed) registry.publish(queue);
+            }),
           ),
-        )
-        .pipe(Effect.catch(report));
+        { discard: true },
+      );
+      const entries = yield* storage.attachments.list();
+      yield* Effect.forEach(entries, (entry) => prune({ runnerId, ...entry }), { discard: true });
     });
 
   const holdAfterWriteFailure = (queue: MessageQueue, failure: HostError) =>
@@ -217,9 +301,11 @@ export const createQueuePersistence = (
       ),
     holdAfterWriteFailure,
     initialize,
+    verifyRunner,
+    reconcile,
     /** Deletes the attachment folders of entries whose queues their owner deleted. */
     removeEntries: (entries: readonly ClearedQueueEntry[]) =>
-      Effect.forEach(entries, (entry) => prune(entry, []), { discard: true }),
+      Effect.forEach(entries, (entry) => prune(entry), { discard: true }),
     determineOwner: (queue: MessageQueue) =>
       queue.durable !== undefined
         ? Effect.void

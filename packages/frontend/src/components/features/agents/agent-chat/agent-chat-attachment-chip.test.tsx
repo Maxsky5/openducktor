@@ -1,3 +1,5 @@
+import { ChatFileLinkContext } from "./agent-chat-file-link-context";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { withShellPlatform } from "@/test-utils/focused-fixture";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { ReactNode } from "react";
@@ -6,7 +8,20 @@ import { fireEvent, render as renderView, screen, waitFor } from "@testing-libra
 import { createUnavailableShellBridge, type ShellBridge } from "@/lib/shell-bridge";
 import { AgentChatAttachmentChip } from "./agent-chat-attachment-chip";
 
-const render = (element: ReactNode) => renderView(element, { wrapper: QueryProvider });
+const render = (element: ReactNode) =>
+  renderView(
+    <ChatFileLinkContext
+      value={{
+        runnerId: TEST_RUNNER_ID,
+        openFile: () => {},
+        openMenu: () => {},
+        relativePathsAreWindows: false,
+      }}
+    >
+      {element}
+    </ChatFileLinkContext>,
+    { wrapper: QueryProvider },
+  );
 
 const originalCreateObjectUrl = URL.createObjectURL;
 const originalRevokeObjectUrl = URL.revokeObjectURL;
@@ -92,7 +107,7 @@ describe("AgentChatAttachmentChip", () => {
 
   test("surfaces inline thumbnail failures as explicit preview errors", async () => {
     const shellPlatform = attachmentPreviewShell(
-      mock(async (path) => ({
+      mock(async ({ path }) => ({
         kind: "url" as const,
         src: `asset://localhost/${encodeURIComponent(`/tmp/openducktor-local-attachments/${path}`)}`,
       })),
@@ -137,7 +152,7 @@ describe("AgentChatAttachmentChip", () => {
 
   test("renders transcript image previews from the resolved desktop asset url", async () => {
     const shellPlatform = attachmentPreviewShell(
-      mock(async (path) => ({
+      mock(async ({ path }) => ({
         kind: "url" as const,
         src: `asset://localhost/${encodeURIComponent(`/tmp/openducktor-local-attachments/${path}`)}`,
       })),

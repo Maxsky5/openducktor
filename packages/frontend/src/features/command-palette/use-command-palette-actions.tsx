@@ -66,7 +66,10 @@ import {
   classifyDiagnosticsQueryError,
   taskStoreCheckQueryOptionsOrSkip,
 } from "@openducktor/frontend-core/queries/checks";
-import { repositoryGitProviderContextQueryOptionsOrSkip } from "@openducktor/frontend-core/queries/git-provider-context";
+import {
+  repositoryGitProviderContextQueryOptionsOrSkip,
+  useServerProviderScope,
+} from "@openducktor/frontend-core/queries/git-provider-context";
 import type { WorkspaceScopeAction, WorkspaceScopeTarget } from "@/types/workspace-scope";
 import type {
   CommandPalettePageCommand,
@@ -167,9 +170,10 @@ export function useCommandPaletteActions({
     ...taskStoreCheckQueryOptionsOrSkip(target),
     enabled: !cachedReadiness && target !== null,
   });
+  const providerScope = useServerProviderScope(target);
   const gitProvider = useQuery({
-    ...repositoryGitProviderContextQueryOptionsOrSkip(target),
-    enabled: !cachedReadiness && target !== null,
+    ...repositoryGitProviderContextQueryOptionsOrSkip(providerScope),
+    enabled: !cachedReadiness && providerScope !== null,
   });
   const mergeCheckDisabledReason = useMergeCheckDisabledReason(workspaces.length);
 

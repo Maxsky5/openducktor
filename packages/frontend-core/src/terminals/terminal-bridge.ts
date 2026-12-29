@@ -1,4 +1,4 @@
-import type { TerminalFailure } from "@openducktor/contracts";
+import type { RunnersListResult, TerminalFailure } from "@openducktor/contracts";
 
 export type TerminalTransportState = "connected" | "disconnected";
 
@@ -10,7 +10,12 @@ export type TerminalTransportConnection = {
 /** The terminal frame transport of one host connection. */
 export type TerminalBridge = {
   /** Remote shells await the selected terminal owner's finite restoration. */
-  subscribeRecovery?: (recover: (signal: AbortSignal) => Promise<void>) => () => void;
+  subscribeRecovery?: (
+    recover: (
+      signal: AbortSignal,
+      watchRunners?: (accept: (list: RunnersListResult) => void) => Promise<void>,
+    ) => Promise<void>,
+  ) => () => void;
   connect(
     onFrame: (frame: Uint8Array) => void,
     onStateChange: (state: TerminalTransportState) => void,

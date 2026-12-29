@@ -1,15 +1,17 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { RepoAction, SettingsRepoConfig } from "@openducktor/contracts";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement, useState } from "react";
+import { QueryProvider } from "@/test-utils/query-provider";
 import type { SettingsContentFocusRequest } from "./settings-deep-link";
 import { RepositoryScriptsSection } from "./settings-repository-scripts-section";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): SettingsRepoConfig => ({
   workspaceId: "repo",
   workspaceName: "Repo",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -47,7 +49,7 @@ const renderStatefulSection = (initialRepoConfig: SettingsRepoConfig) => {
     });
   };
 
-  const rendered = render(createElement(Wrapper));
+  const rendered = render(createElement(Wrapper), { wrapper: QueryProvider });
   return { rendered, getLatestRepoConfig: () => latestRepoConfig };
 };
 
@@ -111,7 +113,7 @@ describe("RepositoryScriptsSection", () => {
     const { rendered, getLatestRepoConfig } = renderStatefulSection(createRepoConfig());
 
     try {
-      expect(screen.getByText("No actions yet.")).toBeTruthy();
+      expect(screen.getByText("No workspace actions yet.")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Add action" }));
 
       const dialog = getActionDialog("Add action");
@@ -138,7 +140,7 @@ describe("RepositoryScriptsSection", () => {
       ]);
       // The first action is the default without a choice, so the add does not change the choice.
       expect(actions.defaultActionId).toBeNull();
-      expect(screen.queryByText("No actions yet.")).toBeNull();
+      expect(screen.queryByText("No workspace actions yet.")).toBeNull();
       expect(screen.getByText("Default")).toBeTruthy();
 
       fireEvent.click(screen.getByRole("button", { name: "Add action" }));
@@ -293,7 +295,7 @@ describe("RepositoryScriptsSection", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Delete Dev" }));
       expect(getLatestRepoConfig().actions).toEqual({ items: [], defaultActionId: null });
-      expect(screen.getByText("No actions yet.")).toBeTruthy();
+      expect(screen.getByText("No workspace actions yet.")).toBeTruthy();
     } finally {
       rendered.unmount();
     }
@@ -379,6 +381,7 @@ describe("RepositoryScriptsSection", () => {
         loadingState: { isLoadingSettings: false, isSaving: true },
         onUpdateSelectedRepoConfig: () => {},
       }),
+      { wrapper: QueryProvider },
     );
 
     try {
@@ -410,6 +413,7 @@ describe("RepositoryScriptsSection", () => {
         ...props,
         focusRequest: null,
       }),
+      { wrapper: QueryProvider },
     );
     const actionsAnchor = rendered.container.querySelector("#repository-actions");
     if (!(actionsAnchor instanceof HTMLElement)) {

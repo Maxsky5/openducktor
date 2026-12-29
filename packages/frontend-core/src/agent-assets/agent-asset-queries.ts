@@ -23,7 +23,7 @@ import { runtimeCatalogQueryKeys } from "../queries/runtime-catalog";
 import { agentAssetQueryKeys } from "./agent-asset-query-keys";
 import { type AgentAssetRuntimeSnapshot, toAgentAssetRuntimeSnapshot } from "./agent-asset-rows";
 import { useSharedValue } from "../lib/use-shared-value";
-import { useEmbeddedRunnerId } from "../queries/runners";
+import { useRunnerSelection } from "../queries/runners";
 import { skippedQueryOptions } from "../queries/skipped-query";
 
 const AGENT_ASSET_STALE_TIME_MS = 0;
@@ -68,11 +68,15 @@ export const agentAssetMcpConnectionsQueryOptions = (
  * the host process. Null while the runner list loads or when the workspace has no checkout.
  */
 export const useAgentAssetScope = (
-  workspace: Pick<WorkspaceRecord, "workspaceId" | "checkout"> | null,
+  workspace: Pick<WorkspaceRecord, "workspaceId" | "checkouts"> | null,
 ): AgentAssetScope | null => {
-  const embeddedRunnerId = useEmbeddedRunnerId();
-  const runnerId = workspace ? (workspace.checkout?.runnerId ?? null) : embeddedRunnerId;
-  const workspaceId = workspace?.workspaceId ?? null;
+  const selected = useRunnerSelection();
+  const runnerId = selected.ready ? selected.runnerId : null;
+  const workspaceId = workspace?.checkouts.some(
+    (entry) => entry.runnerId === runnerId && entry.checkout,
+  )
+    ? workspace.workspaceId
+    : null;
   return useMemo(
     () =>
       runnerId === null
@@ -89,7 +93,7 @@ const dataAndError = <T>(results: UseQueryResult<T, Error>[]) =>
 export const useAgentAssetSnapshots = (
   scope: AgentAssetScope | null,
 ): AgentAssetRuntimeSnapshot[] => {
-  const runtimeStatus = useHostRuntimeStatusContext();
+  const runtimeStatus = useHostRuntimeStatusContext(scope?.runnerId);
   const gates = useSharedValue(
     useMemo(
       () =>

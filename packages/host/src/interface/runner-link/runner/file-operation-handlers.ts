@@ -1,3 +1,4 @@
+import { isAbsolutePath, normalizePathSeparators } from "@openducktor/path-support";
 import type {
   FILESYSTEM_OPERATIONS,
   REPOSITORY_FILE_OPERATIONS,
@@ -40,6 +41,25 @@ export const createRepositoryFileOperationHandlers = (
 export const createFilesystemOperationHandlers = (
   filesystem: FilesystemPort,
 ): OperationHandlers<typeof FILESYSTEM_OPERATIONS> => ({
+  // A path names an entry of the working directory: a path that leaves it, also through a link,
+  // names nothing.
+  "filesystem.sessionEntry": ({ workingDirectory, path }) =>
+    Effect.gen(function* () {
+      const root = yield* filesystem.canonicalize(workingDirectory);
+      const candidate = isAbsolutePath(path) ? path : filesystem.join(root, path);
+      if (!(yield* filesystem.exists(candidate))) return null;
+      const resolved = yield* filesystem.canonicalize(candidate);
+      const entryPath = normalizePathSeparators(filesystem.relative(root, resolved));
+      if (
+        entryPath === "" ||
+        entryPath === ".." ||
+        entryPath.startsWith("../") ||
+        isAbsolutePath(entryPath)
+      )
+        return null;
+      const stats = yield* filesystem.stat(resolved);
+      return { path: entryPath, directory: stats.isDirectory };
+    }),
   "filesystem.canonicalize": ({ path }) => filesystem.canonicalize(path),
   "filesystem.exists": ({ path }) => filesystem.exists(path),
   "filesystem.stat": ({ path, ...options }) => filesystem.stat(path, options),

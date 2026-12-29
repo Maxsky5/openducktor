@@ -1,3 +1,6 @@
+import { canSelectRunner, runnerNotice } from "@openducktor/frontend-core/queries/runners";
+import { RunnerField } from "@/features/runners/runner-field";
+import { RunnerProblem } from "@/features/runners/runner-problem";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { useSessionStartMcpState } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
 import {
@@ -10,7 +13,6 @@ import {
   type SessionStartModalModel,
 } from "@openducktor/frontend-core/sessions/start/session-start-modal-model";
 import {
-  sessionStartModelPlaceholder,
   sessionStartModelReadOnlyReason,
   sessionStartRuntimeProfileHelperText,
   sessionStartTargetBranchPlaceholder,
@@ -175,16 +177,6 @@ function LoadingLine({ label }: { label: string }): ReactElement {
   );
 }
 
-/** The loading line of the model field while the runtimes or their settings load. */
-const modelLoadingLabel = (model: SessionStartModalModel): string | null => {
-  if (model.runtimeDefinitionsError) return null;
-  if (model.isRuntimeDefinitionsLoading) return "Loading agent runtimes…";
-  if (!model.hasRuntimeSettingsSnapshot && model.isRuntimeSettingsLoading) {
-    return "Loading runtime settings…";
-  }
-  return null;
-};
-
 /**
  * The session start, as the desktop start dialog on a phone: the description, the session mode,
  * the source session, the target branch, the runtime and model with its effort and speed, the
@@ -205,7 +197,7 @@ export function SessionStartForm({
   onEdit?: (() => void) | undefined;
 }): ReactElement {
   const { selectedWorkspace } = useMobileWorkspaces();
-  const selectedCheckout = useWorkspaceCheckout(selectedWorkspace);
+  const selectedCheckout = useWorkspaceCheckout(selectedWorkspace, shown.runnerChoice?.runnerId);
   const model = useMemo(() => ({ ...shown, ...reportingChoices(shown, onEdit) }), [onEdit, shown]);
   const speed = useSessionStartSpeed(model);
   const { goal, kickoff } = useSessionStartInstructionDrafts(model);
@@ -218,8 +210,6 @@ export function SessionStartForm({
   });
 
   const sections = startFormSections(model);
-  const modes = startModeOptions(model);
-  const modelName = modelSummary(model.modelPickerRuntimes, model.selectedModelSelection).title;
   const busy = model.isStarting;
   const confirmDisabled = blockedReason !== null || availability.confirmDisabled;
   const confirm = (runInBackground: boolean) => {
@@ -239,16 +229,11 @@ export function SessionStartForm({
   };
 
   const choosesTargetBranch = sections.targetBranch && model.onSelectTargetBranch !== undefined;
-  const profileHint = sessionStartRuntimeProfileHelperText({
-    runtimeProfileCount: model.runtimeProfileOptions.length,
-    isReuseMode: availability.isReuseMode,
-    isSelectionCatalogLoading: model.isSelectionCatalogLoading,
-  });
 
   return (
     <ActionForm
       scrollRef={formScroll}
-      note={blockedReason ?? availability.blockedReason}
+      note={blockedReason ?? (model.runnerChoice?.reason ? null : availability.blockedReason)}
       secondary={
         model.allowRunInBackground ? (
           <SessionStartBackgroundButton
@@ -275,85 +260,188 @@ export function SessionStartForm({
     >
       <StartNotices model={model} branchesFailure={choosesTargetBranch ? branchesFailure : null} />
       <FormBody>
-        {modes.length > 0 ? (
-          <FormField label="Session mode">
-            <SegmentedControl
-              label="Session mode"
-              options={modes}
-              value={model.selectedStartMode}
-              onChange={model.onSelectStartMode}
-              disabled={busy}
-            />
-          </FormField>
+        {model.runnerChoice ? (
+          <StartRunner choice={model.runnerChoice} busy={busy} onEdit={onEdit} />
         ) : null}
-        {sections.sourceSession ? <SourceSessionField model={model} busy={busy} /> : null}
-        {sections.targetBranch && model.onSelectTargetBranch ? (
-          <TargetBranchField model={model} onSelect={model.onSelectTargetBranch} busy={busy} />
-        ) : null}
-        <RuntimeModelField model={model} reuse={availability.isReuseMode} busy={busy} />
-        <EffortField
-          effort={{
-            options: model.variantOptions,
-            value: model.selectedModelSelection?.variant,
-            placeholder: sessionStartVariantPlaceholder({
-              isSelectionCatalogLoading: model.isSelectionCatalogLoading,
-              hasSelectedModel: model.selectedModelSelection !== null,
-              supportsVariants: model.supportsVariants,
-              variantCount: model.variantOptions.length,
-            }),
-            caption: modelName ?? "Effort",
-            disabled: availability.variantDisabled,
-            onSelect: model.onSelectVariant,
-          }}
-        />
-        <SpeedField
-          key={speed.control?.key}
-          control={reportingSpeed(speed.control, onEdit)}
-          caption={modelName ?? "Speed"}
-          disabled={busy}
-        />
-        {sections.profile ? (
-          <FormField label="Agent" hint={profileHint}>
-            <MenuSelect
-              title="Agent"
-              icon="bot"
-              choices={model.runtimeProfileOptions}
-              selected={model.selectedModelSelection?.profileId}
-              placeholder="Select agent"
-              disabled={availability.runtimeProfileDisabled}
-              onSelect={model.onSelectRuntimeProfile}
-            />
-          </FormField>
-        ) : null}
-        <SessionMcpFormField
-          workspace={selectedCheckout}
-          runtimeKind={model.selectedRuntimeKind}
-          runtimeProfileId={model.selectedModelSelection?.runtimeProfileId}
-          target={mcpTarget}
-          overrides={mcpServerOverrides}
-          onChangeOverrides={(next) => {
-            onEdit();
-            setMcpServerOverrides(next);
-          }}
-          disabled={busy}
-        />
-        {model.isKickoffPromptLoading ? <LoadingLine label="Loading first message…" /> : null}
-        <GoalModeField goal={goal} busy={busy} onEdit={onEdit} />
-        {kickoff.hasPrompt ? (
-          <Animated.View entering={REVEAL_ENTERING} exiting={REVEAL_EXITING} layout={REVEAL_LAYOUT}>
-            <KickoffPromptField
-              kickoff={kickoff}
-              busy={busy}
+        {!model.runnerChoice?.reason ? (
+          <>
+            <StartLocationFields model={model} sections={sections} />
+            <StartModelFields
+              model={model}
+              availability={availability}
+              speed={speed}
               onEdit={onEdit}
-              revealEditor={(focused) => {
-                if (focused) formScroll.current?.assureFocusedInputVisible();
-                else formScroll.current?.scrollToEnd({ animated: false });
-              }}
+              showProfile={sections.profile}
             />
-          </Animated.View>
+            {model.selectedRuntimeKind ? (
+              <SessionMcpFormField
+                workspace={selectedCheckout}
+                runtimeKind={model.selectedRuntimeKind}
+                runtimeProfileId={model.selectedModelSelection?.runtimeProfileId}
+                target={mcpTarget}
+                overrides={mcpServerOverrides}
+                onChangeOverrides={(next) => {
+                  onEdit();
+                  setMcpServerOverrides(next);
+                }}
+                disabled={busy}
+              />
+            ) : null}
+            {model.isKickoffPromptLoading ? <LoadingLine label="Loading first message…" /> : null}
+            <GoalModeField goal={goal} busy={busy} onEdit={onEdit} />
+            {kickoff.hasPrompt ? (
+              <Animated.View
+                entering={REVEAL_ENTERING}
+                exiting={REVEAL_EXITING}
+                layout={REVEAL_LAYOUT}
+              >
+                <KickoffPromptField
+                  kickoff={kickoff}
+                  busy={busy}
+                  onEdit={onEdit}
+                  revealEditor={(focused) => {
+                    if (focused) formScroll.current?.assureFocusedInputVisible();
+                    else formScroll.current?.scrollToEnd({ animated: false });
+                  }}
+                />
+              </Animated.View>
+            ) : null}
+          </>
         ) : null}
       </FormBody>
     </ActionForm>
+  );
+}
+
+/** The runner choice of the session, or the problem of a runner that the user cannot change. */
+function StartRunner({
+  choice,
+  busy,
+  onEdit,
+}: {
+  choice: NonNullable<SessionStartModalModel["runnerChoice"]>;
+  busy: boolean;
+  onEdit: () => void;
+}): ReactElement | null {
+  // The runner of a task cannot change, so an offline one leaves nothing to choose.
+  if (!canSelectRunner(choice)) {
+    // The sheet names this runner under its title.
+    if (!choice.reason) return null;
+    const notice = runnerNotice(choice, {
+      title: "Runner unavailable",
+      offline: "Reconnect the runner to start a session.",
+    });
+    return <RunnerProblem runner={choice.runner} {...notice} />;
+  }
+  return (
+    <RunnerField
+      choice={choice}
+      disabled={busy}
+      onSelect={(id) => {
+        onEdit();
+        choice.select(id);
+      }}
+    />
+  );
+}
+
+function StartModelFields({
+  model,
+  availability,
+  speed,
+  onEdit,
+  showProfile,
+}: {
+  model: SessionStartModalModel;
+  availability: ReturnType<typeof resolveSessionStartAvailability>;
+  speed: ReturnType<typeof useSessionStartSpeed>;
+  onEdit: () => void;
+  showProfile: boolean;
+}) {
+  const busy = model.isStarting;
+  const modelName = modelSummary(model.modelPickerRuntimes, model.selectedModelSelection).title;
+  const profileHint = sessionStartRuntimeProfileHelperText({
+    runtimeProfileCount: model.runtimeProfileOptions.length,
+    isReuseMode: availability.isReuseMode,
+    isSelectionCatalogLoading: model.isSelectionCatalogLoading,
+  });
+  return (
+    <>
+      <ModelField
+        runnerId={model.runnerChoice?.runnerId ?? null}
+        runtimes={model.modelPickerRuntimes}
+        favorites={model.favoriteState.favorites}
+        selection={model.selectedModelSelection}
+        placeholder="Select a model"
+        disabled={busy}
+        readOnlyReason={availability.isReuseMode ? sessionStartModelReadOnlyReason(busy) : null}
+        onChoose={model.onSelectModelPair}
+      />
+      <EffortField
+        effort={{
+          options: model.variantOptions,
+          value: model.selectedModelSelection?.variant,
+          placeholder: sessionStartVariantPlaceholder({
+            isSelectionCatalogLoading: model.isSelectionCatalogLoading,
+            hasSelectedModel: model.selectedModelSelection !== null,
+            supportsVariants: model.supportsVariants,
+            variantCount: model.variantOptions.length,
+          }),
+          caption: modelName ?? "Effort",
+          disabled: availability.variantDisabled,
+          onSelect: model.onSelectVariant,
+        }}
+      />
+      <SpeedField
+        key={speed.control?.key}
+        control={reportingSpeed(speed.control, onEdit)}
+        caption={modelName ?? "Speed"}
+        disabled={busy}
+      />
+      {showProfile ? (
+        <FormField label="Agent" hint={profileHint}>
+          <MenuSelect
+            title="Agent"
+            icon="bot"
+            choices={model.runtimeProfileOptions}
+            selected={model.selectedModelSelection?.profileId}
+            placeholder="Select agent"
+            disabled={availability.runtimeProfileDisabled}
+            onSelect={model.onSelectRuntimeProfile}
+          />
+        </FormField>
+      ) : null}
+    </>
+  );
+}
+
+function StartLocationFields({
+  model,
+  sections,
+}: {
+  model: SessionStartModalModel;
+  sections: ReturnType<typeof startFormSections>;
+}) {
+  const busy = model.isStarting;
+  const modes = startModeOptions(model);
+  return (
+    <>
+      {modes.length > 0 ? (
+        <FormField label="Session mode">
+          <SegmentedControl
+            label="Session mode"
+            options={modes}
+            value={model.selectedStartMode}
+            onChange={model.onSelectStartMode}
+            disabled={busy}
+          />
+        </FormField>
+      ) : null}
+      {sections.sourceSession ? <SourceSessionField model={model} busy={busy} /> : null}
+      {sections.targetBranch && model.onSelectTargetBranch ? (
+        <TargetBranchField model={model} onSelect={model.onSelectTargetBranch} busy={busy} />
+      ) : null}
+    </>
   );
 }
 
@@ -476,38 +564,6 @@ function TargetBranchField({
         onClose={() => setOpen(false)}
       />
     </FormField>
-  );
-}
-
-/** The runtime and model field, or its loading line while the runtimes or their settings load. */
-function RuntimeModelField({
-  model,
-  reuse,
-  busy,
-}: {
-  model: SessionStartModalModel;
-  /** A reused session keeps its model. */
-  reuse: boolean;
-  busy: boolean;
-}): ReactElement {
-  const loading = modelLoadingLabel(model);
-  if (loading) {
-    return (
-      <FormField label="Runtime and model">
-        <LoadingLine label={loading} />
-      </FormField>
-    );
-  }
-  return (
-    <ModelField
-      runtimes={model.modelPickerRuntimes}
-      favorites={model.favoriteState.favorites}
-      selection={model.selectedModelSelection}
-      placeholder={sessionStartModelPlaceholder(model.isSelectionCatalogLoading)}
-      disabled={busy}
-      readOnlyReason={reuse ? sessionStartModelReadOnlyReason(busy) : null}
-      onChoose={model.onSelectModelPair}
-    />
   );
 }
 

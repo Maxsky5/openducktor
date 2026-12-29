@@ -48,7 +48,7 @@ export function useNativeModelPresentation(
   catalog: AgentModelCatalog | null,
 ) {
   const { model, loading, error } = useSubagentModel(target);
-  const profiles = useHostRuntimeProfiles();
+  const profiles = useHostRuntimeProfiles(target.runnerId);
   if (!model) return { loading, error };
   const { runtimeKind, runtimeProfileId } = target;
   return {

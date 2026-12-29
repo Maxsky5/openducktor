@@ -219,13 +219,24 @@ describe("saved side chats", () => {
     expect(events).toHaveLength(1);
     expect(await run(side.list(scope, { chats: false, taskIds: ["task"] }))).toEqual([]);
     expect(await run(side.list(scope, { chats: true, taskIds: [] }))).toHaveLength(1);
-    expect(await run(handoffs.prefix({ ...scope, ...member }))).toEqual({
+    expect(
+      await run(
+        handoffs.prefix({ ...scope, ...member, runnerId: otherRunnerId, candidate: prefix }),
+      ),
+    ).toBeNull();
+    expect(await run(handoffs.prefix({ runnerId: TEST_RUNNER_ID, ...scope, ...member }))).toEqual({
       firstMessageId: "first",
       receipt: prefix,
     });
     expect(
       await run(
-        handoffs.prefix({ ...scope, ...member, externalSessionId: "other", candidate: prefix }),
+        handoffs.prefix({
+          runnerId: TEST_RUNNER_ID,
+          ...scope,
+          ...member,
+          externalSessionId: "other",
+          candidate: prefix,
+        }),
       ),
     ).toEqual({ firstMessageId: "first", receipt: prefix });
     expect(await run(Effect.result(side.discard(ref)))).toMatchObject({ _tag: "Failure" });

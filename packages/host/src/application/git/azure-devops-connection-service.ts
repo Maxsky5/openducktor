@@ -9,11 +9,13 @@ import { azureDevOpsRepositoryKey } from "@openducktor/core";
 import { Effect } from "effect";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { AzureDevOpsConnectionPort } from "../../ports/azure-devops-connection-port";
-import type {
-  WorkspaceSettingsError,
-  WorkspaceSettingsService,
-} from "../workspaces/workspace-settings-service";
-import { gitProviderWorkspaceOf } from "./git-provider-workspace";
+import type { WorkspaceSettingsError } from "../workspaces/workspace-settings-service";
+import type { GitProviderReadScope } from "../../ports/git-provider-workspace";
+import {
+  gitProviderWorkspaceOf,
+  readGitProviderScope,
+  type ProviderSettings,
+} from "./git-provider-workspace";
 
 type AzureDevOpsConnectionServiceError = HostError | WorkspaceSettingsError;
 
@@ -42,7 +44,7 @@ export const createAzureDevOpsConnectionService = ({
   workspaceSettingsService,
 }: {
   connection?: AzureDevOpsConnectionPort | undefined;
-  workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
+  workspaceSettingsService: ProviderSettings;
 }): AzureDevOpsConnectionService => {
   const requireConnection = () =>
     connection
@@ -54,9 +56,12 @@ export const createAzureDevOpsConnectionService = ({
           }),
         );
 
-  const readConfig = (input: AzureDevOpsConnectionInput, requireEnabled: boolean) =>
+  const validate = (
+    input: AzureDevOpsConnectionInput,
+    repoConfig: GitProviderReadScope,
+    requireEnabled: boolean,
+  ) =>
     Effect.gen(function* () {
-      const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
       const provider = repoConfig.git.provider;
       const savedRepository = azureDevOpsRepositorySchema.safeParse(provider?.repository);
       const requestedRepository = azureDevOpsRepositorySchema.safeParse(input.repository);
@@ -83,21 +88,29 @@ export const createAzureDevOpsConnectionService = ({
           }),
         );
       }
-      return yield* gitProviderWorkspaceOf(repoConfig);
+    });
+  const readCheckout = (input: AzureDevOpsConnectionInput, requireEnabled: boolean) =>
+    Effect.gen(function* () {
+      const config = yield* gitProviderWorkspaceOf(
+        yield* workspaceSettingsService.getLocalRepoConfig(input),
+      );
+      yield* validate(input, config, requireEnabled);
+      return config;
     });
 
   return {
     getConnection(input) {
       return Effect.gen(function* () {
         const port = yield* requireConnection();
-        const repoConfig = yield* readConfig(input, false);
+        const repoConfig = yield* readGitProviderScope(workspaceSettingsService, input);
+        yield* validate(input, repoConfig, false);
         return yield* port.getState(repoConfig, input.repository);
       });
     },
     startSignIn(input) {
       return Effect.gen(function* () {
         const port = yield* requireConnection();
-        const repoConfig = yield* readConfig(input, true);
+        const repoConfig = yield* readCheckout(input, true);
         return yield* port.startCloudSignIn(repoConfig, input.repository);
       });
     },
@@ -107,7 +120,7 @@ export const createAzureDevOpsConnectionService = ({
     replacePat(input) {
       return Effect.gen(function* () {
         const port = yield* requireConnection();
-        const repoConfig = yield* readConfig(input, true);
+        const repoConfig = yield* readCheckout(input, true);
         yield* port.replacePat(repoConfig, input.repository, input.pat);
         return yield* port.getState(repoConfig, input.repository);
       });
@@ -115,7 +128,7 @@ export const createAzureDevOpsConnectionService = ({
     disconnect(input) {
       return Effect.gen(function* () {
         const port = yield* requireConnection();
-        const repoConfig = yield* readConfig(input, false);
+        const repoConfig = yield* readCheckout(input, false);
         yield* port.disconnect(repoConfig, input.repository);
       });
     },

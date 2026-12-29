@@ -7,7 +7,7 @@ import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessio
 import { filterRuntimeDefinitionsForDefaultSelection } from "@openducktor/frontend-core/lib/agent-runtime";
 import type { RuntimeModelCatalogQueryResource } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import type { WorkspaceModelDefaultsDraft, WorkspaceModelDefaultsView } from "@/types/state-slices";
-import type { RepoAgentDefaultField } from "./model-defaults-model";
+import type { ModelDefaultsPresentation, RepoAgentDefaultField } from "./model-defaults-model";
 import { RepositoryModelBlock } from "./repository-model-block";
 import {
   applyPickedModelDraft,
@@ -18,6 +18,8 @@ import {
 const DEFAULT_MODEL = { name: "defaultModel" } as const;
 
 type RepositoryDefaultModelBlockProps = {
+  presentation?: ModelDefaultsPresentation;
+  runnerId: string | null;
   selectedRepoConfig: WorkspaceModelDefaultsView;
   availableRuntimeDefinitions: RuntimeDescriptor[];
   catalogResources: RuntimeModelCatalogQueryResource[];
@@ -39,9 +41,12 @@ type RepositoryDefaultModelBlockProps = {
   ) => void;
   onUpdateSelectedRepoDefaultModel: (field: RepoAgentDefaultField, value: string) => void;
   onClearSelectedRepoDefaultModel: () => void;
+  placeholder?: string | undefined;
 };
 
 export function RepositoryDefaultModelBlock({
+  presentation = "settings",
+  runnerId,
   selectedRepoConfig,
   availableRuntimeDefinitions,
   catalogResources,
@@ -52,6 +57,7 @@ export function RepositoryDefaultModelBlock({
   onUpdateSelectedRepoConfig,
   onUpdateSelectedRepoDefaultModel,
   onClearSelectedRepoDefaultModel,
+  placeholder,
 }: RepositoryDefaultModelBlockProps): ReactElement {
   const workflows = useWorkflowSettings({ workspaceId: selectedRepoConfig.workspaceId });
   const runtimeDefinitions = useMemo(
@@ -65,8 +71,14 @@ export function RepositoryDefaultModelBlock({
 
   return (
     <RepositoryModelBlock
+      presentation={presentation}
+      runnerId={runnerId}
       title="Default model"
-      description="Used for new sessions and for task sessions that have no role default."
+      description={
+        presentation === "creation"
+          ? "New sessions start with this model."
+          : "Used for new sessions and for task sessions that have no role default."
+      }
       optionScope="full"
       value={selectedRepoConfig.defaultModel ?? null}
       runtimeDefinitions={runtimeDefinitions}
@@ -94,6 +106,7 @@ export function RepositoryDefaultModelBlock({
       onUpdateField={onUpdateSelectedRepoDefaultModel}
       onClear={onClearSelectedRepoDefaultModel}
       sharedTarget={DEFAULT_MODEL}
+      placeholder={placeholder}
     />
   );
 }

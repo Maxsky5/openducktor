@@ -4,6 +4,7 @@ import type { HostCommandHandlerDefinitions } from "../router/host-command-route
 import {
   parseGitAbortConflictInput,
   parseGitAheadBehindInput,
+  parseGitCancelCloneInput,
   parseGitFetchRemoteInput,
   parseGitChangeSelectionInput,
   parseGitCommitAllInput,
@@ -26,6 +27,7 @@ import {
 export const createGitCommandHandlers = (gitService: GitService) =>
   ({
     git_canonicalize_path: (args) => gitService.canonicalizePath(parseGitPathInput(args)),
+    git_cancel_clone: (args) => gitService.cancelClone(parseGitCancelCloneInput(args).destination),
     git_abort_conflict: (args) => gitService.abortConflict(parseGitAbortConflictInput(args)),
     git_change_selection: (args) => gitService.changeSelection(parseGitChangeSelectionInput(args)),
     git_commit_all: (args) => gitService.commitAll(parseGitCommitAllInput(args)),

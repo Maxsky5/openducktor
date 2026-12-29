@@ -1,4 +1,8 @@
-import type { SessionDirectoryEntry, WorkspaceSession } from "@openducktor/contracts";
+import type {
+  CloneProtocol,
+  SessionDirectoryEntry,
+  WorkspaceSession,
+} from "@openducktor/contracts";
 import type { HumanReviewFeedbackRequest } from "@openducktor/frontend-core/tasks/workflow/human-review-feedback-types";
 import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import {
@@ -187,9 +191,19 @@ export const routes = {
   terminal: (owner: WorkOwnerParams | TerminalRouteParams, tabId: string) =>
     ({ pathname: "/work/terminal", params: { ...owner, tabId } }) as const,
   hosts: () => ({ pathname: "/host" }) as const,
+  runners: () => ({ pathname: "/host/runners" }) as const,
+  runner: (runnerId: string) => ({ pathname: "/host/runner", params: { runnerId } }) as const,
+  runnerRepository: (runnerId: string, workspaceId?: string) =>
+    ({
+      pathname: "/host/runner-repository",
+      params: { runnerId, ...(workspaceId && { workspaceId }) },
+    }) as const,
   diagnostics: () => ({ pathname: "/host/diagnostics" }) as const,
   // Sheets above the tabs.
   workspaceSwitcher: () => ({ pathname: "/workspace-switcher" }) as const,
+  /** `protocol` is the clone address that shows first. */
+  linkRunner: (workspaceId: string, protocol?: CloneProtocol) =>
+    ({ pathname: "/link-runner", params: { workspaceId, ...(protocol && { protocol }) } }) as const,
   newTask: (workspaceId: string) => ({ pathname: "/new-task", params: { workspaceId } }) as const,
   editTask: (workspaceId: string, taskId: string) =>
     ({ pathname: "/edit-task", params: { workspaceId, taskId } }) as const,

@@ -283,7 +283,7 @@ function measureModelToolbar(toolbar: HTMLDivElement | null) {
 }
 
 function ModelSummary({
-  catalog: { profileName, enabled, total, excludedCount, defaults, issue, reload },
+  catalog: { profileName, enabled, total, excludedCount, defaults, issue, reload, loading },
   disabled,
   expanded,
   trigger,
@@ -301,19 +301,21 @@ function ModelSummary({
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="@container min-w-0 flex-1 basis-32 space-y-0.5">
         <h4 className="text-sm font-medium">Models</h4>
-        <p role="status" className="text-xs text-muted-foreground wrap-anywhere">
-          {issue ?? (
-            <>
-              <span className="tabular-nums">
-                {enabled} of {total} enabled
-              </span>
-              <span className={expanded ? "@max-[17rem]:sr-only" : undefined}>
-                {" "}
-                for chats and subagents.
-              </span>
-            </>
-          )}
-        </p>
+        {!loading && (
+          <p role="status" className="text-xs text-muted-foreground wrap-anywhere">
+            {issue ?? (
+              <>
+                <span className="tabular-nums">
+                  {enabled} of {total} enabled
+                </span>
+                <span className={expanded ? "@max-[17rem]:sr-only" : undefined}>
+                  {" "}
+                  for chats and subagents.
+                </span>
+              </>
+            )}
+          </p>
+        )}
       </div>
       <div className="ml-auto flex items-center gap-2 @max-[31rem]:gap-1">
         <AffectedDefaults defaults={defaults} />
@@ -341,7 +343,7 @@ function ModelSummary({
             <Undo2 aria-hidden /> <span className="@max-[46rem]:sr-only">Undo</span>
           </Button>
         ) : null}
-        {expanded && !issue ? (
+        {expanded && !loading && !issue ? (
           <ModelActions
             disabled={disabled}
             scope={profileName}
@@ -381,8 +383,8 @@ function ModelChoices({ selection, profile, disabled, onUpdateProfile }: Props) 
   const [filters, setFilters] = useState(DEFAULT_MODEL_FILTERS);
   const [open, setOpen] = useState(false);
   const [undo, setUndo] = useState<Pick<RuntimeProfileSettings, "disabledModels"> | null>(null);
-  const expanded = open && (!issue || loading);
-  const showModels = expanded && !issue;
+  const expanded = open && !issue;
+  const showModels = expanded && !loading;
   const groups = showModels ? filterModels(providers, filters) : [];
 
   function changeFilters(next: Partial<ModelFilters>) {

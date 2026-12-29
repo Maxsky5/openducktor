@@ -3,7 +3,7 @@ import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-f
 import type { AgentSessionRecord } from "@openducktor/contracts";
 import type {
   WorkspaceSessionLiveFacts,
-  WorkspaceSessionLiveState,
+  WorkspaceLiveStates,
 } from "@openducktor/frontend-core/workspace-activity/workspace-activity-state";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { createTaskCardFixture } from "@/test-utils/shared-test-fixtures";
@@ -27,26 +27,35 @@ const record = (
 
 const liveState = (
   activity: ReadonlyArray<[AgentSessionRecord, AgentSessionActivityState, string?]>,
-): WorkspaceSessionLiveState => ({
-  kind: "ready",
-  faults: new Map(),
-  sessions: new Map(
-    activity.map(
-      ([session, activityState, statusUnavailableReason]): [string, WorkspaceSessionLiveFacts] => [
-        agentSessionIdentityKey(session),
-        {
-          activityState,
-          waitingOnBackground: false,
-          pendingQuestion: activityState === "waiting_input",
-          pendingPermission: false,
-          pendingInputs: new Set(),
-          fault: null,
-          statusUnavailableReason: statusUnavailableReason ?? null,
-        },
-      ],
-    ),
-  ),
-});
+): WorkspaceLiveStates =>
+  new Map([
+    [
+      TEST_RUNNER_ID,
+      {
+        kind: "ready",
+        faults: new Map(),
+        sessions: new Map(
+          activity.map(
+            ([session, activityState, statusUnavailableReason]): [
+              string,
+              WorkspaceSessionLiveFacts,
+            ] => [
+              agentSessionIdentityKey(session),
+              {
+                activityState,
+                waitingOnBackground: false,
+                pendingQuestion: activityState === "waiting_input",
+                pendingPermission: false,
+                pendingInputs: new Set(),
+                fault: null,
+                statusUnavailableReason: statusUnavailableReason ?? null,
+              },
+            ],
+          ),
+        ),
+      },
+    ],
+  ]);
 
 const ready = (records: AgentSessionRecord[]) =>
   ({ status: "ready", data: records, refreshError: null }) as const;

@@ -19,7 +19,8 @@ export const setupOrchestratorOperationsTestEnvironment =
     const repoConfig: Awaited<ReturnType<HostClient["workspaceGetRepoConfig"]>> = {
       workspaceId: "repo",
       workspaceName: "Repo",
-      checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/tmp/repo" },
+      environment: {},
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/tmp/repo" } }],
       branchPrefix: "odt",
       defaultTargetBranch: { remote: "origin", branch: "main" },
       git: {},

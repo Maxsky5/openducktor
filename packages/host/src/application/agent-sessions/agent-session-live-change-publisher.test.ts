@@ -32,7 +32,12 @@ const createPublisherHarness = (write: SessionMessageQueueStorePort["write"]) =>
   const harness = createHarness(
     undefined,
     inMemoryQueuePersistence({
-      store: { write, loadAndRecoverAll: () => Effect.succeed([]) },
+      store: {
+        ...inMemoryQueuePersistence().store,
+        attachmentParts: () => Effect.succeed([]),
+        write,
+        loadAndRecoverAll: () => Effect.succeed([]),
+      },
       onBackgroundFailure: (failure) => queueFailures.push(failure),
     }),
   );
@@ -96,7 +101,10 @@ describe("live change publication and queue pauses", () => {
     const h = createHarness(
       undefined,
       inMemoryQueuePersistence({
+        checkRelease: () => Effect.succeed("completed"),
         store: {
+          ...inMemoryQueuePersistence().store,
+          attachmentParts: () => Effect.succeed([]),
           write: () => Effect.void,
           loadAndRecoverAll: () =>
             Effect.succeed([

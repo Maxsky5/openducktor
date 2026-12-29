@@ -1,7 +1,7 @@
 import { detectedGitConflict } from "@openducktor/frontend-core/git/conflicts/conflict-copy";
 import type { DiffDataState, GitConflict } from "@openducktor/frontend-core/git/contracts";
 import { collectUnmergedFilePaths } from "@openducktor/frontend-core/git/model/unmerged-file-paths";
-import { isOutcomeUnknown } from "@openducktor/frontend-core/lib/command-outcome";
+import { unknownOutcomeDetails } from "@openducktor/frontend-core/lib/command-outcome";
 
 /**
  * The Git Conflict that the Changes view shows: the conflict that Git reports, or the unmerged
@@ -17,4 +17,4 @@ export const activeGitConflict = (diffData: DiffDataState): GitConflict | null =
 
 /** The host guidance of a command whose result was lost, or null for other failures. */
 export const unknownOutcomeGuidance = (cause: unknown): string | null =>
-  isOutcomeUnknown(cause) ? cause.failure.nextAction : null;
+  unknownOutcomeDetails(cause)?.nextAction ?? null;

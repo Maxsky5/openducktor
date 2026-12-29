@@ -77,7 +77,8 @@ export const runnerCheckoutsOfSettings = (
     settings === undefined
       ? Effect.succeed(null)
       : settings.getLocalRepoConfig(workspaceId).pipe(
-          Effect.map(({ checkout }) =>
+          Effect.map(({ checkouts }) => checkouts[0]?.checkout),
+          Effect.map((checkout) =>
             checkout
               ? {
                   workspaceId,

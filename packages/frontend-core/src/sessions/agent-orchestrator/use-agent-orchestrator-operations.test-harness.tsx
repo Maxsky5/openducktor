@@ -15,7 +15,7 @@ import {
 import type { AgentSessionState } from "../../types/agent-orchestrator";
 import { useAgentOrchestratorOperations } from "./use-agent-orchestrator-operations";
 import { createLiveSnapshotEnvelope } from "../../test-support/agent-session-live-fixture";
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckouts } from "../../test-support/runner-fixture";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
 export type OrchestratorDependencies = NonNullable<
@@ -143,7 +143,7 @@ const createDefaultActiveWorkspace = (activeRepo: string | null) =>
     : {
         workspaceId: activeRepo.split("/").filter(Boolean).at(-1) ?? "workspace",
         workspaceName: "Workspace",
-        checkout: testWorkspaceRecordCheckout(activeRepo),
+        checkouts: testWorkspaceRecordCheckouts(activeRepo),
         branchPrefix: "odt",
         defaultTargetBranch: null,
         defaultBuildProfileId: null,

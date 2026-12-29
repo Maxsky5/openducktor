@@ -1,5 +1,6 @@
-import { runnerIdSchema } from "./runner-id-schemas";
+import { runnerIdSchema, runnersListResultSchema } from "./runner-id-schemas";
 import { backgroundOperationProgressEventSchema } from "./background-operation-schemas";
+import { agentModelFavoritesSchema } from "./config-schemas";
 import { z } from "zod";
 import { sessionStartupProgressEventSchema } from "./session-startup-schemas";
 import {
@@ -36,6 +37,8 @@ export type WorkflowDraftWrite = {
 };
 
 export const HOST_EVENT_CHANNELS = [
+  "openducktor://runners-changed",
+  "openducktor://model-favorites-changed",
   "openducktor://session-startup-progress",
   "openducktor://background-operation-progress",
   "openducktor://run-event",
@@ -53,6 +56,17 @@ export const HOST_EVENT_CHANNELS = [
 export type HostEventChannel = (typeof HOST_EVENT_CHANNELS)[number];
 
 export const hostEventEnvelopeSchema = z.discriminatedUnion("channel", [
+  z.strictObject({
+    channel: z.literal("openducktor://runners-changed"),
+    payload: runnersListResultSchema.extend({ bindingsChanged: z.boolean().optional() }),
+  }),
+  z.strictObject({
+    channel: z.literal("openducktor://model-favorites-changed"),
+    payload: z.strictObject({
+      runnerId: runnerIdSchema,
+      favorites: agentModelFavoritesSchema.optional(),
+    }),
+  }),
   sessionStartupProgressEventSchema,
   backgroundOperationProgressEventSchema,
   z.strictObject({

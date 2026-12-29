@@ -13,10 +13,9 @@ import {
   type SerialGate,
   createSerialGate,
   createSerialLane,
-  createTerminalClientSession,
   type SerialLane,
   type TerminalClientSession,
-  type TerminalService,
+  type EffectNodeHostCommandRouter,
 } from "@openducktor/host";
 import { Effect } from "effect";
 import { type WebLogger, writeWebLogEffect } from "../logger";
@@ -34,18 +33,6 @@ const MAX_CLIENT_FRAME_BYTES =
 const COMPRESS_MIN_BYTES = 1024;
 const EMPTY_PAYLOAD: Uint8Array = new Uint8Array(0);
 
-export type TerminalWebSocketService = Pick<
-  TerminalService,
-  | "runnerId"
-  | "acknowledge"
-  | "attach"
-  | "detach"
-  | "resize"
-  | "write"
-  | "observeActivity"
-  | "observeList"
->;
-
 type OutboundFrame = { bytes: Uint8Array; compress: boolean };
 
 export type TerminalWebSocketData = {
@@ -53,7 +40,7 @@ export type TerminalWebSocketData = {
   connectionId: string;
   remoteSignal?: AbortSignal;
   stopRemote?: () => void;
-  terminalService: TerminalWebSocketService;
+  openTerminalSession: EffectNodeHostCommandRouter["openTerminalSession"];
   clientSession: TerminalClientSession | null;
   backpressured: boolean;
   inFlightBytes: number;
@@ -75,13 +62,13 @@ export type TerminalServerSocket = NodeServerSocket<TerminalWebSocketData>;
 export const createSocketData = (
   input: Pick<
     TerminalWebSocketData,
-    "connectionId" | "terminalService" | "logger" | "onBackgroundFailure" | "remoteSignal"
+    "connectionId" | "openTerminalSession" | "logger" | "onBackgroundFailure" | "remoteSignal"
   >,
 ): TerminalWebSocketData => {
   const data: TerminalWebSocketData = {
     kind: "terminal",
     connectionId: input.connectionId,
-    terminalService: input.terminalService,
+    openTerminalSession: input.openTerminalSession,
     clientSession: null,
     backpressured: false,
     inFlightBytes: 0,
@@ -151,8 +138,7 @@ export const terminalWebSocketHandler = {
 
 const beginClose = (socket: TerminalServerSocket, code: number, reason: string): void => {
   if (socket.data.closed) return;
-  socket.data.closed = true;
-  for (const finish of socket.data.drainWaiters) finish(false);
+  terminalWebSocketHandler.close(socket);
   socket.close(code, reason);
 };
 
@@ -200,14 +186,14 @@ const sendMessage = (
   socket: TerminalServerSocket,
   message: TerminalServerMessage,
   payload: Uint8Array = EMPTY_PAYLOAD,
-): boolean => {
+): void => {
   const { data } = socket;
   if (message.type === "snapshot")
     data.attached = { terminalId: message.terminalId, sequenceEnd: message.snapshotSequenceEnd };
   const bytes = encodeTerminalProtocolFrame({ message, payload });
   const compress =
     bytes.byteLength >= COMPRESS_MIN_BYTES && isOutputFromBeforeAttach(data, message);
-  return sendFrame(socket, { bytes, compress });
+  sendFrame(socket, { bytes, compress });
 };
 
 const waitForWritable = (socket: TerminalServerSocket): Effect.Effect<void> =>
@@ -253,14 +239,9 @@ const sendProtocolError = (
 const getClientSession = (socket: TerminalServerSocket): TerminalClientSession => {
   const existing = socket.data.clientSession;
   if (existing) return existing;
-  const clientSession = createTerminalClientSession({
-    clientId: `browser:${socket.data.connectionId}`,
-    terminalService: socket.data.terminalService,
-    send: (message, payload) => {
-      if (!sendMessage(socket, message, payload))
-        throw new Error("Terminal WebSocket could not queue an outbound frame.");
-    },
-  });
+  const clientSession = socket.data.openTerminalSession((message, payload) =>
+    sendMessage(socket, message, payload),
+  );
   socket.data.clientSession = clientSession;
   return clientSession;
 };
@@ -312,6 +293,9 @@ function runClientMessage(socket: TerminalServerSocket, raw: string | Buffer): v
       ? socket.data.attachPermit.run(waitForWritable(socket).pipe(Effect.flatMap(() => handle)))
       : handle;
   Effect.runFork(
-    socket.data.messageGate.run("terminalId" in message ? message.terminalId : "", operation),
+    socket.data.messageGate.run(
+      "terminalId" in message ? JSON.stringify([message.runnerId, message.terminalId]) : "",
+      operation,
+    ),
   );
 }

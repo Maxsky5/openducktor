@@ -147,7 +147,7 @@ export const createDemoSessionAdapter = (
     terminalBridge: terminals.bridge,
     resources: {
       readTaskAsset: async (context, signal) => resource(`asset:${context.assetId}`, signal),
-      readStagedPreview: async (path, signal) => resource(path, signal),
+      readStagedPreview: async ({ path }, signal) => resource(path, signal),
     },
     initialWorkspaceId: DEMO_INITIAL_WORKSPACE_ID,
     dispose: async () => {

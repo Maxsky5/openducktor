@@ -11,7 +11,7 @@ import { GitProviderRepositoryError } from "../../../ports/git-provider-errors";
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
 import { requireLocalGitRepository } from "../local-repository";
 import { parseAzureDevOpsRepositoryUrl } from "./repository-identity";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 
 const PROVIDER_ID = AZURE_DEVOPS_PROVIDER_DESCRIPTOR.id;
 
@@ -20,8 +20,6 @@ export const createAzureDevOpsRepositoryAdapter = ({
 }: {
   gitPort: GitPort;
 }): GitProviderRepositoryPort<AzureDevOpsRepository> => {
-  const getRepository = (repoConfig: GitProviderWorkspace) => configuredRepository(repoConfig);
-
   return {
     detectRepository(repoPath) {
       return Effect.gen(function* () {
@@ -37,10 +35,10 @@ export const createAzureDevOpsRepositoryAdapter = ({
         return yield* Effect.fail(detectionError(canonicalRepoPath, repositories));
       });
     },
-    getRepository,
+    getRepository: configuredRepository,
     getMapping(repoConfig) {
       return Effect.gen(function* () {
-        const repository = yield* getRepository(repoConfig);
+        const repository = yield* configuredRepository(repoConfig);
         const endpoints = yield* gitPort.listRemoteEndpoints(repoConfig.repoPath);
         const remoteNames = endpoints.flatMap((remote) =>
           remoteMatches(repoConfig, repository, remote) ? [remote.name] : [],
@@ -55,7 +53,7 @@ export const createAzureDevOpsRepositoryAdapter = ({
   } satisfies GitProviderRepositoryPort<AzureDevOpsRepository>;
 };
 
-function configuredRepository(repoConfig: GitProviderWorkspace) {
+function configuredRepository(repoConfig: GitProviderReadScope) {
   return Effect.gen(function* () {
     const provider = repoConfig.git.provider;
     if (provider?.id !== PROVIDER_ID || !provider.enabled) {
@@ -80,7 +78,7 @@ function configuredRepository(repoConfig: GitProviderWorkspace) {
 }
 
 const remoteMatches = (
-  repoConfig: GitProviderWorkspace,
+  repoConfig: GitProviderReadScope,
   repository: AzureDevOpsRepository,
   remote: GitRemoteEndpoint,
 ): boolean => {

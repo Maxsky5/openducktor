@@ -2,7 +2,7 @@ import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { ActionMenu } from "./action-menu";
+import { ActionMenu, type ActionMenuItem } from "./action-menu";
 import { haptics } from "./haptics";
 import { Icon, type IconName } from "./icon";
 import { blurFocusedField } from "./keyboard-dismiss";
@@ -148,7 +148,7 @@ export function SelectTrigger({
       <View style={styles.triggerText}>
         <Text
           variant={mono ? "mono" : "body"}
-          tone={value === null ? "quaternary" : "label"}
+          tone={value === null ? (disabled ? "quaternary" : "secondary") : "label"}
           numberOfLines={1}
           ellipsizeMode={mono ? "middle" : "tail"}
           style={mono ? styles.monoValue : null}
@@ -171,7 +171,10 @@ export function SelectTrigger({
   );
 }
 
-export type MenuChoice = { value: string; label: string; disabled?: boolean | undefined };
+export type MenuChoice = { value: string; label: string } & Pick<
+  ActionMenuItem,
+  "disabled" | "leading" | "accessibilityLabel"
+>;
 
 /**
  * A select trigger that opens the desktop dropdown menu of short choices, with a check mark on
@@ -182,6 +185,7 @@ export function MenuSelect({
   choices,
   selected,
   placeholder,
+  leading,
   icon,
   disabled = false,
   onSelect,
@@ -191,6 +195,7 @@ export function MenuSelect({
   choices: readonly MenuChoice[];
   selected: string | null | undefined;
   placeholder: string;
+  leading?: ReactNode;
   icon?: IconName | undefined;
   disabled?: boolean | undefined;
   onSelect: (value: string) => void;
@@ -201,6 +206,7 @@ export function MenuSelect({
     <SelectTrigger
       value={label}
       placeholder={placeholder}
+      leading={leading}
       icon={icon}
       disabled={inactive}
       accessibilityLabel={title}
@@ -215,6 +221,8 @@ export function MenuSelect({
       items={choices.map((choice) => ({
         id: choice.value,
         title: choice.label,
+        leading: choice.leading,
+        accessibilityLabel: choice.accessibilityLabel,
         checked: choice.value === selected,
         disabled: choice.disabled,
       }))}

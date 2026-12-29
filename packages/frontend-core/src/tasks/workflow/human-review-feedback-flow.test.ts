@@ -123,7 +123,7 @@ describe("human-review-feedback-flow", () => {
             effectiveRepoConfigFixture({
               workspaceId: "workspace",
               workspaceName: "Workspace",
-              checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+              checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
               promptOverrides: override
                 ? {
                     [templateId]: {
@@ -163,6 +163,7 @@ describe("human-review-feedback-flow", () => {
         }));
         const start = mock(async (request: HumanReviewFeedbackStartRequest) =>
           startSessionWorkflow({
+            runnerId: TEST_RUNNER_ID,
             request: await prepareSessionStartInstruction({
               queryClient: connection.queryClient,
               workspaceId: "workspace",

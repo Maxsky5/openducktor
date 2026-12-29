@@ -1,9 +1,18 @@
 import { describe, expect, mock, test } from "bun:test";
-import type { GitBranch, SettingsRepoConfig } from "@openducktor/contracts";
+import { checkoutBinding, type GitBranch, type SettingsRepoConfig } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import { RepositoryConfigurationSection } from "./settings-repository-configuration-section";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { QueryProvider } from "@/test-utils/query-provider";
+import type { RepositoryRunner } from "./settings-repository-runner";
 
 type RepoConfigUpdater = (current: SettingsRepoConfig) => SettingsRepoConfig;
 
@@ -12,7 +21,6 @@ const renderSection = (overrides: Partial<SettingsRepoConfig> = {}) => {
   const rendered = render(
     createElement(RepositoryConfigurationSection, {
       selectedRepoConfig: { ...repoConfig, ...overrides },
-      selectedRepoEffectiveWorktreeBasePath: "/tmp/worktrees",
       selectedWorkspace: null,
       selectedRepoBranches: [] satisfies GitBranch[],
       selectedRepoBranchesError: null,
@@ -37,7 +45,6 @@ const sectionElement = (
 ) =>
   createElement(RepositoryConfigurationSection, {
     selectedRepoConfig: { ...repoConfig, ...overrides },
-    selectedRepoEffectiveWorktreeBasePath: "/tmp/worktrees",
     selectedWorkspace: { iconDataUrl },
     selectedRepoBranches: [] satisfies GitBranch[],
     selectedRepoBranchesError: null,
@@ -53,7 +60,8 @@ const sectionElement = (
 const repoConfig: SettingsRepoConfig = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -66,6 +74,51 @@ const repoConfig: SettingsRepoConfig = {
 };
 
 describe("RepositoryConfigurationSection", () => {
+  test("shows the folders with their changes, and names an offline runner once", () => {
+    const [runner] = testRunnersList().runners;
+    const workspace = createWorkspaceRecordFixture({
+      workspaceName: "Atlas",
+      checkouts: [
+        checkoutBinding({
+          ...testWorkspaceRecordCheckout("/repos/atlas"),
+          defaultWorktreeBasePath: "/data/worktrees/atlas",
+        }),
+      ],
+    });
+    const connection = createTestClientConnection();
+    const show = (repositoryRunner: RepositoryRunner) => {
+      connection.queryClient.setQueryData(runnerQueryKeys.list, {
+        ...testRunnersList(),
+        revision: repositoryRunner.runner.status === "online" ? 0 : 1,
+        runners: [repositoryRunner.runner],
+      });
+      return createElement(RepositoryConfigurationSection, {
+        ...sectionElement({}).props,
+        repositoryRunner,
+      });
+    };
+    const view = render(show({ runner: runner!, workspace, disabled: false }), {
+      wrapper: ({ children }) => createElement(QueryProvider, { connection, children }),
+    });
+    expect(screen.getByRole("heading", { name: "Folders" })).toBeTruthy();
+    expect(screen.getByText("/repos/atlas")).toBeTruthy();
+    expect(screen.getByText("/data/worktrees/atlas")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change repository folder" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change worktree folder" })).toBeTruthy();
+    view.rerender(
+      show({
+        runner: { ...runner!, status: "offline", instanceId: null },
+        workspace: { ...workspace, checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: null }] },
+        disabled: false,
+      }),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Folders on This computer · Offline" }),
+    ).toBeTruthy();
+    expect(screen.getAllByText(/offline/iu)).toHaveLength(1);
+    view.unmount();
+  });
+
   test("keeps repository identity and branch fields without rendering script controls", () => {
     const updaters: Array<(current: SettingsRepoConfig) => SettingsRepoConfig> = [];
     const onUpdateSelectedRepoConfig = mock(
@@ -76,7 +129,6 @@ describe("RepositoryConfigurationSection", () => {
     const rendered = render(
       createElement(RepositoryConfigurationSection, {
         selectedRepoConfig: repoConfig,
-        selectedRepoEffectiveWorktreeBasePath: "/tmp/worktrees",
         selectedWorkspace: null,
         selectedRepoBranches: [] satisfies GitBranch[],
         selectedRepoBranchesError: null,
@@ -97,7 +149,6 @@ describe("RepositoryConfigurationSection", () => {
       });
 
       expect(updaters[0]?.(repoConfig).workspaceName).toBe("Renamed Repo");
-      expect(screen.getByLabelText<HTMLInputElement>("Repository folder").value).toBe("/repo");
       expect(screen.getByLabelText("Branch prefix")).toBeTruthy();
       expect(
         screen.queryByText("Before worktree removal script (one command per line)"),
@@ -109,13 +160,13 @@ describe("RepositoryConfigurationSection", () => {
     }
   });
 
-  test("groups the fields under Workspace, Folders, and Branches", () => {
+  test("groups workspace identity and branch defaults", () => {
     const { rendered } = renderSection();
 
     try {
       expect(
         screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent),
-      ).toEqual(["Workspace", "Folders", "Branches"]);
+      ).toEqual(["Workspace", "Branches"]);
       const workspaceGroup = within(screen.getByRole("region", { name: "Workspace" }));
       expect(workspaceGroup.getByLabelText("Tile letters")).toBeTruthy();
       expect(workspaceGroup.getByLabelText("ID")).toBeTruthy();

@@ -27,7 +27,6 @@ import {
 } from "./model-picker-rows";
 
 export type ModelPicker = {
-  loading: boolean;
   query: string;
   setQuery: (query: string) => void;
   /** True while the list shows search results. */
@@ -35,7 +34,7 @@ export type ModelPicker = {
   view: ModelPickerView;
   setView: (view: ModelPickerView) => void;
   tabs: ModelPickerTab[];
-  /** The runtimes that the list shows now, for their loading and failure notices. */
+  /** The runtimes that the list shows now, for their failure notices. */
   shownRuntimes: ModelPickerRuntime[];
   rows: ModelPickerListRow[];
 };
@@ -52,16 +51,6 @@ const filterShownPickerRuntimes = (
       matchesRuntimeProfileLock(runtime, lockedRuntimeKind, lockedRuntimeProfileId) &&
       (searching || view === "favorites" || modelPickerRuntimeProfileId(runtime) === view),
   );
-
-const filterLockedPickerChoices = (
-  runtimes: readonly ModelPickerRuntime[],
-  lock: ModelPickerLock | null,
-): readonly ModelPickerRuntime[] =>
-  lock
-    ? runtimes.filter((runtime) =>
-        matchesRuntimeProfileLock(runtime, lock.runtimeKind, lock.runtimeProfileId),
-      )
-    : runtimes;
 
 /**
  * The state of a model picker, with the desktop rules: it opens on Favorites when a runtime has a
@@ -87,7 +76,7 @@ export function useModelPicker({
   const selectionProfileId = selectionRuntimeKind
     ? resolveRuntimeProfileId(selectionRuntimeKind, selection?.runtimeProfileId)
     : null;
-  const [state, setState] = useState(() => ({
+  const opened = () => ({
     visible,
     query: "",
     view: openingModelPickerView({
@@ -97,28 +86,16 @@ export function useModelPicker({
       selectionRuntimeKind,
       selectionProfileId,
     }),
-    prepared: false,
-  }));
+    // Forms mount their picker while it is closed. Its first opening builds the list, which then
+    // stays while an iOS sheet slides out.
+    prepared: visible,
+  });
+  const [state, setState] = useState(opened);
   // Keep the closing list intact. Only a new opening resets its search and chosen tab.
   if (state.visible !== visible) {
-    setState(
-      visible
-        ? {
-            visible,
-            query: "",
-            prepared: false,
-            view: openingModelPickerView({
-              runtimes,
-              favorites,
-              lock,
-              selectionRuntimeKind,
-              selectionProfileId,
-            }),
-          }
-        : { ...state, visible },
-    );
+    setState(visible ? opened() : { ...state, visible });
   }
-  const { query, view } = state;
+  const { query, view, prepared } = state;
   const setQuery = useCallback(
     (query: string) => setState((current) => ({ ...current, query })),
     [],
@@ -144,11 +121,8 @@ export function useModelPicker({
     selectionProfileId,
   });
   if (shownView !== view) setView(shownView);
-  // Forms mount their picker while it is closed. Build its list only when first needed, then
-  // keep it while an iOS sheet slides out.
-  const needsRows = visible || state.prepared;
   const rows = useMemo(() => {
-    if (!needsRows) return [];
+    if (!prepared) return [];
     const items = buildModelPickerItems({
       runtimes,
       favorites,
@@ -168,7 +142,7 @@ export function useModelPicker({
     favorites,
     lockedRuntimeKind,
     lockedRuntimeProfileId,
-    needsRows,
+    prepared,
     query,
     runtimes,
     searching,
@@ -186,13 +160,7 @@ export function useModelPicker({
       ),
     [lockedRuntimeKind, lockedRuntimeProfileId, runtimes, searching, view],
   );
-  const choices = filterLockedPickerChoices(runtimes, lock);
-  const pending =
-    choices.length > 0 && choices.every((runtime) => runtime.resource.status === "loading");
-  // Once shown, tabs, search, and retries keep the same list frame visible.
-  if (visible && !pending && !state.prepared) setState({ ...state, prepared: true });
   return {
-    loading: visible && pending && !state.prepared,
     query,
     setQuery,
     searching,

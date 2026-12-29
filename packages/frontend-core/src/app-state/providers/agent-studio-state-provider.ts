@@ -15,8 +15,9 @@ import {
 import { errorMessage } from "../../lib/errors";
 import type { ActiveWorkspace } from "../../types/session-slices";
 import {
-  failedTaskRecordsLoadState,
+  failedAgentSessionReadModelLoadState,
   loadingAgentSessionReadModelLoadState,
+  sessionReadModelLoadStates,
   unresolvedLiveStreamFailure,
 } from "../../types/agent-session-read-model";
 import {
@@ -183,7 +184,7 @@ export function AgentStudioStateProvider({
     null,
     workspaces.map((workspace) =>
       createElement(WorkspaceSessionController, {
-        key: JSON.stringify([workspace.workspaceId, workspace.checkout?.runnerId ?? null]),
+        key: workspace.workspaceId,
         workspace,
         agentEngine,
         registry,
@@ -260,23 +261,26 @@ const WorkspaceSessionController = memo(function WorkspaceSessionController({
   const { refetch } = taskQuery;
   const controller = useMemo(() => {
     if (!taskQuery.isError) return state;
-    const { sessionReadModelLoadState: readModelLoadState, reloadSessionReadModel } =
+    const { sessionReadModelLoadState, runnerLoadStates, reloadSessionReadModel } =
       state.readModelState;
-    const liveStreamFailure = unresolvedLiveStreamFailure(readModelLoadState);
-    // The read model has its own failure to retry when it failed or its live stream is down.
-    const readModelNeedsReload = readModelLoadState.kind === "failed" || liveStreamFailure !== null;
+    const readModelNeedsReload =
+      sessionReadModelLoadState.kind === "failed" ||
+      Array.from(runnerLoadStates?.values() ?? []).some(
+        (stream) => unresolvedLiveStreamFailure(stream) !== null,
+      );
+    const taskFailure = failedAgentSessionReadModelLoadState(
+      workspace.workspaceId,
+      `Failed to load workspace tasks: ${errorMessage(taskQuery.error)}`,
+      "task-records",
+    );
     return {
       ...state,
       readModelState: {
         ...state.readModelState,
-        sessionReadModelLoadState: failedTaskRecordsLoadState({
-          workspaceId: workspace.workspaceId,
-          message: `Failed to load workspace tasks: ${errorMessage(taskQuery.error)}`,
-          liveStreamFailure,
-        }),
-        reloadSessionReadModel: () => {
+        ...sessionReadModelLoadStates(taskFailure, runnerLoadStates ?? new Map()),
+        reloadSessionReadModel: (runnerId?: string) => {
           void refetch();
-          if (readModelNeedsReload) reloadSessionReadModel();
+          if (readModelNeedsReload) reloadSessionReadModel(runnerId);
         },
       },
     };
@@ -284,14 +288,12 @@ const WorkspaceSessionController = memo(function WorkspaceSessionController({
   useLayoutEffect(() => {
     registry.publish(workspace.workspaceId, controller);
   }, [controller, registry, workspace.workspaceId]);
-  const runnerId = workspace.checkout?.runnerId ?? null;
   useLayoutEffect(
     () => () => {
       registry.release(workspace.workspaceId);
-      if (runnerId)
-        messageQueues.replaceWorkspace({ runnerId, workspaceId: workspace.workspaceId }, []);
+      messageQueues.clearWorkspace(workspace.workspaceId);
     },
-    [messageQueues, registry, runnerId, workspace.workspaceId],
+    [registry, messageQueues, workspace.workspaceId],
   );
   return null;
 });
@@ -312,7 +314,7 @@ const WorkspaceHistoryKeeper = memo(function WorkspaceHistoryKeeper({
   useActiveSessionHistoryKeeper({
     sessionStore: controller?.sessionStore ?? null,
     loadHistory: controller?.historyLoadActions.loadAgentSessionHistory ?? null,
-    enabled: controller?.readModelState.sessionReadModelLoadState.kind === "ready",
+    readModel: controller?.readModelState ?? null,
   });
   return null;
 });

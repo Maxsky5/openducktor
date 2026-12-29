@@ -81,8 +81,10 @@ type ReviewDecision = {
  * confirm. The host checks the confirmation again.
  */
 export const useRuntimeImpactReview = ({
+  runnerId,
   kinds,
 }: {
+  runnerId: string | null;
   kinds: ReadonlyArray<RuntimeKind>;
 }): RuntimeImpactReview => {
   const [openReview, setOpenReview] = useState<OpenReview | null>(null);
@@ -90,6 +92,7 @@ export const useRuntimeImpactReview = ({
   // The decision of the open review. Results of a closed review change nothing.
   const decisionRef = useRef<ReviewDecision | null>(null);
   const watch = useRuntimeImpactWatch({
+    runnerId,
     reviewKey: openReview?.key ?? null,
     kinds,
     readImpact: () => {

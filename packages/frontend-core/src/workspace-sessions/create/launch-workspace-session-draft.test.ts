@@ -44,6 +44,7 @@ const savedRecord = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSessio
 });
 
 const launchRequest = (draftId: string): WorkspaceSessionLaunchRequest => ({
+  runnerId: TEST_RUNNER_ID,
   workspaceId: WORKSPACE_ID,
   draftId,
   runtimeKind: "codex",

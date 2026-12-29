@@ -1,9 +1,16 @@
-import { describe, expect, mock, spyOn, test } from "bun:test";
-import type { RunnerWorkspaceRef, SettingsSnapshot, WorkspaceRecord } from "@openducktor/contracts";
 import {
+  checkoutBinding,
+  type RunnerWorkspaceRef,
+  type SettingsSnapshot,
+  type WorkspaceRecord,
+} from "@openducktor/contracts";
+import { describe, expect, mock, spyOn, test } from "bun:test";
+import {
+  seedTestRunner,
   TEST_RUNNER_ID,
   testWorkspaceCheckout,
   testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { useQuery } from "@tanstack/react-query";
 import { render, waitFor } from "@testing-library/react";
@@ -91,6 +98,7 @@ const createWorkspaceHostClient = (
 
 const createHostWrapper = (hostClient: WorkspaceIntegrationHostClient) => {
   const connection = createTestClientConnection({ client: hostClient });
+  seedTestRunner(connection.queryClient);
   return ({ children }: PropsWithChildren) => (
     <QueryProvider connection={connection}>{children}</QueryProvider>
   );
@@ -233,7 +241,7 @@ const createActiveWorkspace = (repoPath: string): ActiveWorkspace => {
     workspace = {
       workspaceId: repoPath.replace(/^\//, "").replaceAll("/", "-"),
       workspaceName: repoPath.split("/").filter(Boolean).at(-1) ?? "repo",
-      checkout: testWorkspaceRecordCheckout(repoPath),
+      checkouts: testWorkspaceRecordCheckouts(repoPath),
     };
     workspacesByRepoPath.set(repoPath, workspace);
   }
@@ -252,7 +260,7 @@ const normalizeHookArgs = ({
     setActiveWorkspace:
       setActiveWorkspace ??
       ((workspace) => {
-        setActiveRepo?.(workspace?.checkout?.repoPath ?? null);
+        setActiveRepo?.(workspace?.checkouts[0]?.checkout?.repoPath ?? null);
       }),
     clearTaskData: rest.clearTaskData ?? (() => {}),
   };
@@ -315,11 +323,13 @@ const workspace = (repoPath: string, isActive = false): WorkspaceRecord => ({
   abbreviation: null,
   tileColor: null,
   isActive,
-  checkout: {
-    ...testWorkspaceRecordCheckout(repoPath),
-    defaultWorktreeBasePath: "/tmp/default-worktrees",
-    effectiveWorktreeBasePath: "/tmp/default-worktrees",
-  },
+  checkouts: [
+    checkoutBinding({
+      ...testWorkspaceRecordCheckout(repoPath),
+      defaultWorktreeBasePath: "/tmp/default-worktrees",
+      effectiveWorktreeBasePath: "/tmp/default-worktrees",
+    }),
+  ],
 });
 
 const settingsSnapshot = (repoPaths: string[]): SettingsSnapshot =>
@@ -330,7 +340,8 @@ const settingsSnapshot = (repoPaths: string[]): SettingsSnapshot =>
         {
           workspaceId: repoPath.replace(/^\//, "").replaceAll("/", "-") || "repo",
           workspaceName: repoPath.split("/").filter(Boolean).at(-1) ?? "repo",
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+          environment: {},
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
           branchPrefix: "odt",
           defaultTargetBranch: { remote: "origin", branch: "main" },
           git: {},
@@ -538,13 +549,13 @@ describe("use-workspace-operations", () => {
         clearTaskData: () => {},
       });
       const { refreshBranches } = value;
-      const previousRepoRef = useRef(activeWorkspace?.checkout?.repoPath ?? null);
+      const previousRepoRef = useRef(activeWorkspace?.checkouts[0]?.checkout?.repoPath ?? null);
 
       latest = value;
-      latestActiveRepo = activeWorkspace?.checkout?.repoPath ?? null;
+      latestActiveRepo = activeWorkspace?.checkouts[0]?.checkout?.repoPath ?? null;
 
       useEffect(() => {
-        const activeRepo = activeWorkspace?.checkout?.repoPath ?? null;
+        const activeRepo = activeWorkspace?.checkouts[0]?.checkout?.repoPath ?? null;
         if (previousRepoRef.current === activeRepo) {
           return;
         }
@@ -773,11 +784,11 @@ describe("use-workspace-operations", () => {
         clearTaskData: () => {},
       });
       const { refreshBranches } = value;
-      const previousRepoRef = useRef(activeWorkspace?.checkout?.repoPath ?? null);
+      const previousRepoRef = useRef(activeWorkspace?.checkouts[0]?.checkout?.repoPath ?? null);
       const hasSeededWorkspacesRef = useRef(false);
 
       latest = value;
-      latestActiveRepo = activeWorkspace?.checkout?.repoPath ?? null;
+      latestActiveRepo = activeWorkspace?.checkouts[0]?.checkout?.repoPath ?? null;
 
       useEffect(() => {
         if (hasSeededWorkspacesRef.current) {
@@ -789,7 +800,7 @@ describe("use-workspace-operations", () => {
       }, [value]);
 
       useEffect(() => {
-        const activeRepo = activeWorkspace?.checkout?.repoPath ?? null;
+        const activeRepo = activeWorkspace?.checkouts[0]?.checkout?.repoPath ?? null;
         if (previousRepoRef.current === activeRepo) {
           return;
         }

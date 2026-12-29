@@ -23,7 +23,7 @@ import { agentAssetMcpConnectionsQueryOptions } from "../agent-assets/agent-asse
 import { agentAssetQueryKeys } from "../agent-assets/agent-asset-query-keys";
 import { connectionHost } from "../connection/client-connection";
 import type { SessionStartModalModel } from "../sessions/start/session-start-modal-model";
-import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
+import type { WorkspaceRunnerRef } from "../workspaces/workspace-runner";
 import { useSessionMcpCapability } from "./session-mcp-capabilities";
 import { compactSessionMcpOverrides } from "./session-mcp-overrides";
 
@@ -69,7 +69,6 @@ export const sessionMcpOptionsQueryOptions = ({
     queryKey: agentAssetQueryKeys.sessionMcpOptions(input),
     queryFn: ({ client }) => connectionHost(client).sessionMcpOptions(input),
     staleTime: SESSION_MCP_OPTIONS_STALE_TIME_MS,
-    placeholderData: keepPreviousData,
     retry: false,
   });
 };
@@ -108,6 +107,44 @@ const supportsRuntimeMcpStatus = (runtimeKind: RuntimeKind | null): boolean =>
 const supportsFastPreSessionMcpStatus = (runtimeKind: RuntimeKind | null): boolean =>
   runtimeKind === "opencode" || runtimeKind === "codex";
 
+/** The connection status of the MCP servers of a folder, from a runtime that answers it fast. */
+const useSessionMcpConnections = ({
+  workspace,
+  runtimeKind,
+  directory,
+  enabled,
+}: {
+  workspace: WorkspaceRunnerRef | null;
+  runtimeKind: RuntimeKind | null;
+  directory: string | null;
+  enabled: boolean;
+}) => {
+  const connectionsQuery = useQuery(
+    workspace !== null &&
+      runtimeKind !== null &&
+      supportsFastPreSessionMcpStatus(runtimeKind) &&
+      directory !== null
+      ? {
+          ...agentAssetMcpConnectionsQueryOptions(
+            runtimeKind,
+            { runnerId: workspace.runnerId, workspace: { workspaceId: workspace.workspaceId } },
+            directory,
+          ),
+          staleTime: SESSION_MCP_CONNECTIONS_STALE_TIME_MS,
+          enabled,
+        }
+      : {
+          queryKey: ["session-mcp", "connections-disabled"] as const,
+          queryFn: skipToken,
+        },
+  );
+  const connectionsByName = useMemo(
+    () => indexConnections(connectionsQuery.data),
+    [connectionsQuery.data],
+  );
+  return { connectionsQuery, connectionsByName };
+};
+
 export const useSessionMcpOptions = ({
   workspace,
   runtimeKind,
@@ -116,7 +153,8 @@ export const useSessionMcpOptions = ({
   enabled = true,
   loadConnections = true,
 }: {
-  workspace: WorkspaceCheckoutRef | null;
+  /** An offline runner reads nothing and keeps the last options. */
+  workspace: WorkspaceRunnerRef | null;
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget | null;
@@ -124,7 +162,7 @@ export const useSessionMcpOptions = ({
   loadConnections?: boolean;
 }) => {
   const supported = useSessionMcpCapability();
-  const canQuery = supported && enabled;
+  const canQuery = supported && enabled && workspace !== null && workspace.repoPath !== null;
 
   const optionsQuery = useQuery(
     workspace !== null && runtimeKind !== null && target !== null
@@ -148,33 +186,14 @@ export const useSessionMcpOptions = ({
     workspace !== null && target !== null && "workingDirectory" in target
       ? (target.workingDirectory ?? workspace.repoPath)
       : (optionsQuery.data?.workingDirectory ?? null);
-  const connectionsQuery = useQuery(
-    workspace !== null &&
-      runtimeKind !== null &&
-      supportsFastPreSessionMcpStatus(runtimeKind) &&
-      knownDirectory !== null
-      ? {
-          ...agentAssetMcpConnectionsQueryOptions(
-            runtimeKind,
-            { runnerId: workspace.runnerId, workspace: { workspaceId: workspace.workspaceId } },
-            knownDirectory,
-          ),
-          staleTime: SESSION_MCP_CONNECTIONS_STALE_TIME_MS,
-          placeholderData: keepPreviousData,
-          enabled: canQuery && loadConnections,
-        }
-      : {
-          queryKey: ["session-mcp", "connections-disabled"] as const,
-          queryFn: skipToken,
-        },
-  );
+  const connections = useSessionMcpConnections({
+    workspace,
+    runtimeKind,
+    directory: knownDirectory,
+    enabled: canQuery && loadConnections,
+  });
 
-  const connectionsByName = useMemo(
-    () => indexConnections(connectionsQuery.data),
-    [connectionsQuery.data],
-  );
-
-  return { supported, optionsQuery, connectionsQuery, connectionsByName };
+  return { supported, optionsQuery, ...connections };
 };
 
 export const useSessionLiveMcpServers = ({
@@ -262,6 +281,7 @@ export function resolveTaskStartMcpTarget(input: {
 
 export type SessionStartMcpModelInput = Pick<
   SessionStartModalModel,
+  | "runnerChoice"
   | "requestId"
   | "selectedStartMode"
   | "selectedSourceSessionValue"
@@ -280,7 +300,7 @@ export type SessionStartMcpModelInput = Pick<
 
 /**
  * Shared local MCP override state for Task Start (`Start fresh` / `Fork existing`) forms across
- * desktop, web, and mobile. Resets on mode, source session, runtime, profile, or request changes
+ * desktop, web, and mobile. Resets on runner, mode, source session, runtime, profile, or request changes
  * and prefills inherited overrides when forking.
  */
 export function useSessionStartMcpState(model: SessionStartMcpModelInput) {
@@ -293,10 +313,15 @@ export function useSessionStartMcpState(model: SessionStartMcpModelInput) {
     [model.existingSessionOptions, model.selectedSourceSessionValue],
   );
   const selectedProfileId = model.selectedModelSelection?.runtimeProfileId ?? "";
-  const resetKey =
-    model.selectedStartMode === "fork"
-      ? `${model.requestId ?? ""}:fork:${model.selectedSourceSessionValue}:${model.selectedRuntimeKind ?? ""}:${selectedProfileId}:${supportsSessionMcp ? "1" : "0"}`
-      : `${model.requestId ?? ""}:${model.selectedStartMode}:${model.selectedRuntimeKind ?? ""}:${selectedProfileId}:${supportsSessionMcp ? "1" : "0"}`;
+  const resetKey = JSON.stringify([
+    model.requestId,
+    model.runnerChoice?.runnerId,
+    model.selectedStartMode,
+    model.selectedStartMode === "fork" ? model.selectedSourceSessionValue : null,
+    model.selectedRuntimeKind,
+    selectedProfileId,
+    supportsSessionMcp,
+  ]);
   const defaultOverrides = useMemo(
     () =>
       supportsSessionMcp && model.selectedStartMode === "fork"

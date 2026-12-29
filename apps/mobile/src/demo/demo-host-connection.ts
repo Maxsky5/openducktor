@@ -14,6 +14,8 @@ import {
   type TaskEventCursor,
   type TaskEventStreamFrame,
   taskEventStreamFrameSchema,
+  REMOTE_RUNNERS_CAPABILITY,
+  REMOTE_CHECKOUTS_CAPABILITY,
 } from "@openducktor/contracts";
 import type {
   HostConnection,
@@ -106,6 +108,8 @@ export const createDemoHostConnection = (client: HostClient, clock: DemoClock) =
     client,
     connectionState: connectedHostConnectionState,
     hasCapability: (capability) =>
+      capability !== REMOTE_RUNNERS_CAPABILITY &&
+      capability !== REMOTE_CHECKOUTS_CAPABILITY &&
       capability !== REMOTE_AGENT_ASSETS_CAPABILITY &&
       capability !== REMOTE_SUBAGENTS_CAPABILITY &&
       capability !== REMOTE_MODEL_SELECTION_CAPABILITY &&
@@ -121,6 +125,7 @@ export const createDemoHostConnection = (client: HostClient, clock: DemoClock) =
     subscribeStartupProgress: (listener) => subscribed(startup.add(listener)),
     subscribeWorkspaceSessionUpdates: (listener) => subscribed(workspaceSessions.add(listener)),
     subscribeRuntimeChanges: noEvents,
+    subscribeRunnerChanges: noEvents,
     subscribeTaskMergeStatusUpdates: noEvents,
     subscribeUsageProgress: noEvents,
     subscribeBrowserTabEvents: noEvents,

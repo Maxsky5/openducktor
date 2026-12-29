@@ -27,7 +27,7 @@ import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixtu
 import {
   TEST_RUNNER_ID,
   testRunnerWorkspace,
-  testWorkspaceCheckout,
+  testLaunchWorkspace,
 } from "../../test-support/runner-fixture";
 
 const REQUEST_CONTEXT = {
@@ -272,19 +272,7 @@ describe("useSessionStartModalRunner", () => {
     const harness = createHookHarness(
       useSessionStartModalRunner,
       {
-        favoriteState: {
-          favorites: [],
-          isLoading: false,
-          readError: null,
-          isMutationPending: false,
-          mutationError: null,
-          canMutate: false,
-          toggleFavorite: () => {},
-          retryRead: () => {},
-          retryMutation: () => {},
-        },
-        repoSettings: null,
-        workspaceCheckout: testWorkspaceCheckout("/repo"),
+        workspace: testLaunchWorkspace("/repo"),
       },
       {
         runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
@@ -329,19 +317,7 @@ describe("useSessionStartModalRunner", () => {
     const harness = createHookHarness(
       useSessionStartModalRunner,
       {
-        favoriteState: {
-          favorites: [],
-          isLoading: false,
-          readError: null,
-          isMutationPending: false,
-          mutationError: null,
-          canMutate: false,
-          toggleFavorite: () => {},
-          retryRead: () => {},
-          retryMutation: () => {},
-        },
-        repoSettings: null,
-        workspaceCheckout: testWorkspaceCheckout("/repo"),
+        workspace: testLaunchWorkspace("/repo"),
       },
       {
         runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
@@ -366,7 +342,11 @@ describe("useSessionStartModalRunner", () => {
     await harness.run((runner) => {
       callerPromise = runner.runSessionStartRequest(request, async () => "started");
     });
-    await harness.waitFor((runner) => runner.sessionStartModal?.selectedModelSelection != null);
+    await harness.waitFor(
+      (runner) =>
+        runner.sessionStartModal?.selectedModelSelection != null &&
+        !runner.sessionStartModal.checkoutPending,
+    );
 
     await harness.run(async (runner) => {
       const modal = runner.sessionStartModal;
@@ -391,23 +371,17 @@ describe("useSessionStartModalRunner failures", () => {
     "modal close dismisses only feedback still shown in its dialog (%s)",
     async (presentation) => {
       const feedback = createFeedbackFake();
-      const connection = createTestClientConnection({ feedback });
+      const connection = createTestClientConnection({
+        feedback,
+        client: {
+          workspaceGetRepoConfig: async () => effectiveRepoConfigFixture(),
+          gitGetBranches: async () => [],
+        },
+      });
       const harness = createHookHarness(
         useSessionStartModalRunner,
         {
-          favoriteState: {
-            favorites: [],
-            isLoading: false,
-            readError: null,
-            isMutationPending: false,
-            mutationError: null,
-            canMutate: false,
-            toggleFavorite: () => {},
-            retryRead: () => {},
-            retryMutation: () => {},
-          },
-          repoSettings: null,
-          workspaceCheckout: testWorkspaceCheckout("/repo"),
+          workspace: testLaunchWorkspace("/repo"),
         },
         {
           connection,
@@ -435,7 +409,11 @@ describe("useSessionStartModalRunner failures", () => {
             throw new Error("The host refused the start.");
           });
         });
-        await harness.waitFor((runner) => runner.sessionStartModal?.selectedModelSelection != null);
+        await harness.waitFor(
+          (runner) =>
+            runner.sessionStartModal?.selectedModelSelection != null &&
+            !runner.sessionStartModal.checkoutPending,
+        );
         const requestId = harness.getLatest().sessionStartModal?.requestId;
 
         await harness.run(async (runner) => {
@@ -486,24 +464,17 @@ test.each([
   { outcome: "failed", leave: "background" },
   { outcome: "failed", leave: "unmount" },
 ] as const)("retains $outcome startup feedback through $leave", async ({ outcome, leave }) => {
-  const connection = createTestClientConnection();
+  const connection = createTestClientConnection({
+    client: {
+      workspaceGetRepoConfig: async () => effectiveRepoConfigFixture(),
+      gitGetBranches: async () => [],
+    },
+  });
   const live = createStartupLiveSourceFake(connection.queryClient);
   const harness = createHookHarness(
     useSessionStartModalRunner,
     {
-      favoriteState: {
-        favorites: [],
-        isLoading: false,
-        readError: null,
-        isMutationPending: false,
-        mutationError: null,
-        canMutate: false,
-        toggleFavorite: () => {},
-        retryRead: () => {},
-        retryMutation: () => {},
-      },
-      repoSettings: null,
-      workspaceCheckout: testWorkspaceCheckout("/repo", "workspace"),
+      workspace: testLaunchWorkspace("/repo", "workspace"),
     },
     {
       connection,
@@ -579,7 +550,11 @@ test.each([
       });
     });
     await harness.waitFor((runner) =>
-      Boolean(runner.sessionStartModal && !runner.sessionStartModal.isSelectionCatalogLoading),
+      Boolean(
+        runner.sessionStartModal?.workspace &&
+        !runner.sessionStartModal.checkoutPending &&
+        !runner.sessionStartModal.isSelectionCatalogLoading,
+      ),
     );
     const requestId = harness.getLatest().sessionStartModal?.requestId;
     await harness.run(async (runner) => {
@@ -728,19 +703,7 @@ test("ignores replaced requests and confirmation holds a synchronous lease", asy
   const harness = createHookHarness(
     useSessionStartModalRunner,
     {
-      favoriteState: {
-        favorites: [],
-        isLoading: false,
-        readError: null,
-        isMutationPending: false,
-        mutationError: null,
-        canMutate: false,
-        toggleFavorite: () => {},
-        retryRead: () => {},
-        retryMutation: () => {},
-      },
-      repoSettings: null,
-      workspaceCheckout: testWorkspaceCheckout("/repo"),
+      workspace: testLaunchWorkspace("/repo"),
     },
     {
       runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
@@ -827,19 +790,7 @@ test("blocks confirmation while prompt settings load and uses the current branch
   const harness = createHookHarness(
     useSessionStartModalRunner,
     {
-      favoriteState: {
-        favorites: [],
-        isLoading: false,
-        readError: null,
-        isMutationPending: false,
-        mutationError: null,
-        canMutate: false,
-        toggleFavorite: () => {},
-        retryRead: () => {},
-        retryMutation: () => {},
-      },
-      repoSettings: null,
-      workspaceCheckout: testWorkspaceCheckout("/repo"),
+      workspace: testLaunchWorkspace("/repo"),
     },
     {
       connection,
@@ -862,7 +813,7 @@ test("blocks confirmation while prompt settings load and uses the current branch
   const config = effectiveRepoConfigFixture({
     workspaceId: "a",
     workspaceName: "A",
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
     branchPrefix: "odt",
   });
   await harness.mount();
@@ -876,7 +827,7 @@ test("blocks confirmation while prompt settings load and uses the current branch
         execute,
       );
     });
-    expect(harness.getLatest().sessionStartModal?.isKickoffPromptLoading).toBe(true);
+    await harness.waitFor((runner) => runner.sessionStartModal?.isKickoffPromptLoading === true);
     await harness.run((runner) => {
       runner.sessionStartModal?.onSelectTargetBranch?.("refs/remotes/origin/one");
       runner.sessionStartModal?.onSelectTargetBranch?.("refs/remotes/origin/two");
@@ -926,19 +877,7 @@ for (const changedScope of ["task", "workspace", "role"] as const) {
       return "B";
     });
     const props = {
-      favoriteState: {
-        favorites: [],
-        isLoading: false,
-        readError: null,
-        isMutationPending: false,
-        mutationError: null,
-        canMutate: false,
-        toggleFavorite: () => {},
-        retryRead: () => {},
-        retryMutation: () => {},
-      },
-      repoSettings: null,
-      workspaceCheckout: testWorkspaceCheckout("/repo"),
+      workspace: testLaunchWorkspace("/repo"),
       scopeKey: "/repo:TASK-1:build",
     };
     const harness = createHookHarness(useSessionStartModalRunner, props, {
@@ -970,7 +909,11 @@ for (const changedScope of ["task", "workspace", "role"] as const) {
         resultA = runner.runSessionStartRequest(request, executeA);
       });
       await harness.waitFor((runner) =>
-        Boolean(runner.sessionStartModal && !runner.sessionStartModal.isSelectionCatalogLoading),
+        Boolean(
+          runner.sessionStartModal?.workspace &&
+          !runner.sessionStartModal.checkoutPending &&
+          !runner.sessionStartModal.isSelectionCatalogLoading,
+        ),
       );
       await harness.run((runner) => {
         void runner.sessionStartModal?.onConfirm(input);
@@ -979,10 +922,10 @@ for (const changedScope of ["task", "workspace", "role"] as const) {
       expect(harness.getLatest().isSessionStarting).toBe(true);
       await harness.update({
         ...props,
-        workspaceCheckout:
+        workspace:
           changedScope === "workspace"
-            ? testWorkspaceCheckout("/other", "workspace-2")
-            : testWorkspaceCheckout("/repo"),
+            ? testLaunchWorkspace("/other", "workspace-2")
+            : testLaunchWorkspace("/repo"),
         scopeKey:
           changedScope === "workspace"
             ? "/other:TASK-1:build"
@@ -999,7 +942,11 @@ for (const changedScope of ["task", "workspace", "role"] as const) {
         );
       });
       await harness.waitFor((runner) =>
-        Boolean(runner.sessionStartModal && !runner.sessionStartModal.isSelectionCatalogLoading),
+        Boolean(
+          runner.sessionStartModal?.workspace &&
+          !runner.sessionStartModal.checkoutPending &&
+          !runner.sessionStartModal.isSelectionCatalogLoading,
+        ),
       );
       expect(harness.getLatest().sessionStartModal?.isStarting).toBe(false);
       await harness.run((runner) => {
@@ -1042,7 +989,13 @@ test.each(["submit", "continue"] as const)(
   "a background %s frees the modal for another task while both launches keep their origin",
   async (transfer) => {
     const feedback = createFeedbackFake();
-    const connection = createTestClientConnection({ feedback });
+    const connection = createTestClientConnection({
+      feedback,
+      client: {
+        workspaceGetRepoConfig: async () => effectiveRepoConfigFixture(),
+        gitGetBranches: async () => [],
+      },
+    });
     const first = Promise.withResolvers<void>();
     const second = Promise.withResolvers<void>();
     const onBackgroundTransfer = mock((attemptId: string) => {
@@ -1067,19 +1020,7 @@ test.each(["submit", "continue"] as const)(
     const harness = createHookHarness(
       useSessionStartModalRunner,
       {
-        favoriteState: {
-          favorites: [],
-          isLoading: false,
-          readError: null,
-          isMutationPending: false,
-          mutationError: null,
-          canMutate: false,
-          toggleFavorite: () => {},
-          retryRead: () => {},
-          retryMutation: () => {},
-        },
-        repoSettings: null,
-        workspaceCheckout: testWorkspaceCheckout("/repo", "workspace"),
+        workspace: testLaunchWorkspace("/repo", "workspace"),
         scopeKey: "workspace",
         onBackgroundTransfer,
       },
@@ -1118,7 +1059,11 @@ test.each(["submit", "continue"] as const)(
         });
       });
       await harness.waitFor((runner) =>
-        Boolean(runner.sessionStartModal && !runner.sessionStartModal.isSelectionCatalogLoading),
+        Boolean(
+          runner.sessionStartModal?.workspace &&
+          !runner.sessionStartModal.checkoutPending &&
+          !runner.sessionStartModal.isSelectionCatalogLoading,
+        ),
       );
       await harness.run((runner) => {
         const confirm = runner.sessionStartModal?.onConfirm;
@@ -1145,7 +1090,11 @@ test.each(["submit", "continue"] as const)(
         resultB = runner.runSessionStartRequest({ ...request, taskId: "TASK-2" }, execute);
       });
       await harness.waitFor((runner) =>
-        Boolean(runner.sessionStartModal && !runner.sessionStartModal.isSelectionCatalogLoading),
+        Boolean(
+          runner.sessionStartModal?.workspace &&
+          !runner.sessionStartModal.checkoutPending &&
+          !runner.sessionStartModal.isSelectionCatalogLoading,
+        ),
       );
       await harness.run((runner) => {
         void runner.sessionStartModal?.onConfirm({ ...input, runInBackground: false });

@@ -1,9 +1,11 @@
+import { RunnerStatus } from "@/components/features/runners/runner-picker";
 import type {
   AgentSessionActivity,
   RuntimeKind,
   RuntimeLifecycleImpact,
   RuntimeLifecycleSessionImpact,
   RuntimeProfileId,
+  RunnerSummary,
 } from "@openducktor/contracts";
 import {
   AlertTriangle,
@@ -43,6 +45,7 @@ export type RuntimeImpactPathChange = {
 
 type RuntimeImpactDialogProps = {
   onCloseAutoFocus?: (event: Event) => void;
+  runner: RunnerSummary | undefined;
   open: boolean;
   title: string;
   description?: string;
@@ -74,6 +77,7 @@ export const NO_IMPACT_MESSAGE = "No live sessions are affected.";
  */
 export function RuntimeImpactDialog({
   onCloseAutoFocus,
+  runner,
   open,
   title,
   description,
@@ -106,6 +110,7 @@ export function RuntimeImpactDialog({
         <DialogHeader className="border-b border-border px-6 py-5 pr-14">
           <DialogTitle className="text-lg">{title}</DialogTitle>
           {description ? <DialogDescription>{description}</DialogDescription> : null}
+          {runner ? <RunnerStatus runner={runner} /> : null}
         </DialogHeader>
         <DialogBody className="min-h-0 space-y-4 overflow-y-auto px-6 py-5">
           {pathChanges.length > 0 ? <PathChanges pathChanges={pathChanges} /> : null}

@@ -23,7 +23,7 @@ type PortsPopoverProps = {
   /** Shows only the number, for a line with little space. */
   compact?: boolean;
   className?: string | undefined;
-  onOpenUrl: (url: string) => void;
+  onOpenUrl: ((url: string) => void) | null;
 };
 
 /**
@@ -75,7 +75,7 @@ export function PortsPopover({
         <ul className="flex flex-col" onKeyDown={moveWithArrows}>
           {items.map((item) => (
             <li key={item.key}>
-              {item.url ? (
+              {item.url && onOpenUrl ? (
                 <PortButton
                   item={item}
                   url={item.url}

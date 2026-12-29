@@ -70,6 +70,7 @@ test("launches, starts, and saves draft models through separate host commands", 
     throw new Error(`Unexpected command: ${command}`);
   });
   const launchInput = {
+    runnerId: RUNNER_ID,
     workspaceId: "workspace",
     draftId: "draft-1",
     runtimeKind: "codex" as const,
@@ -171,9 +172,14 @@ test("lists the registered worktrees that a new chat can use", async () => {
     calls.push({ command, args });
     return schema.parse(result);
   });
-  expect(await client.workspaceSessionWorktreesList("workspace")).toEqual(result);
+  expect(
+    await client.workspaceSessionWorktreesList({ workspaceId: "workspace", runnerId: RUNNER_ID }),
+  ).toEqual(result);
   expect(calls).toEqual([
-    { command: "workspace_session_worktrees_list", args: { workspaceId: "workspace" } },
+    {
+      command: "workspace_session_worktrees_list",
+      args: { runnerId: RUNNER_ID, workspaceId: "workspace" },
+    },
   ]);
 });
 

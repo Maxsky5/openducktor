@@ -1,15 +1,13 @@
 import { type Cause, Deferred, Effect, Exit, Ref } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
-import type {
-  WorkspaceSettingsError,
-  WorkspaceSettingsService,
-} from "../../workspaces/workspace-settings-service";
+import type { SettingsConfigPort } from "../../../ports/settings-config-port";
+import { openWorkspaceIdsOf } from "../../workspaces/workspace-catalog-model";
+import type { WorkspaceSettingsError } from "../../workspaces/workspace-settings-service";
 import type {
   TaskMergeDetectionError,
   TaskMergeDetectionService,
 } from "../merge-detection/task-merge-detection-service";
 import type { RepoPullRequestSyncResult, TaskServiceError } from "../task-service";
-import { workspaceSyncSkip } from "./pull-request-sync-target";
 
 const DEFAULT_TASK_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -58,10 +56,8 @@ export type CreateTaskSyncLoopInput = {
   syncRepoPullRequests(
     workspaceId: string,
   ): Effect.Effect<RepoPullRequestSyncResult, TaskServiceError>;
-  workspaceSettingsService: Pick<
-    WorkspaceSettingsService,
-    "listWorkspaces" | "getWorkspaceCatalog"
-  >;
+  /** The open workspaces are server data, so the loop finds them without a runner. */
+  settingsConfig: Pick<SettingsConfigPort, "readWorkspaceCatalogSnapshot">;
 };
 
 type TaskSyncLoopState = {
@@ -86,7 +82,7 @@ export const createTaskSyncLoop = ({
   mergeDetection,
   onBackgroundFailure,
   syncRepoPullRequests,
-  workspaceSettingsService,
+  settingsConfig,
 }: CreateTaskSyncLoopInput): TaskSyncLoop => {
   const logSyncFailure: OnSyncFailure = (error, step, workspaceId) => {
     const message = error instanceof Error ? error.message : String(error);
@@ -108,15 +104,17 @@ export const createTaskSyncLoop = ({
       );
   };
 
-  const syncWorkspace = (workspace: { workspaceId: string }, onFailure: OnSyncFailure) =>
+  const readOpenWorkspaceIds = () =>
+    settingsConfig.readWorkspaceCatalogSnapshot().pipe(Effect.map(openWorkspaceIdsOf));
+
+  const syncWorkspace = (workspaceId: string, onFailure: OnSyncFailure) =>
     Effect.gen(function* () {
-      const { workspaceId } = workspace;
       // The workspace list is older than this sync, so the workspace can be closed or removed now.
-      const catalog = yield* Effect.result(workspaceSettingsService.getWorkspaceCatalog());
-      if (catalog._tag === "Failure") {
-        return yield* onFailure(catalog.failure, "workspace_list", workspaceId);
+      const open = yield* Effect.result(readOpenWorkspaceIds());
+      if (open._tag === "Failure") {
+        return yield* onFailure(open.failure, "workspace_list", workspaceId);
       }
-      if (workspaceSyncSkip(catalog.success, workspaceId)) return;
+      if (!open.success.includes(workspaceId)) return;
       // The pull request sync runs first, so it closes merged pull requests before detection.
       yield* syncRepoPullRequests(workspaceId).pipe(
         Effect.catch((error) => onFailure(error, "pull_request_sync", workspaceId)),
@@ -128,13 +126,13 @@ export const createTaskSyncLoop = ({
 
   const syncOpenWorkspaces = (onFailure: OnSyncFailure = logSyncFailure) =>
     Effect.gen(function* () {
-      const workspaces = yield* Effect.result(workspaceSettingsService.listWorkspaces());
+      const workspaces = yield* Effect.result(readOpenWorkspaceIds());
       if (workspaces._tag === "Failure") {
         return yield* onFailure(workspaces.failure, "workspace_list");
       }
       yield* Effect.forEach(
         workspaces.success,
-        (workspace) => syncWorkspace(workspace, onFailure),
+        (workspaceId) => syncWorkspace(workspaceId, onFailure),
         {
           concurrency: WORKSPACE_SYNC_CONCURRENCY,
           discard: true,

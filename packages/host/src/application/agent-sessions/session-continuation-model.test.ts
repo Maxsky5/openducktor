@@ -99,7 +99,7 @@ const setup = (
         },
       ]),
     turnPreparation: createSessionTurnPreparation({
-      supportsSubagents: true,
+      supportsSubagents: Effect.succeed(true),
       taskWorkflows: builtinTaskWorkflows,
       taskReader,
       settingsConfig: { readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()) },

@@ -21,7 +21,7 @@ export const useSelectedSessionHistoryLoad = ({
   runtimeReadinessState: RuntimeReadinessState;
 }): void => {
   const { loadAgentSessionHistory } = useAgentSessionHistoryLoadContext();
-  const { sessionReadModelLoadState } = useAgentSessionReadModelStateContext();
+  const { sessionReadModelLoadState } = useAgentSessionReadModelStateContext(session?.runnerId);
   const target = useStableAgentSessionIdentity(session ? toAgentSessionIdentity(session) : null);
   const ready = runtimeReadinessState === "ready" && sessionReadModelLoadState.kind === "ready";
   const awaitingKickoff = session !== null && isFreshCodexSessionAwaitingKickoff(session);

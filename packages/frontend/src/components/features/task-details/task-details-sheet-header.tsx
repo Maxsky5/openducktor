@@ -1,3 +1,4 @@
+import { TaskRunnerOwner } from "@/components/features/runners/runner-owner";
 import { TaskServerPortsMenu } from "@/components/features/processes/task-server-links";
 import { ShortcutScope, ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 
@@ -195,6 +196,7 @@ export function TaskDetailsSheetHeader({
       <div className="flex flex-wrap items-start gap-2">
         {/* As tall as the PR buttons, so the badges line up with them. */}
         <TaskHeaderBadges task={task} className="min-h-8">
+          <TaskRunnerOwner task={task} />
           <TaskServerPortsMenu taskId={task.id} />
         </TaskHeaderBadges>
         {showDetectPullRequest || showUnlinkPullRequest ? (

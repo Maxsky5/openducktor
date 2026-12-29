@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { workspaceRefFixture } from "@openducktor/frontend-core/test-support/workspace-ref-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import { DEFAULT_AGENT_RUNTIMES } from "@openducktor/contracts";
@@ -30,7 +31,7 @@ describe("useOnboardingWorkspaceCompletion", () => {
     queryClient.setQueryData(repoTaskDataQueryOptions(workspaceRefFixture()).queryKey, {
       tasks: [],
     });
-    queryClient.setQueryData(platformQueryOptions().queryKey, "darwin");
+    queryClient.setQueryData(platformQueryOptions(TEST_RUNNER_ID).queryKey, "darwin");
     const workspaceState = {
       isSwitchingWorkspace: false,
       closedWorkspaces: [],

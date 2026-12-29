@@ -96,7 +96,7 @@ describe("useWorkspaceSessionCreateModel", () => {
       );
       const other = Promise.withResolvers<AgentRuntimeCatalog>();
       const definitions = definitionsWith(async () => other.promise);
-      definitions.availableRuntimeDefinitions.push(CODEX_RUNTIME_DESCRIPTOR);
+      definitions.runtimeDefinitions.push(CODEX_RUNTIME_DESCRIPTOR);
       const harness = renderCreateModel(definitions, defaultSelection, connection);
       try {
         await harness.mount();
@@ -189,7 +189,7 @@ describe("useWorkspaceSessionCreateModel", () => {
     const definitions = definitionsWith(async () =>
       createRuntimeCatalogFixture({ models: catalog }),
     );
-    definitions.availableRuntimeDefinitions.push(CODEX_RUNTIME_DESCRIPTOR);
+    definitions.runtimeDefinitions.push(CODEX_RUNTIME_DESCRIPTOR);
     const disabledCodex = createHostRuntimeStatusFixture({
       kind: "codex",
       enabled: false,

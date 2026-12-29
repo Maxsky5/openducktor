@@ -49,7 +49,11 @@ export type SessionSendTracker = {
   /** Records that the runtime took the command of a send, which makes no user message. */
   readonly commandAccepted: (sendId: string) => void;
   readonly get: (sendId: string) => TrackedSend | undefined;
+  /** True while a send to the target has no end. */
+  readonly awaits: (target: string) => boolean;
   readonly observe: (envelope: AgentSessionLiveEnvelope) => void;
+  /** Forgets the sends to the sessions of removed runners. */
+  readonly retainRunners: (runnerIds: ReadonlySet<string>) => void;
   /** Calls `listener` once, at the next live change of the target. Returns a cancel function. */
   readonly onNextChange: (target: string, listener: () => void) => () => void;
 };
@@ -62,6 +66,7 @@ export const sessionSendTargetKey = (
 const SESSION_SEND_TRACKER_LIMIT = 500;
 const ACCEPTED: ReadonlySet<TrackedSend["state"]> = new Set(["accepted"]);
 const RUNNING: ReadonlySet<TrackedSend["state"]> = new Set(["accepted", "inbox"]);
+const OPEN: ReadonlySet<TrackedSend["state"]> = new Set(["pending", "accepted", "inbox"]);
 const DELIVERING: ReadonlySet<AgentQueuedMessageState> = new Set([
   "sending",
   "steering",
@@ -297,9 +302,19 @@ export const createSessionSendTracker = (
       notifyChanged();
     },
     get: (sendId) => sends.get(sendId),
+    awaits: (target) => hasOpenSend(target, OPEN),
     observe: (envelope) => {
       observeEnvelope(envelope);
       notifyChanged();
+    },
+    retainRunners: (runnerIds) => {
+      for (const [target, ids] of sendIdsByTarget) {
+        if (runnerIds.has(target.slice(0, target.indexOf(":")))) continue;
+        for (const sendId of ids) removeSend(sendId);
+        lastReplies.delete(target);
+        lastErrors.delete(target);
+        notify(target);
+      }
     },
     onNextChange: (target, listener) => {
       const waiting = listeners.get(target) ?? new Set();

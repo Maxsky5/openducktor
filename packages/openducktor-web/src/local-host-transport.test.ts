@@ -696,8 +696,13 @@ describe("local host resource URLs", () => {
   test("buildLocalAttachmentPreviewUrl normalizes the backend base URL", async () => {
     const { buildLocalAttachmentPreviewUrl } = await loadLocalHostTransport();
 
-    expect(buildLocalAttachmentPreviewUrl("http://127.0.0.1:14327/", "/tmp/preview.png")).toBe(
-      "http://127.0.0.1:14327/local-attachment-preview?path=%2Ftmp%2Fpreview.png",
+    expect(
+      buildLocalAttachmentPreviewUrl("http://127.0.0.1:14327/", {
+        runnerId: "runner1",
+        path: "/tmp/preview.png",
+      }),
+    ).toBe(
+      "http://127.0.0.1:14327/local-attachment-preview?runnerId=runner1&path=%2Ftmp%2Fpreview.png",
     );
   });
 

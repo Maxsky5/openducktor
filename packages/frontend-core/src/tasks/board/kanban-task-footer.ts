@@ -56,6 +56,8 @@ export type WorkflowPendingState = {
   resettingImplementationTaskId: string | null;
 };
 
+const NO_RECORDS: readonly AgentSessionRecord[] = [];
+
 export type CardLayout = { contentRevision: string; hasSessionShortcuts: boolean };
 
 export const getTaskFooter = ({
@@ -70,6 +72,7 @@ export const getTaskFooter = ({
   autoCloseFailure,
   surface = "kanban",
 }: FooterInputs): Footer => {
+  const records = historicalSessions ?? NO_RECORDS;
   // A merged task proposes the core Close Task, so every workflow action follows it.
   const leadingCoreAction =
     (mergedTarget !== undefined || autoCloseFailure !== undefined) && canRunCoreTaskActions(task)
@@ -78,12 +81,12 @@ export const getTaskFooter = ({
   const resolved = resolveTaskCardActions(task, {
     surface,
     hasActiveSession,
-    historicalSessionRoles: resolveHistoricalSessionRoles(historicalSessions),
+    historicalSessionRoles: resolveHistoricalSessionRoles(records),
     activeSessionRole: activeSessionRole || undefined,
   });
   const sessions = task.taskWorkflow.sessionViews.map((view) => ({
     ...view,
-    options: resolveSessionTargetOptions(historicalSessions, taskSessions, view.role),
+    options: resolveSessionTargetOptions(records, taskSessions, view.role),
   }));
   const primaryActiveSession =
     taskHasSessionPage(task) && hasActiveSession && activeSessionRole
@@ -111,11 +114,7 @@ export const getTaskFooter = ({
   const shortcuts = !taskHasSessionPage(task)
     ? []
     : task.taskWorkflow.sessionLinks.flatMap((link) => {
-        const linkOptions = resolveSessionTargetOptions(
-          historicalSessions,
-          taskSessions,
-          link.role,
-        );
+        const linkOptions = resolveSessionTargetOptions(records, taskSessions, link.role);
         if (!linkOptions) return [];
         const key = agentSessionIdentityKey(linkOptions.session);
         if (key === leadingSessionKey) return [];
@@ -127,8 +126,9 @@ export const getTaskFooter = ({
     return !target || !shownSessionKeys.has(agentSessionIdentityKey(target));
   });
   const disabledActions = workflowActions.allActions.filter((action) => {
+    // Without a session, the action leads to the start of its step. It waits for the session list.
     const session = sessions.find((entry) => entry.action === action);
-    if (session) return !session.options;
+    if (session) return !session.options && !historicalSessions;
     const { kind } = task.taskWorkflow.action(action);
     if (kind === "session") return pendingState?.isSessionStarting ?? false;
     if (kind === "approval") return pendingState?.approvingTaskId === task.id;
@@ -187,7 +187,7 @@ export const getCardLayout = (inputs: FooterInputs): CardLayout => {
       session.waitingOnBackground,
       session.statusUnavailableReason,
     ]),
-    inputs.historicalSessions.map((session) => [
+    inputs.historicalSessions?.map((session) => [
       agentSessionIdentityKey(session),
       session.role,
       session.startedAt,
@@ -226,7 +226,8 @@ type Footer = {
 type FooterInputs = {
   task: TaskCard;
   taskSessions: readonly KanbanTaskSession[];
-  historicalSessions: readonly AgentSessionRecord[];
+  /** Undefined until the session list of the task loads. */
+  historicalSessions: readonly AgentSessionRecord[] | undefined;
   hasActiveSession: boolean;
   activeSessionRole?: AgentRole | undefined;
   taskActivityState: KanbanTaskActivityState;

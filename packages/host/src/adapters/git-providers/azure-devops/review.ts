@@ -39,7 +39,7 @@ import {
   type AzureDevOpsJson,
   type AzureDevOpsJsonRecord,
 } from "./json";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 
 const PROVIDER_ID = AZURE_DEVOPS_PROVIDER_DESCRIPTOR.id;
 
@@ -206,7 +206,7 @@ const unavailable = (reason: string): PullRequestReviewContext => ({
 
 const readBuilds = (
   client: AzureDevOpsRestClient,
-  repoConfig: GitProviderWorkspace,
+  repoConfig: GitProviderReadScope,
   repository: AzureDevOpsRepository,
   buildIds: number[],
 ): Effect.Effect<Map<number, AzureDevOpsJson>, HostError> =>

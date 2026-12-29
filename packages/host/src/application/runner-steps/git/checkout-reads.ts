@@ -1,9 +1,10 @@
-import type {
-  GitComparisonTarget,
-  GitCurrentBranch,
-  GitHistoryPageRequest,
-  GitReadContext,
-  GitTargetBranch,
+import {
+  checkoutBinding,
+  type GitComparisonTarget,
+  type GitCurrentBranch,
+  type GitHistoryPageRequest,
+  type GitReadContext,
+  type GitTargetBranch,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
@@ -231,7 +232,7 @@ export const createCheckoutReads = ({
   requireRuntimeDirectory: ({ workspaceId, checkout, workingDirectory }) =>
     requireRuntimeWorkingDirectoryOf(
       { gitPort: git, filesystem, worktreeBases },
-      { workspaceId, checkout },
+      { workspaceId, checkouts: checkout ? [checkoutBinding(checkout)] : [] },
       { workspaceId, workingDirectory },
     ),
 });

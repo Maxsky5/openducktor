@@ -22,7 +22,7 @@ export function DiagnosticsPanelSections({
   return (
     <div className="space-y-6">
       <DiagnosticsOverview overview={model.overview} />
-      <HostGroup host={model.host} />
+      {model.runnerAvailable ? <HostGroup host={model.host} /> : null}
       <WorkspaceGroup workspace={model.workspace} />
     </div>
   );
@@ -30,7 +30,7 @@ export function DiagnosticsPanelSections({
 
 function HostGroup({ host }: { host: DiagnosticsHostModel }): ReactElement {
   return (
-    <DiagnosticsGroup title="Host" description="Shared by all workspaces">
+    <DiagnosticsGroup title="Runner" description="Shared by all workspaces">
       <DiagnosticsCard title="Agent runtimes">
         {host.runtimes.notice ? (
           <div className="px-4 py-3">

@@ -78,8 +78,6 @@ export type WorkspaceSessionLaunchDependencies = WorkspaceSessionStartDependenci
       Pick<SessionLaunchRuntimePort, "holdWorkflowLaunch" | "stopSession" | "reportLaunchFailure">;
     sessionMcp: Pick<SessionMcpService, "resolveStrict" | "resolveLenient">;
     publishUpdated: WorkspaceSessionUpdatedPublisher;
-    /** The embedded runner, which runs the new sessions. */
-    runnerId: string;
   };
 
 const SESSION_TAIL_STEPS = [
@@ -171,7 +169,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
             yield* requireLaunchModel(
               deps,
               {
-                runnerId: deps.runnerId,
+                runnerId: request.runnerId,
                 workspaceId: request.workspaceId,
                 runtimeKind: request.runtimeKind,
                 runtimeProfileId,
@@ -253,7 +251,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
             const now = yield* Clock.currentTimeMillis;
             const session: WorkspaceSession = {
               id: sessionId,
-              runnerId: deps.runnerId,
+              runnerId: request.runnerId,
               runtimeKind: request.runtimeKind,
               runtimeProfileId,
               externalSessionId: null,

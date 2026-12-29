@@ -23,6 +23,14 @@ wait_for_board() {
   wait_for "the board of '$W' shows its cards" --fn "$JS_CARDS.length > 0"
   wait_for "the Task card view choice shows '$1'" --fn "!!document.querySelector($(js_string "$HEADER_VIEW [role=radio][aria-label=$1][aria-checked=true]")) && !document.querySelector('[aria-busy=true]')"
 }
+# The session links of a card load after its task and make a normal card higher, so a height waits for
+# them when the workspace has some.
+wait_for_sessions() {
+  [[ $(db_value "select count(*) from task_sessions s join workspaces w using (workspace_id)
+    join tasks t on t.workspace_id = s.workspace_id and t.id = s.task_id
+    where w.workspace_name = $(sql_string "$W") and t.status != 'closed'") != 0 ]] || return 0
+  wait_for "the cards show their sessions" --fn "$JS_CARDS.some((card) => card.querySelector('button[aria-label^=\"Open \"][aria-label\$=\" session\"]'))"
+}
 # Clicks the radio <name> inside <group>. The header and the Settings dialog both have a radio
 # Compact, so the wait looks inside <group> only.
 choose_view() {
@@ -41,6 +49,7 @@ if [[ $(checked_view) != Normal ]]; then
 fi
 # The header shows the choice before the tasks load, so wait for the cards before the measure.
 wait_for_board Normal
+wait_for_sessions
 IFS='|' read -r cards_before _ height_before <<<"$(card_state)"
 info "normal cards: $cards_before, average height ${height_before}px"
 ab screenshot "$E/50-board-normal-before.png" >/dev/null
@@ -64,6 +73,7 @@ expect_equal "compact cards after a reload" "$cards" "$compact"
 
 choose_view "$HEADER_VIEW" Normal
 wait_for_board Normal
+wait_for_sessions
 IFS='|' read -r cards compact height <<<"$(card_state)"
 ab screenshot "$E/54-board-normal-after.png" >/dev/null
 expect_equal "compact cards after the board toggle chose Normal" 0 "$compact"
@@ -75,7 +85,7 @@ expect_equal "saved kanban.taskCardView" normal "$(saved_view)"
 ensure_scratch_workspace
 open_board "$WORKSPACE_NAME"
 press "Settings"
-wait_for "the repository settings show" --text "Repository folder"
+wait_for "the repository settings show" --text "Tile letters"
 press "Kanban"
 wait_for "the Kanban settings show" --text "Choose the task-card density used on the Kanban board."
 choose_view "$SETTINGS_VIEW" Compact

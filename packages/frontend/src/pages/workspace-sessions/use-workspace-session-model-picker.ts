@@ -26,39 +26,50 @@ import { useHostClient } from "@openducktor/frontend-core/connection/client-conn
 
 /** The props of the model picker, with the favorites of the host. */
 function useModelPickerProps({
+  runnerId,
   runtimes,
   selection,
   sessionRuntimeKind,
   sessionRuntimeProfileId,
+  blockedReason = null,
   onValueChange,
   onOpenChange,
 }: {
+  runnerId: string | null;
   runtimes: ModelPickerRuntime[];
   selection: AgentModelSelection | null;
   /** The runtime of an existing session, which the picker cannot change. */
   sessionRuntimeKind: RuntimeKind | undefined;
   sessionRuntimeProfileId?: RuntimeProfileId | undefined;
+  /** Why the model cannot change now, such as an offline runner. */
+  blockedReason?: string | null;
   onValueChange: (value: ModelPickerValue) => void;
   onOpenChange: () => void;
 }) {
   const host = useHostClient();
   const favoriteState = useAgentModelFavorites({
+    runnerId,
     saveAgentModelFavorites: host.workspaceUpdateAgentModelFavorites,
   });
   return useMemo(
     () => ({
+      runnerId,
       runtimes,
       value: buildModelPickerValue(selection, sessionRuntimeProfileId),
-      selectionPolicy: buildModelPickerSelectionPolicy(sessionRuntimeKind, sessionRuntimeProfileId),
+      selectionPolicy: blockedReason
+        ? ({ kind: "read_only", reason: blockedReason } as const)
+        : buildModelPickerSelectionPolicy(sessionRuntimeKind, sessionRuntimeProfileId),
       favoriteState,
       onValueChange,
       onOpenChange,
     }),
     [
+      runnerId,
       runtimes,
       selection,
       sessionRuntimeKind,
       sessionRuntimeProfileId,
+      blockedReason,
       favoriteState,
       onValueChange,
       onOpenChange,
@@ -69,11 +80,14 @@ function useModelPickerProps({
 /** Attaches host-backed model picker props to an existing create-session model controller. */
 export function useCreateModelPickerProps(
   model: ReturnType<typeof useWorkspaceSessionCreateModel>,
+  blockedReason: string | null = null,
 ) {
   const modelPicker = useModelPickerProps({
     runtimes: model.runtimes,
+    runnerId: model.runnerId,
     selection: model.selection,
     sessionRuntimeKind: undefined,
+    blockedReason,
     onValueChange: model.selectModel,
     onOpenChange: model.onCatalogSelectorOpen,
   });
@@ -96,8 +110,8 @@ export function useWorkspaceSessionCreateModelPicker(
 /** The model picker of a chat, with the model selection policies of its session. */
 export function useWorkspaceSessionModelPicker(workspaceId: string, session: SessionModelTarget) {
   const { availableRuntimeDefinitions, allRuntimeDefinitions, loadRepoRuntimeCatalog } =
-    useRuntimeAvailabilityContext();
-  const profiles = useHostRuntimeProfiles();
+    useRuntimeAvailabilityContext(session.runtimeRef.runnerId);
+  const profiles = useHostRuntimeProfiles(session.runtimeRef.runnerId);
   const liveSession = session.identity != null;
   const selection = session.selection;
   const projected = useMemo(
@@ -117,7 +131,6 @@ export function useWorkspaceSessionModelPicker(workspaceId: string, session: Ses
     sessionRuntimeKind,
     sessionRuntimeProfileId,
     supportsProfiles,
-    isLoading,
   } = projected;
   const actions = useModelSelectionActions({
     loadedSessionIdentity: session.identity,
@@ -161,6 +174,7 @@ export function useWorkspaceSessionModelPicker(workspaceId: string, session: Ses
     [refreshRuntimeCatalog, runtimeRef],
   );
   const modelPicker = useModelPickerProps({
+    runnerId: session.runtimeRef.runnerId,
     runtimes,
     selection,
     sessionRuntimeKind,
@@ -174,7 +188,6 @@ export function useWorkspaceSessionModelPicker(workspaceId: string, session: Ses
     supportsProfiles,
     ...options,
     ...actions,
-    isLoading,
     modelPicker,
     speed,
     onCatalogSelectorOpen,

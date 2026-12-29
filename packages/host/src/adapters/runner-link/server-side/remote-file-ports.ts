@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { filesystemPathText } from "../../filesystem/filesystem-adapter";
+import { posix, win32 } from "node:path";
 import { repositoryFileRevisionOf } from "../../filesystem/repository-files-adapter";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import {
@@ -70,10 +70,20 @@ export const createRemoteRepositoryFilesPort = (runner: RunnerPort): RepositoryF
   };
 };
 
+// A canonical checkout root uses the runner's path syntax, independent of the server OS.
+const runnerPath = (root = "") =>
+  !posix.isAbsolute(root) && win32.isAbsolute(root) ? win32 : posix;
+
 /** The filesystem checks of the server. Each one is one runner operation. */
 export const createRemoteFilesystemPort = (
   runner: RunnerPort,
-): Pick<FilesystemPort, "canonicalize" | "exists" | "stat" | "join" | "relative"> => ({
+): Pick<FilesystemPort, "canonicalize" | "exists" | "stat" | "join" | "relative"> &
+  Pick<
+    import("../../../application/session-directory/session-message-parts").SessionMessagePartsDependencies,
+    "findEntry"
+  > => ({
+  findEntry: (workingDirectory, path) =>
+    runnerCaller(runner, [])("filesystem.sessionEntry", { workingDirectory, path }),
   canonicalize: (path) => runnerCaller(runner, [])("filesystem.canonicalize", { path }),
   // A failed existence check is a path that the port cannot read.
   exists: (path) =>
@@ -92,6 +102,6 @@ export const createRemoteFilesystemPort = (
       ),
     ),
   stat: (path, options) => runnerCaller(runner, [])("filesystem.stat", { path, ...options }),
-  join: filesystemPathText.join,
-  relative: filesystemPathText.relative,
+  join: (...parts) => runnerPath(parts[0]).join(...parts),
+  relative: (from, to) => runnerPath(from).relative(from, to),
 });

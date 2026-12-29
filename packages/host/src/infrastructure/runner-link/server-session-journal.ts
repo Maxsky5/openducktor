@@ -1,53 +1,71 @@
 import { sessionFactSchema, type SessionFact } from "@openducktor/contracts/runner-link";
 import { decodeChannelBody, parseChannelJson } from "@openducktor/contracts/channel";
 import { readWire } from "@openducktor/contracts/wire-reader";
-import { Effect, Fiber, Queue } from "effect";
-import { HostOperationError } from "../../effect/host-errors";
+import { Cause, Effect, Fiber, Option, Queue } from "effect";
+import { HostOperationError, type HostError } from "../../effect/host-errors";
 
-/** A received fact in cursor order. `fact` is null for a fact that the server skips. */
-type ReceivedFact = { readonly cursor: number; readonly fact: SessionFact | null };
-
+type ReceivedFact = { cursor: number; body: Uint8Array };
 type AppliedWaiter = {
-  readonly cursor: number;
+  cursor: number;
   resume(effect: Effect.Effect<void, HostOperationError>): void;
 };
-
 export type ServerSessionJournal = {
-  /** Takes one journal frame of the runner. */
-  receive(frame: { cursor: number; body: Uint8Array }): void;
-  /** Completes when the server applied every fact up to `cursor`. */
+  receive(frame: ReceivedFact): void;
   awaitApplied(cursor: number): Effect.Effect<void, HostOperationError>;
-  /** Stops the consumer. Waiters fail, because no later fact arrives. */
+  advance(cursor: number): void;
+  /** Hold the committed cursor after a fault of either end. */
+  fail(cause: Error): void;
   close(): void;
 };
 
-const journalClosed = () =>
+const journalClosed = (reason?: string) =>
   new HostOperationError({
     operation: "journal.await-applied",
-    message: "The runner link closed before the server applied its session facts.",
+    message: reason ?? "The runner link closed before the server applied its session facts.",
   });
 
-/**
- * Reads the session fact journal of a runner. One consumer applies the facts one at a time, in
- * cursor order. `apply` handles its own failures, so every fact counts as applied.
- */
+const readFact = (body: Uint8Array, cursor: number) =>
+  Effect.try({
+    try: () => {
+      const read = readWire(
+        sessionFactSchema,
+        parseChannelJson(decodeChannelBody(body), "session fact"),
+      );
+      if (read.status !== "read") throw new Error(`The session fact is ${read.status}.`);
+      return read.data;
+    },
+    catch: (cause) =>
+      new HostOperationError({
+        operation: "journal.decode",
+        message: `Cannot read session fact ${cursor}. Check the journal and update the server and runner.`,
+        cause,
+      }),
+  });
+
+/** Acknowledge only a contiguous committed prefix. A failed fact stops this link's recovery. */
 export const createServerSessionJournal = ({
   apply,
   reportFailure,
   closeLink,
+  initialCursor = 0,
+  acknowledge,
+  readCommitted,
 }: {
-  apply(fact: SessionFact): Effect.Effect<void>;
+  apply(fact: SessionFact, cursor: number): Effect.Effect<unknown, HostError>;
   reportFailure(cause: unknown): void;
-  /** Closes the runner link after a protocol failure. */
   closeLink(cause: Error): void;
+  initialCursor?: number;
+  acknowledge?: (cursor: number) => void;
+  readCommitted?: (() => Effect.Effect<number, HostError>) | undefined;
 }): ServerSessionJournal => {
   const queue = Effect.runSync(Queue.unbounded<ReceivedFact>());
-  let received = 0;
-  let applied = 0;
+  let applied = initialCursor;
   let closed = false;
+  let pendingBytes = 0;
+  let stopped: HostOperationError | undefined;
   const waiters = new Set<AppliedWaiter>();
-
-  const markApplied = (cursor: number): void => {
+  const advance = (cursor: number) => {
+    if (closed || cursor <= applied) return;
     applied = cursor;
     for (const waiter of waiters) {
       if (waiter.cursor > applied) continue;
@@ -55,68 +73,70 @@ export const createServerSessionJournal = ({
       waiter.resume(Effect.void);
     }
   };
-
+  const halt = (error: Error) => {
+    if (closed) return;
+    stopped = journalClosed(error.message);
+    close();
+    reportFailure(error);
+    closeLink(error);
+  };
+  const consume = Effect.gen(function* () {
+    const { cursor, body } = yield* Queue.take(queue);
+    pendingBytes -= body.byteLength;
+    if (cursor > applied + 1 && readCommitted) advance(yield* readCommitted());
+    if (cursor > applied + 1)
+      return yield* new HostOperationError({
+        operation: "journal.receive",
+        message: `Missing session fact ${applied + 1} before ${cursor}. Restore the runner journal.`,
+      });
+    if (cursor > applied) {
+      const fact = yield* readFact(body, cursor);
+      yield* apply(fact, cursor);
+      advance(cursor);
+    }
+    if (!closed) acknowledge?.(cursor);
+  });
   const consumer = Effect.runFork(
-    Effect.forever(
-      Queue.take(queue).pipe(
-        Effect.flatMap(({ cursor, fact }) =>
-          (fact === null ? Effect.void : apply(fact)).pipe(
-            Effect.catchCause((cause) => Effect.sync(() => reportFailure(cause))),
-            Effect.andThen(Effect.sync(() => markApplied(cursor))),
-          ),
-        ),
+    Effect.forever(consume).pipe(
+      Effect.catchCause((cause) =>
+        Effect.sync(() => {
+          if (closed) return;
+          const failure = Cause.findErrorOption(cause);
+          const reason = Option.isSome(failure)
+            ? failure.value.message
+            : "Internal error. Check the server log before reconnecting.";
+          halt(new Error(`Cannot apply session fact ${applied + 1}. ${reason}`, { cause }));
+        }),
       ),
     ),
   );
-
-  const readFact = (body: Uint8Array): SessionFact | null => {
-    const read = readWire(
-      sessionFactSchema,
-      parseChannelJson(decodeChannelBody(body), "session fact"),
-    );
-    if (read.status === "read") return read.data;
-    // The server skips a fact of a newer runner that this build cannot read.
-    if (read.status === "invalid") reportFailure(read.error);
-    return null;
-  };
-
+  function close() {
+    if (closed) return;
+    closed = true;
+    Effect.runFork(Fiber.interrupt(consumer));
+    for (const waiter of waiters) waiter.resume(Effect.fail(stopped ?? journalClosed()));
+    waiters.clear();
+  }
   return {
-    receive: ({ cursor, body }) => {
+    receive: (frame) => {
       if (closed) return;
-      if (cursor <= received) {
-        const failure = new Error(
-          `The runner sent session fact ${cursor} after fact ${received}. Restart OpenDucktor.`,
-        );
-        reportFailure(failure);
-        closeLink(failure);
-        return;
-      }
-      received = cursor;
-      let fact: SessionFact | null;
-      try {
-        fact = readFact(body);
-      } catch (cause) {
-        reportFailure(cause);
-        fact = null;
-      }
-      Queue.offerUnsafe(queue, { cursor, fact });
+      pendingBytes += frame.body.byteLength;
+      if (pendingBytes > 8 * 1024 * 1024)
+        return halt(new Error("Too many pending session facts. Reconnect to replay the journal."));
+      Queue.offerUnsafe(queue, frame);
     },
     awaitApplied: (cursor) =>
       Effect.suspend(() => {
         if (applied >= cursor) return Effect.void;
-        if (closed) return Effect.fail(journalClosed());
+        if (closed) return Effect.fail(stopped ?? journalClosed());
         return Effect.callback<void, HostOperationError>((resume) => {
           const waiter = { cursor, resume };
           waiters.add(waiter);
           return Effect.sync(() => waiters.delete(waiter));
         });
       }),
-    close: () => {
-      if (closed) return;
-      closed = true;
-      Effect.runFork(Fiber.interrupt(consumer));
-      for (const waiter of waiters) waiter.resume(Effect.fail(journalClosed()));
-      waiters.clear();
-    },
+    close,
+    fail: halt,
+    advance,
   };
 };

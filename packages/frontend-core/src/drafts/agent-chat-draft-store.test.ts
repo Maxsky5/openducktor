@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
-import type { ScheduleTask } from "../lib/scheduling";
+import { afterEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import {
   type AgentChatComposerDraft,
   createComposerAttachment,
@@ -11,8 +11,8 @@ import {
   toAgentChatDraftStorageKey,
   writeAgentChatDraftToStorage,
 } from "./agent-chat-draft-storage";
-import type { ClientStorage } from "../platform/client-storage";
-import type { AttachmentStager } from "../platform/device-file";
+import { createMemoryClientStorage } from "../platform/client-storage";
+import { deviceFileKey, memoryDeviceFiles } from "../platform/device-file";
 import {
   type AgentChatDraftStore,
   type AgentChatDraftStoreOptions,
@@ -20,64 +20,9 @@ import {
   createAgentChatDraftStore,
 } from "./agent-chat-draft-store";
 
-type TestStorage = ClientStorage;
-
-const createMemoryStorage = (spies?: {
-  getItem?: (key: string) => void;
-  setItem?: (key: string, value: string) => void;
-  removeItem?: (key: string) => void;
-}): TestStorage => {
-  const store = new Map<string, string>();
-  return {
-    get length() {
-      return store.size;
-    },
-    key: (index) => Array.from(store.keys())[index] ?? null,
-    getItem: (key) => {
-      spies?.getItem?.(key);
-      return store.get(key) ?? null;
-    },
-    setItem: (key, value) => {
-      spies?.setItem?.(key, value);
-      store.set(key, value);
-    },
-    removeItem: (key) => {
-      spies?.removeItem?.(key);
-      store.delete(key);
-    },
-  };
-};
-
-const createManualScheduler = () => {
-  const scheduledTasks: Array<{ callback: () => void; delayMs: number; cancelled: boolean }> = [];
-  const scheduleTask: ScheduleTask = (callback, delayMs) => {
-    const task = { callback, delayMs, cancelled: false };
-    scheduledTasks.push(task);
-    return () => {
-      task.cancelled = true;
-    };
-  };
-
-  return {
-    scheduleTask,
-    runNextByDelay: (delayMs: number) => {
-      const task = scheduledTasks.find(
-        (candidate) => candidate.delayMs === delayMs && !candidate.cancelled,
-      );
-      if (!task) {
-        throw new Error(`Expected scheduled task with delay ${delayMs}`);
-      }
-      task.cancelled = true;
-      task.callback();
-    },
-  };
-};
-
-const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
-
 const identity: AgentChatDraftSessionIdentity = {
   workspaceId: "workspace",
-  runnerId: RUNNER_ID,
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-a",
   runtimeKind: "opencode",
   workingDirectory: "/repo",
@@ -88,47 +33,58 @@ const buildDraft = (text: string): AgentChatComposerDraft => ({
   attachments: [],
 });
 
-const createdStores: AgentChatDraftStore[] = [];
+const pdfDraft = (file: File, text = "with file"): AgentChatComposerDraft => ({
+  ...buildDraft(text),
+  attachments: [
+    createComposerAttachment(
+      { name: file.name, kind: "pdf", mime: file.type, file },
+      "attachment-1",
+    ),
+  ],
+});
 
-const noAttachmentStager: AttachmentStager = async (file) => {
-  throw new Error(`This test cannot stage '${file.name}'.`);
+const restoredFileText = async (draft: AgentChatComposerDraft) => {
+  const file = await draft.attachments?.[0]?.source?.read();
+  if (!(file instanceof File)) throw new Error("Missing file in the restored draft.");
+  return file.text();
 };
 
-const createStore = (
-  options: Partial<AgentChatDraftStoreOptions> & Pick<AgentChatDraftStoreOptions, "storage">,
-): AgentChatDraftStore => {
-  const store = createAgentChatDraftStore({
-    stageAttachment: noAttachmentStager,
-    ...options,
-  });
+const createdStores: AgentChatDraftStore[] = [];
+
+const testFiles = () => ({
+  serverId: async () => "solo",
+  store: memoryDeviceFiles(),
+});
+
+const createStore = (options: AgentChatDraftStoreOptions): AgentChatDraftStore => {
+  const store = createAgentChatDraftStore(options);
   createdStores.push(store);
   return store;
 };
 
-afterEach(() => {
-  for (const store of createdStores.splice(0)) {
-    store.dispose();
-  }
+afterEach(async () => {
+  await Promise.all(createdStores.splice(0).map((store) => store.dispose()));
+  jest.useRealTimers();
 });
 
 describe("agent chat draft store", () => {
   test("restores workspace chat text from storage after memory is reset", async () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const workspaceIdentity = { workspaceId: "workspace", workspaceSessionId: "saved-chat" };
     const draft = buildDraft("Unsent workspace chat");
     const firstStore = createStore({ storage });
     firstStore.set(workspaceIdentity, null, draft);
     await firstStore.flush(workspaceIdentity);
     expect(storage.getItem(toAgentChatDraftStorageKey(workspaceIdentity))).not.toBeNull();
-    firstStore.dispose();
+    await firstStore.dispose();
     const store = createStore({ storage });
     expect(store.hydrate(workspaceIdentity, null)).toEqual(draft);
     store.clear(workspaceIdentity);
     expect(storage.getItem(toAgentChatDraftStorageKey(workspaceIdentity))).toBeNull();
   });
-  test("hydrates a session from storage once and then reads from memory", () => {
-    const getItem = mock((_key: string) => {});
-    const storage = createMemoryStorage({ getItem });
+
+  test("keeps an open draft in memory if another window clears its saved copy", () => {
+    const storage = createMemoryClientStorage();
     writeAgentChatDraftToStorage({
       storage,
       identity,
@@ -138,181 +94,125 @@ describe("agent chat draft store", () => {
     });
     const store = createStore({ storage, now: () => new Date("2026-07-08T10:00:01.000Z") });
 
-    const firstHydration = store.hydrate(identity, "task-1");
-    const getItemCallsAfterFirstHydration = getItem.mock.calls.length;
-    const secondHydration = store.hydrate(identity, "task-1");
-
-    expect(firstHydration.segments).toEqual(secondHydration.segments);
-    expect(getItem.mock.calls.length).toBe(getItemCallsAfterFirstHydration);
+    expect(store.hydrate(identity, "task-1")).toEqual(buildDraft("persisted"));
+    storage.removeItem(toAgentChatDraftStorageKey(identity));
+    expect(store.hydrate(identity, "task-1")).toEqual(buildDraft("persisted"));
   });
 
-  test("coalesces dirty writes instead of writing on every draft change", async () => {
-    const setItem = mock((_key: string, _value: string) => {});
-    const storage = createMemoryStorage({ setItem });
-    const scheduler = createManualScheduler();
-    const store = createStore({
-      storage,
-      scheduleTask: scheduler.scheduleTask,
-      now: () => new Date("2026-07-08T10:00:00.000Z"),
-    });
-
-    store.set(identity, "task-1", buildDraft("one"));
-    store.set(identity, "task-1", buildDraft("two"));
-    store.set(identity, "task-1", buildDraft("three"));
-
-    expect(setItem).not.toHaveBeenCalled();
-    scheduler.runNextByDelay(1_000);
-    await Promise.resolve();
-
-    expect(setItem).toHaveBeenCalledTimes(1);
-    const raw = storage.getItem(toAgentChatDraftStorageKey(identity));
-    expect(raw).toContain("three");
-  });
-
-  test("persists the latest draft when the max wait timer fires", async () => {
-    const setItem = mock((_key: string, _value: string) => {});
-    const storage = createMemoryStorage({ setItem });
-    const scheduler = createManualScheduler();
-    const store = createStore({
-      storage,
-      scheduleTask: scheduler.scheduleTask,
-      now: () => new Date("2026-07-08T10:00:00.000Z"),
-    });
-
+  test("saves only the latest edit after one second without typing", () => {
+    jest.useFakeTimers();
+    const storage = createMemoryClientStorage();
+    const store = createStore({ storage });
     store.set(identity, "task-1", buildDraft("first"));
+    jest.advanceTimersByTime(500);
     store.set(identity, "task-1", buildDraft("latest"));
-
-    scheduler.runNextByDelay(2_000);
-    await Promise.resolve();
-
-    expect(setItem).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(999);
+    expect(storage.length).toBe(0);
+    jest.advanceTimersByTime(1);
     expect(storage.getItem(toAgentChatDraftStorageKey(identity))).toContain("latest");
   });
 
-  test("stages file-backed attachments asynchronously before durable persistence", async () => {
-    const storage = createMemoryStorage();
+  test("saves after two seconds even when typing continues", () => {
+    jest.useFakeTimers();
+    const storage = createMemoryClientStorage();
+    const store = createStore({ storage });
+    store.set(identity, "task-1", buildDraft("first"));
+    jest.advanceTimersByTime(750);
+    store.set(identity, "task-1", buildDraft("second"));
+    jest.advanceTimersByTime(750);
+    store.set(identity, "task-1", buildDraft("latest"));
+    jest.advanceTimersByTime(499);
+    expect(storage.length).toBe(0);
+    jest.advanceTimersByTime(1);
+    expect(storage.getItem(toAgentChatDraftStorageKey(identity))).toContain("latest");
+  });
+
+  test("restores a file from device storage and releases its bytes on clear", async () => {
+    const storage = createMemoryClientStorage();
+    const deviceFiles = testFiles();
+    const store = createStore({ storage, deviceFiles });
     const stagedFile = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
-    const store = createStore({
-      storage,
-      now: () => new Date("2026-07-08T10:00:00.000Z"),
-      stageAttachment: mock(async () => "/tmp/staged/brief.pdf"),
-    });
-
-    store.set(identity, "task-1", {
-      segments: [createTextSegment("with file", "text-1")],
-      attachments: [
-        createComposerAttachment(
-          {
-            name: "brief.pdf",
-            kind: "pdf",
-            mime: "application/pdf",
-            file: stagedFile,
-          },
-          "attachment-1",
-        ),
-      ],
-    });
-
+    store.set(identity, "task-1", pdfDraft(stagedFile));
     await store.flush(identity);
-    const raw = storage.getItem(toAgentChatDraftStorageKey(identity));
-    expect(raw).toContain("/tmp/staged/brief.pdf");
+
+    const draftKey = toAgentChatDraftStorageKey(identity);
+    const raw = storage.getItem(draftKey);
+    expect(raw).not.toContain("path");
     expect(raw).not.toContain("base64");
+    const restored = createStore({ storage, deviceFiles });
+    const draft = restored.hydrate(identity, "task-1");
+    const id = draft.attachments?.[0]?.deviceFileId;
+    if (!id) throw new Error("Missing device file ID.");
+    const read = () => deviceFiles.store.read(deviceFileKey("solo", draftKey, id), stagedFile);
+    expect(await read()).toMatchObject({ name: "brief.pdf", size: 3 });
+    expect(await restoredFileText(draft)).toBe("pdf");
+
+    restored.clear(identity);
+    await restored.saveAll();
+    await expect(read()).rejects.toThrow("missing");
   });
 
-  test("reuses a staged path for the same file attachment after later text edits", async () => {
-    const storage = createMemoryStorage();
+  test("reuses device bytes for the same file after later text edits", async () => {
+    const storage = createMemoryClientStorage();
     const stagedFile = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
-    let stageCount = 0;
-    const stager = mock(async () => {
-      stageCount += 1;
-      return `/tmp/staged/brief-${stageCount}.pdf`;
-    });
-    const store = createStore({
+    const deviceFiles = testFiles();
+    const write = spyOn(deviceFiles.store, "write");
+    const store = createStore({ storage, deviceFiles });
+
+    store.set(identity, "task-1", pdfDraft(stagedFile));
+    await store.flush(identity);
+    store.set(identity, "task-1", pdfDraft(stagedFile, "edited text"));
+    await store.flush(identity);
+    expect(write).toHaveBeenCalledTimes(1);
+
+    const previous = createStore({ storage, deviceFiles }).hydrate(identity, "task-1");
+    expect(previous.segments).toMatchObject([{ text: "edited text" }]);
+    const replacement = new File(["new"], "brief.pdf", { type: "application/pdf" });
+    store.set(identity, "task-1", pdfDraft(replacement, "replaced file"));
+    await store.saveAll();
+
+    const reopened = createStore({ storage, deviceFiles }).hydrate(identity, "task-1");
+    expect(reopened.segments).toEqual([{ id: "text-1", kind: "text", text: "replaced file" }]);
+    expect(await restoredFileText(reopened)).toBe("new");
+    await expect(restoredFileText(previous)).rejects.toThrow("missing");
+  });
+
+  test("opening another chat releases the bytes of an expired draft", async () => {
+    const storage = createMemoryClientStorage();
+    const deviceFiles = testFiles();
+    const options = { storage, deviceFiles, now: () => new Date("2026-07-01T09:59:59.000Z") };
+    const previous = createStore(options);
+    previous.set(
+      identity,
+      "task-1",
+      pdfDraft(new File(["pdf"], "brief.pdf", { type: "application/pdf" })),
+    );
+    await previous.saveAll();
+    const unopened = createStore(options).hydrate(identity, "task-1");
+
+    const next = createStore({
       storage,
+      deviceFiles,
       now: () => new Date("2026-07-08T10:00:00.000Z"),
-      stageAttachment: stager,
     });
+    next.hydrate({ ...identity, externalSessionId: "session-b" }, "task-2");
+    await next.saveAll();
 
-    const buildDraftWithFile = (text: string, file: File): AgentChatComposerDraft => ({
-      segments: [createTextSegment(text, "text-1")],
-      attachments: [
-        createComposerAttachment(
-          {
-            name: "brief.pdf",
-            kind: "pdf",
-            mime: "application/pdf",
-            file,
-          },
-          "attachment-1",
-        ),
-      ],
-    });
-
-    store.set(identity, "task-1", buildDraftWithFile("with file", stagedFile));
-    await store.flush(identity);
-
-    store.set(identity, "task-1", buildDraftWithFile("edited text", stagedFile));
-    await store.flush(identity);
-
-    const replacementFile = new File(["updated"], "brief.pdf", { type: "application/pdf" });
-    store.set(identity, "task-1", buildDraftWithFile("replaced file", replacementFile));
-    await store.flush(identity);
-
-    const raw = storage.getItem(toAgentChatDraftStorageKey(identity));
-    expect(stager).toHaveBeenCalledTimes(2);
-    expect(raw).toContain("replaced file");
-    expect(raw).toContain("/tmp/staged/brief-2.pdf");
-    expect(raw).not.toContain("/tmp/staged/brief-3.pdf");
+    expect(storage.getItem(toAgentChatDraftStorageKey(identity))).toBeNull();
+    await expect(restoredFileText(unopened)).rejects.toThrow("missing");
   });
 
-  test("runs expired draft cleanup during first hydration only", () => {
-    const storage = createMemoryStorage();
-    const expiredIdentity = {
-      workspaceId: "workspace",
-      runnerId: RUNNER_ID,
-      externalSessionId: "expired",
-      runtimeKind: "opencode" as const,
-      workingDirectory: "/repo",
-    };
-    const freshIdentity = {
-      workspaceId: "workspace",
-      runnerId: RUNNER_ID,
-      externalSessionId: "fresh",
-      runtimeKind: "opencode" as const,
-      workingDirectory: "/repo",
-    };
-    const store = createStore({ storage, now: () => new Date("2026-07-08T10:00:00.000Z") });
-    writeAgentChatDraftToStorage({
-      storage,
-      identity: expiredIdentity,
-      taskId: "task-1",
-      draft: buildDraft("expired"),
-      updatedAt: "2026-07-01T09:59:59.000Z",
-    });
-    writeAgentChatDraftToStorage({
-      storage,
-      identity: freshIdentity,
-      taskId: "task-2",
-      draft: buildDraft("fresh"),
-      updatedAt: "2026-07-08T09:00:00.000Z",
-    });
-
-    store.hydrate(freshIdentity, "task-2");
-    store.hydrate(freshIdentity, "task-2");
-
-    expect(storage.getItem(toAgentChatDraftStorageKey(expiredIdentity))).toBeNull();
-    expect(storage.getItem(toAgentChatDraftStorageKey(freshIdentity))).not.toBeNull();
-  });
-
-  test("preserves stale storage and reports staging failures without dropping memory", async () => {
+  test("preserves stale storage and reports file storage failures without dropping memory", async () => {
     const errors: Error[] = [];
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
+    const deviceFiles = testFiles();
+    deviceFiles.store.write = async () => {
+      throw new Error("disk full");
+    };
     const store = createStore({
       storage,
-      stageAttachment: mock(async () => {
-        throw new Error("stage failed");
-      }),
+      deviceFiles,
       reportPersistenceError: (error) => {
         errors.push(error);
       },
@@ -325,142 +225,98 @@ describe("agent chat draft store", () => {
       updatedAt: "2026-07-08T10:00:00.000Z",
     });
 
-    store.set(identity, "task-1", {
-      segments: [createTextSegment("with file", "text-1")],
-      attachments: [
-        createComposerAttachment(
-          {
-            name: "brief.pdf",
-            kind: "pdf",
-            mime: "application/pdf",
-            file,
-          },
-          "attachment-1",
-        ),
-      ],
-    });
+    store.set(identity, "task-1", pdfDraft(file));
 
     await store.flush(identity);
 
     expect(storage.getItem(toAgentChatDraftStorageKey(identity))).toContain("old");
-    expect(errors[0]?.message).toBe("stage failed");
+    expect(errors[0]?.message).toContain('"brief.pdf"');
+    expect(errors[0]?.message).toContain("disk full");
     expect(store.hydrate(identity, "task-1").attachments?.[0]?.file).toBe(file);
   });
 
-  test("abandons in-flight staging when the draft entry is replaced", async () => {
-    const storage = createMemoryStorage();
-    const staging = Promise.withResolvers<string>();
-    const stagedFile = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
-    const stager = mock(() => staging.promise);
-    const store = createStore({
-      storage,
-      now: () => new Date("2026-07-08T10:00:00.000Z"),
-      stageAttachment: stager,
-    });
-
-    store.set(identity, "task-1", {
-      segments: [createTextSegment("with file", "text-1")],
-      attachments: [
-        createComposerAttachment(
-          {
-            name: "brief.pdf",
-            kind: "pdf",
-            mime: "application/pdf",
-            file: stagedFile,
-          },
-          "attachment-1",
-        ),
-      ],
-    });
+  test("abandons a file write when the draft entry is replaced", async () => {
+    const storage = createMemoryClientStorage();
+    const started = Promise.withResolvers<string>();
+    const finish = Promise.withResolvers<void>();
+    const deviceFiles = testFiles();
+    const write = deviceFiles.store.write;
+    deviceFiles.store.write = async (key, file) => {
+      started.resolve(key);
+      await finish.promise;
+      await write(key, file);
+    };
+    const store = createStore({ storage, deviceFiles });
+    const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
+    store.set(identity, "task-1", pdfDraft(file));
     const staleFlush = store.flush(identity);
-    await Promise.resolve();
+    const key = await started.promise;
 
     store.clear(identity);
     store.set(identity, "task-1", buildDraft("replacement"));
-    staging.resolve("/tmp/staged/brief.pdf");
+    finish.resolve();
     await staleFlush;
-    await store.flush(identity);
+    await store.saveAll();
 
-    const raw = storage.getItem(toAgentChatDraftStorageKey(identity));
-    expect(stager).toHaveBeenCalledTimes(1);
-    expect(raw).toContain("replacement");
-    expect(raw).not.toContain("/tmp/staged/brief.pdf");
+    const reopened = createStore({ storage, deviceFiles }).hydrate(identity, "task-1");
+    expect(reopened).toEqual(buildDraft("replacement"));
+    await expect(deviceFiles.store.read(key, { name: file.name })).rejects.toThrow("missing");
   });
 
-  test("does not mark failed storage writes as persisted", async () => {
-    const errors: Error[] = [];
-    const setItem = mock((_key: string, _value: string) => {
+  test("reports failed writes and restores the unsaved draft after a successful retry", async () => {
+    const storage = createMemoryClientStorage();
+    const write = storage.setItem;
+    storage.setItem = () => {
       throw new Error("quota exceeded");
-    });
-    const storage = createMemoryStorage({ setItem });
+    };
+    const errors: string[] = [];
     const store = createStore({
       storage,
-      reportPersistenceError: (error) => {
-        errors.push(error);
-      },
+      reportPersistenceError: (error) => errors.push(error.message),
     });
-
-    store.set(identity, "task-1", buildDraft("retry me"));
+    const draft = buildDraft("keep me");
+    store.set(identity, "task-1", draft);
     await store.flush(identity);
-    await store.flush(identity);
-
-    expect(setItem).toHaveBeenCalledTimes(2);
-    expect(errors.map((error) => error.message)).toEqual([
-      expect.stringContaining("Failed to persist message draft storage key"),
+    expect(errors).toEqual([
       expect.stringContaining("Failed to persist message draft storage key"),
     ]);
-  });
-
-  test("saveAll reports a failed write and keeps the unsaved draft", async () => {
-    let failWrites = true;
-    const storage = createMemoryStorage({
-      setItem: () => {
-        if (failWrites) throw new Error("quota exceeded");
-      },
-    });
-    const store = createStore({ storage, reportPersistenceError: () => {} });
-    store.set(identity, "task-1", buildDraft("keep me"));
-
     await expect(store.saveAll()).rejects.toThrow("Could not save a message draft.");
-    store.dispose();
+    expect(store.hydrate(identity, "task-1")).toEqual(draft);
 
-    expect(store.readVersion(identity)).not.toBeNull();
-    failWrites = false;
+    storage.setItem = write;
     await store.saveAll();
-    expect(storage.getItem(toAgentChatDraftStorageKey(identity))).not.toBeNull();
+    expect(createStore({ storage }).hydrate(identity, "task-1")).toEqual(draft);
   });
 
-  test("does not mark oversized drafts as persisted", async () => {
-    const errors: Error[] = [];
-    const storage = createMemoryStorage();
-    const store = createStore({
-      storage,
-      reportPersistenceError: (error) => {
-        errors.push(error);
-      },
+  test("shortening an oversized edit preserves an unopened file from the saved draft", async () => {
+    const storage = createMemoryClientStorage();
+    const deviceFiles = testFiles();
+    const file = new File(["pdf"], "open-me.pdf", { type: "application/pdf" });
+    const first = createStore({ storage, deviceFiles });
+    first.set(identity, "task-1", pdfDraft(file, "First"));
+    await first.saveAll();
+    const report = mock(() => {});
+    const next = createStore({ storage, deviceFiles, reportPersistenceError: report });
+    const restored = next.hydrate(identity, "task-1");
+    next.set(identity, "task-1", {
+      ...restored,
+      segments: buildDraft("x".repeat(AGENT_CHAT_DRAFT_STORAGE_MAX_BYTES)).segments,
     });
-    store.set(identity, "task-1", buildDraft("x".repeat(AGENT_CHAT_DRAFT_STORAGE_MAX_BYTES)));
-
-    await store.flush(identity);
-    await store.flush(identity);
-
+    await next.flush(identity);
+    expect(report).toHaveBeenCalledWith(expect.any(ChatDraftTooLargeError));
+    await expect(next.saveAll()).rejects.toThrow("This message draft is too long");
     expect(storage.getItem(toAgentChatDraftStorageKey(identity))).toBeNull();
-    expect(errors).toHaveLength(2);
-    for (const error of errors) {
-      expect(error).toBeInstanceOf(ChatDraftTooLargeError);
-      expect(error.message).toContain("This message draft is too long to keep on this device");
-    }
-    expect(store.hydrate(identity, "task-1")).toEqual(
-      buildDraft("x".repeat(AGENT_CHAT_DRAFT_STORAGE_MAX_BYTES)),
-    );
+    next.set(identity, "task-1", { ...restored, segments: buildDraft("Shorter").segments });
+    await next.saveAll();
+    const last = createStore({ storage, deviceFiles }).hydrate(identity, "task-1");
+    expect(await restoredFileText(last)).toBe("pdf");
   });
 
   test("keeps memory when throwing storage cleanup fails", () => {
-    const storage = createMemoryStorage({
-      removeItem: () => {
-        throw new Error("remove failed");
-      },
-    });
+    const storage = createMemoryClientStorage();
+    storage.removeItem = () => {
+      throw new Error("remove failed");
+    };
     const store = createStore({ storage });
     store.set(identity, "task-1", buildDraft("keep me"));
 
@@ -474,7 +330,7 @@ describe("agent chat draft store", () => {
   });
 
   test("clears storage only when the submitted draft version is still current", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const store = createStore({ storage });
     const submittedVersion = store.set(identity, "task-1", buildDraft("submitted"));
     store.set(identity, "task-1", buildDraft("new draft"));
@@ -485,51 +341,5 @@ describe("agent chat draft store", () => {
     expect(store.hydrate(identity, "task-1").segments[0]).toEqual(
       expect.objectContaining({ text: "new draft" }),
     );
-  });
-});
-
-describe("agent chat draft store legacy move", () => {
-  const LEGACY_KEY = "openducktor:agent-chat:draft:v2:workspace:session-a|opencode|%2Frepo";
-  const legacyPayload = JSON.stringify({
-    version: 2,
-    workspaceId: identity.workspaceId,
-    externalSessionId: identity.externalSessionId,
-    runtimeKind: identity.runtimeKind,
-    workingDirectory: identity.workingDirectory,
-    taskId: "task-1",
-    updatedAt: "2026-07-08T09:00:00.000Z",
-    draft: { segments: [{ id: "text-1", kind: "text", text: "Saved before" }], attachments: [] },
-  });
-
-  test("moves the draft of the old key when its session opens", async () => {
-    const storage = createMemoryStorage();
-    storage.setItem(LEGACY_KEY, legacyPayload);
-    const options = {
-      storage,
-      now: () => new Date("2026-07-08T10:00:00.000Z"),
-      scheduleTask: () => () => {},
-    };
-    const store = createStore(options);
-
-    store.hydrate({ workspaceId: identity.workspaceId, workspaceSessionId: "chat" }, null);
-    expect(storage.getItem(LEGACY_KEY)).toBe(legacyPayload);
-
-    expect(store.hydrate(identity, "task-1")).toEqual(buildDraft("Saved before"));
-    expect(storage.getItem(LEGACY_KEY)).toBeNull();
-    store.set(identity, "task-1", buildDraft("Saved before, edited"));
-    await store.flush(identity);
-    expect(createStore(options).hydrate(identity, "task-1")).toEqual(
-      buildDraft("Saved before, edited"),
-    );
-  });
-
-  test("removes a draft of the old key only when it is expired", () => {
-    const storage = createMemoryStorage();
-    storage.setItem(LEGACY_KEY, legacyPayload);
-    const store = createStore({ storage, now: () => new Date("2026-07-16T10:00:00.000Z") });
-
-    store.hydrate({ workspaceId: identity.workspaceId, workspaceSessionId: "chat" }, null);
-
-    expect(storage.getItem(LEGACY_KEY)).toBeNull();
   });
 });

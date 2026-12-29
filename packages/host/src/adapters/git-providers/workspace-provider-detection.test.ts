@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { workspaceProviderSetupDetectionSchema } from "@openducktor/contracts";
 import { detectWorkspaceProviders } from "./workspace-provider-detection";
 
 describe("workspace provider detection", () => {
@@ -25,6 +26,38 @@ describe("workspace provider detection", () => {
     const result = detectWorkspaceProviders([{ name: "origin", fetchUrls: [url], pushUrls: [] }]);
     expect(result.outcome).toBe("detected");
     expect(result.candidates[0]?.config.id).toBe("azure_devops");
+  });
+  test.each([
+    "https://dev.azure.com/contoso/Mobile%20Apps/_git/mobile",
+    "https://contoso.visualstudio.com/DefaultCollection/Mobile%20Apps/_git/mobile",
+    "git@ssh.dev.azure.com:v3/contoso/Mobile%20Apps/mobile",
+    "https://ado.example.test/tfs/contoso/Mobile%20Apps/_git/mobile",
+  ])("sends a readable result for an Azure project name with a space: %s", (url) => {
+    const result = detectWorkspaceProviders([{ name: "origin", fetchUrls: [url], pushUrls: [] }]);
+    expect(workspaceProviderSetupDetectionSchema.parse(result)).toEqual(result);
+    expect(result).toMatchObject({
+      outcome: "detected",
+      candidates: [
+        {
+          config: {
+            id: "azure_devops",
+            repository: { organization: "contoso", project: "Mobile Apps", name: "mobile" },
+          },
+          remoteNames: ["origin"],
+        },
+      ],
+      gitlabOrigin: null,
+    });
+  });
+  test("does not report an origin that is not a valid GitLab project path", () => {
+    const result = detectWorkspaceProviders([
+      {
+        name: "origin",
+        fetchUrls: ["https://git.example.test/Mobile%20Apps/mobile.git"],
+        pushUrls: [],
+      },
+    ]);
+    expect(result).toEqual({ outcome: "none", candidates: [], gitlabOrigin: null });
   });
   test("keeps distinct push identities and providers ambiguous", () => {
     for (const push of [
@@ -82,6 +115,8 @@ describe("workspace provider detection", () => {
       id: "gitlab",
       repository: { providerId: "gitlab", instanceUrl, projectPath },
     });
+    expect(result.gitlabOrigin).toEqual({ providerId: "gitlab", instanceUrl, projectPath });
+    expect(workspaceProviderSetupDetectionSchema.parse(result)).toEqual(result);
   });
   test("uses a known GitLab instance with a sub-path", () => {
     const result = detectWorkspaceProviders(

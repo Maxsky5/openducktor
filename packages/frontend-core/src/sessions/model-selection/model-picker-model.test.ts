@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   type AgentModelFavorite,
@@ -45,7 +46,9 @@ const resource = (runtimeKind: "opencode" | "codex"): ModelPickerCatalogResource
   catalog: catalog(runtimeKind),
 });
 
+const model = { runtimeKind: "opencode" as const, providerId: "proxy", modelId: "sonnet" };
 const favorite: AgentModelFavorite = {
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "opencode",
   providerId: "proxy",
   modelId: "sonnet",
@@ -88,7 +91,7 @@ describe("model-picker-model", () => {
       disabledEntries: original.models.slice(1),
     };
     expect(favorites(filtered)).toEqual([]);
-    expect(favorites(original).map((item) => item.value)).toEqual([favorite]);
+    expect(favorites(original).map((item) => item.value)).toEqual([model]);
   });
   test("keys exact runtime, provider, and model tuples", () => {
     expect(modelPickerValueKey(favorite)).not.toBe(
@@ -108,7 +111,7 @@ describe("model-picker-model", () => {
     });
 
     expect(items.map((item) => item.value)).toEqual([
-      favorite,
+      model,
       { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
     ]);
   });
@@ -144,7 +147,7 @@ describe("model-picker-model", () => {
     });
 
     expect(items.map(({ value, savedFavorites }) => ({ value, savedFavorites }))).toEqual([
-      { value: favorite, savedFavorites: savedAliases },
+      { value: model, savedFavorites: savedAliases },
     ]);
   });
 
@@ -191,8 +194,8 @@ describe("model-picker-model", () => {
       lockedRuntimeKind: "codex",
     });
 
-    expect(searchItems.map((item) => item.value)).toEqual([codexFavorite]);
-    expect(favoriteItems.map((item) => item.value)).toEqual([codexFavorite]);
+    expect(searchItems.map((item) => item.value)).toEqual([{ ...model, runtimeKind: "codex" }]);
+    expect(favoriteItems.map((item) => item.value)).toEqual([{ ...model, runtimeKind: "codex" }]);
   });
 
   test("exposes cached catalog rows from a failed refresh", () => {
@@ -340,11 +343,13 @@ describe("model-picker-model", () => {
       })),
     });
     const legacyDefaultFavorite: AgentModelFavorite = {
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "codex",
       providerId: "openai",
       modelId: "gpt-5",
     };
     const workFavorite: AgentModelFavorite = {
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "codex",
       runtimeProfileId: "codex:work",
       providerId: "proxy",
@@ -383,10 +388,17 @@ describe("model-picker-model", () => {
     ]);
     expect(favoriteItems.map((item) => item.value)).toEqual([
       { runtimeKind: "codex", runtimeProfileId: "codex", providerId: "openai", modelId: "gpt-5" },
-      workFavorite,
+      {
+        runtimeKind: "codex",
+        runtimeProfileId: "codex:work",
+        providerId: "proxy",
+        modelId: "sonnet",
+      },
     ]);
     expect(
-      agentModelFavoritesSchema.parse([...defaultItems, ...workItems].map((i) => i.value)),
+      agentModelFavoritesSchema.parse(
+        [...defaultItems, ...workItems].map((i) => ({ ...i.value, runnerId: TEST_RUNNER_ID })),
+      ),
     ).toHaveLength(4);
   });
 });

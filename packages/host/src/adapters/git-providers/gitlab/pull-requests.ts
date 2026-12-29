@@ -20,7 +20,6 @@ import {
   requireSameProjectMergeRequest,
 } from "./models";
 import { type GitlabProjectContext, type GitlabRestClient, gitlabProjectPath } from "./rest-client";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
 import { parsePullRequestSearchItems } from "../pull-request-search-items";
 
 // GitLab reads the draft state of a merge request from these title prefixes only.
@@ -142,7 +141,7 @@ export const createGitlabPullRequestPort = ({
   client: GitlabRestClient;
   repositoryPort: GitProviderRepositoryPort<GitlabRepository>;
 }): PullRequestProviderPort => {
-  const resolve = (repoConfig: GitProviderWorkspace) => client.resolveProject(repoConfig);
+  const resolve = client.resolveProject;
 
   return {
     providerId: "gitlab",

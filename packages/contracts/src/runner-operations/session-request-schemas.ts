@@ -41,6 +41,7 @@ export const ROLE_POLICY_OPERATIONS = {
   "rolePolicy.resolve": {
     input: z.strictObject({ scope: workflowRolePolicyScopeSchema }),
     result: workflowRolePolicySchema,
+    access: "read",
   },
 } satisfies Record<string, RunnerLinkOperationSchema>;
 

@@ -2,7 +2,7 @@ import { expect, mock, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
   testRunnerWorkspace,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { act, fireEvent, render, renderHook, waitFor, within } from "@testing-library/react";
 import { type PropsWithChildren, useEffect, useState } from "react";
@@ -54,7 +54,7 @@ test.each([
     const workspace = createWorkspaceRecordFixture({
       workspaceId: "origin",
       workspaceName: "Origin",
-      checkout: testWorkspaceRecordCheckout("/origin"),
+      checkouts: testWorkspaceRecordCheckouts("/origin"),
     });
     const session: WorkspaceSession = {
       id: "saved-session",
@@ -285,7 +285,7 @@ test("queued Open rechecks the current attempt before leaving the transition gua
   const connection = createTestClientConnection();
   const workspace = createWorkspaceRecordFixture({
     workspaceId: "origin",
-    checkout: testWorkspaceRecordCheckout("/origin"),
+    checkouts: testWorkspaceRecordCheckouts("/origin"),
   });
   const id = connection.startupAttempts.begin({
     origin: {

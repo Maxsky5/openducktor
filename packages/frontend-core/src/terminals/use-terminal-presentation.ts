@@ -1,3 +1,4 @@
+import type { RunnerId } from "@openducktor/contracts";
 import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { useClientConnection } from "../connection/client-connection-react";
 import { perConnection } from "../lib/per-connection";
@@ -8,22 +9,32 @@ import {
   type TerminalPresentationEvent,
 } from "./terminal-presentation-state";
 
+/** A session draft can move to another runner, which does not have the terminals of the first one. */
+const presentationKey = (scopeKey: string, runnerId: RunnerId | null): string =>
+  JSON.stringify([runnerId, scopeKey]);
+
 /** Share pending tabs and live lifecycle state between views of the same terminal owner. */
-export function useTerminalPresentation(scopeKey: string | null) {
+export function useTerminalPresentation(scopeKey: string | null, runnerId: RunnerId | null) {
   const store = storeOf(useClientConnection());
   const [lease] = useState(() => Symbol());
-  const read = useCallback(() => store.read(scopeKey), [scopeKey, store]);
+  const key = scopeKey === null ? null : presentationKey(scopeKey, runnerId);
+  const read = useCallback(() => store.read(key), [key, store]);
+  const dispatch = useCallback(
+    (event: TerminalPresentationEvent) =>
+      store.dispatch({ ...event, scopeKey: presentationKey(event.scopeKey, runnerId) }),
+    [runnerId, store],
+  );
   const visibleState = useSyncExternalStore(store.subscribe, read, read);
   useLayoutEffect(() => {
-    store.keep(lease, scopeKey);
-  }, [lease, scopeKey, store]);
+    store.keep(lease, key);
+  }, [key, lease, store]);
   // Replacement views acquire in layout before an evicted view releases its scope.
   useEffect(() => () => store.release(lease), [lease, store]);
   return {
     visibleState,
     /** Reads the current state of the scope in an event handler. */
     readState: read,
-    dispatch: store.dispatch,
+    dispatch,
     cancelledCreates: store.cancelledCreates,
   };
 }

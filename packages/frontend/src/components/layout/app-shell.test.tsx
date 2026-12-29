@@ -1,3 +1,8 @@
+import {
+  seedTestRunner,
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckouts,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { ShortcutTestProviders } from "@/test-utils/shortcut-providers";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { createWireTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
@@ -128,13 +133,11 @@ import type {
 } from "@/types/state-slices";
 import { AppShell } from "./app-shell";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import {
-  TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
-} from "@openducktor/frontend-core/test-support/runner-fixture";
 
-// The tour host loads the dialog lazily. Load it here, so no test pays for the first load.
+// The shell loads these views lazily. Load them here, so no test pays for the first load.
 await import("@/features/feature-tour/feature-tour-dialog");
+await import("@/components/features/settings/settings-dialog");
+await import("@/pages/onboarding/onboarding-page");
 
 setupTestingLibraryFakeTimers();
 
@@ -148,13 +151,14 @@ const activeWorkspace = {
   tileColor: null,
   iconDataUrl: undefined,
   isActive: true,
-  checkout: testWorkspaceRecordCheckout("/repo"),
+  checkouts: testWorkspaceRecordCheckouts("/repo"),
 } satisfies WorkspaceRecord;
 
 const activeRepoConfig = {
   workspaceId: activeWorkspace.workspaceId,
   workspaceName: activeWorkspace.workspaceName,
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -570,11 +574,13 @@ const renderAppShellForTest = (
     ...(options.storage && { storage: options.storage }),
   });
   const { queryClient } = connection;
+  seedTestRunner(queryClient);
   queryClient.setQueryData(["keyboard-shortcuts"], { version: 1, overrides: {} });
   const settingsSnapshot = createSettingsSnapshotFixture();
   queryClient.setQueryData(settingsSnapshotQueryOptions().queryKey, settingsSnapshot);
+  queryClient.setQueryData(settingsSnapshotQueryOptions(TEST_RUNNER_ID).queryKey, settingsSnapshot);
   queryClient.setQueryData(
-    repoConfigQueryOptions(activeWorkspace.workspaceId).queryKey,
+    repoConfigQueryOptions(activeWorkspace.workspaceId, TEST_RUNNER_ID).queryKey,
     activeRepoConfig,
   );
   queryClient.setQueryData(runtimeDefinitionsQueryOptions().queryKey, [
@@ -583,7 +589,7 @@ const renderAppShellForTest = (
     CLAUDE_RUNTIME_DESCRIPTOR,
   ]);
   for (const kind of ["opencode", "codex", "claude"] as const) {
-    queryClient.setQueryData(runtimeExecutableQueryOptions(kind, "").queryKey, {
+    queryClient.setQueryData(runtimeExecutableQueryOptions(TEST_RUNNER_ID, kind, "").queryKey, {
       kind,
       path: "",
       ok: false,
@@ -627,17 +633,15 @@ async function prepareFirstWorkspace() {
   fireEvent.click(screen.getByRole("button", { name: "Continue to workspace" }));
   expect(screen.getByRole("button", { name: "Back to notifications" })).toBeDefined();
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Choose This Folder" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use this folder" }));
   });
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Skip Git provider setup" }));
-  });
+  expect(screen.getByLabelText("Selected repository path").textContent).toBe("/repo");
   const continueToModels = screen.getByRole<HTMLButtonElement>("button", {
-    name: "Continue to models",
+    name: "Continue",
   });
   await waitFor(() => expect(continueToModels.disabled).toBe(false));
   fireEvent.click(continueToModels);
-  return screen.getByRole("button", { name: "Open repository" });
+  return screen.findByRole("button", { name: "Create workspace" });
 }
 
 describe("AppShell", () => {
@@ -691,11 +695,14 @@ describe("AppShell", () => {
       },
     });
 
-    const queryKey = repoConfigQueryOptions(activeWorkspace.workspaceId).queryKey;
+    const queryKey = repoConfigQueryOptions(activeWorkspace.workspaceId, TEST_RUNNER_ID).queryKey;
     await act(async () => {
       await queryClients[0]?.invalidateQueries({ queryKey, exact: true });
     });
-    expect(workspaceGetRepoConfig).toHaveBeenCalledWith(activeWorkspace.workspaceId);
+    expect(workspaceGetRepoConfig).toHaveBeenCalledWith(
+      activeWorkspace.workspaceId,
+      TEST_RUNNER_ID,
+    );
     expect(queryClients[0]?.getQueryData(queryKey)).toEqual(updatedConfig);
   });
 
@@ -741,14 +748,14 @@ describe("AppShell", () => {
     await renderAppShellForTest({ initiallyUnselectedWorkspace: true });
 
     await waitFor(() => expect(screen.getByText("OpenDucktor", { selector: "p" })).toBeTruthy());
-    expect(screen.queryByRole("dialog", { name: "Open a repository" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: /^(New workspace|Open a workspace)$/ })).toBeNull();
   });
 
   test("opens the repository modal when only closed workspaces exist", async () => {
     await renderAppShellForTest({ closedOnly: true });
 
-    expect(screen.getByRole("dialog", { name: "Open a repository" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Reopen a workspace" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Open a workspace" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Closed workspaces" })).toBeTruthy();
   });
 
   test("shows the workspace load error and stays on that screen when Retry fails", async () => {
@@ -796,7 +803,7 @@ describe("AppShell", () => {
     });
 
     expect(
-      screen.getByRole("heading", { name: "Set up your local coding workspace" }),
+      await screen.findByRole("heading", { name: "Set up your local coding workspace" }),
     ).toBeTruthy();
     expect(
       screen.queryByRole("heading", { name: "OpenDucktor could not load your workspaces" }),
@@ -810,7 +817,7 @@ describe("AppShell", () => {
       expect(screen.getByTestId("current-route").textContent).toBe("/onboarding"),
     );
     expect(
-      screen.getByRole("heading", { name: "Set up your local coding workspace" }),
+      await screen.findByRole("heading", { name: "Set up your local coding workspace" }),
     ).toBeTruthy();
     expect(screen.queryByText("Kanban")).toBeNull();
   });
@@ -852,7 +859,7 @@ describe("AppShell", () => {
           },
         });
         void queryClient.fetchQuery({
-          ...platformQueryOptions(),
+          ...platformQueryOptions(TEST_RUNNER_ID),
           queryFn: async () => {
             await platformLoad.promise;
             return "darwin" as const;
@@ -872,11 +879,10 @@ describe("AppShell", () => {
 
     expect(screen.getByText("Repository open failed")).toBeDefined();
     expect(screen.getByTestId("current-route").textContent).toBe("/onboarding");
-    expect(screen.getByText("/repo")).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Back" }).disabled).toBe(false);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
+      fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
     });
 
     expect(screen.getByRole("button", { name: "Creating workspace..." })).toBeDefined();
@@ -956,6 +962,8 @@ describe("AppShell", () => {
 
     await waitFor(() => expect(screen.getByRole("link", { name: "Workflows" })).toBeTruthy());
     expect(screen.getByRole("link", { name: "Usage" })).toBeTruthy();
+    expect(screen.queryByText("This computer")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Workspace runner" })).toBeNull();
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Hide sidebar" })));
 
@@ -1078,7 +1086,7 @@ describe("AppShell session navigation", () => {
     ...activeWorkspace,
     workspaceId: "workspace-2",
     workspaceName: "Fairnest",
-    checkout: testWorkspaceRecordCheckout("/fairnest"),
+    checkouts: testWorkspaceRecordCheckouts("/fairnest"),
     isActive: false,
   } satisfies WorkspaceRecord;
   const chat = (id: string, workingDirectory: string) => ({
@@ -1170,7 +1178,7 @@ describe("AppShell session navigation", () => {
     expect(details.textContent).toContain("Not listed because they are closed: Archive.");
     expect(details.textContent).toContain("Old is not listed because its removal is incomplete.");
     fireEvent.click(within(details).getByRole("button", { name: "Reopen a workspace" }));
-    expect(await screen.findByRole("heading", { name: "Reopen a workspace" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Closed workspaces" })).toBeTruthy();
   });
 
   test(
@@ -1282,7 +1290,7 @@ describe("AppShell session navigation", () => {
     const sessions = [activeWorkspace, secondWorkspace].map((workspace) =>
       buildSession({
         externalSessionId: "same-native-id",
-        workingDirectory: workspace.checkout.repoPath,
+        workingDirectory: workspace.checkouts[0]!.checkout!.repoPath,
         messages: createSessionMessagesState(
           "same-native-id",
           Array.from({ length: MAX_SYNC_MESSAGES + 1 }, (_, index) =>
@@ -1325,7 +1333,7 @@ describe("AppShell session navigation", () => {
           ...activeRepoConfig,
           workspaceId: secondWorkspace.workspaceId,
           workspaceName: secondWorkspace.workspaceName,
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/fairnest" },
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/fairnest" } }],
         });
       },
     });
@@ -1381,7 +1389,7 @@ describe("Command palette", () => {
     ...activeWorkspace,
     workspaceId: "workspace-2",
     workspaceName: "Fairnest",
-    checkout: testWorkspaceRecordCheckout("/fairnest"),
+    checkouts: testWorkspaceRecordCheckouts("/fairnest"),
     isActive: false,
   } satisfies WorkspaceRecord;
   const ownTask = createTaskCardFixture({
@@ -1600,14 +1608,14 @@ describe("Command palette", () => {
     });
     await renderSyncPalette(createGitProviderContextFixture(), {
       closedWorkspaces: [
-        { ...fairnest, workspaceId: "closed", checkout: testWorkspaceRecordCheckout("/closed") },
+        { ...fairnest, workspaceId: "closed", checkouts: testWorkspaceRecordCheckouts("/closed") },
       ],
       incompleteRemovals: [
         {
           workspace: {
             ...fairnest,
             workspaceId: "removing",
-            checkout: testWorkspaceRecordCheckout("/removing"),
+            checkouts: testWorkspaceRecordCheckouts("/removing"),
           },
           record: { phase: "worktrees", removeTaskWorktrees: true },
         },
@@ -1932,7 +1940,6 @@ describe("Command palette", () => {
     await act(async () => {
       await queryClient?.refetchQueries({
         queryKey: repositoryGitProviderContextQueryKeys.repo(workspaceRefFixture()),
-        exact: true,
       });
     });
     await waitFor(() =>

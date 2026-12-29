@@ -3,12 +3,13 @@ import { queryOptions, type QueryKey } from "@tanstack/react-query";
 import { skippedQueryOptions } from "./skipped-query";
 
 export const claudeToolCatalogQueryOptions = (
+  runnerId: string,
   hostInstanceId: string,
   runtimeId: string,
   load: (input: ClaudeToolCatalogInput) => Promise<ClaudeToolCatalog>,
 ) =>
   queryOptions<ClaudeToolCatalog, Error, ClaudeToolCatalog, QueryKey>({
-    queryKey: ["claude-tool-catalog", hostInstanceId, runtimeId] as const,
+    queryKey: ["claude-tool-catalog", runnerId, hostInstanceId, runtimeId] as const,
     queryFn: async () => {
       const catalog = await load({ runtimeId });
       if (catalog.runtimeId !== runtimeId)

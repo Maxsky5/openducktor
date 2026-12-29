@@ -28,18 +28,13 @@ export type RepositoryAgentControls = {
 
 const profilePlaceholderFor = ({
   hasSelectedModel,
-  isCatalogLoading,
   supportsProfiles,
 }: {
   hasSelectedModel: boolean;
-  isCatalogLoading: boolean;
   supportsProfiles: boolean;
 }): string => {
   if (!supportsProfiles) {
     return "Not supported by runtime";
-  }
-  if (isCatalogLoading) {
-    return "Loading agents…";
   }
   if (!hasSelectedModel) {
     return "Select a model first";
@@ -49,19 +44,16 @@ const profilePlaceholderFor = ({
 
 const effortPlaceholderFor = ({
   hasSelectedModel,
-  isCatalogLoading,
   supportsVariants,
-  hasOptions,
+  noOptions,
 }: {
   hasSelectedModel: boolean;
-  isCatalogLoading: boolean;
   supportsVariants: boolean;
-  hasOptions: boolean;
+  noOptions: boolean;
 }): string => {
-  if (isCatalogLoading) return "Loading effort…";
   if (!hasSelectedModel) return "Select a model first";
   if (!supportsVariants) return "Runtime sets effort";
-  if (!hasOptions) return "No effort options";
+  if (noOptions) return "No effort options";
   return "Select effort";
 };
 
@@ -138,7 +130,6 @@ export const buildRepositoryAgentControls = ({
       options: profileOptions,
       placeholder: profilePlaceholderFor({
         hasSelectedModel: selectedPickerValue !== null,
-        isCatalogLoading,
         supportsProfiles,
       }),
       disabled:
@@ -152,9 +143,8 @@ export const buildRepositoryAgentControls = ({
       options: variantOptions,
       placeholder: effortPlaceholderFor({
         hasSelectedModel: selectedPickerValue !== null,
-        isCatalogLoading,
         supportsVariants,
-        hasOptions: variantOptions.length > 0,
+        noOptions: !isCatalogLoading && variantOptions.length === 0,
       }),
       disabled:
         isCatalogLoading ||

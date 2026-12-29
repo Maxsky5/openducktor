@@ -14,7 +14,11 @@ import {
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { useRuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import {
+  RuntimeDefinitionsContext,
+  useRuntimeDefinitionsContext,
+} from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import { AppRuntimeProvider } from "@openducktor/frontend-core/app-state/providers/app-runtime-provider";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import type { SessionStartModalModel } from "@openducktor/frontend-core/sessions/start/session-start-modal-model";
@@ -24,7 +28,15 @@ import {
   OPENCODE_RUNTIME_DESCRIPTOR,
   REMOTE_SUBAGENTS_CAPABILITY,
 } from "@openducktor/contracts";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { runnersForDisplay } from "@openducktor/core";
+import { runnerBlockReason } from "@openducktor/frontend-core/connection/runner-selection";
+import {
+  testTwoRunnerWorkspace,
+  testWorkspaceCheckout,
+  seedTestRunner,
+  testRunnerChoice,
+  TEST_RUNNER_ID,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 /** The modal reads its connection for feedback, as in the app. */
 const render = (ui: ReactElement) => renderWithoutConnection(ui, { wrapper: QueryProvider });
@@ -47,7 +59,6 @@ const createModel = (overrides: Partial<SessionStartModalModel> = {}): SessionSt
   onContinueInBackground: noop,
   onEditChoices: noop,
   title: "Start Builder session",
-  description: "Pick a model and launch a session.",
   confirmLabel: "Start session",
   cancelLabel: "Cancel",
   selectedModelSelection: {
@@ -701,7 +712,7 @@ describe("SessionStartModal", () => {
     ["first message", { isKickoffPromptLoading: true }],
   ] satisfies [string, Partial<SessionStartModalModel>][])(
     "opens session choices immediately while %s load and blocks starting",
-    (read, pending) => {
+    (_read, pending) => {
       const onConfirm = mock(() => {});
       const view = render(
         createElement(SessionStartModal, { model: createModel({ ...pending, onConfirm }) }),
@@ -716,15 +727,38 @@ describe("SessionStartModal", () => {
         if (!form) throw new Error("Expected the session start form");
         fireEvent.submit(form);
         expect(onConfirm).not.toHaveBeenCalled();
-        if (read === "runtimes") {
-          expect(screen.getByRole("status")).toBeDefined();
-          expect(screen.queryByText("No agent runtimes are available.")).toBeNull();
-        }
+        expect(getFieldButton("session-start-model-picker-field")).toBeTruthy();
       } finally {
         view.unmount();
       }
     },
   );
+
+  test("an open model picker reports no runtimes only after the first runtime reads end", () => {
+    const modal = (pending: boolean) => (
+      <RuntimeDefinitionsContext
+        value={createRuntimeDefinitionsContextValue({ isLoadingRuntimeDefinitions: pending })}
+      >
+        <SessionStartModal
+          model={createModel({
+            isRuntimeDefinitionsLoading: pending,
+            modelPickerRuntimes: [],
+            selectedModelSelection: null,
+            selectedRuntimeKind: null,
+          })}
+        />
+      </RuntimeDefinitionsContext>
+    );
+    const view = render(modal(true));
+    fireEvent.click(getFieldButton("session-start-model-picker-field"));
+    expect(screen.getByRole("textbox", { name: "Search models" })).toBeTruthy();
+    expect(screen.queryByText("No agent runtimes are available.")).toBeNull();
+    expect(document.querySelector(".animate-spin, .animate-pulse, [aria-busy='true']")).toBeNull();
+
+    view.rerender(modal(false));
+    expect(screen.getByText("No agent runtimes are available.")).toBeTruthy();
+    view.unmount();
+  });
 
   test("keeps reuse trigger read-only for OpenCode even while catalog is loading", () => {
     const { unmount } = render(
@@ -786,6 +820,177 @@ describe("SessionStartModal", () => {
     );
 
     unmount();
+  });
+
+  test("a checkout read blocks Start without a row, and its failure shows as an error", () => {
+    const view = render(<SessionStartModal model={createModel({ checkoutPending: true })} />);
+    const start = () => screen.getByRole<HTMLButtonElement>("button", { name: "Start session" });
+    try {
+      expect(start().disabled).toBe(true);
+      expect(screen.queryByText("Loading checkout settings…")).toBeNull();
+      view.rerender(
+        <SessionStartModal model={createModel({ checkoutError: "Cannot read the repository." })} />,
+      );
+      expect(start().disabled).toBe(true);
+      expect(screen.getByRole("alert").textContent).toBe("Cannot read the repository.");
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("waits for a runner choice and announces status without repeating it in the menu", async () => {
+    const { list, remote } = testTwoRunnerWorkspace();
+    const targets = runnersForDisplay(list);
+    const select = mock();
+    const runnerChoice = {
+      ...testRunnerChoice(),
+      list: targets,
+      options: targets.runners,
+      runner: undefined,
+      runnerId: null,
+      showRunner: true,
+      ready: false,
+      reason: runnerBlockReason(list, null),
+      select,
+    };
+    const view = render(<SessionStartModal model={createModel({ runnerChoice })} />);
+    try {
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.getByRole("button", { name: /start session/i }).hasAttribute("disabled")).toBe(
+        true,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Runner" }));
+      const option = await screen.findByRole("option", { name: "Studio Online" });
+      expect(option.textContent).toBe("Studio");
+      fireEvent.click(option);
+      expect(select).toHaveBeenCalledWith(remote.runnerId);
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("keeps MCP open without showing the previous runner's servers while the new list loads", async () => {
+    const { remote } = testTwoRunnerWorkspace();
+    const pending = Promise.withResolvers<void>();
+    const connection = createTestClientConnection({
+      client: {
+        sessionMcpOptions: async ({ runnerId, runtimeKind }) => {
+          const local = runnerId === TEST_RUNNER_ID;
+          if (!local) await pending.promise;
+          return {
+            runtimeKind,
+            workingDirectory: "/repo",
+            note: null,
+            servers: [
+              {
+                name: local ? "local" : "remote",
+                defaultEnabled: true,
+                lockedReason: null,
+                settingsAction: null,
+              },
+            ],
+          };
+        },
+      },
+    });
+    const modal = (runnerId: string) => (
+      <QueryProvider connection={connection}>
+        <MemoryRouter>
+          <SessionStartModal
+            model={createModel({
+              taskId: "task",
+              role: "build",
+              workspace: { ...testWorkspaceCheckout(), runnerId },
+            })}
+          />
+        </MemoryRouter>
+      </QueryProvider>
+    );
+    const view = renderWithoutConnection(modal(TEST_RUNNER_ID));
+    try {
+      const field = await screen.findByRole("button", { name: /MCP servers 1 of 1/ });
+      fireEvent.click(field);
+      await screen.findByRole("switch", { name: "Toggle MCP server local" });
+      view.rerender(modal(remote.runnerId));
+      expect(field.isConnected).toBe(true);
+      expect(field.getAttribute("aria-expanded")).toBe("true");
+      expect(screen.queryByRole("switch", { name: "Toggle MCP server local" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Start session" }).hasAttribute("disabled")).toBe(
+        false,
+      );
+      await act(async () => pending.resolve());
+      await screen.findByRole("switch", { name: "Toggle MCP server remote" });
+    } finally {
+      view.unmount();
+      await connection.dispose();
+    }
+  });
+
+  test("names a runner that the user cannot change beside the title, without a field", () => {
+    const { list, remote } = testTwoRunnerWorkspace();
+    const { runners } = runnersForDisplay(list);
+    const runner = runners.find((row) => row.runnerId === remote.runnerId);
+    const view = render(
+      <SessionStartModal
+        model={createModel({
+          runnerChoice: {
+            ...testRunnerChoice(),
+            runnerId: remote.runnerId,
+            runner,
+            options: runners,
+            showRunner: true,
+            locked: true,
+          },
+        })}
+      />,
+    );
+    try {
+      const title = screen.getByRole("heading", { name: "Start Builder session" });
+      expect(title.parentElement?.textContent).toContain(remote.displayName);
+      expect(screen.queryByRole("button", { name: "Runner" })).toBeNull();
+      expect(screen.getByText("Runtime and model")).toBeDefined();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("keeps the runner and explains how to restore a launch", () => {
+    const target = testRunnerChoice();
+    const view = render(
+      <SessionStartModal
+        model={createModel({
+          runnerChoice: {
+            ...target,
+            showRunner: true,
+            ready: false,
+            reason: "Runner offline. Reconnect Studio.",
+          },
+        })}
+      />,
+    );
+    try {
+      expect(screen.getByText("Runner offline. Reconnect Studio.")).toBeDefined();
+      expect(screen.queryByText("Runtime and model")).toBeNull();
+      view.rerender(
+        <SessionStartModal
+          model={createModel({
+            runnerChoice: target,
+            modelPickerRuntimes: [],
+            selectedRuntimeKind: null,
+            selectedModelSelection: null,
+          })}
+        />,
+      );
+      expect(
+        screen.getByText("No runtime is available. Enable a runtime profile in Settings."),
+      ).toBeDefined();
+      expect(screen.queryByText("Loading…")).toBeNull();
+      expect(screen.getByRole("button", { name: "Start session" }).hasAttribute("disabled")).toBe(
+        true,
+      );
+    } finally {
+      view.unmount();
+    }
   });
 
   test("shows runtime-definition errors with a retry and blocks session start", () => {
@@ -934,6 +1139,7 @@ describe("kickoff customization", () => {
         hasCapability: (name) => name === REMOTE_SUBAGENTS_CAPABILITY,
       }),
     });
+    seedTestRunner(connection.queryClient);
     const onConfirm = mock(() => {});
     const model = createModel({
       workspace: { runnerId: TEST_RUNNER_ID, workspaceId: "workspace", repoPath: "/repo" },

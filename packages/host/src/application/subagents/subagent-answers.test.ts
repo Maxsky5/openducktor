@@ -3,9 +3,10 @@ import { Effect, Deferred } from "effect";
 import { createSubagentCoordinator } from "./subagent-coordinator";
 import { invalidAnswer } from "./subagent-input";
 import { setupSubagentTests, transcript, request } from "./test-support/coordinator";
+import { onTestRunner, runOnTestRunner } from "../../test-support/test-runner";
 
 const fixture = setupSubagentTests();
-const run = Effect.runPromise;
+const run = runOnTestRunner;
 
 test("parent answers follow question order and use the option value when present", () => {
   const request = {
@@ -300,12 +301,14 @@ test.each([true, false])(
     if (refused) h.control.answerFailure = "Reply refused";
     const controller = new AbortController();
     const sending = Effect.runPromiseExit(
-      h.host.tools.odt_answer_subagent_question(h.caller, {
-        subagentId: started.subagentId,
-        runId: started.runId,
-        requestId: question.requestId,
-        answers: [["parent"]],
-      }),
+      onTestRunner(
+        h.host.tools.odt_answer_subagent_question(h.caller, {
+          subagentId: started.subagentId,
+          runId: started.runId,
+          requestId: question.requestId,
+          answers: [["parent"]],
+        }),
+      ),
       { signal: controller.signal },
     );
     await run(Deferred.await(entered));

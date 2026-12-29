@@ -88,6 +88,7 @@ const createServices = (
       }),
     settingsConfig: {
       readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()),
+      readWorkspaceCatalogSnapshot: () => Effect.die("Unexpected task sync loop"),
     },
     workspaceSettingsService: {
       getWorkspaceCatalog: () =>
@@ -97,7 +98,6 @@ const createServices = (
           closedWorkspaces: [],
           incompleteRemovals: [],
         }),
-      listWorkspaces: () => Effect.succeed([workspace]),
     },
   });
   return {

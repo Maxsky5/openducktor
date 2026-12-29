@@ -1,4 +1,4 @@
-import type { RepoConfig, SharedFilesTrust } from "@openducktor/contracts";
+import { checkoutForRunner, type RepoConfig, type SharedFilesTrust } from "@openducktor/contracts";
 import type { SharedFilesTrustChange } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import type { SettingsConfigError, SharedFilesTrustRecord } from "../../ports/settings-config-port";
@@ -15,13 +15,13 @@ export type CheckoutTrust = { readonly commandsDigest: string | null };
  */
 export const readCheckoutTrust = (
   checkouts: Pick<WorkspaceCheckoutsPort, "readTrust">,
-  config: Pick<RepoConfig, "workspaceId" | "checkout">,
+  config: Pick<RepoConfig, "workspaceId" | "checkouts">,
 ): Effect.Effect<CheckoutTrust | null, SettingsConfigError> =>
   checkouts
     .readTrust(config.workspaceId)
     .pipe(
       Effect.map((record) =>
-        record !== null && record.repoPath === config.checkout?.repoPath
+        record !== null && record.repoPath === checkoutForRunner(config)?.repoPath
           ? { commandsDigest: record.commandsDigest }
           : null,
       ),
@@ -57,6 +57,7 @@ export const changedTrustRecord = (
   switch (change.kind) {
     case "trust":
       return { repoPath, commandsDigest: change.commandsDigest };
+    case "decline":
     case "revoke":
       return null;
     case "saved_commands":

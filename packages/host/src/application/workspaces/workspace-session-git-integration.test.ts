@@ -82,6 +82,7 @@ import {
   createWorkspaceCheckoutsTestDouble,
 } from "../../test-support/runner-store-test-doubles";
 import { createMachinePaths } from "../../adapters/filesystem/machine-paths-adapter";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 // Without automatic maintenance, a commit starts one Git process instead of two.
 const commitIdentity = [
@@ -186,11 +187,13 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     const config = repoConfigSchema.parse({
       workspaceId: "fairnest",
       workspaceName: "Test",
-      checkout: {
-        runnerId: TEST_RUNNER_ID,
-        repoPath,
-        worktreeBasePath: path.join(root, "worktrees"),
-      },
+      environment: {},
+      checkouts: [
+        {
+          runnerId: TEST_RUNNER_ID,
+          checkout: { repoPath, worktreeBasePath: path.join(root, "worktrees") },
+        },
+      ],
       defaultTargetBranch: { remote: null, branch: "main" },
       branchPrefix: "odt",
       worktreeCopyPaths: [".env"],
@@ -528,6 +531,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
 
     expect(
       await invokeHostCommand(h.router, "workspace_session_worktrees_list", {
+        runnerId: TEST_RUNNER_ID,
         workspaceId: "fairnest",
       }),
     ).toEqual({
@@ -1256,16 +1260,18 @@ describe("Workspace Session commands with real Git and SQLite", () => {
         ),
       ),
     );
-    const importer = createWorkspaceSessionImportService({
-      ...h.dependencies,
-      runnerId: TEST_RUNNER_ID,
-      registry,
-      publishUpdated: () => Effect.void,
-    });
+    const importer = serviceOnTestRunner(
+      createWorkspaceSessionImportService({
+        ...h.dependencies,
+        registry,
+        publishUpdated: () => Effect.void,
+      }),
+    );
     try {
       const catalogRequestId = crypto.randomUUID();
       await Effect.runPromise(
         importer.list({
+          runnerId: TEST_RUNNER_ID,
           workspaceId: "fairnest",
           catalogRequestId,
           runtimeKind: "opencode",
@@ -1275,6 +1281,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       );
       const { session } = await Effect.runPromise(
         importer.importSession({
+          runnerId: TEST_RUNNER_ID,
           workspaceId: "fairnest",
           catalogRequestId,
           runtimeKind: "opencode",

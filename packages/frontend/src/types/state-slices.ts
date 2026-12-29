@@ -1,4 +1,3 @@
-import type { WorkspaceRef } from "@openducktor/contracts";
 import type {
   AgentModelFavorite,
   GitBranch,
@@ -17,6 +16,8 @@ import type {
   WorkspaceRemovalInput,
   WorkspaceProviderSetupCommit,
   WorkspaceProviderSetupProgress,
+  WorkspaceProviderScope,
+  AgentModelFavoriteEdit,
 } from "@openducktor/contracts";
 import type {
   RepoAgentDefaultRole,
@@ -73,22 +74,24 @@ export type WorkspaceStateContextValue = {
   ) => Promise<void>;
   closeWorkspace: (input: WorkspaceLifecycleTargetInput) => Promise<void>;
   removeWorkspace: (input: WorkspaceRemovalInput) => Promise<void>;
-  reopenWorkspace: (input: WorkspaceLifecycleTargetInput) => Promise<void>;
-  resolveWorkspacePath: (repoPath: string) => Promise<WorkspacePathResolution>;
+  reopenWorkspace: (input: WorkspaceLifecycleTargetInput & { runnerId?: string }) => Promise<void>;
+  resolveWorkspacePath: (repoPath: string, runnerId?: string) => Promise<WorkspacePathResolution>;
   reorderWorkspaces: (workspaceIds: string[]) => Promise<void>;
   refreshBranches: (force?: boolean) => Promise<void>;
   switchBranch: (branchName: string, onSwitched?: () => void) => Promise<void>;
   loadRepoSettings: () => Promise<RepoSettingsInput>;
-  detectGithubRepository: (scope: WorkspaceRef) => Promise<GitProviderRepository | null>;
+  detectGithubRepository: (scope: WorkspaceProviderScope) => Promise<GitProviderRepository | null>;
   /** Validates a save and returns the live sessions it would stop. It writes nothing. */
   previewSettingsSnapshotRuntime: (
     snapshot: SettingsSnapshotSaveInput,
+    runnerId?: string,
   ) => Promise<SettingsSnapshotRuntimePreview>;
   saveSettingsSnapshot: (
     snapshot: SettingsSnapshotSaveInput,
     runtimeConfirmation?: string,
+    runnerId?: string,
   ) => Promise<SettingsSaveOutcome>;
-  saveAgentModelFavorites: (favorites: AgentModelFavorite[]) => Promise<AgentModelFavorite[]>;
+  saveAgentModelFavorites: (favorites: AgentModelFavoriteEdit) => Promise<AgentModelFavorite[]>;
 };
 
 export type WorkspaceBranchStateContextValue = Pick<

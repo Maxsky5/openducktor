@@ -23,13 +23,14 @@ export const prepareRepoConfigForSave = (repo: SettingsRepoConfig): SettingsRepo
     tileColor: trimmedNonEmpty(repo.tileColor ?? "") ?? undefined,
     ...prepareModelDefaultsForSave(repo),
     ...(repo.namingModel && { namingModel: normalizeNamingModelForSave(repo.namingModel) }),
-    checkout: repo.checkout
-      ? {
-          ...repo.checkout,
-          repoPath: repo.checkout.repoPath.trim(),
-          worktreeBasePath: trimmedNonEmpty(repo.checkout.worktreeBasePath ?? "") ?? undefined,
-        }
-      : null,
+    checkouts: repo.checkouts.map(({ runnerId, checkout }) => ({
+      runnerId,
+      checkout: checkout && {
+        ...checkout,
+        repoPath: checkout.repoPath.trim(),
+        worktreeBasePath: trimmedNonEmpty(checkout.worktreeBasePath ?? "") ?? undefined,
+      },
+    })),
     branchPrefix: trimmedNonEmpty(repo.branchPrefix) ?? DEFAULT_BRANCH_PREFIX,
     defaultTargetBranch: normalizeTargetBranch(repo.defaultTargetBranch),
     hooks: { beforeWorktreeRemoval: dropBlankLines(repo.hooks.beforeWorktreeRemoval) },

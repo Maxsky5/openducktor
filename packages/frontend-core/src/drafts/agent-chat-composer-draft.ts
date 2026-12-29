@@ -86,7 +86,11 @@ export type AgentChatComposerAttachment = {
   kind: AgentAttachmentKind;
   mime?: string;
   path?: string;
-  /** The file that the user picked on this device. After staging, `path` replaces it. */
+  /** A device file is loaded on demand after a restart. Only its ID goes in metadata. */
+  deviceFileId?: string;
+  source?: { draftKey: string; read: () => Promise<DeviceFileReference> };
+  /** An unqualified path from a draft made with the original embedded runner. */
+  legacyPath?: boolean;
   file?: DeviceFileReference;
   previewUrl?: string;
 };

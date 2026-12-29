@@ -194,6 +194,7 @@ describe("session-start notifications", () => {
   test("preserves accepted-message evidence when the host reports a later failure", async () => {
     const notifications = createPublisher();
     const runner = createRunner({
+      runnerId: TEST_RUNNER_ID,
       workspaceId: "workspace-1",
       launchAttemptId: "launch-accepted",
       sendAgentMessage: async () => {
@@ -287,6 +288,7 @@ describe("session-start notifications", () => {
     };
     // The host reports only failed launches, so the frontend still reports a canceled one.
     const runner = createRunner({
+      runnerId: TEST_RUNNER_ID,
       workspaceId: "workspace-1",
       sendAgentMessage: async () => null,
       client: {

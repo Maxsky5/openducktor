@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { RepoAction } from "./config-schemas";
-import { effectiveRepoActions, withLocalAction } from "./shared-repo-actions";
+import {
+  effectiveDefaultActionId,
+  effectiveRepoActions,
+  withLocalAction,
+} from "./shared-repo-actions";
 import { parseSharedSettingKey, sharedSettingKey } from "./shared-setting-key-schemas";
 import { sharedSettingConfigValue, withSharedSettingFileValue } from "./shared-setting-values";
 
@@ -14,33 +18,27 @@ const action = (id: string, name = id): RepoAction => ({
 });
 
 describe("effectiveRepoActions", () => {
-  const local = { items: [action("b", "Local b"), action("own")], defaultActionId: "own" };
+  const local = [action("b", "Local b"), action("own")];
 
   test("puts the repository actions first, then the local actions that the repository lacks", () => {
-    expect(effectiveRepoActions(local, [action("a"), action("b")], () => false)).toEqual({
-      items: [action("a"), action("b"), action("own")],
-      defaultActionId: "own",
-    });
+    expect(effectiveRepoActions(local, [action("a"), action("b")], () => false)).toEqual([
+      action("a"),
+      action("b"),
+      action("own"),
+    ]);
   });
 
   test("a local action replaces a repository action only with its override", () => {
-    const { items } = effectiveRepoActions(local, [action("a"), action("b")], (id) => id === "b");
+    const items = effectiveRepoActions(local, [action("a"), action("b")], (id) => id === "b");
     expect(items.map(({ name }) => name)).toEqual(["a", "Local b", "own"]);
   });
+});
 
-  test("the local default can name a repository action", () => {
-    expect(
-      effectiveRepoActions({ ...local, defaultActionId: "a" }, [action("a")], () => false)
-        .defaultActionId,
-    ).toBe("a");
-  });
-
-  test("the first action is the default when the local default names no action", () => {
-    for (const defaultActionId of [null, "gone"])
-      expect(
-        effectiveRepoActions({ items: [], defaultActionId }, [action("a")], () => false),
-      ).toEqual({ items: [action("a")], defaultActionId: "a" });
-  });
+test("the first action is the default when the choice names no action of the list", () => {
+  const items = [action("a"), action("b")];
+  expect(effectiveDefaultActionId(items, "b")).toBe("b");
+  for (const chosen of [null, "gone"]) expect(effectiveDefaultActionId(items, chosen)).toBe("a");
+  expect(effectiveDefaultActionId([], "gone")).toBeNull();
 });
 
 describe("withLocalAction", () => {

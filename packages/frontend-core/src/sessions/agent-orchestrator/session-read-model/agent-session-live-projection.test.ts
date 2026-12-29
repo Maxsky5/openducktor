@@ -1679,3 +1679,24 @@ describe("agent session live projection", () => {
     ]);
   });
 });
+
+test("an empty snapshot leaves the other runner's matching native identity active", () => {
+  const first = createAgentSessionFixture({
+    ...identity("same"),
+    sessionAssociation: workflowAssociation(),
+    status: "running",
+    livePresence: "present",
+  });
+  const other = { ...first, runnerId: crypto.randomUUID() };
+  const current = replaceAgentSession(
+    replaceAgentSession(emptyAgentSessionCollection(), first),
+    other,
+  );
+  const updated = buildAgentSessionLiveCollection({
+    runnerId: TEST_RUNNER_ID,
+    current,
+    snapshots: [],
+  });
+  expect(getAgentSession(updated, other)).toBe(other);
+  expect(getAgentSession(updated, first)?.livePresence).not.toBe("present");
+});

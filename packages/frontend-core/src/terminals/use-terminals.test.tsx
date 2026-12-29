@@ -843,6 +843,32 @@ describe("useTerminals", () => {
     }
   });
 
+  test("a scope that moves to another runner drops the tabs of the first runner", async () => {
+    const otherRunnerId = crypto.randomUUID();
+    const view = renderModel(async ({ runnerId }) => ({
+      hostInstanceId: `instance-${runnerId}`,
+      revision: 1,
+      terminals: runnerId === TEST_RUNNER_ID ? [existingTerminal()] : [],
+    }));
+    try {
+      await waitFor(() => expect(view.result.current.tabs).toHaveLength(1));
+      view.rerender({
+        scope: {
+          runnerId: otherRunnerId,
+          key: "/repo:task-1",
+          context: { workspaceId: "repo", taskId: "task-1" },
+          workingDirectory: "/repo",
+          workingDirectoryError: "",
+        },
+        isScopeLoading: false,
+      });
+      await waitFor(() => expect(view.result.current.isSynced).toBe(true));
+      expect(view.result.current).toMatchObject({ runnerId: otherRunnerId, tabs: [] });
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("blocks a new start at the terminal limit", async () => {
     const terminals = Array.from({ length: 8 }, (_, index) => ({
       ...existingTerminal(),

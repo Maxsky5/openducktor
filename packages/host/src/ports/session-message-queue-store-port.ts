@@ -1,3 +1,4 @@
+import type { SessionFact } from "@openducktor/contracts/runner-link";
 import type { AgentMessageTarget, AgentSessionUserMessagePart } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import type { HostError } from "../effect/host-errors";
@@ -21,7 +22,7 @@ export const ACCEPTANCE_UNKNOWN_ERROR =
 
 export type PersistedQueueKey = Pick<
   AgentMessageTarget,
-  "runtimeKind" | "workingDirectory" | "externalSessionId"
+  "runnerId" | "runtimeKind" | "workingDirectory" | "externalSessionId"
 > & { workspaceId: string };
 
 export type PersistedQueueEntry = {
@@ -46,9 +47,9 @@ export type QueueWrite = {
 };
 
 /** An entry whose saved queue was deleted with its owner. */
-export type ClearedQueueEntry = { workspaceId: string; submissionId: string };
+export type ClearedQueueEntry = { runnerId: string; workspaceId: string; submissionId: string };
 
-type RecoveredQueue = PersistedQueueState & {
+export type RecoveredQueue = PersistedQueueState & {
   target: AgentMessageTarget;
 };
 
@@ -60,6 +61,14 @@ export type ClearedQueues = {
 export type SessionMessageQueueStorePort = {
   /** Loads every queue and pauses delegated work. A dispatch that a stopped host left becomes `acceptance_unknown`. */
   loadAndRecoverAll(): Effect.Effect<RecoveredQueue[], HostError>;
-  /** Saves `after` when the saved queue still equals `before`. */
+  read(key: PersistedQueueKey): Effect.Effect<RecoveredQueue | null, HostError>;
+  commitReceipt(
+    accepted: Extract<SessionFact, { kind: "user_message_accepted" }>,
+    write: Effect.Effect<void, HostError>,
+  ): Effect.Effect<void, HostError>;
+  attachmentParts(
+    entry: ClearedQueueEntry,
+  ): Effect.Effect<AgentSessionUserMessagePart[], HostError>;
+  /** Saves `after` when the saved queue still equals `before`, so one host claims the head. */
   write(write: QueueWrite): Effect.Effect<void, HostError>;
 };

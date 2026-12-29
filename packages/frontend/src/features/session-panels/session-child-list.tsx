@@ -30,7 +30,7 @@ export function ChildRuntimeIcon({
   showProfile?: boolean;
   iconClassName?: string;
 }): ReactElement {
-  const profiles = useHostRuntimeProfiles();
+  const profiles = useHostRuntimeProfiles(runtime.runnerId);
   const badge = resolveSessionProfileBadge({
     runtimeKind: runtime.runtimeKind,
     runtimeProfileId: runtime.runtimeProfileId,

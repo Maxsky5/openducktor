@@ -1,4 +1,8 @@
-import { TEST_RUNNER_ID, testRunnerWorkspace } from "../test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+  testRunnerWorkspace,
+} from "../test-support/runner-fixture";
 import { savedTestAuthorizationStore } from "../../../host-client/src/remote/test-support/authorization";
 import {
   createFakeHostChannel,
@@ -134,16 +138,37 @@ describe("live sessions across a reconnect", () => {
   const liveEnvelope = (envelope: AgentSessionLiveEnvelope) =>
     ({ channel: "openducktor://agent-session-live-event", payload: envelope }) as const;
   /** A host whose channel drops once. The second channel replays its missed events with `gaps`. */
-  const scriptedHost = (gaps: string[]) => {
+  const scriptedHost = (gaps: string[], offlineRunnerId?: string) => {
     let attaches = 0;
+    let runnerReturned = false;
     const channel = createFakeHostChannel({
-      invoke: (command) => {
+      invoke: (command, args) => {
         if (command !== "agent_session_live_attach") return { result: null };
+        const runnerId = String(args.runnerId);
         attaches += 1;
+        if (attaches > 2 && offlineRunnerId === runnerId && !runnerReturned)
+          return {
+            error: {
+              kind: "host",
+              response: {
+                error: "Offline",
+                failure: {
+                  kind: "runner",
+                  runnerFailure: {
+                    runnerId,
+                    kind: "runner_offline",
+                    message: "Offline",
+                    nextAction: "Reconnect this runner.",
+                  },
+                },
+              },
+            },
+          };
         return {
           result: {
             type: "snapshot",
             ...liveScope,
+            runnerId,
             sessions: [],
             messageQueues: [],
             sequence: attaches,
@@ -183,8 +208,58 @@ describe("live sessions across a reconnect", () => {
       },
     });
     const { transport } = createChannelTestTransport({ channel });
-    return { transport, channel, attaches: () => attaches };
+    /** The runner process stays the same while the host restarts, so its instance does too. */
+    const returnRunner = () => {
+      runnerReturned = true;
+      const payload = testRunnersList();
+      payload.runners[0]!.runnerId = offlineRunnerId!;
+      channel.emit({ channel: "openducktor://runners-changed", payload });
+    };
+    return { transport, channel, attaches: () => attaches, returnRunner };
   };
+
+  test("recovers another runner while the owner of a missed stream is offline", async () => {
+    const missing = { ...liveScope, runnerId: crypto.randomUUID() };
+    const host = scriptedHost(
+      [liveSessionStreamEventName(liveScope), liveSessionStreamEventName(missing)],
+      missing.runnerId,
+    );
+    const connection = connectTo(host.transport);
+    try {
+      await connection.waitForAdmission();
+      const offline: AgentSessionLiveEnvelope[] = [];
+      const active: AgentSessionLiveEnvelope[] = [];
+      const stopMissing = await connection.observeAgentSessionLive(missing, (event) =>
+        offline.push(event),
+      );
+      const stopActive = await connection.observeAgentSessionLive(liveScope, (event) =>
+        active.push(event),
+      );
+      await reconnectAfterChannelClose(host.channel, connection);
+      expect(connection.remote.readState().status).toBe("connected");
+      expect(host.attaches()).toBe(4);
+      expect(active.at(-1)).toMatchObject({
+        type: "snapshot",
+        ...liveScope,
+        historyReplayGap: true,
+      });
+      expect(offline).toHaveLength(1);
+      host.returnRunner();
+      await waitForExpectation(() => expect(offline).toHaveLength(2));
+      expect(offline.at(-1)).toMatchObject({
+        type: "snapshot",
+        runnerId: missing.runnerId,
+        historyReplayGap: true,
+      });
+      expect(host.attaches()).toBe(5);
+      host.returnRunner();
+      expect(host.attaches()).toBe(5);
+      stopActive();
+      stopMissing();
+    } finally {
+      await connection.remote.disconnect();
+    }
+  });
 
   test.each([
     ["a complete replay keeps the state and delivers the missed changes", [], 1],

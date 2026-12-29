@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionFact } from "@openducktor/contracts/runner-link";
 import { Deferred, Effect } from "effect";
-import { openTestLinkEnds } from "../../test-support/test-runner-link";
-import { createRunnerSessionJournal } from "./runner-session-journal";
 import { createServerSessionJournal, type ServerSessionJournal } from "./server-session-journal";
 
 const RUNNER_ID = "0b6f7f0e-9d38-4c39-9b46-6f1e8f6b3a51";
@@ -23,15 +21,18 @@ const activity = (externalSessionId: string, atMs: number): SessionFact => ({
 const body = (value: SessionFact | { kind: string }) =>
   new TextEncoder().encode(JSON.stringify(value));
 
-const createJournal = (apply: (fact: SessionFact) => Effect.Effect<void>) => {
+const createJournal = (
+  options: Pick<Parameters<typeof createServerSessionJournal>[0], "apply" | "initialCursor">,
+) => {
   const failures: unknown[] = [];
-  const closes: Error[] = [];
+  const ack: number[] = [];
   const journal = createServerSessionJournal({
-    apply,
+    ...options,
+    acknowledge: (cursor) => ack.push(cursor),
     reportFailure: (cause) => failures.push(cause),
-    closeLink: (cause) => closes.push(cause),
+    closeLink: () => {},
   });
-  return { journal, failures, closes };
+  return { journal, failures, ack };
 };
 
 const settle = (journal: ServerSessionJournal, cursor: number) =>
@@ -41,13 +42,14 @@ describe("server session journal", () => {
   test("applies facts one at a time in cursor order: a slow first apply blocks the second", async () => {
     const order: string[] = [];
     const first = Deferred.makeUnsafe<void>();
-    const { journal } = createJournal((fact) =>
-      fact.kind === "session_activity" && fact.rootRef.externalSessionId === "a"
-        ? Deferred.await(first).pipe(Effect.andThen(Effect.sync(() => order.push("a"))))
-        : Effect.sync(() =>
-            order.push(fact.kind === "session_activity" ? fact.rootRef.externalSessionId : ""),
-          ),
-    );
+    const { journal } = createJournal({
+      apply: (fact) =>
+        fact.kind === "session_activity" && fact.rootRef.externalSessionId === "a"
+          ? Deferred.await(first).pipe(Effect.andThen(Effect.sync(() => order.push("a"))))
+          : Effect.sync(() =>
+              order.push(fact.kind === "session_activity" ? fact.rootRef.externalSessionId : ""),
+            ),
+    });
     journal.receive({ cursor: 1, body: body(activity("a", 1)) });
     journal.receive({ cursor: 2, body: body(activity("b", 2)) });
     await Bun.sleep(5);
@@ -58,59 +60,50 @@ describe("server session journal", () => {
     journal.close();
   });
 
-  test("counts every fact as applied, also a skipped or failed one", async () => {
-    const { journal, failures } = createJournal(() => Effect.die(new Error("apply bug")));
-    journal.receive({ cursor: 1, body: body(activity("a", 1)) });
-    // A fact of a newer runner is skipped without a failure.
-    journal.receive({ cursor: 2, body: body({ kind: "session_archived" }) });
-    // An invalid fact is reported and skipped.
-    journal.receive({ cursor: 3, body: body({ kind: "session_activity" }) });
-    await settle(journal, 3);
-    expect(failures).toHaveLength(2);
-    journal.close();
-  });
+  test.each(["failed", "unsupported", "invalid"])(
+    "holds the cursor on a %s fact",
+    async (problem) => {
+      const { journal, failures, ack } = createJournal({
+        apply: () => (problem === "failed" ? Effect.die(new Error("apply bug")) : Effect.void),
+      });
+      journal.receive({
+        cursor: 1,
+        body: body(
+          problem === "unsupported"
+            ? { kind: "session_archived" }
+            : problem === "invalid"
+              ? { kind: "session_activity" }
+              : activity("a", 1),
+        ),
+      });
+      await expect(settle(journal, 1)).rejects.toThrow("session fact 1");
+      await expect(settle(journal, 2)).rejects.toThrow("session fact 1");
+      expect(failures).toHaveLength(1);
+      expect(ack).toEqual([]);
+    },
+  );
 
-  test("closes the link when a cursor does not increase", () => {
-    const { journal, closes } = createJournal(() => Effect.void);
-    journal.receive({ cursor: 2, body: body(activity("a", 1)) });
-    journal.receive({ cursor: 2, body: body(activity("a", 1)) });
-    expect(closes).toHaveLength(1);
+  test("acknowledges a committed duplicate without applying its effects again", async () => {
+    const applied: number[] = [];
+    const { journal, ack } = createJournal({
+      initialCursor: 2,
+      apply: (_, cursor) => Effect.sync(() => applied.push(cursor)),
+    });
+    for (const cursor of [2, 3, 3, 4])
+      journal.receive({ cursor, body: body(activity("a", cursor)) });
+    await settle(journal, 4);
+    expect(applied).toEqual([3, 4]);
+    expect(ack).toEqual([2, 3, 3, 4]);
     journal.close();
   });
 
   test("awaitApplied fails when the journal closes first", async () => {
     const blocked = Deferred.makeUnsafe<void>();
-    const { journal } = createJournal(() => Deferred.await(blocked));
+    const { journal } = createJournal({ apply: () => Deferred.await(blocked) });
     journal.receive({ cursor: 1, body: body(activity("a", 1)) });
     const waiting = Effect.runPromise(Effect.result(journal.awaitApplied(1)));
     journal.close();
     const result = await waiting;
     expect(result._tag).toBe("Failure");
-  });
-
-  test("delivers runner facts over a real link", async () => {
-    const applied: SessionFact[] = [];
-    const serverJournal = createServerSessionJournal({
-      apply: (fact) => Effect.sync(() => applied.push(fact)),
-      reportFailure: () => {},
-      closeLink: () => {},
-    });
-    const responder = { invoke: async () => ({ result: null }), isCancellable: () => false };
-    const { server, runner } = await openTestLinkEnds({
-      serverResponder: responder,
-      runnerResponder: responder,
-      onJournalFrame: (frame) => serverJournal.receive(frame),
-    });
-    const runnerJournal = createRunnerSessionJournal({
-      sendFrame: runner.sendFrame,
-      log: () => {},
-    });
-    const facts = ["a", "b", "c"].map((id, index) => activity(id, index));
-    for (const fact of facts) runnerJournal.append(fact);
-    await settle(serverJournal, 3);
-    expect(applied).toEqual(facts);
-    serverJournal.close();
-    runner.close(new Error("done"));
-    server.close(new Error("done"));
   });
 });

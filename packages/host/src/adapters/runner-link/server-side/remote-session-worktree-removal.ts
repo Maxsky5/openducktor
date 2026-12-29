@@ -4,7 +4,7 @@ import {
   applyRelayedBackgroundSteps,
   CurrentBackgroundOperation,
 } from "../../../application/operation-progress/background-operation-progress";
-import { HOST_ERRORS } from "../../../effect/host-errors";
+import { HOST_ERRORS, type HostOperationError } from "../../../effect/host-errors";
 import type { RunnerPort } from "../../../ports/runner-port";
 import type { SessionWorktreeRemovalPort } from "../../../ports/session-worktree-removal-port";
 import { runnerCaller } from "../link-caller";
@@ -15,15 +15,17 @@ import { runnerCaller } from "../link-caller";
  */
 export const createRemoteSessionWorktreeRemoval = (
   runner: RunnerPort,
-  capabilities: ReadonlySet<string>,
+  capabilities: Effect.Effect<ReadonlySet<string>, HostOperationError>,
 ): SessionWorktreeRemovalPort => {
   const call = runnerCaller(runner, HOST_ERRORS);
   return {
     // Without the read, the checks of the checkout refuse such a folder.
     readLeftover: (request) =>
-      capabilities.has(RUNNER_SESSION_LEFTOVER_CAPABILITY)
-        ? call("sessionWorktree.readLeftover", request)
-        : Effect.succeed(null),
+      Effect.flatMap(capabilities, (current) =>
+        current.has(RUNNER_SESSION_LEFTOVER_CAPABILITY)
+          ? call("sessionWorktree.readLeftover", request)
+          : Effect.succeed(null),
+      ),
     removeSessionWorktree: (removal) =>
       Effect.gen(function* () {
         const progress = yield* CurrentBackgroundOperation;

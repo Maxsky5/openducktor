@@ -136,7 +136,7 @@ export function WorkspaceSessionForkDialog({
   const queryClient = useQueryClient();
   const connection = useClientConnection();
   const store = useAgentSessionsContext();
-  const config = useQuery(repoConfigQueryOptions(workspace.workspaceId));
+  const config = useQuery(repoConfigQueryOptions(workspace.workspaceId, record.runnerId));
   const [destination, setDestination] = useState<WorkspaceSessionForkDestination>("same_folder");
   const [worktree, setWorktree] = useState<WorkspaceSessionWorktreeInput>(() =>
     initialForkWorktree(record),
@@ -253,7 +253,7 @@ export function WorkspaceSessionForkDialog({
               />
               {supportsSessionMcp ? (
                 <SessionMcpAccordionField
-                  workspace={workspaceCheckoutRef(workspace)}
+                  workspace={workspaceCheckoutRef(workspace, record.runnerId)}
                   runtimeKind={record.runtimeKind}
                   runtimeProfileId={record.runtimeProfileId}
                   target={mcpTarget}

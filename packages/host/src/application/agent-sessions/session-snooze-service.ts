@@ -16,8 +16,14 @@ import { Cause, Clock, Deferred, Effect, Exit, FiberSet, Scope } from "effect";
 import { handoffChatKey, parseHandoffChatKey } from "../../domain/handoff-chat-key";
 import { causeMessage, errorMessage, HostValidationError } from "../../effect/host-errors";
 import { createSerialGate } from "../../effect/serial-gate";
+import {
+  checkoutCandidates,
+  onlineCheckoutIds,
+  type RunnerRegistryPort,
+} from "../../ports/runner-registry-port";
 import type { SessionSnoozeStorePort } from "../../ports/session-snooze-store-port";
 import type { SettingsConfigError } from "../../ports/settings-config-port";
+import { observeOnlineRunner } from "../runners/observe-online-runner";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service.types";
 import { liveEnvelopeWorkspaceId } from "./live-envelope-workspace";
 import { snoozeFamilyOf } from "./session-snooze-attention";
@@ -50,8 +56,7 @@ export type SnoozeEnded = {
 type Dependencies = SnoozeConversationReads & {
   store: SessionSnoozeStorePort;
   live: Pick<AgentSessionLiveStateService, "attach">;
-  /** The runner whose live sessions the service reads. */
-  runnerId: string;
+  registry: RunnerRegistryPort;
   listOpenWorkspaceIds: () => Effect.Effect<string[], SettingsConfigError>;
   publish: (envelope: SnoozeChanged) => void;
   /** Sends **Snooze ended**. A closed workspace sends nothing. */
@@ -74,7 +79,7 @@ const healthMessage = (prefix: string, detail: string) => `${prefix} ${detail}`.
  * changes no task, session record, transcript, queue, or runtime.
  */
 export const createSessionSnoozeService = (deps: Dependencies) => {
-  const { store, runnerId } = deps;
+  const { store } = deps;
   /** Every snooze of the host by conversation key, also of closed workspaces. */
   const snoozes = new Map<string, SessionSnooze>();
   const watches = new Map<string, SnoozeWatch>();
@@ -139,7 +144,12 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
   };
   const watchFailure = "Snoozed sessions do not wake early in this workspace. Reopen it.";
 
-  const publishChange = (chat: AgentChatRef, snooze: SessionSnooze | null, timedWake = false) =>
+  const publishChange = (
+    runnerId: string,
+    chat: AgentChatRef,
+    snooze: SessionSnooze | null,
+    timedWake = false,
+  ) =>
     deps.publish({
       type: "session_snooze_changed",
       runnerId,
@@ -154,13 +164,15 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
     Effect.gen(function* () {
       const key = handoffChatKey(chat);
       const known = snoozes.get(key);
+      const checkouts = yield* checkoutCandidates(deps.registry, chat.workspaceId);
       const removed = yield* store.remove(chat);
       snoozes.delete(key);
       watches.get(chat.workspaceId)?.forget(key);
       syncWatches();
       // A task or chat delete can delete the row first. The clients still drop the snooze.
       const ended = removed ?? known;
-      if (ended) publishChange(ended.chat, null, timedWake);
+      if (ended)
+        for (const { runnerId } of checkouts) publishChange(runnerId, ended.chat, null, timedWake);
       return removed;
     });
   const end = (chat: AgentChatRef) =>
@@ -200,7 +212,21 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
         watch.setData(data);
       }
       if (read === "runner") {
-        yield* watch.readSessions(deps.live.attach({ runnerId, workspaceId }));
+        const runnerIds = yield* onlineCheckoutIds(deps.registry, workspaceId);
+        yield* watch.readSessions(
+          Effect.forEach(
+            runnerIds,
+            (runnerId) => {
+              const scope = { runnerId, workspaceId };
+              return observeOnlineRunner(deps.registry, scope, deps.live.attach(scope));
+            },
+            { concurrency: "unbounded" },
+          ).pipe(
+            Effect.map((snapshots) => ({
+              sessions: snapshots.flatMap((snapshot) => snapshot?.sessions ?? []),
+            })),
+          ),
+        );
         if (watches.get(workspaceId) !== watch) return;
       }
       const result = watch.rebuild(chats);
@@ -371,9 +397,10 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
                 field: "chat",
                 message: "Only a session in the session list can snooze. Reload the session list.",
               });
+            const checkouts = yield* checkoutCandidates(deps.registry, workspaceId);
             yield* store.set(snooze);
             snoozes.set(handoffChatKey(chat), snooze);
-            publishChange(chat, snooze);
+            for (const { runnerId } of checkouts) publishChange(runnerId, chat, snooze);
           }),
         );
         changeTimer();
@@ -435,6 +462,10 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
         return;
       }
       if (watches.get(workspaceId)?.updateChat(session)) queueCheck(workspaceId, "families");
+    },
+    /** Rereads the saved sessions after a runner left with its sessions. It ends their snoozes. */
+    acceptRunnerRemoval() {
+      for (const workspaceId of watches.keys()) queueCheck(workspaceId, "saved");
     },
     /** Watches the open workspaces only. A closed workspace still ends its snoozes at their wake time. */
     openWorkspacesChanged(workspaceIds: readonly string[]) {

@@ -12,7 +12,7 @@ import {
   causeMessage,
   toHostOperationError,
 } from "../../effect/host-errors";
-import type { SubagentMessageDelivery } from "../agent-sessions/agent-message-delivery-service";
+import type { SubagentMessageDelivery } from "../agent-sessions/subagent-message-delivery";
 import type { AgentSessionLiveControlPort } from "../agent-sessions/agent-session-live-state-service";
 import { hasSessionWork } from "../agent-sessions/session-foreground-readiness";
 import type { SubagentHistory } from "./subagent-history";

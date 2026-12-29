@@ -28,7 +28,7 @@ export const loadLiveApprovalPreparation = (
   current: TaskRecord,
   workingDirectory: string,
   /** The settings that `targetBranchSettings` requires for `current`. */
-  repoConfig: Pick<RepoConfig, "workspaceId" | "checkout" | "defaultTargetBranch">,
+  repoConfig: Pick<RepoConfig, "workspaceId" | "checkouts" | "defaultTargetBranch">,
 ) =>
   Effect.gen(function* () {
     const { repoPath } = yield* requireCheckout(repoConfig);
@@ -70,7 +70,7 @@ export const loadOpenApprovalContext = (
   current: TaskRecord,
   metadata: TaskMetadataPayload,
   /** The settings that `targetBranchSettings` requires for `current`. */
-  repoConfig: Pick<RepoConfig, "workspaceId" | "checkout" | "defaultTargetBranch">,
+  repoConfig: Pick<RepoConfig, "workspaceId" | "checkouts" | "defaultTargetBranch">,
 ) =>
   Effect.gen(function* () {
     yield* requireApprovalAvailable(workflow, current);

@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import type { QueuePersistenceDependencies } from "../../../application/agent-sessions/agent-message-queue-persistence";
 import { createSqliteSessionMessageQueueStore } from "../../../adapters/sqlite/sqlite-session-message-queue-store";
 import type { createAgentSessionCommandService } from "../../../application/agent-sessions/agent-session-command-service";
 import { resolvePreparedSessionAttachments } from "../../../application/attachments/resolve-session-message-parts";
@@ -16,6 +17,9 @@ import type { NodeServerPorts } from "./node-server-ports";
  */
 export const createNodeSessionMessageQueues = ({
   defaultPorts,
+  onRunner,
+  tryGuard,
+  checkRelease,
   lifecycleLogger,
   workspaceAdmissionService,
   commands,
@@ -31,16 +35,17 @@ export const createNodeSessionMessageQueues = ({
   | "resolveSessionProfileId"
   | "send"
   | "subagents"
-> & {
-  defaultPorts: Pick<NodeServerPorts, "taskDatabase">;
-  lifecycleLogger: HostLifecycleLogger;
-  workspaceAdmissionService: Pick<WorkspaceAdmissionService, "isWorkspaceBlocked">;
-  /** The command service that owns the message operations. It exists after this service. */
-  commands: () => ReturnType<typeof createAgentSessionCommandService>;
-  /** The staged files of the runner, which a prepared message names. */
-  attachments: RemoteLocalAttachments;
-  queueAttachments: QueueAttachments;
-}) => {
+> &
+  Pick<QueuePersistenceDependencies, "onRunner" | "tryGuard" | "checkRelease"> & {
+    defaultPorts: Pick<NodeServerPorts, "taskDatabase">;
+    lifecycleLogger: HostLifecycleLogger;
+    workspaceAdmissionService: Pick<WorkspaceAdmissionService, "isWorkspaceBlocked">;
+    /** The command service that owns the message operations. It exists after this service. */
+    commands: () => ReturnType<typeof createAgentSessionCommandService>;
+    /** The staged files of the runner, which a prepared message names. */
+    attachments: RemoteLocalAttachments;
+    queueAttachments: QueueAttachments;
+  }) => {
   const store = createSqliteSessionMessageQueueStore(defaultPorts.taskDatabase);
   const delivery = createNodeMessageDelivery({
     ...input,
@@ -48,6 +53,9 @@ export const createNodeSessionMessageQueues = ({
     isWorkspaceBlocked: workspaceAdmissionService.isWorkspaceBlocked,
     persistence: {
       store,
+      onRunner,
+      tryGuard,
+      checkRelease,
       attachments: queueAttachments,
       ownsQueue: (target) => commands().queueOwnership.rootOwnsQueue(target),
       onBackgroundFailure: (failure) => {
@@ -70,9 +78,10 @@ export const createNodeSessionMessageQueues = ({
         .initialize()
         .pipe(Effect.mapError((cause) => toHostOperationError(cause, "messageQueue.initialize"))),
     removeWorkspace: (workspaceId: string) =>
-      Effect.sync(() => {
-        delivery.evictWorkspace(workspaceId);
-        delivery.runBackground(queueAttachments.removeWorkspace(workspaceId));
-      }),
+      queueAttachments
+        .removeWorkspace(workspaceId)
+        .pipe(
+          Effect.mapError((error) => toHostOperationError(error, "messageQueue.removeWorkspace")),
+        ),
   };
 };

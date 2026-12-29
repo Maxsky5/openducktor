@@ -64,7 +64,10 @@ const openBrowserRunner = async (serverRequests: ServerRequests = {}) => {
         }),
       "settings.repoConfigRead": ({ workspaceId }) =>
         Effect.succeed(
-          repoConfigFixture({ workspaceId, checkout: { runnerId: TEST_RUNNER_ID, repoPath } }),
+          repoConfigFixture({
+            workspaceId,
+            checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
+          }),
         ),
       ...serverRequests,
     },

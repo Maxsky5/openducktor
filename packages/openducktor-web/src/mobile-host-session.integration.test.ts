@@ -1,3 +1,4 @@
+import { memoryDeviceFiles } from "@openducktor/frontend-core/platform/device-file";
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -105,7 +106,6 @@ test(
         processEnv: { ...gitFixtureEnv, ZDOTDIR: root, OPENDUCKTOR_CONFIG_DIR: configDir },
         mcpBridgeDiscoveryMode: "production",
         runtimeDistribution: { mode: "source", workspaceRoot: process.cwd() },
-        deferRemoteStartup: true,
         logger,
         onBackgroundFailure: (cause) => console.error("Host background failure", cause),
       });
@@ -149,6 +149,7 @@ test(
           createHostId: () => "real-host",
           appVersion: "mobile-integration",
           feedback: createRecordingFeedback(),
+          deviceFiles: memoryDeviceFiles(),
           createAttachmentStager: () => async () => {
             throw new Error("No attachment in this fixture.");
           },
@@ -184,9 +185,10 @@ test(
           await mkdir(repoPath);
           initGitRepository(repoPath, "main");
           const { runners } = await connection.host.client.runnersList();
-          const runnerId = runners.find((runner) => runner.embedded)?.runnerId;
+          const runnerId = runners.find((runner) => runner.kind === "embedded")?.runnerId;
           assert.ok(runnerId, "The host listed no embedded runner.");
           const setup = await connection.host.client.workspaceProviderSetupBegin({
+            kind: "folder",
             runnerId,
             repoPath,
           });

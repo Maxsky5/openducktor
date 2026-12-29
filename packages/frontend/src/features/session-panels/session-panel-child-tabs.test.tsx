@@ -10,7 +10,7 @@ import {
 import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { nativeRow } from "./session-child-rows";
@@ -28,7 +28,7 @@ const renderChildPanel = (panel: ReturnType<typeof createSessionPanelFixture>) =
         activeWorkspace: {
           workspaceId: "workspace",
           workspaceName: "Project",
-          checkout: testWorkspaceRecordCheckout(),
+          checkouts: testWorkspaceRecordCheckouts(),
         },
         setActiveWorkspace: () => {},
       }}

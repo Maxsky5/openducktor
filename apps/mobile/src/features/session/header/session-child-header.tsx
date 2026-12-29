@@ -53,7 +53,7 @@ export function SessionChildHeader({
   const { close } = useChildNavigation();
   const { drafts, feedback } = useClientConnection();
   const { copyText } = useClipboardCopy();
-  const profiles = useHostRuntimeProfiles();
+  const profiles = useHostRuntimeProfiles(identity.runnerId);
   const profile = resolveSessionProfileBadge({
     runtimeKind: identity.runtimeKind,
     runtimeProfileId,

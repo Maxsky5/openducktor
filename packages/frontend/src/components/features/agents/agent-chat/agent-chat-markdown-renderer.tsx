@@ -7,7 +7,6 @@ import { parseSessionLink } from "@openducktor/contracts";
 import { escapeHtml } from "@pierre/words/html";
 import { memo, type ReactElement, useContext, useMemo } from "react";
 import { toast } from "sonner";
-import type { MarkdownLocalImageContext } from "@/components/ui/markdown-host-image-kind";
 import type { MarkdownLinks } from "@/components/ui/markdown-html";
 import type { MarkdownRendererVariant } from "@/components/ui/markdown-renderer";
 import { MarkdownStreamRenderer } from "@/components/ui/markdown-stream-renderer";
@@ -54,12 +53,6 @@ export const AgentChatMarkdownRenderer = memo(function AgentChatMarkdownRenderer
 }: AgentChatMarkdownRendererProps): ReactElement | null {
   const fileLinks = useChatFileLinks();
   const imageSession = useContext(AgentChatImageSessionContext);
-  const workingDirectory = imageSession?.workingDirectory ?? null;
-  const runnerId = imageSession?.runnerId ?? null;
-  const localImageContext = useMemo<MarkdownLocalImageContext | null>(
-    () => (workingDirectory !== null || runnerId !== null ? { workingDirectory, runnerId } : null),
-    [runnerId, workingDirectory],
-  );
   // A local citation opens the file preview of the task worktree.
   const links = useMemo<MarkdownLinks>(
     () => ({
@@ -110,7 +103,7 @@ export const AgentChatMarkdownRenderer = memo(function AgentChatMarkdownRenderer
       markdown={content}
       streaming={streaming}
       links={links}
-      localImageContext={localImageContext}
+      localImageContext={imageSession}
       variant={variant}
       className={cn(MARKDOWN_PROSE_WRAPPING_CLASSES, className)}
     />

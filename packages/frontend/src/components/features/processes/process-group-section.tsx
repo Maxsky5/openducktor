@@ -19,7 +19,7 @@ type ProcessGroupSectionProps = {
   initiallyOpen: boolean;
   stoppingRefs: ReadonlySet<string>;
   isRowOutdated: (row: WorkspaceProcessRow) => boolean;
-  onOpenUrl: (url: string) => void;
+  onOpenUrl: ((url: string) => void) | null;
   onStop: (
     group: WorkspaceProcessGroup,
     rows: readonly WorkspaceProcessRow[],

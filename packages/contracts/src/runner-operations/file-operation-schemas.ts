@@ -8,7 +8,11 @@ import { voidOperationResultSchema, type RunnerLinkOperationSchema } from "./run
 const pathInput = z.strictObject({ path: z.string() });
 
 export const WORKTREE_FILE_OPERATIONS = {
-  "worktreeFiles.resolveWorktreeRemovalPath": { input: pathInput, result: z.string() },
+  "worktreeFiles.resolveWorktreeRemovalPath": {
+    input: pathInput,
+    result: z.string(),
+    access: "read",
+  },
 } satisfies Record<string, RunnerLinkOperationSchema>;
 
 /** The files of a checkout name the canonical root that `repositoryFiles.openCheckout` resolved. */
@@ -18,6 +22,7 @@ export const REPOSITORY_FILE_OPERATIONS = {
   "repositoryFiles.openCheckout": {
     input: z.strictObject({ repoPath: z.string() }),
     result: z.object(checkoutRoot),
+    access: "read",
   },
   "repositoryFiles.readFile": {
     input: z.strictObject({ ...checkoutRoot, relativePath: z.string() }),
@@ -25,10 +30,12 @@ export const REPOSITORY_FILE_OPERATIONS = {
       z.object({ state: z.literal("missing") }),
       z.object({ state: z.literal("file"), text: z.string(), revision: z.string() }),
     ]),
+    access: "read",
   },
   "repositoryFiles.listFiles": {
     input: z.strictObject({ ...checkoutRoot, relativeDirectory: z.string(), suffix: z.string() }),
     result: z.array(z.string()),
+    access: "read",
   },
   "repositoryFiles.publishFile": {
     input: z.strictObject({
@@ -50,8 +57,13 @@ export const REPOSITORY_FILE_OPERATIONS = {
 } satisfies Record<string, RunnerLinkOperationSchema>;
 
 export const FILESYSTEM_OPERATIONS = {
-  "filesystem.canonicalize": { input: pathInput, result: z.string() },
-  "filesystem.exists": { input: pathInput, result: z.boolean() },
+  "filesystem.sessionEntry": {
+    input: z.strictObject({ workingDirectory: z.string().min(1), path: z.string().min(1) }),
+    result: z.object({ path: z.string(), directory: z.boolean() }).nullable(),
+    access: "read",
+  },
+  "filesystem.canonicalize": { input: pathInput, result: z.string(), access: "read" },
+  "filesystem.exists": { input: pathInput, result: z.boolean(), access: "read" },
   "filesystem.stat": {
     input: z.strictObject({ path: z.string(), followSymbolicLinks: z.boolean().exactOptional() }),
     result: z.object({
@@ -60,5 +72,6 @@ export const FILESYSTEM_OPERATIONS = {
       size: z.number().exactOptional(),
       mtimeMs: z.number().exactOptional(),
     }),
+    access: "read",
   },
 } satisfies Record<string, RunnerLinkOperationSchema>;

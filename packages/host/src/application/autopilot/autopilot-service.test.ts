@@ -1,3 +1,4 @@
+import { createAutopilotRunner } from "./autopilot-runner";
 import { BUILTIN_TASK_ASSIGNMENT } from "../tasks/task-workflows";
 import { createTaskSyncService } from "../tasks/sync/task-sync-service";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
@@ -13,6 +14,8 @@ import {
   type HostEventEnvelope,
   type NotificationActionOccurrence,
   type WorkflowLaunchResult,
+  type RunnerSummary,
+  type RunnersListResult,
 } from "@openducktor/contracts";
 import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/test-support";
 import { Deferred, Effect, Fiber, Result } from "effect";
@@ -65,7 +68,7 @@ const configFor = (
         const repo = repoConfigFixture({
           workspaceId: id,
           workspaceName: id === "alpha" ? "Alpha" : "Beta",
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: `/repos/${id}` },
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: `/repos/${id}` } }],
         });
         if (workspaces[id]?.closed) repo.closed = true;
         if (workspaces[id]?.removal)
@@ -119,7 +122,9 @@ afterEach(async () => {
 const createAutopilotHarness = async ({
   rules = ALL_RULES,
   stores,
+  runners,
 }: {
+  runners?: Parameters<typeof createAutopilotRunner>[0];
   rules?: typeof ALL_RULES;
   stores?: Map<string, TaskStorePort>;
 } = {}) => {
@@ -235,7 +240,10 @@ const createAutopilotHarness = async ({
     openPullRequestPass: () => Effect.die("Unexpected pull request sync"),
     syncSessionPullRequests: () => Effect.void,
     taskService: base,
-    settingsConfig: { readGlobalConfig: () => settingsConfig.readGlobalConfig() },
+    settingsConfig: {
+      readGlobalConfig: () => settingsConfig.readGlobalConfig(),
+      readWorkspaceCatalogSnapshot: () => Effect.die("Unexpected task sync loop"),
+    },
     mergeDetection: noMergeDetection,
     taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
     publicationReporter: { report: () => Effect.void },
@@ -255,7 +263,6 @@ const createAutopilotHarness = async ({
           closedWorkspaces: [],
           incompleteRemovals: [],
         }),
-      listWorkspaces: () => Effect.succeed([]),
     },
     observeStatusChanges: (changes) => autopilot?.observe(changes),
   });
@@ -306,6 +313,15 @@ const createAutopilotHarness = async ({
 
   const start = () => {
     autopilot = createAutopilotService({
+      runnerFor: runners
+        ? createAutopilotRunner(
+            runners,
+            { findTask: (input) => store(input.workspaceId).findTask(input) },
+            {
+              readRepoConfig: (id) => Effect.succeed(saved.workspaces[id] ?? null),
+            },
+          )
+        : () => Effect.succeed(TEST_RUNNER_ID),
       taskWorkflows: builtinTaskWorkflows,
       settingsConfig,
       tasks,
@@ -583,6 +599,7 @@ describe("host Autopilot", () => {
 
     expect(h.launched).toEqual([
       {
+        runnerId: TEST_RUNNER_ID,
         workspaceId: "alpha",
         taskId,
         policy: { kind: "automatic", actionId },
@@ -1313,6 +1330,12 @@ describe("host Autopilot", () => {
     expect(claim(recoverable?.outcomeId)).toEqual({ claimed: true });
     expect(claim(recoverable?.outcomeId)).toEqual({ claimed: false });
     expect(claim(unrecoverable?.outcomeId)).toEqual({ claimed: false });
+
+    // The session of the unsent message goes with its runner.
+    h.service().forgetRunner(crypto.randomUUID());
+    expect(h.service().readState({ workspaceId: "alpha" }).outcomes).toHaveLength(2);
+    h.service().forgetRunner(TEST_RUNNER_ID);
+    expect(h.service().readState({ workspaceId: "alpha" }).outcomes).toEqual([unrecoverable!]);
   });
 
   test("a notification failure does not change or restart the attempt", async () => {
@@ -1566,5 +1589,119 @@ describe("host Autopilot", () => {
     expect(h.outcomes()[0]).toMatchObject({ workspaceId: "alpha", kind: "started" });
     expect(actionsOf(h)).toEqual(["startQa"]);
     expect(h.service().readState({ workspaceId: "alpha" }).failure).toBeNull();
+  });
+});
+
+const runnerSelection = () => {
+  const listeners = new Set<(list: RunnersListResult) => void>();
+  const remote: RunnerSummary = {
+    runnerId: TEST_RUNNER_ID,
+    status: "offline",
+    displayName: "Laptop",
+    kind: "remote",
+    platform: null,
+    appVersion: null,
+    instanceId: null,
+    capabilities: [],
+  };
+  const list: RunnersListResult = { hostInstanceId: "test", revision: 0, runners: [remote] };
+  const setStatus = (status: RunnerSummary["status"]) => {
+    remote.status = status;
+    list.revision++;
+    for (const listener of listeners) listener(list);
+  };
+  return {
+    listeners,
+    list,
+    setStatus,
+    runners: {
+      subscribe: (listener: (value: RunnersListResult) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      registry: {
+        list: () => Effect.succeed(list),
+        listBindings: () =>
+          Effect.succeed(list.runners.map(({ runnerId }) => ({ runnerId, workspaceId: "alpha" }))),
+      },
+    },
+  };
+};
+
+describe("Autopilot runner availability", () => {
+  test.each(["ready", "disabled", "second checkout"] as const)(
+    "rechecks a waiting start when the runner is %s",
+    async (state) => {
+      const { runners, setStatus, list, listeners } = runnerSelection();
+      const h = await startedHarness({ runners });
+      const taskId = await h.createTask("alpha", "in_progress");
+      await run(
+        h.tasks.applyAgentEvent({ workspaceId: "alpha", taskId, eventId: "build-completed" }),
+      );
+      await waitUntil(() => listeners.size === 1, "waiting for the original runner");
+      setStatus("recovering");
+      expect(h.launched).toHaveLength(0);
+      if (state === "disabled") await h.saveExternalConfig(configFor([]));
+      if (state === "second checkout")
+        list.runners.push({
+          ...list.runners[0]!,
+          runnerId: crypto.randomUUID(),
+          status: "offline",
+        });
+      setStatus("online");
+      setStatus("online");
+      await waitUntil(() => h.outcomes().length === 1, "rechecked start");
+      expect(listeners.size).toBe(0);
+      expect(h.launched.map((r) => r.runnerId)).toEqual(state === "ready" ? [TEST_RUNNER_ID] : []);
+      expect(h.outcomes()[0]?.kind).toBe(state === "ready" ? "started" : "skipped");
+    },
+  );
+  test.each(["unassigned", "assigned"] as const)(
+    "excludes revoked checkouts only for %s tasks",
+    async (kind) => {
+      const { runners, setStatus, list } = runnerSelection();
+      const assigned = kind === "assigned";
+      list.runners.push({
+        ...list.runners[0]!,
+        runnerId: crypto.randomUUID(),
+        status: assigned ? "online" : "revoked",
+      });
+      setStatus(assigned ? "revoked" : "online");
+      const h = await startedHarness({ runners });
+      const taskId = await h.createTask("alpha", "in_progress");
+      if (kind === "assigned") {
+        const store = h.stores.get("alpha")!;
+        const placement = { workspaceId: "alpha", taskId, runnerId: TEST_RUNNER_ID };
+        await run(store.reserveTaskRunner(placement));
+        await run(store.settleTaskRunner(placement, "prepared"));
+      }
+      await run(
+        h.tasks.applyAgentEvent({ workspaceId: "alpha", taskId, eventId: "build-completed" }),
+      );
+      await waitUntil(() => h.outcomes().length === 1, "checkout selection");
+      expect(h.launched.map((request) => request.runnerId)).toEqual(
+        kind === "unassigned" ? [TEST_RUNNER_ID] : [],
+      );
+      if (kind === "assigned") expect(JSON.stringify(h.outcomes())).toContain("revoked");
+    },
+  );
+
+  test("keeps the assigned runner even when only another checkout is online", async () => {
+    const { runners, setStatus, list, listeners } = runnerSelection();
+    list.runners.push({ ...list.runners[0]!, runnerId: crypto.randomUUID(), status: "online" });
+    const h = await startedHarness({ runners });
+    const taskId = await h.createTask("alpha", "in_progress");
+    const store = h.stores.get("alpha")!;
+    const target = { workspaceId: "alpha", taskId, runnerId: TEST_RUNNER_ID };
+    await run(store.reserveTaskRunner(target));
+    await run(store.settleTaskRunner(target, "prepared"));
+    await run(
+      h.tasks.applyAgentEvent({ workspaceId: "alpha", taskId, eventId: "build-completed" }),
+    );
+    await waitUntil(() => listeners.size === 1, "assignment");
+    expect(h.launched).toHaveLength(0);
+    setStatus("online");
+    await waitUntil(() => h.outcomes().length === 1, "assigned runner launch");
+    expect(h.launched.map((r) => r.runnerId)).toEqual([TEST_RUNNER_ID]);
   });
 });

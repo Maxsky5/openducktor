@@ -1,3 +1,6 @@
+import { TEST_RUNNER_ID } from "./runner-id";
+import type { PullRequestSync } from "../application/tasks/sync/pull-request-sync-target";
+import type { RunOnCheckout } from "../application/tasks/sync/task-sync-targets";
 import {
   GITHUB_PROVIDER_DESCRIPTOR,
   type SessionPullRequestMergeAction,
@@ -47,11 +50,20 @@ export const gitProviderTestDouble = (pullRequests: PullRequestProviderPort): Gi
   issues: unexpected("issues"),
 });
 
+/** The sync of a workspace with one checkout, on the test runner. */
+export const pullRequestSyncOf = (pass: WorkspacePullRequestPass): PullRequestSync => {
+  const run: RunOnCheckout = (work) => work;
+  return {
+    workspaceId: pass.workspaceId,
+    checkouts: new Map([[TEST_RUNNER_ID, { run, read: Effect.succeed(pass) }]]),
+  };
+};
+
 /** The pass of a GitHub workspace with the settings of `repoConfig`. */
 export const workspacePullRequestPassFixture = (
   pullRequests: PullRequestProviderPort = pullRequestProviderTestDouble(),
   repoConfig = repoConfigFixture(),
-): WorkspacePullRequestPass => {
+): PullRequestSync => {
   const opening = Effect.runSync(
     openWorkspacePullRequestPass(
       {
@@ -64,7 +76,7 @@ export const workspacePullRequestPassFixture = (
     ),
   );
   if (!opening.ran) throw new Error(opening.message);
-  return opening.pass;
+  return pullRequestSyncOf(opening.pass);
 };
 
 /** Opens the pull request pass of the harness and runs the task step, as the task sync does. */

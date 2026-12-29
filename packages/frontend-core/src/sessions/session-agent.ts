@@ -29,7 +29,7 @@ export const useSessionAgent = (address: SessionKey | null): SessionAgent | null
   const workspace = workspaces.data?.find(
     (candidate) => candidate.workspaceId === address?.workspaceId,
   );
-  const checkout = workspace ? workspaceCheckoutRef(workspace) : null;
+  const checkout = workspace && entry ? workspaceCheckoutRef(workspace, entry.runnerId) : null;
   const { data } = useQuery({
     ...(entry && checkout
       ? runtimeCatalogQueryOptions(

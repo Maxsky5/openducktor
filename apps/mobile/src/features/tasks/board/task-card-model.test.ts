@@ -54,6 +54,19 @@ describe("buildTaskCardModel", () => {
     expect(model.liveSession).toBeNull();
   });
 
+  test("an Open action without a session waits only for the session list", () => {
+    const primaryWith = (historicalSessions: AgentSessionRecord[] | undefined) =>
+      buildTaskCardModel({
+        task: task({ status: "in_progress", availableActions: ["open_builder"] }),
+        taskSessions: [],
+        historicalSessions,
+        activeSessionRole: undefined,
+        taskActivityState: "idle",
+      }).primary;
+    expect(primaryWith(undefined)).toMatchObject({ label: "Open Builder", disabled: true });
+    expect(primaryWith([])).toMatchObject({ label: "Open Builder", disabled: false });
+  });
+
   test("shows only actions that the host lists", () => {
     const model = buildTaskCardModel({
       task: task({ status: "ready_for_dev", availableActions: [] }),
@@ -66,7 +79,7 @@ describe("buildTaskCardModel", () => {
     expect(model.menu).toEqual([]);
   });
 
-  test("proposes Close Task and reads the reason when the pull request sync could not close it", () => {
+  test("proposes Close Task and announces the failure when the pull request sync could not close it", () => {
     const reason = "Pull request merged, but the task did not close. Archive the chat first.";
     const model = buildTaskCardModel({
       task: task({ status: "human_review", availableActions: ["human_approve"] }),
@@ -79,7 +92,8 @@ describe("buildTaskCardModel", () => {
     expect(model.primary?.action).toEqual({ kind: "core", action: CLOSE_TASK_ACTION });
     expect(model.primary).toMatchObject({ label: "Close Task", icon: "circle-check-big" });
     expect(model.menu.map((item) => item.id)).toEqual(["human_approve"]);
-    expect(model.accessibilityLabel).toContain(reason);
+    expect(model.accessibilityLabel).toContain("Automatic close failed");
+    expect(model.accessibilityLabel).not.toContain(reason);
   });
 
   test("names the running session on the primary control", () => {

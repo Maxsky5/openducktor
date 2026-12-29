@@ -108,15 +108,9 @@ describe("the task screens of the mobile app copied in the replicas", () => {
     expect(taskActionTone("set_spec", backlog)).toBe("neutral");
   });
 
-  test("the start sheet of the Builder has the title and the lead of the app", () => {
+  test("the start sheet of the Builder has the title of the app", () => {
     const { taskWorkflow } = taskIn("ready_for_dev");
     expect(start.buildSessionStartModalTitle("build", taskWorkflow)).toBe("Start Builder session");
-    expect(
-      start.buildSessionStartModalDescription({
-        launchActionId: "build_implementation_start",
-        taskWorkflow,
-      }),
-    ).toBe(START_SHEET_TEXT.freshLead);
   });
 
   test("the start sheet names the MCP servers field as the app does", async () => {

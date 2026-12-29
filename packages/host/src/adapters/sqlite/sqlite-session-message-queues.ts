@@ -40,6 +40,7 @@ type QueueRow = typeof queues.$inferSelect;
 type EntryRow = typeof entries.$inferSelect;
 
 const keyOf = (target: AgentMessageTarget): PersistedQueueKey => ({
+  runnerId: target.runnerId,
   workspaceId: target.sessionScope.workspaceId,
   runtimeKind: target.runtimeKind,
   externalSessionId: target.externalSessionId,
@@ -48,6 +49,7 @@ const keyOf = (target: AgentMessageTarget): PersistedQueueKey => ({
 
 export const queueIdentityFilter = (key: PersistedQueueKey) =>
   and(
+    eq(queues.runnerId, key.runnerId),
     eq(queues.workspaceId, key.workspaceId),
     eq(queues.runtimeKind, key.runtimeKind),
     eq(queues.externalSessionId, key.externalSessionId),
@@ -56,6 +58,7 @@ export const queueIdentityFilter = (key: PersistedQueueKey) =>
 
 const entryFilter = (key: Omit<PersistedQueueKey, "runtimeKind"> & { runtimeKind: string }) =>
   and(
+    eq(entries.runnerId, key.runnerId),
     eq(entries.workspaceId, key.workspaceId),
     eq(entries.runtimeKind, key.runtimeKind),
     eq(entries.externalSessionId, key.externalSessionId),
@@ -150,7 +153,7 @@ export const readEntries = (session: HostDatabaseSession, key: Parameters<typeof
     operation,
   );
 
-const readSavedQueue = (session: HostDatabaseSession, key: PersistedQueueKey) =>
+export const readSavedQueue = (session: HostDatabaseSession, key: PersistedQueueKey) =>
   Effect.gen(function* () {
     const [row] = yield* session.execute(
       (db) => db.select().from(queues).where(queueIdentityFilter(key)).limit(1),
@@ -210,6 +213,7 @@ const requireOpenQueueOwner = (session: HostDatabaseSession, target: AgentMessag
                 eq(tasks.workspaceId, scope.workspaceId),
                 eq(tasks.id, scope.taskId),
                 ne(tasks.status, TASK_CLOSED_STATE),
+                eq(taskSessions.runnerId, target.runnerId),
                 eq(taskSessions.role, scope.role),
                 eq(taskSessions.runtimeKind, target.runtimeKind),
                 eq(taskSessions.externalSessionId, target.externalSessionId),
@@ -228,6 +232,7 @@ const requireOpenQueueOwner = (session: HostDatabaseSession, target: AgentMessag
           .where(
             and(
               eq(workspaceSessions.workspaceId, scope.workspaceId),
+              eq(workspaceSessions.runnerId, target.runnerId),
               eq(workspaceSessions.runtimeKind, target.runtimeKind),
               eq(workspaceSessions.externalSessionId, target.externalSessionId),
               isNull(workspaceSessions.archivedAt),
@@ -314,15 +319,18 @@ export const clearMessageQueues = (
     const cleared = yield* Effect.forEach(rows, (row) => readEntries(session, row));
     yield* session.execute((db) => db.delete(queues).where(filter), operation);
     if (!onCleared) return;
-    const keys = rows.map(({ workspaceId, runtimeKind, workingDirectory, externalSessionId }) => ({
-      workspaceId,
-      runtimeKind: runtimeKindSchema.parse(runtimeKind),
-      workingDirectory,
-      externalSessionId,
-    }));
+    const keys = rows.map(
+      ({ runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId }) => ({
+        runnerId,
+        workspaceId,
+        runtimeKind: runtimeKindSchema.parse(runtimeKind),
+        workingDirectory,
+        externalSessionId,
+      }),
+    );
     const clearedEntries = cleared
       .flat()
-      .map(({ workspaceId, submissionId }) => ({ workspaceId, submissionId }));
+      .map(({ runnerId, workspaceId, submissionId }) => ({ runnerId, workspaceId, submissionId }));
     yield* session.afterCommit(Effect.sync(() => onCleared({ keys, entries: clearedEntries })));
   });
 

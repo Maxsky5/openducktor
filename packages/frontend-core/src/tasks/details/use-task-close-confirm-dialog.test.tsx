@@ -37,6 +37,9 @@ describe("useTaskCloseConfirmDialog", () => {
     const mergeStatus = Promise.withResolvers<
       WorkspaceRef & { tasks: []; autoCloseFailures: [] }
     >();
+    const terminalList = mock(async () => {
+      throw new Error("Runner offline");
+    });
     const connection = createTestClientConnection({
       client: {
         taskWorktreeCleanupImpactGet: async () => ({
@@ -46,7 +49,7 @@ describe("useTaskCloseConfirmDialog", () => {
           mergeCandidate: false,
           branchOid: null,
         }),
-        terminalList: async () => ({ hostInstanceId: "host", revision: 1, terminals: [] }),
+        terminalList,
         taskStopImpactGet: async () => ({ stoppableSessionCount: 0 }),
         taskWorktreeOwnersGet: async () => noTaskWorktreeOwners,
         taskMergeStatusGet: async (scope: WorkspaceRef) =>
@@ -57,7 +60,7 @@ describe("useTaskCloseConfirmDialog", () => {
     const harness = createHookHarness(
       useTaskCloseConfirmDialog,
       {
-        task: { ...task, removeWorktreeOnClose: choice },
+        task: { ...task, runnerId: null, removeWorktreeOnClose: choice },
         enabled: true,
         initiallyOpen: true,
         run: mock(async (taskId: string) =>
@@ -70,6 +73,7 @@ describe("useTaskCloseConfirmDialog", () => {
     try {
       await harness.mount();
       await waitFor(() => expect(harness.getLatest().dialog.impact.isReady).toBe(true));
+      expect(terminalList).not.toHaveBeenCalled();
       if (choice === null) {
         expect(harness.getLatest().dialog.isPreparing).toBe(true);
         expect(harness.getLatest().dialog.confirmDisabled).toBe(true);

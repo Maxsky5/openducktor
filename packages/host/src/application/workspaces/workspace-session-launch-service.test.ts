@@ -53,6 +53,7 @@ const launchRequest = (
   overrides: Partial<WorkspaceSessionLaunchRequest> = {},
 ): WorkspaceSessionLaunchRequest => {
   const base = {
+    runnerId: TEST_RUNNER_ID,
     workspaceId: h.storeRef.workspaceId,
     draftId: "draft-1",
     runtimeKind: h.record.runtimeKind,
@@ -269,7 +270,7 @@ test("pre-save failure rolls back worktree resources and omits sessionId and rec
   const config = repoConfigFixture({
     workspaceId: "fairnest",
     workspaceName: "Fairnest",
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: database.repoPath } }],
     branchPrefix: "feat",
     worktreeCopyPaths: [".env"],
   });
@@ -320,7 +321,7 @@ test("pre-save failure rolls back worktree resources and omits sessionId and rec
   });
   const service = createWorkspaceSessionLaunchService({
     ...workspaceLaunchModels(),
-    runnerId: TEST_RUNNER_ID,
+
     sessionMcp: passthroughSessionMcpService(),
     settings: {
       ...savedRepoSettingsReads(config),
@@ -458,7 +459,7 @@ test("naming model failure sets warning on naming step and uses prefixed fallbac
   const config = repoConfigFixture({
     workspaceId: "fairnest",
     workspaceName: "Fairnest",
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: database.repoPath } }],
     branchPrefix: "odt",
     namingModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5-mini" },
   });
@@ -500,7 +501,7 @@ test("naming model failure sets warning on naming step and uses prefixed fallbac
   });
   const service = createWorkspaceSessionLaunchService({
     ...workspaceLaunchModels(),
-    runnerId: TEST_RUNNER_ID,
+
     sessionMcp: passthroughSessionMcpService(),
     settings: {
       ...savedRepoSettingsReads(config),

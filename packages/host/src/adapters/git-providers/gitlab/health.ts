@@ -13,8 +13,8 @@ import type {
   GitProviderRepositoryPort,
 } from "../../../ports/git-provider-port";
 import type { GitlabConnectionPort } from "../../../ports/gitlab-connection-port";
-import { unavailableProviderHealth } from "../provider-health";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import { checkProviderMapping, unavailableProviderHealth } from "../provider-health";
+import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 
 const PROVIDER_ID = GITLAB_PROVIDER_DESCRIPTOR.id;
 
@@ -34,7 +34,7 @@ export const createGitlabHealthPort = ({
   connection: Pick<GitlabConnectionPort, "status">;
   repositoryPort: GitProviderRepositoryPort<GitlabRepository>;
 }): GitProviderHealthPort => ({
-  getStatus(repoConfig: GitProviderWorkspace) {
+  getStatus(repoConfig: GitProviderReadScope) {
     return Effect.gen(function* () {
       const provider = repoConfig.git.provider;
       if (provider?.id !== PROVIDER_ID || !provider.enabled)
@@ -56,7 +56,7 @@ export const createGitlabHealthPort = ({
       const [statusResult, mapping] = yield* Effect.all(
         [
           Effect.result(connection.status(statusInput)),
-          Effect.result(repositoryPort.getMapping(repoConfig)),
+          checkProviderMapping(repositoryPort, repoConfig),
         ],
         { concurrency: 2 },
       );
@@ -68,7 +68,7 @@ export const createGitlabHealthPort = ({
           authenticated: !CREDENTIAL_PROBLEMS.has(status.problem),
           account,
         });
-      if (mapping._tag === "Failure")
+      if (mapping?._tag === "Failure")
         return unhealthy(errorMessage(mapping.failure), {
           authenticated: true,
           account,
@@ -82,7 +82,7 @@ export const createGitlabHealthPort = ({
         version: null,
         authenticated: true,
         account,
-        repositoryMappingValid: true,
+        repositoryMappingValid: mapping === null ? null : true,
       } satisfies GitProviderHealth;
     });
   },

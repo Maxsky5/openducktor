@@ -1,3 +1,4 @@
+import { gitQueryKeys } from "@openducktor/frontend-core/queries/git";
 import { specPlanBuildPromptKey } from "@openducktor/workflows/test-support";
 import {
   createWireTaskCardFixture,
@@ -18,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:
 import {
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckout,
+  seedTestRunner,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   type AppPlatform,
@@ -29,6 +31,7 @@ import {
   type SettingsSnapshot,
   type TaskApprovalContext,
   type WorkspaceRecord,
+  checkoutBinding,
 } from "@openducktor/contracts";
 import type { AgentRuntimeCatalog } from "@openducktor/core";
 import { type RenderResult, fireEvent, render, waitFor } from "@testing-library/react";
@@ -336,11 +339,13 @@ const activeWorkspaceFixture: WorkspaceRecord = {
   abbreviation: null,
   tileColor: null,
   isActive: true,
-  checkout: {
-    ...testWorkspaceRecordCheckout("/repo"),
-    defaultWorktreeBasePath: "/tmp/default-worktrees",
-    effectiveWorktreeBasePath: "/tmp/default-worktrees",
-  },
+  checkouts: [
+    checkoutBinding({
+      ...testWorkspaceRecordCheckout("/repo"),
+      defaultWorktreeBasePath: "/tmp/default-worktrees",
+      effectiveWorktreeBasePath: "/tmp/default-worktrees",
+    }),
+  ],
 };
 
 const createWorkspaceStateValue = (): WorkspaceStateContextValue => ({
@@ -458,7 +463,10 @@ function createRepoConfigFixture(promptOverrides: RepoPromptOverrides = {}): Eff
     workspaceId: "repo",
     blockedSharedSettings: null,
     workspaceName: "Repo",
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath: undefined },
+    environment: {},
+    checkouts: [
+      { runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo", worktreeBasePath: undefined } },
+    ],
     branchPrefix: "codex/",
     defaultTargetBranch: { remote: "origin", branch: "main" },
     git: {},
@@ -610,12 +618,23 @@ const renderPage = async (
     builtinWorkspaceWorkflowsFixture,
   );
   const checksStateValue = createChecksStateValue();
-  queryClient.setQueryData(workspaceQueryKeys.repoConfig("repo"), renderState.repoConfig);
+  seedTestRunner(queryClient);
+  queryClient.setQueryData(
+    gitQueryKeys.branches({ workspaceId: "repo", runnerId: TEST_RUNNER_ID }),
+    [],
+  );
+  queryClient.setQueryData(
+    workspaceQueryKeys.repoConfig("repo", TEST_RUNNER_ID),
+    renderState.repoConfig,
+  );
   if (options.seedSettingsSnapshot !== false) {
     queryClient.setQueryData(workspaceQueryKeys.settingsSnapshot(), renderState.settingsSnapshot);
   }
   queryClient.setQueryData(
-    repositoryGitProviderContextQueryKeys.repo({ workspaceId: "repo" }),
+    repositoryGitProviderContextQueryKeys.repo({
+      workspaceId: "repo",
+      targetRunnerId: TEST_RUNNER_ID,
+    }),
     null,
   );
   // The scrollbar default reads this device's platform.

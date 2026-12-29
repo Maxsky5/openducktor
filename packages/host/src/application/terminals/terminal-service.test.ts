@@ -41,6 +41,18 @@ const closeInput = (terminalId: string, confirmTerminate: boolean) => ({
 afterAll(removeFakeShell);
 
 describe("TerminalService", () => {
+  test("sets workspace variables only for a new shell owned by the workspace", async () => {
+    const pty = makePty();
+    const { service } = await makeService(pty);
+    try {
+      await Effect.runPromise(service.create(taskTerminal("task")));
+      await Effect.runPromise(service.create(plainTerminal));
+      expect(pty.launches[0]?.env.ODTTEST).toBe("shared");
+      expect(pty.launches[1]?.env.ODTTEST).toBeUndefined();
+    } finally {
+      await Effect.runPromise(service.dispose());
+    }
+  });
   test("keeps a terminal available for cleanup when creation is interrupted during shell setup", async () => {
     const pty = makePty();
     const started = await Effect.runPromise(Deferred.make<void>());
@@ -485,7 +497,7 @@ describe("TerminalService", () => {
     await expect(create("worktree", "/other")).rejects.toThrow("does not match");
     const readCheckout = dependencies.settings.getLocalRepoConfig;
     dependencies.settings.getLocalRepoConfig = () =>
-      readCheckout().pipe(Effect.map((config) => ({ ...config, checkout: null })));
+      readCheckout().pipe(Effect.map((config) => ({ ...config, checkouts: [] })));
     await expect(create("worktree", "/repo-worktree")).rejects.toThrow("has no checkout");
     dependencies.settings.getLocalRepoConfig = readCheckout;
     dependencies.git.isRegisteredWorktree = () => Effect.succeed(false);
@@ -1676,7 +1688,7 @@ describe("TerminalService", () => {
       readConfig().pipe(
         Effect.map((config) => ({
           ...config,
-          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-link" },
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo-link" } }],
         })),
       );
     const { service } = await makeService(

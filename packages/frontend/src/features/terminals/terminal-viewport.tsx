@@ -114,7 +114,7 @@ export function TerminalViewport({
         isShown,
         getPlatform: () => platformRef.current,
         openExternalUrl,
-        stageFile: stageAttachment,
+        stageFile: (file) => stageAttachment(file, runnerId),
         preparePathInput: async (paths) => {
           const response = await host.client.terminalPreparePathInput({
             runnerId,

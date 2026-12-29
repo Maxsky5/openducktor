@@ -42,7 +42,6 @@ const buildComposerConfig = (
   contextUsage: null,
   selectedModelSelection: buildModelSelection(),
   speed: null,
-  isSelectionCatalogLoading: false,
   supportsAttachments: false,
   supportsSlashCommands: false,
   supportsFileSearch: false,
@@ -70,6 +69,7 @@ const buildComposerConfig = (
   sessionMentionScope: null,
   agentOptions: [],
   modelPicker: {
+    runnerId: null,
     runtimes: [],
     value: { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5" },
     selectionPolicy: { kind: "editable" as const },

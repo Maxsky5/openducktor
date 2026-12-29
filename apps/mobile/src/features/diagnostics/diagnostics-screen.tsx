@@ -1,3 +1,5 @@
+import { RunnerField } from "@/features/runners/runner-field";
+import { ReconnectGuide } from "@/features/runners/runner-problem";
 import { Stack } from "expo-router";
 import { type ReactElement, useCallback } from "react";
 import { ScrollView } from "react-native";
@@ -62,8 +64,8 @@ function RefreshButton({
  */
 export function DiagnosticsScreen(): ReactElement {
   const tabBarSpace = useTabBarSpace({ automaticInsets: true });
-  const { model, isRefreshing, refresh } = useDiagnosticsModel();
-  const live = useCommandGate().open;
+  const { model, runner, isRefreshing, refresh } = useDiagnosticsModel();
+  const live = useCommandGate().open && runner.ready;
   // The pull indicator shows only for a refresh that a pull started. A programmatic refresh
   // indicator moves the content of a native scroll view.
   const { pulling, pull } = usePullRefresh(refresh);
@@ -84,8 +86,10 @@ export function DiagnosticsScreen(): ReactElement {
           live ? <ListRefreshControl refreshing={pulling} onRefresh={pull} /> : undefined
         }
       >
+        <RunnerField choice={runner} showReason={model.overview.description !== runner.reason} />
         <DiagnosticsOverview overview={model.overview} />
-        <DiagnosticsHostGroup host={model.host} />
+        <ReconnectGuide runner={runner.runner} />
+        {model.runnerAvailable ? <DiagnosticsHostGroup host={model.host} /> : null}
         <DiagnosticsWorkspaceGroup workspace={model.workspace} />
       </ScrollView>
     </Screen>

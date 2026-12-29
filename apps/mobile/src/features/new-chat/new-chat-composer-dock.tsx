@@ -38,10 +38,7 @@ export function NewChatHeroView({
           <Icon name="message-circle-plus" size={24} color="secondaryLabel" />
         </View>
         <Text variant="title3" style={styles.heroTitle}>
-          Start a new session
-        </Text>
-        <Text variant="subhead" tone="secondary" style={styles.heroSubtitle}>
-          {`Send your first message in ${workspaceName}. Your session is created when you send.`}
+          Start a new session in {workspaceName}
         </Text>
         {preSaveError && !hostValidationError ? (
           <Callout
@@ -59,14 +56,14 @@ export function NewChatComposerDock({
   composer,
   availableHeight,
   runtimeKind,
-  isReadOnly,
+  modelDisabled,
   onOpenModelSheet,
   onSend,
 }: {
   composer: NewChatDraftController["composer"];
   availableHeight: number;
   runtimeKind: RuntimeKind | null;
-  isReadOnly: boolean;
+  modelDisabled: boolean;
   onOpenModelSheet: () => void;
   onSend: () => void;
 }): ReactElement {
@@ -116,7 +113,7 @@ export function NewChatComposerDock({
                 speedTone={composer.modelDisplay.speedTone}
                 accessibilityLabel={composer.modelDisplay.accessibilityLabel}
                 accessibilityHint="Opens the model, profile, effort, and speed."
-                disabled={isReadOnly}
+                disabled={modelDisabled}
                 onPress={onOpenModelSheet}
               />
             }
@@ -187,7 +184,6 @@ const styles = StyleSheet.create((theme) => ({
     marginBottom: theme.space.xs,
   },
   heroTitle: { textAlign: "center" },
-  heroSubtitle: { textAlign: "center" },
   submittedWrap: { alignItems: "flex-end" },
   submittedBubble: {
     maxWidth: "88%",

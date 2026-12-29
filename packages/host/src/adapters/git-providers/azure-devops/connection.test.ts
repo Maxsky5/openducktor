@@ -1,14 +1,17 @@
-/* oxlint-disable anti-slop/no-chained-type-assertions, anti-slop/require-safety-comment-for-type-assertion -- These tests use partial MSAL persistence fakes and Bun fetch mocks. */
 import { describe, expect, mock, test } from "bun:test";
 import type { AzureDevOpsRepository } from "@openducktor/contracts";
-import type { IPersistence } from "@azure/msal-node-extensions";
-import type { AuthenticationResult, DeviceCodeRequest } from "@azure/msal-node";
+import type { AuthenticationResult } from "@azure/msal-node";
+import { connectionScope } from "./connection-scope";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import type { AzureDevOpsProtectedStorage } from "./protected-storage";
-import type { AzureDevOpsCredentialIndex } from "./credential-index";
+import type { AzureDevOpsCredentialScope } from "./credential-index";
 import { createAzureDevOpsConnectionAdapter } from "./connection";
-import { azureDevOpsRepositoryKey } from "@openducktor/core";
+import {
+  memoryCredentialIndex,
+  memoryProtectedStorage,
+  sendDeviceCode,
+  signInResult,
+} from "./connection.test-support";
 import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 import type { GitProviderFetch } from "../git-provider-fetch";
 import {
@@ -16,6 +19,7 @@ import {
   timeoutStalledRequest,
 } from "../stalled-provider-response.test-support";
 
+const run = Effect.runPromise;
 const repository: AzureDevOpsRepository = {
   providerId: "azure_devops",
   deployment: "server",
@@ -27,194 +31,186 @@ const repository: AzureDevOpsRepository = {
 const repoConfig = providerWorkspaceFixture({
   git: { provider: { id: "azure_devops", enabled: true, repository } },
 });
-const repositoryResponse = (configured: AzureDevOpsRepository = repository) => ({
-  id: "repository-1",
-  name: configured.name,
-  project: { id: "project-1", name: configured.project },
+const cloudRepository: AzureDevOpsRepository = {
+  ...repository,
+  deployment: "services",
+  serviceUrl: "https://dev.azure.com",
+  organization: "OpenDucktor",
+};
+const cloudRepoConfig = providerWorkspaceFixture({
+  git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
 });
+const repositoryResponse = (configured: AzureDevOpsRepository = repository) =>
+  Response.json({
+    id: "repository-1",
+    name: configured.name,
+    project: { id: "project-1", name: configured.project },
+  });
+const basic = (pat: string) => `Basic ${btoa(`:${pat}`)}`;
 
-const createCredentialIndex = (): AzureDevOpsCredentialIndex => ({
-  register: () => Effect.void,
-  list: () => Effect.succeed([]),
-  forget: () => Effect.void,
-});
-
-describe("Azure DevOps connection", () => {
-  test("removes a workspace without opening secure storage when no credential exists", async () => {
-    const open = mock(() => Effect.die("Unexpected protected storage open"));
-    const connection = createAzureDevOpsConnectionAdapter({
-      clientId: undefined,
-      credentialIndex: createCredentialIndex(),
-      protectedStorage: { readConnection: () => Effect.succeed(null), open },
+type AdapterInput = Parameters<typeof createAzureDevOpsConnectionAdapter>[0];
+const createConnection = (input: Partial<AdapterInput> = {}) =>
+  createAzureDevOpsConnectionAdapter({
+    clientId: undefined,
+    credentialIndex: memoryCredentialIndex(),
+    protectedStorage: memoryProtectedStorage(),
+    readOnlineFolders: () => Effect.succeed([]),
+    fetchImplementation: async () => repositoryResponse(),
+    ...input,
+  });
+const signInClient =
+  (
+    complete: () => Promise<AuthenticationResult | null>,
+  ): NonNullable<AdapterInput["publicClientFactory"]> =>
+  () =>
+    Effect.succeed({
+      getAllAccounts: async () => [],
+      acquireTokenSilent: async () => Promise.reject(new Error("unexpected token renewal")),
+      acquireTokenByDeviceCode: async (request) => {
+        sendDeviceCode(request);
+        return complete();
+      },
     });
 
-    await Effect.runPromise(
-      connection.removeWorkspaceCredentials(providerWorkspaceFixture({ ...repoConfig, git: {} })),
-    );
+describe("Azure DevOps connection", () => {
+  test("keeps checkout connections separate and ignores other scopes in server reads", async () => {
+    const first = { ...cloudRepoConfig, repoPath: "/first" };
+    const second = { ...cloudRepoConfig, repoPath: "/second" };
+    const server = { ...cloudRepoConfig, repoPath: null };
+    const otherProject = connectionScope(first, { ...cloudRepository, project: "Other" });
+    const records = new Map([
+      [`${otherProject}:connection`, JSON.stringify({ kind: "server_pat", pat: "other" })],
+    ]);
+    const scopes = new Map<string, AzureDevOpsCredentialScope>([
+      [otherProject, { scope: otherProject, deployment: "services" }],
+    ]);
+    let folders: string[] = [];
+    const readOnlineFolders = mock(() => Effect.succeed(folders));
+    const connection = createConnection({
+      clientId: "client-id",
+      credentialIndex: memoryCredentialIndex(scopes),
+      protectedStorage: memoryProtectedStorage(records),
+      readOnlineFolders,
+      publicClientFactory: signInClient(() => new Promise(() => {})),
+    });
+    const header = async (config: typeof first | typeof server) =>
+      (await run(connection.getAuthorization(config, cloudRepository))).headerValue;
+    const state = (config: typeof first | typeof server) =>
+      run(connection.getState(config, cloudRepository));
 
-    expect(open).not.toHaveBeenCalled();
+    // A cancelled sign-in leaves its index entry without a saved connection.
+    for (const repoPath of ["/second", "/third"]) {
+      const config = { ...cloudRepoConfig, repoPath };
+      const { attemptId } = await run(connection.startCloudSignIn(config, cloudRepository));
+      await run(connection.cancelCloudSignIn(attemptId));
+    }
+    expect(scopes.size).toBe(3);
+    expect(await state(server)).toEqual({ status: "disconnected" });
+
+    await run(connection.replacePat(first, cloudRepository, "one"));
+    expect(await header(server)).toBe(basic("one"));
+    expect(await state(second)).toEqual({ status: "disconnected" });
+
+    // One connection needs no runner.
+    expect(readOnlineFolders).not.toHaveBeenCalled();
+
+    await run(connection.replacePat(second, cloudRepository, "two"));
+    await expect(header(server)).rejects.toThrow("Several Azure DevOps connections");
+    folders = ["/third", "/second"];
+    expect(await header(server)).toBe(basic("two"));
+    folders = ["/first", "/second"];
+    expect(await header(server)).toBe(basic("one"));
+
+    // A repeated disconnect removes only the connection of its own checkout.
+    await run(connection.disconnect(second, cloudRepository));
+    await run(connection.disconnect(second, cloudRepository));
+    expect(await state(second)).toEqual({ status: "disconnected" });
+    await expect(header(second)).rejects.toThrow("Sign in with a work or school account");
+    expect(await header(first)).toBe(basic("one"));
   });
 
   test("does not index a PAT when secure storage cannot open", async () => {
-    const scopes = new Map<string, { scope: string; deployment: "services" | "server" }>();
+    const scopes = new Map<string, AzureDevOpsCredentialScope>();
     const open = mock(() => Effect.die("Secure storage is unavailable"));
-    const connection = createAzureDevOpsConnectionAdapter({
-      clientId: undefined,
-      credentialIndex: {
-        register: (_workspaceId, credential) =>
-          Effect.sync(() => void scopes.set(credential.scope, credential)),
-        list: () => Effect.succeed([...scopes.values()]),
-        forget: (_workspaceId, scope) => Effect.sync(() => void scopes.delete(scope)),
-      },
-      protectedStorage: { readConnection: () => Effect.succeed(null), open },
-      fetchImplementation: mock(async () =>
-        Response.json(repositoryResponse()),
-      ) as unknown as typeof fetch,
+    const connection = createConnection({
+      credentialIndex: memoryCredentialIndex(scopes),
+      protectedStorage: { ...memoryProtectedStorage(), open },
     });
 
-    await expect(
-      Effect.runPromise(connection.replacePat(repoConfig, repository, "secret")),
-    ).rejects.toThrow();
+    await expect(run(connection.replacePat(repoConfig, repository, "secret"))).rejects.toThrow();
     expect(scopes.size).toBe(0);
-    await Effect.runPromise(
-      connection.removeWorkspaceCredentials(providerWorkspaceFixture({ ...repoConfig, git: {} })),
-    );
+    await run(connection.removeWorkspaceCredentials({ ...repoConfig, git: {} }, []));
     expect(open).toHaveBeenCalledTimes(1);
   });
 
-  test("reports a new repository as disconnected without opening protected storage", async () => {
-    const open = mock(() => Effect.die("Unexpected protected storage open"));
-    const connection = createAzureDevOpsConnectionAdapter({
-      clientId: undefined,
-      credentialIndex: createCredentialIndex(),
+  test("reads and removes a workspace without a credential without opening protected storage", async () => {
+    const connection = createConnection({
       protectedStorage: {
-        readConnection: () => Effect.succeed(null),
-        open,
+        ...memoryProtectedStorage(),
+        open: () => Effect.die("Unexpected protected storage open"),
       },
     });
 
-    await expect(Effect.runPromise(connection.getState(repoConfig, repository))).resolves.toEqual({
+    expect(await run(connection.getState(repoConfig, repository))).toEqual({
       status: "disconnected",
     });
-    await expect(
-      Effect.runPromise(connection.getAuthorization(repoConfig, repository)),
-    ).rejects.toThrow("requires a personal access token");
-    expect(open).not.toHaveBeenCalled();
+    await expect(run(connection.getAuthorization(repoConfig, repository))).rejects.toThrow(
+      "requires a personal access token",
+    );
+    await run(connection.removeWorkspaceCredentials({ ...repoConfig, git: {} }, []));
   });
 
   test("rejects a mixed-case HTTP Server address before sending the PAT", async () => {
-    const httpRepository: AzureDevOpsRepository = {
-      ...repository,
-      serviceUrl: "HTTP://ADO.Example.test/installation",
-    };
+    const httpRepository = { ...repository, serviceUrl: "HTTP://ADO.Example.test/installation" };
     const httpRepoConfig = providerWorkspaceFixture({
       ...repoConfig,
       git: { provider: { id: "azure_devops", enabled: true, repository: httpRepository } },
     });
-    const fetchImplementation = mock(async () => new Response(null, { status: 200 }));
-    const connection = createAzureDevOpsConnectionAdapter({
-      clientId: undefined,
-      credentialIndex: createCredentialIndex(),
-      protectedStorage: {
-        readConnection: () => Effect.succeed(null),
-        open: () =>
-          Effect.succeed({
-            save: async () => undefined,
-            load: async () => null,
-            delete: async () => false,
-          } as unknown as IPersistence),
-      },
-      fetchImplementation: fetchImplementation as unknown as typeof fetch,
-    });
+    const fetchImplementation = mock(async () => repositoryResponse());
+    const connection = createConnection({ fetchImplementation });
 
     await expect(
-      Effect.runPromise(connection.replacePat(httpRepoConfig, httpRepository, "secret")),
+      run(connection.replacePat(httpRepoConfig, httpRepository, "secret")),
     ).rejects.toThrow("Confirm the unencrypted Azure DevOps Server connection");
     expect(fetchImplementation).not.toHaveBeenCalled();
   });
 
   test("keeps the working PAT when replacement validation fails", async () => {
-    const records = new Map<string, string>();
-    const protectedStorage: AzureDevOpsProtectedStorage = {
-      readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
-      open: (scope, record) =>
-        Effect.succeed({
-          save: async (contents: string) => void records.set(`${scope}:${record}`, contents),
-          load: async () => records.get(`${scope}:${record}`) ?? null,
-          delete: async () => records.delete(`${scope}:${record}`),
-        } as unknown as IPersistence),
-    };
-    const fetchImplementation = mock(async (_input: string | URL | Request, init?: RequestInit) => {
-      const header = new Headers(init?.headers).get("Authorization");
-      return header === `Basic ${btoa(":working")}`
-        ? Response.json(repositoryResponse())
-        : Response.json({ message: "Access Denied: The token has expired." }, { status: 401 });
-    });
-    const connection = createAzureDevOpsConnectionAdapter({
-      clientId: undefined,
-      credentialIndex: createCredentialIndex(),
-      protectedStorage,
-      fetchImplementation: fetchImplementation as unknown as typeof fetch,
+    const connection = createConnection({
+      fetchImplementation: async (_input, init) =>
+        new Headers(init?.headers).get("Authorization") === basic("working")
+          ? repositoryResponse()
+          : Response.json({ message: "Access Denied: The token has expired." }, { status: 401 }),
     });
 
-    await Effect.runPromise(connection.replacePat(repoConfig, repository, "working"));
-    await expect(
-      Effect.runPromise(connection.replacePat(repoConfig, repository, "rejected")),
-    ).rejects.toThrow(
+    await run(connection.replacePat(repoConfig, repository, "working"));
+    await expect(run(connection.replacePat(repoConfig, repository, "rejected"))).rejects.toThrow(
       "HTTP 401: Access Denied: The token has expired. The prior connection remains active.",
     );
-    await expect(
-      Effect.runPromise(connection.getAuthorization(repoConfig, repository)),
-    ).resolves.toEqual({
-      headerValue: `Basic ${btoa(":working")}`,
+    expect(await run(connection.getAuthorization(repoConfig, repository))).toEqual({
+      headerValue: basic("working"),
       account: null,
     });
   });
 
   test("removes an indexed PAT after the workspace changes provider", async () => {
-    const records = new Map<string, string>();
-    const scopes = new Map<string, { scope: string; deployment: "services" | "server" }>();
-    const protectedStorage: AzureDevOpsProtectedStorage = {
-      readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
-      open: (scope, record) =>
-        Effect.succeed({
-          save: async (contents: string) => void records.set(`${scope}:${record}`, contents),
-          load: async () => records.get(`${scope}:${record}`) ?? null,
-          delete: async () => records.delete(`${scope}:${record}`),
-        } as IPersistence),
-    };
-    const credentialIndex: AzureDevOpsCredentialIndex = {
-      register: (_workspaceId, credential) =>
-        Effect.sync(() => void scopes.set(credential.scope, credential)),
-      list: () => Effect.succeed([...scopes.values()]),
-      forget: (_workspaceId, scope) => Effect.sync(() => void scopes.delete(scope)),
-    };
-    const connection = createAzureDevOpsConnectionAdapter({
-      clientId: undefined,
-      credentialIndex,
-      protectedStorage,
-      fetchImplementation: mock(async () =>
-        Response.json(repositoryResponse()),
-      ) as unknown as typeof fetch,
-    });
+    const scopes = new Map<string, AzureDevOpsCredentialScope>();
+    const connection = createConnection({ credentialIndex: memoryCredentialIndex(scopes) });
 
-    await Effect.runPromise(connection.replacePat(repoConfig, repository, "secret"));
-    const switchedConfig = providerWorkspaceFixture({ ...repoConfig, git: {} });
-    await Effect.runPromise(connection.removeWorkspaceCredentials(switchedConfig));
+    await run(connection.replacePat(repoConfig, repository, "secret"));
+    await run(connection.removeWorkspaceCredentials({ ...repoConfig, git: {} }, []));
 
-    await expect(Effect.runPromise(connection.getState(repoConfig, repository))).resolves.toEqual({
+    expect(await run(connection.getState(repoConfig, repository))).toEqual({
       status: "disconnected",
     });
     expect(scopes.size).toBe(0);
   });
 
-  test("removes a PAT for the current repository when the credential index is empty", async () => {
+  test("removes each checkout credential once when the credential index is empty", async () => {
     const deleted: string[] = [];
-    const connection = createAzureDevOpsConnectionAdapter({
-      clientId: undefined,
-      credentialIndex: createCredentialIndex(),
+    const connection = createConnection({
       protectedStorage: {
-        readConnection: () => Effect.succeed(null),
+        ...memoryProtectedStorage(),
         open: (scope, record) =>
           Effect.succeed({
             save: async () => undefined,
@@ -223,160 +219,124 @@ describe("Azure DevOps connection", () => {
               deleted.push(`${scope}:${record}`);
               return true;
             },
-          } as unknown as IPersistence),
+          }),
       },
     });
 
-    await Effect.runPromise(connection.removeWorkspaceCredentials(repoConfig));
+    await run(
+      connection.removeWorkspaceCredentials(repoConfig, [
+        repoConfig.repoPath,
+        "/second",
+        repoConfig.repoPath,
+      ]),
+    );
 
-    expect(deleted).toEqual([
-      `${repoConfig.workspaceId}\n${repoConfig.repoPath}\n${azureDevOpsRepositoryKey(repository)}:connection`,
+    const legacyRepositoryKey =
+      "azure_devops::server::https://ado.example.test/installation::DefaultCollection::Desktop::app";
+    expect(deleted.toSorted()).toEqual([
+      `repo\n/repo\n${legacyRepositoryKey}:connection`,
+      `repo\n/second\n${legacyRepositoryKey}:connection`,
     ]);
   });
 
   test.each([
-    ["a generic success page", new Response("OK", { status: 200 })],
-    ["another repository", Response.json(repositoryResponse({ ...repository, name: "other" }))],
-  ])("does not save a PAT when Azure returns %s", async (_description, response) => {
-    const save = mock(async (_contents: string) => undefined);
-    const connection = createAzureDevOpsConnectionAdapter({
-      clientId: undefined,
-      credentialIndex: createCredentialIndex(),
-      protectedStorage: {
-        readConnection: () => Effect.succeed(null),
-        open: () =>
-          Effect.succeed({
-            save,
-            load: async () => null,
-            delete: async () => false,
-          } as unknown as IPersistence),
-      },
-      fetchImplementation: mock(async () => response) as unknown as typeof fetch,
+    ["a generic success page", () => new Response("OK", { status: 200 })],
+    ["another repository", () => repositoryResponse({ ...repository, name: "other" })],
+  ])("does not save a PAT when Azure returns %s", async (_description, respond) => {
+    const records = new Map<string, string>();
+    const connection = createConnection({
+      protectedStorage: memoryProtectedStorage(records),
+      fetchImplementation: async () => respond(),
     });
 
-    await expect(
-      Effect.runPromise(connection.replacePat(repoConfig, repository, "secret")),
-    ).rejects.toThrow();
-    expect(save).not.toHaveBeenCalled();
+    await expect(run(connection.replacePat(repoConfig, repository, "secret"))).rejects.toThrow();
+    expect(records.size).toBe(0);
   });
 
-  test("uses a PAT for Azure DevOps Services without Microsoft sign-in", async () => {
-    const servicesRepository: AzureDevOpsRepository = {
-      providerId: "azure_devops",
-      deployment: "services",
-      serviceUrl: "https://dev.azure.com",
-      organization: "OpenDucktor",
-      project: "Desktop",
-      name: "app",
-    };
-    const servicesRepoConfig = providerWorkspaceFixture({
-      git: { provider: { id: "azure_devops", enabled: true, repository: servicesRepository } },
-    });
+  test("removes the connections of unused folders, and of every folder with the workspace", async () => {
+    const at = (repoPath: string) => ({ ...cloudRepoConfig, repoPath });
+    const other = { ...cloudRepository, project: "Other" };
+    const scopes = new Map<string, AzureDevOpsCredentialScope>();
     const records = new Map<string, string>();
-    const protectedStorage: AzureDevOpsProtectedStorage = {
-      readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
-      open: (scope, record) =>
-        Effect.succeed({
-          save: async (contents: string) => void records.set(`${scope}:${record}`, contents),
-          load: async () => records.get(`${scope}:${record}`) ?? null,
-          delete: async () => records.delete(`${scope}:${record}`),
-        } as IPersistence),
-    };
-    const fetchImplementation = mock(async (_input: string | URL | Request, init?: RequestInit) => {
-      expect(new Headers(init?.headers).get("Authorization")).toBe(`Basic ${btoa(":secret")}`);
-      return Response.json(repositoryResponse(servicesRepository));
+    const connection = createConnection({
+      credentialIndex: memoryCredentialIndex(scopes),
+      protectedStorage: memoryProtectedStorage(records),
+      fetchImplementation: async (input) =>
+        repositoryResponse(String(input).includes("/Other/") ? other : cloudRepository),
     });
-    const connection = createAzureDevOpsConnectionAdapter({
-      clientId: undefined,
-      credentialIndex: createCredentialIndex(),
-      protectedStorage,
-      fetchImplementation: fetchImplementation as unknown as typeof fetch,
-    });
+    await run(connection.replacePat(at("/old"), cloudRepository, "old"));
+    await run(connection.replacePat(at("/old"), other, "old-project"));
+    await run(connection.replacePat(at("/old-2"), cloudRepository, "neighbor"));
+    await run(connection.replacePat(at("/new"), cloudRepository, "new"));
 
-    await Effect.runPromise(
-      connection.replacePat(servicesRepoConfig, servicesRepository, "secret"),
+    await run(connection.removeUnusedCredentials(cloudRepoConfig, ["/old-2", "/new"], "/old"));
+    const left = [at("/old-2"), at("/new")].map((config) =>
+      connectionScope(config, cloudRepository),
     );
+    expect([...scopes.keys()]).toEqual(left);
+    expect([...records.keys()]).toEqual(left.map((scope) => `${scope}:connection`));
 
-    await expect(
-      Effect.runPromise(connection.getAuthorization(servicesRepoConfig, servicesRepository)),
-    ).resolves.toEqual({
-      headerValue: `Basic ${btoa(":secret")}`,
+    // No runner reports a folder, such as after a move.
+    await run(connection.removeWorkspaceCredentials(cloudRepoConfig, []));
+    expect(scopes.size).toBe(0);
+    expect(records.size).toBe(0);
+  });
+
+  test("uses a PAT for Azure DevOps Services without a Microsoft client ID", async () => {
+    const sent: (string | null)[] = [];
+    const connection = createConnection({
+      fetchImplementation: async (_input, init) => {
+        sent.push(new Headers(init?.headers).get("Authorization"));
+        return repositoryResponse(cloudRepository);
+      },
+    });
+
+    await run(connection.replacePat(cloudRepoConfig, cloudRepository, "secret"));
+
+    expect(await run(connection.getAuthorization(cloudRepoConfig, cloudRepository))).toEqual({
+      headerValue: basic("secret"),
       account: null,
     });
-    await expect(
-      Effect.runPromise(connection.getState(servicesRepoConfig, servicesRepository)),
-    ).resolves.toEqual({ status: "connected", account: null });
-    expect(fetchImplementation).toHaveBeenCalledTimes(1);
+    expect(await run(connection.getState(cloudRepoConfig, cloudRepository))).toEqual({
+      status: "connected",
+      account: null,
+    });
+    expect(sent).toEqual([basic("secret")]);
   });
 
   test("aborts PAT validation that exceeds the Azure DevOps deadline", async () => {
     const started = Promise.withResolvers<AbortSignal | undefined>();
-    const fetchImplementation = mock((_input: string | URL | Request, init?: RequestInit) => {
-      const signal = init?.signal ?? undefined;
-      started.resolve(signal);
-      if (!signal) {
-        return Promise.reject(new Error("Missing request abort signal"));
-      }
-      return new Promise<Response>((_resolve, reject) => {
-        signal.addEventListener(
-          "abort",
-          () => reject(signal.reason ?? new DOMException("Aborted", "AbortError")),
-          { once: true },
-        );
-      });
-    });
-    const connection = createAzureDevOpsConnectionAdapter({
-      clientId: undefined,
-      credentialIndex: createCredentialIndex(),
-      protectedStorage: {
-        readConnection: () => Effect.succeed(null),
-        open: () =>
-          Effect.succeed({
-            save: async () => undefined,
-            load: async () => null,
-            delete: async () => false,
-          } as unknown as IPersistence),
+    const connection = createConnection({
+      fetchImplementation: (_input, init) => {
+        const signal = init?.signal ?? undefined;
+        started.resolve(signal);
+        return new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
       },
-      fetchImplementation: fetchImplementation as unknown as typeof fetch,
     });
 
-    await Effect.runPromise(
+    await run(
       Effect.gen(function* () {
         const replacement = yield* Effect.forkChild(
-          Effect.result(connection.replacePat(repoConfig, repository, "secret")),
+          Effect.flip(connection.replacePat(repoConfig, repository, "secret")),
         );
         const signal = yield* Effect.promise(() => started.promise);
-        expect(signal).toBeInstanceOf(AbortSignal);
         yield* TestClock.adjust("30 seconds");
-        const result = yield* Fiber.join(replacement);
-        expect(result._tag).toBe("Failure");
-        if (result._tag === "Failure") {
-          expect(result.failure.message).toContain("timed out after 30 seconds");
-        }
+        expect((yield* Fiber.join(replacement)).message).toContain("timed out after 30 seconds");
         expect(signal?.aborted).toBe(true);
       }).pipe(Effect.provide(TestClock.layer())),
     );
   });
 
   test("keeps the working PAT when replacement validation stalls after its headers", async () => {
-    const records = new Map<string, string>();
-    const protectedStorage: AzureDevOpsProtectedStorage = {
-      readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
-      open: (scope, record) =>
-        Effect.succeed({
-          save: async (contents: string) => void records.set(`${scope}:${record}`, contents),
-          load: async () => records.get(`${scope}:${record}`) ?? null,
-          delete: async () => records.delete(`${scope}:${record}`),
-        } as unknown as IPersistence),
-    };
-    let activeFetch: GitProviderFetch = async () => Response.json(repositoryResponse());
-    const connection = createAzureDevOpsConnectionAdapter({
-      clientId: undefined,
-      credentialIndex: createCredentialIndex(),
-      protectedStorage,
+    let activeFetch: GitProviderFetch = async () => repositoryResponse();
+    const connection = createConnection({
       fetchImplementation: (input, init) => activeFetch(input, init),
     });
-    await Effect.runPromise(connection.replacePat(repoConfig, repository, "working"));
+    const header = async () =>
+      (await run(connection.getAuthorization(repoConfig, repository))).headerValue;
+    await run(connection.replacePat(repoConfig, repository, "working"));
 
     const probe = createStalledProviderResponse();
     try {
@@ -392,202 +352,65 @@ describe("Azure DevOps connection", () => {
         expect(replacement.failure.message).toContain("prior connection remains active");
       }
       await probe.responseClosed;
-      const signal = await probe.requestSignal;
-      expect(signal).toBeInstanceOf(AbortSignal);
-      expect(signal?.aborted).toBe(true);
+      expect((await probe.requestSignal)?.aborted).toBe(true);
     } finally {
       await probe.close();
     }
+    expect(await header()).toBe(basic("working"));
 
-    await expect(
-      Effect.runPromise(connection.getAuthorization(repoConfig, repository)),
-    ).resolves.toEqual({
-      headerValue: `Basic ${btoa(":working")}`,
-      account: null,
-    });
-
-    activeFetch = async () => Response.json(repositoryResponse());
-    await Effect.runPromise(connection.replacePat(repoConfig, repository, "replacement"));
-    await expect(
-      Effect.runPromise(connection.getAuthorization(repoConfig, repository)),
-    ).resolves.toEqual({
-      headerValue: `Basic ${btoa(":replacement")}`,
-      account: null,
-    });
+    activeFetch = async () => repositoryResponse();
+    await run(connection.replacePat(repoConfig, repository, "replacement"));
+    expect(await header()).toBe(basic("replacement"));
   });
 
-  test("does not save or publish a cloud sign-in that completed after cancellation", async () => {
-    const cloudRepository: AzureDevOpsRepository = {
-      providerId: "azure_devops",
-      deployment: "services",
-      serviceUrl: "https://dev.azure.com",
-      organization: "OpenDucktor",
-      project: "Desktop",
-      name: "app",
-    };
-    const cloudRepoConfig = providerWorkspaceFixture({
-      git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
-    });
-    const records = new Map<string, string>();
-    const protectedStorage: AzureDevOpsProtectedStorage = {
-      readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
-      open: (scope, record) =>
-        Effect.succeed({
-          save: async (contents: string) => void records.set(`${scope}:${record}`, contents),
-          load: async () => records.get(`${scope}:${record}`) ?? null,
-          delete: async () => records.delete(`${scope}:${record}`),
-        } as IPersistence),
-    };
-    let resolveToken!: (value: AuthenticationResult | null) => void;
-    const tokenResult = new Promise<AuthenticationResult | null>((resolve) => {
-      resolveToken = resolve;
-    });
-    const events: unknown[] = [];
-    const connection = createAzureDevOpsConnectionAdapter({
-      clientId: "client-id",
-      credentialIndex: createCredentialIndex(),
-      protectedStorage,
-      publishConnectionState: (event) => events.push(event),
-      publicClientFactory: () =>
-        Effect.succeed({
-          getAllAccounts: async () => [],
-          acquireTokenSilent: async () => null,
-          acquireTokenByDeviceCode: async (request: DeviceCodeRequest) => {
-            request.deviceCodeCallback?.({
-              verificationUri: "https://microsoft.com/devicelogin",
-              userCode: "CODE",
-              expiresIn: 900,
-            } as never);
-            return tokenResult as never;
-          },
-        } as never),
-    });
+  test.each(["cancellation", "host shutdown"])(
+    "does not save or publish a cloud sign-in that completed after %s",
+    async (stop) => {
+      const records = new Map<string, string>();
+      const token = Promise.withResolvers<AuthenticationResult | null>();
+      const events: unknown[] = [];
+      const connection = createConnection({
+        clientId: "client-id",
+        protectedStorage: memoryProtectedStorage(records),
+        publishConnectionState: (event) => events.push(event),
+        publicClientFactory: signInClient(() => token.promise),
+      });
 
-    const deviceCode = await Effect.runPromise(
-      connection.startCloudSignIn(cloudRepoConfig, cloudRepository),
-    );
-    await Effect.runPromise(connection.cancelCloudSignIn(deviceCode.attemptId));
-    resolveToken({
-      account: {
-        homeAccountId: "account-1",
-        username: "ada@example.test",
-        name: "Ada Lovelace",
-      },
-    } as never);
-    await Promise.resolve();
-    await Promise.resolve();
+      const { attemptId } = await run(
+        connection.startCloudSignIn(cloudRepoConfig, cloudRepository),
+      );
+      await run(
+        stop === "cancellation" ? connection.cancelCloudSignIn(attemptId) : connection.shutdown(),
+      );
+      token.resolve(signInResult("ada"));
+      await Bun.sleep(0);
 
-    await expect(
-      Effect.runPromise(connection.getState(cloudRepoConfig, cloudRepository)),
-    ).resolves.toEqual({ status: "disconnected" });
-    expect([...records.keys()].filter((key) => key.endsWith(":connection"))).toEqual([]);
-    expect(events).toEqual([]);
-  });
-
-  test("stops pending Microsoft sign-in before host shutdown completes", async () => {
-    const cloudRepository: AzureDevOpsRepository = {
-      ...repository,
-      deployment: "services",
-      serviceUrl: "https://dev.azure.com",
-      organization: "OpenDucktor",
-    };
-    const cloudRepoConfig = providerWorkspaceFixture({
-      ...repoConfig,
-      git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
-    });
-    const records = new Map<string, string>();
-    const tokenResult = Promise.withResolvers<AuthenticationResult | null>();
-    const events: unknown[] = [];
-    const connection = createAzureDevOpsConnectionAdapter({
-      clientId: "client-id",
-      credentialIndex: createCredentialIndex(),
-      protectedStorage: {
-        readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
-        open: (scope, record) =>
-          Effect.succeed({
-            save: async (contents: string) => void records.set(`${scope}:${record}`, contents),
-            load: async () => records.get(`${scope}:${record}`) ?? null,
-            delete: async () => records.delete(`${scope}:${record}`),
-          } as IPersistence),
-      },
-      publishConnectionState: (event) => events.push(event),
-      publicClientFactory: () =>
-        Effect.succeed({
-          getAllAccounts: async () => [],
-          acquireTokenSilent: async () => null,
-          acquireTokenByDeviceCode: async (request: DeviceCodeRequest) => {
-            request.deviceCodeCallback?.({
-              verificationUri: "https://microsoft.com/devicelogin",
-              userCode: "CODE",
-              expiresIn: 900,
-            } as never);
-            return tokenResult.promise as never;
-          },
-        } as never),
-    });
-
-    await Effect.runPromise(connection.startCloudSignIn(cloudRepoConfig, cloudRepository));
-    await Effect.runPromise(connection.shutdown());
-    tokenResult.resolve({
-      account: { homeAccountId: "account-1", username: "ada@example.test" },
-    } as never);
-    await Promise.resolve();
-
-    expect([...records.keys()].filter((key) => key.endsWith(":connection"))).toEqual([]);
-    expect(events).toEqual([]);
-  });
+      expect(await run(connection.getState(cloudRepoConfig, cloudRepository))).toEqual({
+        status: "disconnected",
+      });
+      expect(records.size).toBe(0);
+      expect(events).toEqual([]);
+    },
+  );
 
   test("clears a failed Microsoft sign-in after a valid cloud PAT is saved", async () => {
-    const cloudRepository: AzureDevOpsRepository = {
-      ...repository,
-      deployment: "services",
-      serviceUrl: "https://dev.azure.com",
-      organization: "OpenDucktor",
-    };
-    const cloudRepoConfig = providerWorkspaceFixture({
-      ...repoConfig,
-      git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
-    });
-    const records = new Map<string, string>();
     const failure = Promise.withResolvers<void>();
-    const connection = createAzureDevOpsConnectionAdapter({
+    const connection = createConnection({
       clientId: "client-id",
-      credentialIndex: createCredentialIndex(),
-      protectedStorage: {
-        readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
-        open: (scope, record) =>
-          Effect.succeed({
-            save: async (contents: string) => void records.set(`${scope}:${record}`, contents),
-            load: async () => records.get(`${scope}:${record}`) ?? null,
-            delete: async () => records.delete(`${scope}:${record}`),
-          } as IPersistence),
-      },
-      fetchImplementation: mock(async () =>
-        Response.json(repositoryResponse(cloudRepository)),
-      ) as unknown as typeof fetch,
       publishConnectionState: () => failure.resolve(),
-      publicClientFactory: () =>
-        Effect.succeed({
-          getAllAccounts: async () => [],
-          acquireTokenSilent: async () => null,
-          acquireTokenByDeviceCode: async (request: DeviceCodeRequest) => {
-            request.deviceCodeCallback?.({
-              verificationUri: "https://microsoft.com/devicelogin",
-              userCode: "CODE",
-              expiresIn: 900,
-            } as never);
-            throw new Error("sign-in denied");
-          },
-        } as never),
+      publicClientFactory: signInClient(async () => {
+        throw new Error("sign-in denied");
+      }),
     });
 
-    await Effect.runPromise(connection.startCloudSignIn(cloudRepoConfig, cloudRepository));
+    await run(connection.startCloudSignIn(cloudRepoConfig, cloudRepository));
     await failure.promise;
-    await Effect.runPromise(connection.replacePat(cloudRepoConfig, cloudRepository, "secret"));
+    expect(await run(connection.getState(cloudRepoConfig, cloudRepository))).toMatchObject({
+      status: "error",
+    });
+    await run(connection.replacePat(cloudRepoConfig, cloudRepository, "secret"));
 
-    await expect(
-      Effect.runPromise(connection.getState(cloudRepoConfig, cloudRepository)),
-    ).resolves.toEqual({
+    expect(await run(connection.getState(cloudRepoConfig, cloudRepository))).toEqual({
       status: "connected",
       account: null,
     });
@@ -595,137 +418,71 @@ describe("Azure DevOps connection", () => {
 
   test("does not restore a PAT replacement that was in flight when disconnect started", async () => {
     const records = new Map<string, string>();
-    const operations: string[] = [];
-    const protectedStorage: AzureDevOpsProtectedStorage = {
-      readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
-      open: (scope, record) =>
-        Effect.succeed({
-          save: async (contents: string) => {
-            operations.push(`save:${record}`);
-            records.set(`${scope}:${record}`, contents);
-          },
-          load: async () => records.get(`${scope}:${record}`) ?? null,
-          delete: async () => {
-            operations.push(`delete:${record}`);
-            return records.delete(`${scope}:${record}`);
-          },
-        } as IPersistence),
-    };
-    let finishValidation!: () => void;
-    const validation = new Promise<void>((resolve) => {
-      finishValidation = resolve;
-    });
-    const fetchImplementation = mock(async () => {
-      await validation;
-      return Response.json(repositoryResponse());
-    });
-    const connection = createAzureDevOpsConnectionAdapter({
-      clientId: undefined,
-      credentialIndex: createCredentialIndex(),
-      protectedStorage,
-      fetchImplementation: fetchImplementation as unknown as typeof fetch,
+    const started = Promise.withResolvers<void>();
+    const validation = Promise.withResolvers<Response>();
+    const connection = createConnection({
+      protectedStorage: memoryProtectedStorage(records),
+      fetchImplementation: () => {
+        started.resolve();
+        return validation.promise;
+      },
     });
 
-    const replacement = Effect.runPromise(
-      connection.replacePat(repoConfig, repository, "replacement"),
-    );
-    while (fetchImplementation.mock.calls.length === 0) {
-      await Promise.resolve();
-    }
-    const disconnect = Effect.runPromise(connection.disconnect(repoConfig, repository));
-    await Promise.resolve();
-    await Promise.resolve();
-    finishValidation();
+    const replacement = run(connection.replacePat(repoConfig, repository, "replacement"));
+    await started.promise;
+    const disconnect = run(connection.disconnect(repoConfig, repository));
+    await Bun.sleep(0);
+    validation.resolve(repositoryResponse());
     const [replacementResult, disconnectResult] = await Promise.allSettled([
       replacement,
       disconnect,
     ]);
 
     expect(replacementResult.status).toBe("rejected");
-    expect(disconnectResult).toEqual({ status: "fulfilled", value: undefined });
-    await expect(Effect.runPromise(connection.getState(repoConfig, repository))).resolves.toEqual({
-      status: "disconnected",
-    });
-    expect(operations.at(-1)).toBe("delete:connection");
+    expect(disconnectResult.status).toBe("fulfilled");
+    expect(records.size).toBe(0);
   });
 
   test("does not restore an MSAL cache write that was in flight when disconnect started", async () => {
-    const cloudRepository: AzureDevOpsRepository = {
-      providerId: "azure_devops",
-      deployment: "services",
-      serviceUrl: "https://dev.azure.com",
-      organization: "OpenDucktor",
-      project: "Desktop",
-      name: "app",
-    };
-    const cloudRepoConfig = providerWorkspaceFixture({
-      git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
-    });
-    const records = new Map<string, string>();
-    const protectedStorage: AzureDevOpsProtectedStorage = {
-      readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
-      open: (scope, record) =>
-        Effect.succeed({
-          save: async (contents: string) => void records.set(`${scope}:${record}`, contents),
-          load: async () => records.get(`${scope}:${record}`) ?? null,
-          delete: async () => records.delete(`${scope}:${record}`),
-        } as IPersistence),
-    };
-    const account = {
-      homeAccountId: "account-1",
-      username: "ada@example.test",
-      name: "Ada Lovelace",
-    };
-    let finishRenewal!: () => void;
-    const renewal = new Promise<void>((resolve) => {
-      finishRenewal = resolve;
-    });
-    const connection = createAzureDevOpsConnectionAdapter({
+    const result = signInResult("ada");
+    const scope = connectionScope(cloudRepoConfig, cloudRepository);
+    const records = new Map([
+      [
+        `${scope}:connection`,
+        JSON.stringify({ kind: "cloud", homeAccountId: "ada", account: "Ada" }),
+      ],
+    ]);
+    const started = Promise.withResolvers<void>();
+    const renewal = Promise.withResolvers<void>();
+    const connection = createConnection({
       clientId: "client-id",
-      credentialIndex: createCredentialIndex(),
-      protectedStorage,
-      publicClientFactory: (_clientId, storage, scope) =>
+      protectedStorage: memoryProtectedStorage(records),
+      publicClientFactory: (_clientId, storage, cacheScope) =>
         Effect.succeed({
-          getAllAccounts: async () => [account] as never,
+          getAllAccounts: async () => (result.account ? [result.account] : []),
           acquireTokenByDeviceCode: async () => null,
           acquireTokenSilent: async () => {
-            await renewal;
-            const cache = await Effect.runPromise(storage.open(scope, "msal"));
+            started.resolve();
+            await renewal.promise;
+            const cache = await run(storage.open(cacheScope, "msal"));
             await cache.save("late-cache");
-            return { accessToken: "access-token", account } as never;
+            return result;
           },
         }),
     });
-    const scope = [
-      cloudRepoConfig.workspaceId,
-      cloudRepoConfig.repoPath,
-      azureDevOpsRepositoryKey(cloudRepository),
-    ].join("\n");
-    const connectionStore = await Effect.runPromise(protectedStorage.open(scope, "connection"));
-    await connectionStore.save(
-      JSON.stringify({
-        kind: "cloud",
-        homeAccountId: account.homeAccountId,
-        account: account.name,
-      }),
-    );
 
-    const authorization = Effect.runPromise(
-      connection.getAuthorization(cloudRepoConfig, cloudRepository),
-    );
-    await Promise.resolve();
-    await Promise.resolve();
-    const disconnect = Effect.runPromise(connection.disconnect(cloudRepoConfig, cloudRepository));
-    await Promise.resolve();
-    await Promise.resolve();
-    finishRenewal();
+    const authorization = run(connection.getAuthorization(cloudRepoConfig, cloudRepository));
+    await started.promise;
+    const disconnect = run(connection.disconnect(cloudRepoConfig, cloudRepository));
+    await Bun.sleep(0);
+    renewal.resolve();
     const [authorizationResult, disconnectResult] = await Promise.allSettled([
       authorization,
       disconnect,
     ]);
 
     expect(authorizationResult.status).toBe("rejected");
-    expect(disconnectResult).toEqual({ status: "fulfilled", value: undefined });
-    expect([...records.keys()].filter((key) => key.endsWith(":msal"))).toEqual([]);
+    expect(disconnectResult.status).toBe("fulfilled");
+    expect(records.size).toBe(0);
   });
 });

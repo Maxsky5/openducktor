@@ -99,7 +99,7 @@ function catalogNotice(
   if (!profile.enabled)
     return { message: "Enable this profile and save your settings to load its models." };
   if (!resource?.isEnabled) return { message: "Save this profile to load its models." };
-  if (resource.isLoading) return { message: "Loading models…" };
+  if (resource.isLoading) return null;
   if (resource.unavailableReason) return { message: resource.unavailableReason };
   if (resource.error || !resource.catalog) {
     return {

@@ -55,7 +55,9 @@ backup_sqlite() {
 # The copy keeps the real repository, worktree, and session paths, because a transcript loads only
 # from its saved working directory. These changes stop the copy from listening on the network,
 # from removing a real worktree when it closes a merged task, and from resuming a real session after
-# a usage limit. The sqlite3 CLI runs without foreign keys, so the web origins go before the listener.
+# a usage limit. The copy also forgets which repositories the user trusts, so the commands of their
+# shared files do not run. The sqlite3 CLI runs without foreign keys, so the web origins go before the
+# listener.
 # A workspace without a worktree folder uses <config dir>/worktrees/<workspace>, so the copy points
 # it at the folder of the seed: the host accepts a task session only in its workspace's worktree folder.
 prepare_copy() {
@@ -64,7 +66,8 @@ prepare_copy() {
     delete from remote_access_web_origins; delete from remote_access_listener;
     update tasks set remove_worktree_on_close = null;" &&
     sqlite3 -bail "$copy/runner.sqlite" "update checkouts set worktree_base_path = $(sql_string "$seed/worktrees/")
-      || workspace_id where worktree_base_path is null;" &&
+      || workspace_id where worktree_base_path is null;
+    update checkouts set trusted_repo_path = null, trusted_commands_digest = null;" &&
     keep_merged_sessions "$copy/database.sqlite" &&
     node -e '
       const fs = require("node:fs");

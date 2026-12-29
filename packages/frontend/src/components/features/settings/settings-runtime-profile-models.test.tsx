@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, expect, test } from "bun:test";
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -27,7 +28,7 @@ const selection: ProfileModelSelection = {
       repo: {
         workspaceId: "repo",
         workspaceName: "Repo",
-        checkout: { runnerId: "00000000-0000-4000-8000-000000000001", repoPath: "/repo" },
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
         defaultTargetBranch: { remote: "origin", branch: "main" },
         defaultModel: {
           runtimeKind: "claude",
@@ -238,7 +239,7 @@ test("a profile refresh keeps the list open and reapplies the filters to the new
     resources: [{ ...selection.resources[0]!, isLoading: true, catalog: null }],
   };
   view.rerender(<RuntimeProfileModels {...props} selection={loading} />);
-  expect(screen.getByText("Loading models…")).toBeTruthy();
+  expect(screen.queryByText("Loading models…")).toBeNull();
   expect(screen.queryByRole("switch")).toBeNull();
   const updated = { ...profile, disabledModels: [{ providerId: "gateway", modelIds: ["mini"] }] };
   view.rerender(<RuntimeProfileModels {...props} profile={updated} />);

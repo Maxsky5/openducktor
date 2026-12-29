@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test-doubles";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -46,6 +47,7 @@ test("node composition leaves Azure storage untouched without an Azure repositor
       createNodeGitProviderComposition({
         configDir,
         hostDatabase: { withHostDatabase: () => Effect.die("Unexpected host database call") },
+        readOnlineFolders: () => Effect.die("Unexpected checkout read"),
         gitPort: createGitPortTestDouble({}),
         processEnv: {},
         systemCommands,
@@ -61,9 +63,7 @@ test("node composition leaves Azure storage untouched without an Azure repositor
     });
     const service = createGitProviderService({
       resolver,
-      workspaceSettingsService: {
-        getLocalRepoConfig: () => Effect.succeed(noProviderConfig),
-      },
+      workspaceSettingsService: savedRepoSettingsReads(noProviderConfig),
     });
 
     expect((await Effect.runPromise(resolver.resolve(githubConfig))).getDescriptor()).toBe(

@@ -34,7 +34,10 @@ export type InPlaceSheetProps = PropsWithChildren<{
   background?: "grouped" | "surface" | undefined;
   /** Presents the native iOS sheet immediately. Dismissal still uses the native slide. */
   opensImmediately?: boolean | undefined;
-  /** Lets the screen below an iOS sheet navigate during dismissal. */
+  /**
+   * Presents the iOS sheet in its own window. The screen below can then navigate during the
+   * dismissal, and a sheet of the app root opens above a route sheet, which UIKit refuses otherwise.
+   */
   separateIOSWindow?: boolean | undefined;
   /** The sheet finished opening. Android opens the keyboard for a field only after this. */
   onShow?: (() => void) | undefined;
@@ -79,7 +82,7 @@ export function InPlaceSheet({
       visible={visible}
       separateIOSWindow={separateIOSWindow}
       animationType={ios && visible && opensImmediately ? "none" : "slide"}
-      presentationStyle={ios ? "pageSheet" : "fullScreen"}
+      presentationStyle={ios ? "pageSheet" : "overFullScreen"}
       transparent={!ios}
       onShow={onShow}
       onDismiss={onDismiss}
@@ -151,7 +154,7 @@ function InPlaceSheetHeader({
         variant={ios ? "headline" : "title2"}
         style={[styles.title, ios && styles.centeredTitle]}
         accessibilityRole="header"
-        numberOfLines={1}
+        numberOfLines={2}
       >
         {title}
       </Text>
@@ -208,7 +211,7 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "flex-end",
     justifyContent: "center",
   },
-  title: { flex: 1 },
+  title: { flex: 1, paddingVertical: theme.space.xs },
   centeredTitle: { textAlign: "center" },
   body: { flex: 1 },
   intro: {

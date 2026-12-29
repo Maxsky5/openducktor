@@ -4,7 +4,6 @@ import { useLocation, useNavigationType, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
-import { workspaceCheckoutMissingMessage } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { WorkspaceSessions, type WorkspaceSessionsViewState } from "./workspace-sessions-view";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
@@ -43,23 +42,7 @@ type WorkspaceSessionsPageProps = {
   isWorkspaceReady: boolean;
 };
 
-const WorkspaceSessionsPage = memo(function WorkspaceSessionsPage(
-  props: WorkspaceSessionsPageProps,
-): ReactElement {
-  // Sessions, Git reads, and terminals run on the checkout of the workspace.
-  if (props.workspace.checkout === null) {
-    return (
-      <div role="alert" className="p-6">
-        <p className="text-destructive">
-          {workspaceCheckoutMissingMessage(props.workspace.workspaceName)}
-        </p>
-      </div>
-    );
-  }
-  return <WorkspaceSessionsPageContent {...props} />;
-});
-
-function WorkspaceSessionsPageContent({
+const WorkspaceSessionsPage = memo(function WorkspaceSessionsPage({
   workspace,
   isWorkspaceReady,
 }: WorkspaceSessionsPageProps): ReactElement {
@@ -127,6 +110,6 @@ function WorkspaceSessionsPageContent({
       </div>
     </>
   );
-}
+});
 
 export default WorkspaceSessionsPage;

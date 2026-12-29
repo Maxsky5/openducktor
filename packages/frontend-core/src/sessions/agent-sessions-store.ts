@@ -104,7 +104,7 @@ export type AgentSessionsStore = {
   listSessionSnapshots: () => AgentSessionState[];
   getSessionSnapshot: (identity: AgentSessionIdentity | null) => AgentSessionState | null;
   getHandoffOperation: (identity: AgentSessionIdentity) => SessionOperationObservation | undefined;
-  getHandoffBaseline: () => symbol | null;
+  getHandoffBaseline: (runnerId: string) => symbol | null;
   getHandoffHostEpoch: () => string | null;
   getVisiblePendingInputSnapshot: (
     identity: AgentSessionIdentity | null,
@@ -162,7 +162,7 @@ export const createAgentSessionsStore = (
   const approvalFailures = new Map<string, AgentChatMessage>();
   const operations = new Map<string, Map<string, SessionOperationObservation>>();
   const pendingHandoffMembers = new Set<string>();
-  let handoffBaseline: symbol | null = null;
+  const handoffBaselines = new Map<string, symbol>();
   let handoffHostEpoch: string | null = null;
   let handoffChanged = false;
   const operationFailures = new Map<string, Map<string, AgentChatMessage>>();
@@ -386,13 +386,11 @@ export const createAgentSessionsStore = (
       if (entry.state === "queued" || entry.state === "editing")
         retainAcknowledgement(queue.target, entry.submissionId, "queued");
   };
-  const clearLiveNotices = (key?: string): void => {
-    if (key === undefined) observedActivity.clear();
-    else observedActivity.delete(key);
-    for (const notices of [policyNotices, launchFailures, approvalFailures]) {
-      if (key === undefined) notices.clear();
-      else notices.delete(key);
-    }
+  const clearLiveNotices = (key: string): void => {
+    observedActivity.delete(key);
+    policyNotices.delete(key);
+    launchFailures.delete(key);
+    approvalFailures.delete(key);
   };
 
   const notifyListeners = (): void => {
@@ -502,7 +500,7 @@ export const createAgentSessionsStore = (
 
   const store: AgentSessionsStore = {
     getWorkspaceStore: (id) => (id === workspaceId ? store : null),
-    getHandoffBaseline: () => handoffBaseline,
+    getHandoffBaseline: (runnerId) => handoffBaselines.get(runnerId) ?? null,
     getHandoffHostEpoch: () => handoffHostEpoch,
     getHandoffOperation: (identity) => {
       const identityKey = agentSessionIdentityKey(identity);
@@ -575,6 +573,7 @@ export const createAgentSessionsStore = (
             setSessionCollection((current) => {
               let collection = current;
               for (const session of listAgentSessions(current)) {
+                if (session.runnerId !== envelope.runnerId) continue;
                 const read = historyProgress?.getVersion(session) ?? null;
                 if (
                   !envelope.historyReplayGap &&
@@ -598,16 +597,25 @@ export const createAgentSessionsStore = (
               return collection;
             });
           }
-          for (const key of sessionCollection.keys()) noticeUpdates.add(key);
-          clearLiveNotices();
-          operations.clear();
+          for (const [key, session] of sessionCollection) {
+            if (session.runnerId === envelope.runnerId) noticeUpdates.add(key);
+          }
+          for (const [key, item] of observedActivity) {
+            if (item.ref.runnerId === envelope.runnerId) clearLiveNotices(key);
+          }
+          for (const [key, items] of operations) {
+            if (items.values().next().value?.ref.runnerId === envelope.runnerId) {
+              operations.delete(key);
+              operationFailures.delete(key);
+            }
+          }
+          for (const [key, item] of autoResumes)
+            if (item.ref.runnerId === envelope.runnerId) autoResumes.delete(key);
           if (envelope.isConnectionSnapshot) {
-            handoffBaseline = Symbol();
+            handoffBaselines.set(envelope.runnerId, Symbol());
             handoffHostEpoch = envelope.hostEpoch ?? handoffHostEpoch;
             handoffChanged = true;
           }
-          operationFailures.clear();
-          autoResumes.clear();
           for (const autoResume of envelope.usageLimitAutoResumes ?? []) {
             noticeUpdates.add(agentSessionIdentityKey(autoResume.ref));
             autoResumes.set(agentSessionIdentityKey(autoResume.ref), autoResume);

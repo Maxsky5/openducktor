@@ -439,7 +439,7 @@ export function RuntimeProfileEnvironmentEditor({
 
       <RuntimeProfileListField
         title="Secrets"
-        description="Stored in the OS keychain and never shown in settings or logs."
+        description="OpenDucktor keeps these values in a secret store. Settings and logs hide them."
         actionLabel="Add secret"
         count={secretRows.length}
         disabled={disabled}

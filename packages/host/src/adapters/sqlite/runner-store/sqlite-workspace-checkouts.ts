@@ -1,3 +1,4 @@
+import { checkoutInventory } from "./sqlite-checkout-overrides";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { changedTrustRecord } from "../../../application/workspaces/shared-files-trust";
@@ -38,6 +39,7 @@ export const saveCheckoutInSession = (
   if (currentRepoPath !== checkout.repoPath) {
     values.trustedRepoPath = null;
     values.trustedCommandsDigest = null;
+    values.trustDeclined = false;
   }
   return session.execute(
     (db) => db.update(checkouts).set(values).where(eq(checkouts.workspaceId, checkout.workspaceId)),
@@ -60,16 +62,7 @@ export const createSqliteWorkspaceCheckouts = (
       ),
     read: (workspaceId) =>
       manager.withRunnerStore("runnerStore.readCheckout", (session) =>
-        session
-          .execute(
-            (db) =>
-              db
-                .select(checkoutColumns)
-                .from(checkouts)
-                .where(eq(checkouts.workspaceId, workspaceId)),
-            "runnerStore.readCheckout",
-          )
-          .pipe(Effect.map(([row]): WorkspaceCheckoutRecord | null => row ?? null)),
+        checkoutInventory(session, workspaceId).pipe(Effect.map(([row]) => row ?? null)),
       ),
     findByRepoPath: (repoPath) =>
       manager.withRunnerStore("runnerStore.findCheckout", (session) =>
@@ -144,7 +137,7 @@ export const createSqliteWorkspaceCheckouts = (
             ),
           ),
       ),
-    updateTrust: (workspaceId, change) =>
+    updateTrust: (workspaceId, change, expectedRepoPath) =>
       manager.withRunnerStore("runnerStore.updateTrust", (session) =>
         session.transaction("runnerStore.updateTrust", (transaction) =>
           Effect.gen(function* () {
@@ -165,6 +158,12 @@ export const createSqliteWorkspaceCheckouts = (
                 field: "workspaceId",
                 message: `Workspace ${workspaceId} has no checkout on its runner.`,
               });
+            if (expectedRepoPath !== undefined && expectedRepoPath !== row.repoPath)
+              return yield* new HostValidationError({
+                field: "expectedRepoPath",
+                message:
+                  "The repository folder changed. Review the current checkout and try again.",
+              });
             const current: SharedFilesTrustRecord | null = row.trustedRepoPath
               ? { repoPath: row.trustedRepoPath, commandsDigest: row.commandsDigest }
               : null;
@@ -174,6 +173,9 @@ export const createSqliteWorkspaceCheckouts = (
                 db
                   .update(checkouts)
                   .set({
+                    ...(change.kind !== "saved_commands" && {
+                      trustDeclined: change.kind !== "trust",
+                    }),
                     trustedRepoPath: next?.repoPath ?? null,
                     trustedCommandsDigest: next?.commandsDigest ?? null,
                   })

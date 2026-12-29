@@ -21,6 +21,159 @@ Both commands start a loopback-only host and serve the shared frontend. The laun
 
 Select Settings, Remote control to let clients reach this host. Use the host icon at the bottom of the workspace rail, left of Settings, to choose the host this client uses. Sharing is off until you turn it on. Changes take effect without a restart. The host keeps the setting, so sharing that is on starts again at the same address when the host restarts.
 
+## Run a solo server
+
+Use the `openducktor` command from `@openducktor/web`. You can also run `npx @openducktor/web server` or `npx @openducktor/web runner` with the same options. Without a subcommand, the CLI starts the local browser app with an embedded runner.
+
+The server needs no frontend or embedded runner. It serves the workspace list, tasks, saved session records and runner controls even when no runner is online. Each client connects to one server at a time.
+
+### Start the server and pair a client
+
+1. Choose a server config directory. Before you upgrade an existing installation, make a [matched backup](host-database.md#backup-and-downgrade).
+2. Start the server. It listens on `127.0.0.1:14328` by default. Use `--port 0` to let the OS choose a port. The command prints the listen address, public endpoint and instance ID.
+3. For other devices, configure a [reverse proxy](remote-host-protocol.md#web-entry-points-and-proxies) with HTTPS. Use the complete public URL, including its path, in `--remote-endpoint`. Clients need a network address even if the proxy and server share a machine.
+
+This example uses a proxy that forwards the work routes under `/work`.
+
+```sh
+openducktor server --config-dir /srv/odt/server --host 127.0.0.1 --port 14328 --remote-endpoint https://host.example/work
+```
+
+In a second terminal on the server, use the same OS account and server directory. If several servers use that directory, add `--instance <id>` to each operator command.
+
+```sh
+openducktor server pair --config-dir /srv/odt/server
+```
+
+In Host connection on desktop, the web client or the mobile app, enter the printed address and six-digit code. Pair only devices that you trust with all your work. The code admits one client. Pairing stops after five minutes, five incorrect codes or a successful connection. Use `openducktor server stop-pairing --config-dir /srv/odt/server` to close the window early. A paired client saves its access for the next connection.
+
+### Connect a runner
+
+1. Install Git, Node.js 24.14 or later and your coding agents on the computer that will run the work.
+2. On desktop or web, open **Settings** and select **Runners**. On mobile, open **Host** and select **Runners**. Select **Connect runner**.
+3. If the local host asks you to enable Remote control, select a private network that both computers use. For an HTTPS proxy, enter its public address in **Advanced**. Select **Enable Remote control**. The registration command appears when the listener is ready.
+4. Check the server address in the command. HTTP exposes credentials and work. Run a command with `--allow-http` only if you accept this risk for that address on a protected network. Copy the command and run it in a terminal on the runner computer. Select **npx** for a new installation or **Installed CLI** if you already have `openducktor`.
+5. Paste the one-time token at the terminal prompt and press Enter. The terminal hides the input. Keep the terminal open while you use the runner.
+6. When the runner comes online, select **Set up repositories**. For the first repository, select **Set up workspace** on desktop or web. On mobile, use [New workspace](../apps/mobile/README.md#runners).
+
+### Find a repository to clone
+
+In **New workspace**, select **Clone**. Select **Paste URL** for an HTTPS or SSH address without credentials. To search an account instead, select its provider. The server searches with the account in the table. The selected runner uses its own Git credentials to clone the repository. Select **Cancel clone** to stop a running clone and keep your input.
+
+| Provider | Account | Search |
+|---|---|---|
+| GitHub | The active `gh` account on the server. Sign in with `gh auth login`. | Search the repositories that the account can access on GitHub.com. |
+| GitLab | An account saved in OpenDucktor. The list shows the name and instance of each account. If none is saved, connect one before the search. See [what you need](../apps/docs-website/content/git-and-pull-requests/gitlab.mdx#before-you-start). | Search projects that the account belongs to on its instance. An `http://` instance has no search. Paste the SSH address instead. |
+| Azure DevOps Services | The connection of an open workspace, after you select **Allow and search**, or a **New connection**. Both allow the search of one organization and the reuse for the new workspace. See [how to reuse an account](../apps/docs-website/content/git-and-pull-requests/azure-devops.mdx#search). | Search the repositories of one organization. For Azure DevOps Server, paste the Git address. |
+
+Select the repository and check its address and destination folder. If the provider supplies an SSH address, you can switch between HTTPS and SSH. Select **Clone**.
+
+### Set up a repository on a computer
+
+To use another computer for the same workspace, turn on **Link another runner after creation** in **Workspace details**. For an existing workspace, right-click its icon and select **Link another runner**. The link does not change the current runner of the workspace. You can also start from Settings. On mobile, use the steps in [Runners](../apps/mobile/README.md#runners).
+
+1. Open **Settings** and select **Runners**. If the list shows more than one computer, select the computer that will run the work.
+2. Select **Link repository** next to the workspace. In **Existing folder**, open the Git repository and select **Link folder**. To get a new copy, select **Clone**. This option uses the Git provider of the workspace. For a self-managed GitLab instance or Azure DevOps Server, it clones over HTTPS only. To use SSH there, clone the repository on that computer, then select **Existing folder**.
+3. Check the folder and review any shared settings and workflows. You can open the repository without trusting it.
+4. To change the folders later, select **Configure** next to the repository on that computer. Use **Change** next to the repository folder or the worktree folder. A change to the repository folder clears trust.
+
+### Change repository settings
+
+- Use **Settings** > **Repositories** for workspace defaults. If several computers have the same repository, use **Runner** at the bottom of the repository menu to read branches and shared settings from one computer.
+- Use **Settings** > **Runners** for changes on one computer. Select **Configure** next to the repository to change its actions, worktree settings or environment variables. Use **Reset** to remove a custom value.
+- Use **Scripts** > **Environment variables** in the repository settings for workspace defaults. New terminals, repository actions and worktree removal commands use these values. Keep secrets in runtime profiles.
+- When the built-in runner is the only computer and it is online, the app hides the runner selector.
+- If the workspace has folders on more than one computer, right-click its icon and select a workspace runner. Existing tasks and sessions stay on their original computer.
+- In a new workspace session, choose the runner next to **Current checkout**.
+
+### Choose favorite models
+
+Select the star next to a model in the session model picker. The star applies to all workspaces and devices that use that runner. It does not change the default model.
+
+On desktop or web, open **Settings** > **Runners**, select the runner and open **Favorite models**. Search for a model or select a runtime. Select a row to add or remove its star. You can also remove models that are no longer available.
+
+### Register from the CLI
+
+On the server, create a token for the new runner.
+
+```sh
+openducktor server token create --config-dir /srv/odt/server
+```
+
+The server shows the token once. Keep the token private. It admits one runner within 15 minutes. To cancel an unused token, use **Revoke token** under **Pending connections** or run `openducktor server token revoke <token-id> --config-dir /srv/odt/server`.
+
+On the runner computer, use the printed address. This example uses a profile named `laptop`.
+
+```sh
+openducktor runner --profile laptop --server https://host.example/work
+```
+
+Paste the token at the prompt. For automation without a terminal, supply `--token <token>` with `--server`. Keep the token out of command history and service logs.
+
+The runner opens an outbound WebSocket. It needs no public port. Use HTTPS. HTTP exposes the credential, code and work to anyone who can read the connection. Outside loopback, use `--allow-http` only at registration if you accept this risk on a protected network. The runner saves consent only for that address.
+
+Use a separate profile for each runner on a machine. Each profile has its own local ports, runner credential, store and runtime profiles. The default root is `<config-root>/runners/default`. Use `--profile <name>` to change `default` or `--config-dir <root>` to specify the entire runner directory. Keep it separate from the server directory and other runner directories.
+
+Stop the running process before you restart the same profile or directory. Omit the token and URL. The runner uses its saved credential and reconnects only to the same server and endpoint.
+
+```sh
+openducktor runner --profile laptop
+```
+
+### Configure agent profiles
+
+In **Settings** > **Agent runtimes**, select the runner. Changes to a runtime profile apply only to that runner.
+
+The default profile uses the account that is signed in to the runtime on that machine. Run the runner as the operating system user who signed in. To use a different Codex or Claude account, add a profile and set its login folder.
+
+### Restore the same runner
+
+If registration stops before the runner confirms it saved the credential, check the runner ID in Settings, Runners. If the ID is registered, revoke its access and select **Reconnect** for that runner. You can also create a token for that ID on the server. Use the original runner directory, server URL and new token for registration. A different runner with the same name cannot take over its tasks. If registration did not reach the server, cancel the unused token and create a new one.
+
+```sh
+openducktor server token create --runner <revoked-id> --config-dir /srv/odt/server
+```
+
+Revocation blocks access and closes the links. A connected runner stops with its agents and terminals. A disconnected machine keeps its processes until it next contacts the server. Revocation preserves files, assignments and session records. Tasks wait and native history stays unavailable until you restore the runner.
+
+### Forget a lost runner
+
+If you cannot restore the machine, remove its runner so that its tasks and workspaces do not wait for it.
+
+1. Open **Settings** > **Runners** and select the runner.
+2. Open its menu and select **Revoke access**. Only a revoked runner can be forgotten.
+3. Select **Forget runner** next to **Reconnect**.
+4. Read the number of affected workspaces, tasks and sessions, then select **Forget runner** to confirm.
+
+The server deletes the saved sessions of this runner. You cannot undo this action. The tasks stay, and you can start them on another runner, close them, reset them or delete them. The workspaces stay without this checkout. OpenDucktor also removes the saved Azure DevOps connection of the lost folder, but only if all other computers of the workspace are online. Start them before you forget the runner. If the workspace has no other connection, connect an account again in its Git settings. OpenDucktor does not change the files, worktrees, branches and native history on the machine.
+
+If the machine comes back, select **Connect runner** and register its original profile with the new token. It becomes a new runner without its earlier tasks and sessions. Link its repositories again.
+
+### Protect secrets on headless Linux
+
+Use the OS keychain when available. On Linux without Secret Service, create a private key file once, outside the config directory. Use a separate key for each service. The following example creates a new directory and file as the service user. If the directory exists, stop and locate the original key.
+
+```sh
+umask 077
+mkdir "$HOME/odt-server-key" && openssl rand -out "$HOME/odt-server-key/key" 32
+```
+
+Add `--secret-key-file "$HOME/odt-server-key/key"` to each server start. Use the runner's own key file for each runner start, including registration. The file must contain 32 raw bytes. Only its owner can have access. Do not use a symbolic or hard link.
+
+This option protects new runner credentials and runtime profile secrets on the runner and new GitLab and Azure DevOps secrets on the server. For GitHub, use `gh auth login` as the server user. Keep existing OS credentials in their original store. The key file cannot replace an OS credential.
+
+OpenDucktor checks that Secret Service is available before it saves the first credential there. If the check fails, nothing is saved and you can start again with `--secret-key-file`. A runner checks its credential store before it sends the registration token, so a store that cannot open does not use the token.
+
+For an unreadable encrypted record, restore its original key and the matching [credential files](host-database.md#backup-and-downgrade). Never generate a replacement key for existing data.
+
+### Use a workspace on two machines
+
+1. In workspace setup, select an online runner and an existing folder or clone a provider repository to a new folder. Git uses the credentials of the runner user. For a workspace on a second runner, select **HTTPS** or **SSH** if the form shows both. A clone never asks a question on the runner, so save the SSH host key and load an SSH key with a passphrase into the SSH agent first. A clone uses the SSH key that your Git configuration selects for the destination folder, for example with `includeIf "gitdir:~/work/"`. Keep secrets out of clone URLs.
+2. [Set up the repository on the other computer](#set-up-a-repository-on-a-computer). Each runner can have one folder for that workspace.
+3. When you open a checkout, review its settings, commands, environment and workflows. Trust only files that you have checked. You can continue without trust and review them later. Each checkout has separate trust and overrides.
+4. Check the runner, branch, profile and model when you start a session. The client remembers the runner of the last successful manual launch for that workspace. Without an existing selection, it prefers an online embedded runner, then the first online runner with a checkout. If all are offline, it shows the first eligible runner and waits for a connection.
+5. Keep assigned tasks and their side chats on their original runner. If it disconnects, wait for [session recovery](remote-host-protocol.md#session-facts-and-recovery) before you decide whether to resend a message. Draft text and new attachments stay on your device until you send or queue them.
+
 ## Test a standalone client
 
 ```sh
@@ -79,7 +232,7 @@ Restrict access before you start the runner:
 
 - Keep the HTTP listeners on `127.0.0.1` when an HTTPS proxy forwards requests to them.
 - Or allow only the Tailscale subnet in the firewall, for example `ufw allow from 100.64.0.0/10`.
-- Keep the runner off the public internet. Anyone who can reach the remote work listener can negotiate full host work access.
+- Keep the listener on a protected network. A paired client can control the server and its runners.
 
 The production static frontend and the backend accept only requests whose `Host` header is a loopback host, the bind host, or the `--external-url` host. Requests with any other `Host` header get a `403` response. This check protects against DNS rebinding.
 
@@ -177,7 +330,7 @@ The published `@openducktor/web` package contains:
 
 - `dist/cli.js` for the launcher and TypeScript host.
 - Shared `dist/*.js` chunks, `dist/generated-image-worker.js`, and `dist/openducktor-mcp.js`.
-- `dist/drizzle/**` for the SQLite task-store migration files.
+- `dist/drizzle/**`, `dist/drizzle-host/**` and `dist/drizzle-runner/**` for the SQLite migrations.
 - `dist/web-shell/**` for the built browser UI.
 - `dist/client/**` for the standalone static browser client.
 

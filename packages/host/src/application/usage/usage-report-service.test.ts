@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  checkoutBinding,
   type AgentRuntimes,
   isRuntimeProfileConfiguredAndEnabled,
   knownRuntimeKindValues,
@@ -73,13 +74,17 @@ const testWorktreeBases = createTestWorktreeBases({
 
 const toCatalogRepo = ({ repoPath, worktreeBasePath, ...workspace }: WorkspaceFixture) => ({
   ...workspace,
-  checkout: catalogCheckoutOf(
-    TEST_RUNNER_ID,
-    reportedCheckout(testWorktreeBases, workspace.workspaceId, {
-      repoPath,
-      worktreeBasePath: worktreeBasePath ?? null,
-    }),
-  ),
+  checkouts: [
+    checkoutBinding(
+      catalogCheckoutOf(
+        TEST_RUNNER_ID,
+        reportedCheckout(testWorktreeBases, workspace.workspaceId, {
+          repoPath,
+          worktreeBasePath: worktreeBasePath ?? null,
+        }),
+      )!,
+    ),
+  ],
 });
 
 const ODT_WORKSPACE: WorkspaceFixture = {
@@ -98,6 +103,13 @@ const configuredRuntimes = (
     base[kind].executablePath = setting.executablePath;
   }
   return base;
+};
+
+/** The window that the server sets for the last 30 days. */
+const LAST_30_DAYS = {
+  range: { start: "2026-10-23", end: "2026-11-21" },
+  timeZone: "UTC",
+  granularity: "day" as const,
 };
 
 /** A fake index that answers each read with the range it got and no figures. */
@@ -177,18 +189,40 @@ const createHarness = (
             })),
         ),
     },
-    timeZone: () => "UTC",
     now: () => Date.parse("2026-11-21T12:00:00Z"),
   });
   return { service, reads, enabledUpdates, workspaceCatalogReads: () => workspaceCatalogReads };
 };
 
 describe("createUsageReportService", () => {
+  test("a shared history stays enabled but only unique sources contribute to a runner report", async () => {
+    const { service, reads } = createHarness();
+    const sources = await Effect.runPromise(service.listSources());
+    const shared = sources.filter((row) => row.runtimeKind === "codex");
+    expect(shared).toHaveLength(1);
+    const input = {
+      range: { start: "2026-11-18", end: "2026-11-21" },
+      timeZone: "UTC",
+      granularity: "day" as const,
+      runtime: null,
+    };
+    await Effect.runPromise(
+      service.read({ ...input, excludeSourceIds: shared.map((row) => row.id) }),
+    );
+    expect(reads[0]?.enabledSourceIds).toEqual(sources.map((row) => row.id));
+    expect(reads[0]?.sourceIds).toEqual(
+      sources.filter((row) => row.runtimeKind !== "codex").map((row) => row.id),
+    );
+    const empty = await Effect.runPromise(
+      service.read({ ...input, excludeSourceIds: sources.map((row) => row.id) }),
+    );
+    expect(reads).toHaveLength(1);
+    expect(empty.totals.tokens.processed).toBe(0);
+    expect(empty.range).toEqual(input.range);
+  });
   test("reads the last 30 days of enabled and configured runtimes in one index read", async () => {
     const { service, reads } = createHarness();
-    const report = await Effect.runPromise(
-      service.read({ runnerId: TEST_RUNNER_ID, range: { kind: "last_30_days" }, runtime: null }),
-    );
+    const report = await Effect.runPromise(service.read({ ...LAST_30_DAYS, runtime: null }));
     expect(reads).toHaveLength(1);
     expect(reads[0]?.range).toEqual({ start: "2026-10-23", end: "2026-11-21" });
     expect(reads[0]?.runtimes).toEqual(["opencode", "codex", "claude", "antigravity"]);
@@ -207,7 +241,7 @@ describe("createUsageReportService", () => {
   });
 
   test("excludes disabled and unconfigured runtimes from reads and reports", async () => {
-    const { service, reads } = createHarness(
+    const { service, reads, workspaceCatalogReads } = createHarness(
       [ODT_WORKSPACE],
       [],
       configuredRuntimes({
@@ -217,17 +251,22 @@ describe("createUsageReportService", () => {
         antigravity: { enabled: false, executablePath: "" },
       }),
     );
-    const report = await Effect.runPromise(
-      service.read({ runnerId: TEST_RUNNER_ID, range: { kind: "last_30_days" }, runtime: null }),
-    );
+    const sources = await Effect.runPromise(service.listSources());
+    expect(sources).toEqual([
+      { id: expect.any(String), runtimeKind: "codex", runtimeProfileNames: [expect.any(String)] },
+    ]);
+    expect(workspaceCatalogReads()).toBe(0);
+    expect(reads).toHaveLength(0);
+    const report = await Effect.runPromise(service.read({ ...LAST_30_DAYS, runtime: null }));
     expect(reads).toHaveLength(1);
     expect(reads[0]?.runtimes).toEqual(["codex"]);
+    expect(report.sources).toEqual(sources);
     expect(reads[0]?.enabledRuntimes).toEqual(["codex"]);
     expect(report.byRuntime.map((entry) => entry.runtime)).toEqual(["codex"]);
     expect(report.coverage.map((entry) => entry.runtime)).toEqual(["codex"]);
   });
 
-  test("rejects a direct read for a disabled or unconfigured runtime without touching the index", async () => {
+  test("a disabled or unconfigured runtime gives an empty report without touching the index", async () => {
     const { service, reads } = createHarness(
       [ODT_WORKSPACE],
       [],
@@ -238,28 +277,12 @@ describe("createUsageReportService", () => {
         antigravity: { enabled: false, executablePath: "" },
       }),
     );
-    const disabledError = await Effect.runPromise(
-      Effect.flip(
-        service.read({
-          runnerId: TEST_RUNNER_ID,
-          range: { kind: "last_30_days" },
-          runtime: "opencode",
-        }),
-      ),
-    );
-    const unconfiguredError = await Effect.runPromise(
-      Effect.flip(
-        service.read({
-          runnerId: TEST_RUNNER_ID,
-          range: { kind: "last_30_days" },
-          runtime: "claude",
-        }),
-      ),
-    );
-    expect(disabledError._tag).toBe("HostValidationError");
-    expect(disabledError.message).toContain("OpenCode is disabled or not configured.");
-    expect(unconfiguredError._tag).toBe("HostValidationError");
-    expect(unconfiguredError.message).toContain("Claude Code is disabled or not configured.");
+    for (const runtime of ["opencode", "claude"] as const) {
+      const report = await Effect.runPromise(service.read({ ...LAST_30_DAYS, runtime }));
+      expect(report.coverage).toEqual([]);
+      expect(report.totals.complete).toBe(true);
+      expect(report.periods).toHaveLength(30);
+    }
     expect(reads).toHaveLength(0);
   });
 
@@ -275,7 +298,11 @@ describe("createUsageReportService", () => {
       }),
     );
     const report = await Effect.runPromise(
-      service.read({ runnerId: TEST_RUNNER_ID, range: { kind: "last_7_days" }, runtime: null }),
+      service.read({
+        ...LAST_30_DAYS,
+        range: { start: "2026-11-15", end: "2026-11-21" },
+        runtime: null,
+      }),
     );
     expect(reads).toHaveLength(0);
     expect(enabledUpdates).toEqual([[]]);
@@ -301,9 +328,7 @@ describe("createUsageReportService", () => {
         { workspaceId: "b", taskId: "same" },
       ],
     );
-    await Effect.runPromise(
-      service.read({ runnerId: TEST_RUNNER_ID, range: { kind: "last_30_days" }, runtime: null }),
-    );
+    await Effect.runPromise(service.read({ ...LAST_30_DAYS, runtime: null }));
     expect(reads[0]?.workspaces.map((workspace) => workspace.roots)).toEqual([
       ["/code/a", "/shared/task-a", "/shared/custom-a"],
       ["/code/b", "/shared/task-b"],
@@ -314,7 +339,11 @@ describe("createUsageReportService", () => {
   test("lets the index start All time at the earliest activity", async () => {
     const { service, reads } = createHarness();
     const report = await Effect.runPromise(
-      service.read({ runnerId: TEST_RUNNER_ID, range: { kind: "all_time" }, runtime: "claude" }),
+      service.read({
+        range: { start: null, end: "2026-11-21" },
+        timeZone: "UTC",
+        runtime: "claude",
+      }),
     );
     expect(reads[0]?.range).toEqual({ start: null, end: "2026-11-21" });
     expect(reads[0]?.runtimes).toEqual(["claude"]);
@@ -364,14 +393,11 @@ describe("createUsageReportService", () => {
       taskOwnership: {
         listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]),
       },
-      timeZone: () => "UTC",
       now: () => Date.parse("2026-11-21T12:00:00Z"),
     });
 
     const failure = await Effect.runPromise(
-      Effect.flip(
-        service.read({ runnerId: TEST_RUNNER_ID, range: { kind: "last_30_days" }, runtime: null }),
-      ),
+      Effect.flip(service.read({ ...LAST_30_DAYS, runtime: null })),
     );
     expect(failure.message).toContain("Catalog unavailable.");
     expect(enabledUpdates).toEqual([["claude"]]);

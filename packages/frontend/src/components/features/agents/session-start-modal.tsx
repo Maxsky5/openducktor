@@ -1,10 +1,12 @@
+import { RunnerPicker, RunnerStatus } from "@/components/features/runners/runner-picker";
 import { SessionStartGoalField } from "./session-start-goal-field";
 import { SessionStartKickoffField } from "./session-start-kickoff-field";
 import { type AgentSessionStartMode } from "@openducktor/core";
+import { fixedRunner } from "@openducktor/frontend-core/queries/runners";
 import { useSessionStartMcpState } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
 import { type ModelPickerValue } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { Layers, Play, LoaderCircle, RefreshCw } from "lucide-react";
-import type { FormEvent, ReactElement } from "react";
+import { type FormEvent, memo, type ReactElement, type ReactNode } from "react";
 import { ModelPicker } from "@/components/features/agents/model-picker";
 import { SessionMcpAccordionField } from "@/components/features/agents/session-mcp/session-mcp-accordion-field";
 import { BranchSelector } from "@/components/features/repository/branch-selector";
@@ -14,22 +16,22 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { HeaderChip } from "@/components/ui/header-chip";
 import { SegmentedControlItem, SegmentedControlRoot } from "@/components/ui/segmented-control";
 import {
   isSessionStartModeUnavailable,
   sessionStartModeButtonLabel,
-  sessionStartModelPlaceholder,
   sessionStartModelReadOnlyReason,
   sessionStartTargetBranchPlaceholder,
 } from "@openducktor/frontend-core/sessions/start/session-start-display";
 import {
   buildSessionStartConfirmDraft,
   resolveSessionStartAvailability,
+  runnerRuntimeNotice,
   resolveSessionStartPickerPolicy,
   type SessionStartModalConfirmDraft,
   type SessionStartModalConfirmInput,
@@ -54,7 +56,8 @@ import { StartupDialogProgress } from "@/features/session-startup/session-startu
 import { cn } from "@/lib/utils";
 
 export function SessionStartModal({ model }: { model: SessionStartModalModel }): ReactElement {
-  const { open, title, description, onOpenChange } = model;
+  const { open, title, onOpenChange } = model;
+  const runner = fixedRunner(model.runnerChoice);
   const { goal: goalDraft, kickoff: kickoffDraft } = useSessionStartInstructionDrafts(model);
   const speed = useSessionStartSpeed(model);
   const startup = useStartupDialogAttempt(
@@ -82,6 +85,7 @@ export function SessionStartModal({ model }: { model: SessionStartModalModel }):
           showingProgress && "max-w-lg overflow-hidden p-0 sm:max-w-lg",
           hasTrace && "min-h-[min(18rem,calc(100dvh-2rem))] max-h-[min(30rem,calc(100dvh-2rem))]",
         )}
+        aria-describedby={undefined}
         closeButton={isStarting ? null : undefined}
         onEscapeKeyDown={(event) => {
           const inMenu =
@@ -94,10 +98,14 @@ export function SessionStartModal({ model }: { model: SessionStartModalModel }):
         }}
       >
         <DialogHeader className={cn(showingProgress && "border-b border-border px-4 py-3")}>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription className={cn(showingProgress && "sr-only")}>
-            {showingProgress ? "See progress as the session starts." : description}
-          </DialogDescription>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+            <DialogTitle>{title}</DialogTitle>
+            {runner ? (
+              <HeaderChip>
+                <RunnerStatus runner={runner} compact className="gap-1.5" />
+              </HeaderChip>
+            ) : null}
+          </div>
         </DialogHeader>
 
         {model.phase.kind === "progress" && showingProgress ? (
@@ -170,21 +178,12 @@ function SessionStartForm({
     confirmLabel,
     backgroundConfirmLabel = "Run in background",
     cancelLabel = "Cancel",
-    availableStartModes,
-    selectedStartMode,
-    existingSessionOptions,
-    selectedSourceSessionValue,
-    showTargetBranchSelector = false,
-    targetBranchOptions = [],
-    selectedTargetBranch = "",
-    onSelectStartMode,
-    onSelectSourceSessionValue,
-    onSelectTargetBranch,
     allowRunInBackground = false,
     onOpenChange,
     onConfirm,
   } = model;
   const isStarting = model.isStarting || model.phase.kind === "progress";
+  const runnerReason = model.runnerChoice?.reason;
   const { mcpServerOverrides, setMcpServerOverrides, mcpTarget } = useSessionStartMcpState(model);
 
   const availability = resolveSessionStartAvailability(model, {
@@ -192,8 +191,7 @@ function SessionStartForm({
     goalError: goalDraft.blockedReason,
     speedBlockedReason: speed.blockedReason,
   });
-  const { hasExistingSessionOptions, isReuseMode, requiresExistingSession, confirmDisabled } =
-    availability;
+  const { isReuseMode, requiresExistingSession, confirmDisabled } = availability;
   const confirmInput = buildSessionStartConfirmDraft({
     model,
     requiresExistingSession,
@@ -217,60 +215,56 @@ function SessionStartForm({
 
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
-      <DialogBody bleed className="pt-2 pb-4">
+      <DialogBody bleed className="pt-5 pb-4">
         <fieldset className="space-y-5" disabled={isStarting}>
-          <StartModeField
-            availableStartModes={availableStartModes}
-            hasExistingSessionOptions={hasExistingSessionOptions}
-            selectedStartMode={selectedStartMode}
-            onSelectStartMode={onSelectStartMode}
-          />
-
-          {requiresExistingSession ? (
-            <ExistingSessionField
-              disabled={isStarting || !hasExistingSessionOptions}
-              existingSessionOptions={existingSessionOptions}
-              selectedSourceSessionValue={selectedSourceSessionValue}
-              onSelectSourceSessionValue={onSelectSourceSessionValue}
-            />
+          {model.runnerChoice && (runnerReason || !fixedRunner(model.runnerChoice)) ? (
+            <RunnerPicker choice={model.runnerChoice} disabled={isStarting} />
           ) : null}
+          <div
+            className={cn("empty:hidden", runnerReason && "opacity-50")}
+            inert={!!runnerReason || model.runnerChoice?.isPending}
+          >
+            <HeldFields held={!!runnerReason}>
+              {runnerReason ? null : (
+                <div className="space-y-5">
+                  <StartSourceFields
+                    model={model}
+                    availability={availability}
+                    isStarting={isStarting}
+                  />
+                  <SessionStartModelPickerField
+                    model={model}
+                    speed={speed}
+                    isReuseMode={isReuseMode}
+                  />
 
-          {showTargetBranchSelector ? (
-            <TargetBranchField
-              disabled={isStarting || targetBranchOptions.length === 0}
-              error={model.targetBranchError ?? null}
-              selectedTargetBranch={selectedTargetBranch}
-              targetBranchOptions={targetBranchOptions}
-              onSelectTargetBranch={onSelectTargetBranch}
-            />
-          ) : null}
-
-          <SessionStartModelPickerField model={model} speed={speed} isReuseMode={isReuseMode} />
-
-          {!isReuseMode && model.workspace && mcpTarget ? (
-            <SessionMcpAccordionField
-              workspace={model.workspace}
-              runtimeKind={model.selectedRuntimeKind}
-              runtimeProfileId={model.selectedModelSelection?.runtimeProfileId}
-              target={mcpTarget}
-              overrides={mcpServerOverrides}
-              onChangeOverrides={setMcpServerOverrides}
-              disabled={isStarting}
-              onNavigateAway={() => onOpenChange(false)}
-            />
-          ) : null}
-
-          {/* One block: each reveal owns the space above it, so a closing field ends flush. */}
-          <div className="flex flex-col">
-            <SessionStartGoalField draft={goalDraft} disabled={isStarting} />
-            <SessionStartKickoffField
-              draft={kickoffDraft}
-              disabled={isStarting}
-              loading={model.isKickoffPromptLoading}
-              error={model.kickoffPromptError}
-              onRetry={model.onRetryKickoffPrompt}
-              className={goalDraft.offered ? "pt-5" : undefined}
-            />
+                  {!isReuseMode && model.workspace && model.selectedRuntimeKind && mcpTarget ? (
+                    <SessionMcpAccordionField
+                      workspace={model.workspace}
+                      runtimeKind={model.selectedRuntimeKind}
+                      runtimeProfileId={model.selectedModelSelection?.runtimeProfileId}
+                      target={mcpTarget}
+                      overrides={mcpServerOverrides}
+                      onChangeOverrides={setMcpServerOverrides}
+                      disabled={isStarting}
+                      onNavigateAway={() => onOpenChange(false)}
+                    />
+                  ) : null}
+                  {/* One block: each reveal owns the space above it, so a closing field ends flush. */}
+                  <div className="flex flex-col">
+                    <SessionStartGoalField draft={goalDraft} disabled={isStarting} />
+                    <SessionStartKickoffField
+                      draft={kickoffDraft}
+                      disabled={isStarting}
+                      loading={model.isKickoffPromptLoading}
+                      error={model.kickoffPromptError}
+                      onRetry={model.onRetryKickoffPrompt}
+                      className={goalDraft.offered ? "pt-5" : undefined}
+                    />
+                  </div>
+                </div>
+              )}
+            </HeldFields>
           </div>
         </fieldset>
       </DialogBody>
@@ -290,6 +284,70 @@ function SessionStartForm({
         onOpenChange={onOpenChange}
       />
     </form>
+  );
+}
+
+/** Keeps the last fields on screen while the runner cannot start work, so the dialog stays still. */
+const HeldFields = memo(
+  ({ children }: { held: boolean; children: ReactNode }) => children,
+  (_, next) => next.held,
+);
+
+function StartSourceFields({
+  model,
+  availability,
+  isStarting,
+}: {
+  model: SessionStartModalModel;
+  availability: ReturnType<typeof resolveSessionStartAvailability>;
+  isStarting: boolean;
+}) {
+  const { hasExistingSessionOptions, requiresExistingSession } = availability;
+  const {
+    availableStartModes,
+    selectedStartMode,
+    existingSessionOptions,
+    selectedSourceSessionValue,
+    showTargetBranchSelector = false,
+    targetBranchOptions = [],
+    selectedTargetBranch = "",
+    onSelectStartMode,
+    onSelectSourceSessionValue,
+    onSelectTargetBranch,
+  } = model;
+  return (
+    <>
+      {model.checkoutError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {model.checkoutError}
+        </p>
+      ) : null}
+      <StartModeField
+        availableStartModes={availableStartModes}
+        hasExistingSessionOptions={hasExistingSessionOptions}
+        selectedStartMode={selectedStartMode}
+        onSelectStartMode={onSelectStartMode}
+      />
+
+      {requiresExistingSession ? (
+        <ExistingSessionField
+          disabled={isStarting || !hasExistingSessionOptions}
+          existingSessionOptions={existingSessionOptions}
+          selectedSourceSessionValue={selectedSourceSessionValue}
+          onSelectSourceSessionValue={onSelectSourceSessionValue}
+        />
+      ) : null}
+
+      {showTargetBranchSelector ? (
+        <TargetBranchField
+          disabled={isStarting || targetBranchOptions.length === 0}
+          error={model.targetBranchError ?? null}
+          selectedTargetBranch={selectedTargetBranch}
+          targetBranchOptions={targetBranchOptions}
+          onSelectTargetBranch={onSelectTargetBranch}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -483,13 +541,10 @@ function SessionStartModelPicker({
     modelPickerRuntimes,
     favoriteState,
     runtimeDefinitionsError,
-    isRuntimeDefinitionsLoading,
     onRetryRuntimeDefinitions,
     hasRuntimeSettingsSnapshot,
     runtimeSettingsError,
-    isRuntimeSettingsLoading,
     onRetryRuntimeSettings,
-    isSelectionCatalogLoading,
     runtimeProfileOptions,
     variantOptions,
     onSelectModelPair,
@@ -525,14 +580,7 @@ function SessionStartModelPicker({
       </div>
     );
   }
-  if (isRuntimeDefinitionsLoading) {
-    return (
-      <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground" role="status">
-        <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-        Loading agent runtimes…
-      </div>
-    );
-  }
+
   if (!hasRuntimeSettingsSnapshot && runtimeSettingsError) {
     return (
       <div
@@ -549,14 +597,14 @@ function SessionStartModelPicker({
       </div>
     );
   }
-  if (!hasRuntimeSettingsSnapshot && isRuntimeSettingsLoading) {
+
+  const notice = runnerRuntimeNotice(model);
+  if (notice)
     return (
-      <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground" role="status">
-        <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-        Loading runtime settings…
-      </div>
+      <p role="status" className="text-sm text-muted-foreground">
+        {notice}
+      </p>
     );
-  }
 
   const selectionPolicy = resolveSessionStartPickerPolicy({
     isStarting,
@@ -570,6 +618,7 @@ function SessionStartModelPicker({
 
   return (
     <ModelPicker
+      runnerId={model.runnerChoice?.runnerId ?? null}
       triggerVariant="form"
       runtimes={modelPickerRuntimes}
       value={selectedPickerValue}
@@ -590,7 +639,7 @@ function SessionStartModelPicker({
           control: speed.control,
         },
       }}
-      placeholder={sessionStartModelPlaceholder(isSelectionCatalogLoading)}
+      placeholder="Select a model"
       triggerClassName="w-full justify-between"
       onValueChange={onSelectModelPair}
     />

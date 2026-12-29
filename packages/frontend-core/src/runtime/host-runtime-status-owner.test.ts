@@ -1,8 +1,16 @@
+import { HostInvokeError } from "@openducktor/host-client";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import type { HostRuntimeSnapshot, HostRuntimeStatus } from "@openducktor/contracts";
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import {
+  CLAUDE_RUNTIME_DESCRIPTOR,
+  type HostRuntimeSnapshot,
+  type HostRuntimeStatus,
+} from "@openducktor/contracts";
+import type { AgentRuntimeCatalog } from "@openducktor/core";
+import { QueryClient, type QueryKey, QueryObserver } from "@tanstack/react-query";
 import { waitForExpectation } from "../test-support/wait-for-expectation";
 import { scheduleTask as defaultScheduleTask, type ScheduleTask } from "../lib/scheduling";
+import { agentModelName } from "../lib/agent-model-presentation";
 import type { RuntimeChangeListener } from "../connection/host-connection";
 import type { HostStatusSnapshot } from "../types/diagnostics";
 import { hostRuntimeStatusQueryKeys } from "../queries/host-runtime-status";
@@ -10,9 +18,9 @@ import {
   createHostMcpBridgeStatusFixture,
   createHostRuntimeStatusFixture,
 } from "../test-support/shared-test-fixtures";
-import { runnerQueryKeys } from "../queries/runners";
 import { workspaceQueryKeys } from "../queries/workspace";
-import { runtimeCatalogQueryKeys } from "../queries/runtime-catalog";
+import { agentSessionTodosQueryKeys } from "../queries/agent-session-todos";
+import { runtimeCatalogQueryKeys, runtimeCatalogQueryOptions } from "../queries/runtime-catalog";
 import { createHostRuntimeStatusOwner } from "./host-runtime-status-owner";
 
 const snapshot = (
@@ -36,8 +44,10 @@ const createDeadlineClock = () => {
   };
 };
 
-const createHarness = (scheduleTask: ScheduleTask = defaultScheduleTask) => {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const createHarness = (
+  scheduleTask: ScheduleTask = defaultScheduleTask,
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) => {
   const events: string[] = [];
   let listener: RuntimeChangeListener | null = null;
   const baselines: Array<ReturnType<typeof Promise.withResolvers<HostRuntimeSnapshot>>> = [];
@@ -54,21 +64,20 @@ const createHarness = (scheduleTask: ScheduleTask = defaultScheduleTask) => {
     baselines.push(baseline);
     return baseline.promise;
   });
-  const onRuntimeGenerationChange = mock(
-    (_kind: HostRuntimeStatus["kind"], _status: HostRuntimeStatus, _profileId?: string) => {},
-  );
   const owner = createHostRuntimeStatusOwner({
+    runnerId: TEST_RUNNER_ID,
     queryClient,
     scheduleTask,
     ports: { subscribeRuntimeChanges, runtimeStatus },
-    onRuntimeGenerationChange,
   });
   const emit: RuntimeChangeListener = (event) => {
     if (!listener) throw new Error("The owner has not subscribed.");
-    listener(event);
+    return listener(event);
   };
   const readSnapshot = () =>
-    queryClient.getQueryData<HostStatusSnapshot>(hostRuntimeStatusQueryKeys.snapshot);
+    queryClient.getQueryData<HostStatusSnapshot>(
+      hostRuntimeStatusQueryKeys.snapshot(TEST_RUNNER_ID),
+    );
   const lastBaseline = () => {
     const baseline = baselines.at(-1);
     if (!baseline) throw new Error("No baseline read started.");
@@ -83,15 +92,13 @@ const createHarness = (scheduleTask: ScheduleTask = defaultScheduleTask) => {
     lastBaseline,
     runtimeStatus,
     subscribeRuntimeChanges,
-    onRuntimeGenerationChange,
   };
 };
 
 describe("createHostRuntimeStatusOwner", () => {
   test("a model-only revision clears both catalog surfaces for exactly the affected profile and runner", async () => {
     const h = createHarness();
-    const runnerId = "runner";
-    h.queryClient.setQueryData(runnerQueryKeys.list, { runners: [{ runnerId, embedded: true }] });
+    const runnerId = TEST_RUNNER_ID;
     const live = runtimeCatalogQueryKeys.catalog({
       runnerId,
       workspaceId: "repo",
@@ -102,7 +109,14 @@ describe("createHostRuntimeStatusOwner", () => {
     const preview = (runner: string, profile: string) =>
       runtimeCatalogQueryKeys.preview(runner, "/repo", "codex", profile, "codex");
     const affected = [live, preview(runnerId, "team")];
-    const other = [preview(runnerId, "codex"), preview("other", "team"), ["history", "codex"]];
+    const todos = agentSessionTodosQueryKeys.todos({
+      runnerId,
+      workspaceId: "repo",
+      runtimeKind: "codex",
+      workingDirectory: "/repo",
+      externalSessionId: "session",
+    });
+    const other = [preview(runnerId, "codex"), preview("other", "team"), todos];
     for (const key of [...affected, ...other]) h.queryClient.setQueryData(key, "cached");
     const settings = workspaceQueryKeys.settingsSnapshot();
     h.queryClient.setQueryData(settings, "previous choices");
@@ -140,14 +154,14 @@ describe("createHostRuntimeStatusOwner", () => {
     unsubscribe();
     for (const key of affected) expect(h.queryClient.getQueryData(key)).toBeUndefined();
     for (const key of other) expect(h.queryClient.getQueryData(key)).toBe("cached");
-    expect(h.onRuntimeGenerationChange).not.toHaveBeenCalled();
+    expect(h.queryClient.getQueryState(todos)?.isInvalidated).toBe(false);
     h.owner.stop();
   });
   test.each(["before", "after"] as const)(
-    "applies a model revision %s the baseline when the runner arrives and skips disabled runtimes",
+    "applies a model revision %s the baseline and skips disabled runtimes",
     async (timing) => {
       const h = createHarness();
-      const runnerId = "runner";
+      const runnerId = TEST_RUNNER_ID;
       const key = runtimeCatalogQueryKeys.catalog({
         runnerId,
         workspaceId: "repo",
@@ -185,9 +199,7 @@ describe("createHostRuntimeStatusOwner", () => {
       h.lastBaseline().resolve({ ...snapshot("host", []), runtimeProfiles: [profile] });
       await waitForExpectation(() => expect(h.owner.getConnection().hasBaseline).toBe(true));
       if (timing === "after") change();
-      expect(load).not.toHaveBeenCalled();
-      h.queryClient.setQueryData(runnerQueryKeys.list, { runners: [{ runnerId, embedded: true }] });
-      expect(h.queryClient.getQueryData(key)).toBeUndefined();
+      expect(h.queryClient.getQueryData(key)).not.toBe("cached");
       expect(h.queryClient.getQueryData(preview)).toBeUndefined();
       await waitForExpectation(() => expect(h.queryClient.getQueryData(key)).toBe("updated"));
       h.emit({
@@ -196,13 +208,183 @@ describe("createHostRuntimeStatusOwner", () => {
         profile: {
           ...profile,
           revision: 3,
-          status: createHostRuntimeStatusFixture({ kind: "codex", state: "disabled" }),
+          status: createHostRuntimeStatusFixture({
+            kind: "codex",
+            state: "disabled",
+            enabled: false,
+          }),
         },
       });
       expect(h.queryClient.getQueryData(key)).toBeUndefined();
       expect(load).toHaveBeenCalledTimes(1);
       release();
       h.owner.stop();
+    },
+  );
+
+  test.each(["host", "runtime"] as const)(
+    "keeps the models of a restarted %s until the new runtime answers",
+    async (restarted) => {
+      const h = createHarness();
+      const models = (modelName: string): AgentRuntimeCatalog => ({
+        runtime: CLAUDE_RUNTIME_DESCRIPTOR,
+        models: {
+          status: "available",
+          catalog: {
+            runtime: CLAUDE_RUNTIME_DESCRIPTOR,
+            models: [
+              {
+                id: "claude-opus-5-5",
+                providerId: "claude",
+                providerName: "Claude",
+                modelId: "claude-opus-5-5",
+                modelName,
+                variants: [],
+              },
+            ],
+            defaultModelsByProvider: {},
+          },
+        },
+      });
+      const reads: Array<ReturnType<typeof Promise.withResolvers<AgentRuntimeCatalog>>> = [];
+      const observer = new QueryObserver(
+        h.queryClient,
+        runtimeCatalogQueryOptions(
+          {
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "repo",
+            workingDirectory: "/repo",
+            runtimeKind: "claude",
+          },
+          () => {
+            const read = Promise.withResolvers<AgentRuntimeCatalog>();
+            reads.push(read);
+            return read.promise;
+          },
+        ),
+      );
+      const shownName = () => {
+        const surface = observer.getCurrentResult().data?.models;
+        return agentModelName(
+          { providerId: "claude", modelId: "claude-opus-5-5" },
+          surface?.status === "available" ? surface.catalog : null,
+        );
+      };
+      const profile = (state: HostRuntimeStatus["state"], runtimeId: string | null, revision = 1) =>
+        ({
+          id: "claude",
+          runtimeKind: "claude",
+          name: "Claude",
+          removed: false,
+          status: createHostRuntimeStatusFixture({ kind: "claude", state, runtimeId, revision }),
+          revision,
+        }) as const;
+      const release = observer.subscribe(() => {});
+      h.owner.start();
+      await waitForExpectation(() => expect(h.runtimeStatus).toHaveBeenCalledTimes(1));
+      h.lastBaseline().resolve({
+        ...snapshot("host-1", []),
+        runtimeProfiles: [profile("ready", "before")],
+      });
+      reads[0]?.resolve(models("Opus 5.5"));
+      await waitForExpectation(() => expect(shownName()).toBe("Opus 5.5"));
+
+      const hostInstanceId = restarted === "host" ? "host-2" : "host-1";
+      if (restarted === "host") {
+        h.emit({
+          __openducktorConnectionControl: true,
+          kind: "reconnected",
+          hostChanged: true,
+          missedEventNames: [],
+          missedEvents: true,
+        });
+        await waitForExpectation(() => expect(h.runtimeStatus).toHaveBeenCalledTimes(2));
+        h.lastBaseline().resolve({
+          ...snapshot(hostInstanceId, []),
+          runtimeProfiles: [profile("starting", null, 2)],
+        });
+        await waitForExpectation(() => expect(h.owner.getConnection().hasBaseline).toBe(true));
+      } else {
+        h.emit({
+          type: "runtime_profile_changed",
+          hostInstanceId,
+          profile: profile("starting", null, 2),
+        });
+      }
+      expect(shownName()).toBe("Opus 5.5");
+      expect(reads).toHaveLength(1);
+
+      h.emit({
+        type: "runtime_profile_changed",
+        hostInstanceId,
+        profile: profile("ready", "after", 3),
+      });
+      await waitForExpectation(() => expect(reads).toHaveLength(2));
+      expect(shownName()).toBe("Opus 5.5");
+      reads[1]?.resolve(models("Opus 5.5 updated"));
+      await waitForExpectation(() => expect(shownName()).toBe("Opus 5.5 updated"));
+      release();
+      h.owner.stop();
+    },
+  );
+
+  test.each(["baseline", "event"] as const)(
+    "keeps the models of a runner that stops and returns, when the first status is a %s",
+    async (firstStatus) => {
+      const first = createHarness();
+      const { queryClient } = first;
+      const key = runtimeCatalogQueryKeys.catalog({
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
+        workingDirectory: "/repo",
+        runtimeKind: "codex",
+      });
+      queryClient.setQueryData(key, "last models");
+      const profile = (state: HostRuntimeStatus["state"], runtimeId: string | null, revision = 1) =>
+        ({
+          id: "codex",
+          runtimeKind: "codex",
+          name: "Codex",
+          removed: false,
+          status: createHostRuntimeStatusFixture({ kind: "codex", state, runtimeId, revision }),
+          revision,
+        }) as const;
+      first.owner.start();
+      await waitForExpectation(() => expect(first.runtimeStatus).toHaveBeenCalledTimes(1));
+      first.lastBaseline().resolve({
+        ...snapshot("runner-1", []),
+        runtimeProfiles: [profile("ready", "before")],
+      });
+      await waitForExpectation(() => expect(first.owner.getConnection().hasBaseline).toBe(true));
+      // A shutdown stops an enabled runtime with the state that a disabled runtime also has.
+      for (const [index, state] of (["stopping", "disabled"] as const).entries())
+        first.emit({
+          type: "runtime_profile_changed",
+          hostInstanceId: "runner-1",
+          profile: profile(state, null, index + 2),
+        });
+      expect(queryClient.getQueryData(key)).toBe("last models");
+      first.owner.stop();
+
+      const returned = createHarness(undefined, queryClient);
+      returned.owner.start();
+      await waitForExpectation(() => expect(returned.runtimeStatus).toHaveBeenCalledTimes(1));
+      if (firstStatus === "event")
+        returned.emit({
+          type: "runtime_profile_changed",
+          hostInstanceId: "runner-2",
+          profile: profile("ready", "after", 2),
+        });
+      returned.lastBaseline().resolve({
+        ...snapshot("runner-2", []),
+        runtimeProfiles: [profile("ready", "after", 2)],
+      });
+      await waitForExpectation(() => expect(returned.owner.getConnection().hasBaseline).toBe(true));
+      expect(queryClient.getQueryState(key)).toMatchObject({
+        data: "last models",
+        isInvalidated: true,
+      });
+      returned.owner.stop();
     },
   );
 
@@ -299,6 +481,39 @@ describe("createHostRuntimeStatusOwner", () => {
     harness.owner.stop();
   });
 
+  test("an offline runner leaves status unavailable without failing host recovery", async () => {
+    const harness = createHarness();
+    harness.owner.start();
+    await waitForExpectation(() => expect(harness.runtimeStatus).toHaveBeenCalledTimes(1));
+    harness.lastBaseline().resolve(snapshot("previous", []));
+    await waitForExpectation(() => expect(harness.owner.getConnection().hasBaseline).toBe(true));
+    const refresh = harness.emit({
+      __openducktorConnectionControl: true,
+      kind: "reconnected",
+      hostChanged: true,
+      missedEventNames: [],
+      missedEvents: true,
+    });
+    await waitForExpectation(() => expect(harness.runtimeStatus).toHaveBeenCalledTimes(2));
+    harness.lastBaseline().reject(
+      new HostInvokeError("Reconnect laptop.", {
+        kind: "runner",
+        runnerFailure: {
+          kind: "runner_offline",
+          runnerId: TEST_RUNNER_ID,
+          message: "Runner offline",
+          nextAction: "Reconnect laptop.",
+        },
+      }),
+    );
+    await refresh;
+    expect(harness.owner.getConnection()).toMatchObject({
+      hasBaseline: false,
+      readError: "Reconnect laptop.",
+    });
+    harness.owner.stop();
+  });
+
   test("a canceled refresh read cannot restore the baseline that a reconnect requires", async () => {
     const harness = createHarness();
     harness.owner.start();
@@ -358,6 +573,7 @@ describe("createHostRuntimeStatusOwner", () => {
   test("a failure and recovery before the first open end with a current baseline", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const owner = createHostRuntimeStatusOwner({
+      runnerId: TEST_RUNNER_ID,
       queryClient,
       ports: {
         subscribeRuntimeChanges: async (listener) => {
@@ -377,7 +593,6 @@ describe("createHostRuntimeStatusOwner", () => {
         },
         runtimeStatus: async () => snapshot("host-1", []),
       },
-      onRuntimeGenerationChange: () => {},
     });
     owner.start();
 
@@ -399,9 +614,10 @@ describe("createHostRuntimeStatusOwner", () => {
     harness.lastBaseline().reject(new Error("Host unavailable."));
 
     await waitForExpectation(() =>
-      expect(harness.queryClient.getQueryState(hostRuntimeStatusQueryKeys.snapshot)?.status).toBe(
-        "error",
-      ),
+      expect(
+        harness.queryClient.getQueryState(hostRuntimeStatusQueryKeys.snapshot(TEST_RUNNER_ID))
+          ?.status,
+      ).toBe("error"),
     );
     expect(harness.owner.getConnection().hasBaseline).toBe(false);
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
@@ -474,7 +690,8 @@ describe("createHostRuntimeStatusOwner", () => {
         clock.expire();
         await waitForExpectation(() =>
           expect(
-            harness.queryClient.getQueryState(hostRuntimeStatusQueryKeys.snapshot)?.error?.message,
+            harness.queryClient.getQueryState(hostRuntimeStatusQueryKeys.snapshot(TEST_RUNNER_ID))
+              ?.error?.message,
           ).toContain("Timed out"),
         );
         await refresh;
@@ -492,7 +709,8 @@ describe("createHostRuntimeStatusOwner", () => {
         });
         // A live event updates one row; it cannot prove that the full baseline read succeeded.
         expect(
-          harness.queryClient.getQueryState(hostRuntimeStatusQueryKeys.snapshot)?.error,
+          harness.queryClient.getQueryState(hostRuntimeStatusQueryKeys.snapshot(TEST_RUNNER_ID))
+            ?.error,
         ).toBeNull();
         expect(harness.owner.getConnection()).toMatchObject({
           hasBaseline: false,
@@ -523,7 +741,8 @@ describe("createHostRuntimeStatusOwner", () => {
           isRefreshing: false,
         });
         expect(
-          harness.queryClient.getQueryState(hostRuntimeStatusQueryKeys.snapshot)?.error,
+          harness.queryClient.getQueryState(hostRuntimeStatusQueryKeys.snapshot(TEST_RUNNER_ID))
+            ?.error,
         ).toBeNull();
         expect(clock.pending()).toBe(0);
       } finally {
@@ -639,8 +858,19 @@ describe("createHostRuntimeStatusOwner", () => {
     },
   );
 
-  test("reports a runtime generation change once per kind", async () => {
+  test("invalidates the cached reads of only the runtime whose generation changed", async () => {
     const harness = createHarness();
+    const catalog = (runtimeKind: "opencode" | "codex", runnerId = TEST_RUNNER_ID) =>
+      runtimeCatalogQueryKeys.catalog({
+        runnerId,
+        workspaceId: "repo",
+        workingDirectory: "/repo",
+        runtimeKind,
+      });
+    const changed = catalog("opencode");
+    const others = [catalog("codex"), catalog("opencode", "other")];
+    for (const key of [changed, ...others]) harness.queryClient.setQueryData(key, "cached");
+    const isInvalidated = (key: QueryKey) => harness.queryClient.getQueryState(key)?.isInvalidated;
     harness.owner.start();
     await waitForExpectation(() => expect(harness.runtimeStatus).toHaveBeenCalledTimes(1));
     harness
@@ -652,7 +882,7 @@ describe("createHostRuntimeStatusOwner", () => {
         ]),
       );
     await waitForExpectation(() => expect(harness.owner.getConnection().hasBaseline).toBe(true));
-    expect(harness.onRuntimeGenerationChange).not.toHaveBeenCalled();
+    expect(isInvalidated(changed)).toBe(false);
 
     const restarting = createHostRuntimeStatusFixture({
       kind: "opencode",
@@ -661,6 +891,9 @@ describe("createHostRuntimeStatusOwner", () => {
       revision: 2,
     });
     harness.emit({ type: "runtime_changed", hostInstanceId: "host-1", status: restarting });
+    await waitForExpectation(() => expect(isInvalidated(changed)).toBe(true));
+
+    harness.queryClient.setQueryData(changed, "cached again");
     const replaced = createHostRuntimeStatusFixture({
       kind: "opencode",
       runtimeId: "c",
@@ -668,10 +901,8 @@ describe("createHostRuntimeStatusOwner", () => {
     });
     harness.emit({ type: "runtime_changed", hostInstanceId: "host-1", status: replaced });
 
-    expect(harness.onRuntimeGenerationChange.mock.calls).toEqual([
-      ["opencode", restarting, "opencode"],
-      ["opencode", replaced, "opencode"],
-    ]);
+    await waitForExpectation(() => expect(isInvalidated(changed)).toBe(true));
+    for (const key of others) expect(isInvalidated(key)).toBe(false);
     harness.owner.stop();
   });
 

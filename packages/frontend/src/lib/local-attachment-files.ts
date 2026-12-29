@@ -1,4 +1,4 @@
-import { LOCAL_ATTACHMENT_BYTE_LIMIT, type RunnerId } from "@openducktor/contracts";
+import { LOCAL_ATTACHMENT_BYTE_LIMIT } from "@openducktor/contracts";
 import type {
   AttachmentStager,
   DeviceFileReference,
@@ -16,19 +16,16 @@ export const toBrowserFile = (file: DeviceFileReference): File => {
   return file;
 };
 
-/** Stages files that the user picked in this browser on the runner that `loadRunnerId` gives. */
+/** Stages files that the user picked in this browser on the selected runner. */
 export const createBrowserAttachmentStager =
-  (
-    host: Pick<HostClient, "workspaceStageLocalAttachment">,
-    loadRunnerId: () => Promise<RunnerId>,
-  ): AttachmentStager =>
-  async (deviceFile) => {
+  (host: Pick<HostClient, "workspaceStageLocalAttachment">): AttachmentStager =>
+  async (deviceFile, runnerId) => {
     const file = toBrowserFile(deviceFile);
     if (file.size > LOCAL_ATTACHMENT_BYTE_LIMIT) {
       throw new Error("Attachments must total 32 MiB or less.");
     }
     const input: Parameters<HostClient["workspaceStageLocalAttachment"]>[0] = {
-      runnerId: await loadRunnerId(),
+      runnerId,
       name: file.name,
       base64Data: await readFileAsBase64(file),
     };
@@ -40,6 +37,7 @@ export const createBrowserAttachmentStager =
   };
 
 export const resolveLocalAttachmentPreview = async (
+  runnerId: string | null,
   path: string,
   signal: AbortSignal,
   readPreview: ShellPlatform["resolveLocalAttachmentPreview"],
@@ -53,5 +51,6 @@ export const resolveLocalAttachmentPreview = async (
     return { kind: "url", src: trimmedPath };
   }
 
-  return readPreview(trimmedPath, signal);
+  if (!runnerId) throw new Error("Attachment preview requires the original runner.");
+  return readPreview({ runnerId, path: trimmedPath }, signal);
 };

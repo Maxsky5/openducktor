@@ -25,15 +25,16 @@ export function useTaskSessionGroups(scope: WorkspaceRef, task: ResolvedTaskCard
     enabled: taskId !== null,
     queryClient,
   });
-  const records = taskId ? (history.data[taskId] ?? EMPTY_RECORDS) : EMPTY_RECORDS;
+  const saved = (taskId !== null && history.data[taskId]) || EMPTY_RECORDS;
   const groups = useMemo(
-    () => (task ? groupTaskSessions(task, records, summaries, scope.workspaceId) : []),
-    [records, summaries, task, scope.workspaceId],
+    () => (task ? groupTaskSessions(task, saved, summaries, scope.workspaceId) : []),
+    [saved, summaries, task, scope.workspaceId],
   );
   return {
     groups,
     summaries,
-    records,
+    /** Undefined until the first read ends, so that a missing session is a fact. */
+    records: saved.length > 0 || history.loadedTaskIds.length > 0 ? saved : undefined,
     isLoadingHistory: task !== null && history.isPending,
     historyError: history.error,
   };

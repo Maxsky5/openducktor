@@ -100,10 +100,10 @@ export function useGitConflictResolution({
 }: UseGitConflictResolutionArgs): UseGitConflictResolutionResult {
   const queryClient = useQueryClient();
   const loadSettings = useCallback(
-    (id: string) =>
+    (id: string, runnerId: string | null) =>
       suppliedLoadPromptSettings
         ? suppliedLoadPromptSettings(id)
-        : loadPromptSettings(id, queryClient),
+        : loadPromptSettings(id, queryClient, runnerId),
     [queryClient, suppliedLoadPromptSettings],
   );
   const handleResolveGitConflict = useCallback(
@@ -135,7 +135,7 @@ export function useGitConflictResolution({
         taskContext.currentViewSession,
       );
 
-      const promptSettings = await loadSettings(workspaceId);
+      const promptSettings = await loadSettings(workspaceId, task.runnerId);
       assertCurrent?.();
       const git = conflictRequestContext(conflict);
       const message = buildTaskConflictPrompt({

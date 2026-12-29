@@ -12,7 +12,7 @@ import { terminalListByFilterQueryOptions } from "../../queries/terminals";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { useActiveWorkspaceContext } from "../../app-state/app-state-contexts";
-import { taskRunnerId } from "../../workspaces/workspace-runner";
+import type { TaskPlacement } from "../../connection/runner-selection";
 import { useGlobalRemoveWorktreeOnClose } from "../../queries/use-global-remove-worktree-on-close";
 import { useTaskStopImpact } from "../../queries/use-task-stop-impact";
 import {
@@ -66,7 +66,7 @@ export type TaskWorktreeImpact = TaskReadState & {
 };
 
 /** The task of a confirmation. Its terminals run on its runner. */
-type ImpactTask = Pick<TaskCard, "id" | "runnerId">;
+type ImpactTask = TaskPlacement & Pick<TaskCard, "id">;
 
 /** What a close confirmation shows about the task, its worktree, and its merge status. */
 export type TaskCloseImpact = TaskWorktreeImpact & {
@@ -158,7 +158,7 @@ export const useTaskCloseImpact = ({
   keepWorktreeNeedsAllReads = false,
   ...args
 }: {
-  task: Pick<TaskCard, "id" | "title" | "runnerId">;
+  task: ImpactTask & Pick<TaskCard, "title">;
   enabled: boolean;
   /**
    * True when the close checks the task branches for each cleanup choice, such as the link of a
@@ -180,7 +180,7 @@ export function useTaskApprovalImpact({
   task,
   enabled,
 }: {
-  task: Pick<TaskCard, "id" | "title" | "runnerId">;
+  task: ImpactTask & Pick<TaskCard, "title">;
   enabled: boolean;
 }): TaskApprovalImpact {
   const { scope, mergeCandidate, branchOid, impact: reads } = useTaskWorktreeReads(task, enabled);
@@ -281,6 +281,31 @@ export const useTaskCloseChoice = (
   };
 };
 
+/** An unassigned task has no terminals. Closing it must not wait for a runner. */
+const useTaskTerminalRead = (
+  task: ImpactTask,
+  target: { workspaceId: string; taskId: string } | null,
+  enabled: boolean,
+) => {
+  const runnerId = task.runnerId ?? task.pendingRunnerId ?? null;
+  const terminalQuery = useQuery({
+    ...terminalListByFilterQueryOptions({
+      runnerId,
+      filter: target ? { kind: "task", ...target } : null,
+    }),
+    placeholderData: keepPreviousData,
+  });
+  const terminals = runnerId ? terminalQuery : null;
+  const keepWorktreeRead = {
+    isLoading: enabled && terminals !== null && isReading(terminals),
+    error: terminals?.error ? errorMessage(terminals.error) : null,
+    retry: () => {
+      void terminals?.refetch();
+    },
+  };
+  return { terminals, keepWorktreeRead };
+};
+
 const useTaskWorktreeReads = (task: ImpactTask, enabled: boolean) => {
   const { activeWorkspace } = useActiveWorkspaceContext();
   const taskId = task.id;
@@ -292,29 +317,18 @@ const useTaskWorktreeReads = (task: ImpactTask, enabled: boolean) => {
     ...taskWorktreeCleanupImpactQueryOptions(target),
     placeholderData: keepPreviousData,
   });
-  const terminalQuery = useQuery({
-    ...terminalListByFilterQueryOptions({
-      runnerId: taskRunnerId(task, activeWorkspace),
-      filter: target ? { kind: "task", workspaceId: target.workspaceId, taskId } : null,
-    }),
-    placeholderData: keepPreviousData,
-  });
   const cleanup = cleanupQuery.data;
-  const impact = worktreeImpactOf(cleanup, terminalQuery.data, {
-    isLoading: enabled && (isReading(cleanupQuery) || isReading(terminalQuery)),
-    isReady: !enabled || (hasCurrentData(cleanupQuery) && hasCurrentData(terminalQuery)),
-    readError: cleanupQuery.error ?? terminalQuery.error,
+  const { terminals, keepWorktreeRead } = useTaskTerminalRead(task, target, enabled);
+  const impact = worktreeImpactOf(cleanup, terminals?.data, {
+    isLoading: (enabled && isReading(cleanupQuery)) || keepWorktreeRead.isLoading,
+    isReady:
+      !enabled || (hasCurrentData(cleanupQuery) && (!terminals || hasCurrentData(terminals))),
+    readError: cleanupQuery.error ?? terminals?.error ?? null,
     retry: () => {
       void cleanupQuery.refetch();
-      void terminalQuery.refetch();
+      keepWorktreeRead.retry();
     },
-    keepWorktreeRead: {
-      isLoading: enabled && isReading(terminalQuery),
-      error: terminalQuery.error ? errorMessage(terminalQuery.error) : null,
-      retry: () => {
-        void terminalQuery.refetch();
-      },
-    },
+    keepWorktreeRead,
   });
   return {
     scope,

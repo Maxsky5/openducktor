@@ -1,4 +1,6 @@
-import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { workspaceCheckoutDetail } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { runnerCaption } from "@openducktor/frontend-core/connection/runner-selection";
+import type { useWorkspaceDraftRunner } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-draft-runner";
 import {
   type GitTargetBranch,
   type RuntimeKind,
@@ -26,13 +28,15 @@ import {
   worktreeFolderName,
 } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-worktree-rules";
 import { type ReactElement, useMemo, useState } from "react";
-import { ScrollView } from "react-native";
+import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { BranchPickerSheet } from "@/features/branches/branch-picker-sheet";
 import { EffortField, ModelField, SpeedField } from "@/features/model-picker/model-field";
 import { effortPlaceholder, modelSummary } from "@/features/model-picker/model-field-model";
 import { EditableSessionMcpSheet } from "@/features/session-mcp/session-mcp-editable-sheet";
 import { verticalTouchSlop } from "@/theme/tokens";
+import { ActionMenu } from "@/ui/action-menu";
+import { RunnerIcon, RunnerLabel } from "@/features/runners/runner-field";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
 import { FormBody, FormField, MenuSelect } from "@/ui/form-rows";
@@ -44,6 +48,7 @@ import { OptionPickerSheet } from "@/ui/option-picker-sheet";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { LocationOptionsSheet } from "./new-chat-location-sheet";
+import { canSelectRunner } from "@openducktor/frontend-core/queries/runners";
 import { roleChipText, roleOptionChoices } from "./new-chat-role-options";
 import type { NewChatModel } from "./use-new-chat-model";
 
@@ -77,25 +82,27 @@ const locationChipIcon = (location: WorkspaceSessionLocation): IconName => {
 
 function OptionChip({
   icon,
+  leading,
   label,
   hasError = false,
   disabled,
   accessibilityLabel,
   onPress,
 }: {
-  icon: IconName;
+  icon?: IconName;
+  leading?: ReactElement;
   label: string;
   hasError?: boolean | undefined;
   disabled: boolean;
   accessibilityLabel: string;
-  onPress: () => void;
+  onPress?: () => void;
 }): ReactElement {
   return (
     <Touchable
       feedback="scale"
       onPress={() => {
         blurFocusedField();
-        onPress();
+        onPress?.();
       }}
       disabled={disabled}
       radius={999}
@@ -104,7 +111,8 @@ function OptionChip({
       accessibilityLabel={accessibilityLabel}
       style={[styles.chip, hasError ? styles.chipError : null]}
     >
-      <Icon name={icon} size={13} color={hasError ? "red" : "secondaryLabel"} />
+      {leading ??
+        (icon ? <Icon name={icon} size={13} color={hasError ? "red" : "secondaryLabel"} /> : null)}
       <Text
         variant="footnote"
         weight="medium"
@@ -118,11 +126,53 @@ function OptionChip({
   );
 }
 
+function RunnerChip({
+  runner,
+  disabled,
+}: {
+  runner: ReturnType<typeof useWorkspaceDraftRunner>;
+  disabled: boolean;
+}) {
+  const { choice, selectRunner } = runner;
+  const selected = choice.runner;
+  const caption = selected ? runnerCaption(selected) : null;
+  if (!canSelectRunner(choice)) {
+    return selected ? <RunnerLabel runnerId={selected.runnerId} /> : null;
+  }
+  return (
+    <ActionMenu
+      title="Runner"
+      items={choice.options.map((item) => ({
+        id: item.runnerId,
+        title: item.displayName,
+        leading: <RunnerIcon status={item.status} size={16} />,
+        accessibilityLabel: runnerCaption(item),
+        checked: item.runnerId === choice.runnerId,
+      }))}
+      disabled={disabled}
+      onSelect={selectRunner}
+    >
+      <OptionChip
+        leading={
+          <View style={styles.runnerIcon}>
+            <RunnerIcon status={selected?.status} size={13} />
+          </View>
+        }
+        label={selected?.displayName ?? "Select runner"}
+        hasError={Boolean(choice.runnerId && !selected)}
+        accessibilityLabel={caption ? `Runner: ${caption}` : "Select a runner"}
+        disabled={disabled}
+      />
+    </ActionMenu>
+  );
+}
+
 /**
  * Compact option chips above the draft composer, with native in-place sheets for work location,
  * worktree choices, target branch, role, and workspace switching.
  */
 export function NewChatOptionChips({
+  runner,
   workspace,
   workspaces,
   runtimeKind,
@@ -132,6 +182,7 @@ export function NewChatOptionChips({
   onSwitchWorkspace,
 }: {
   workspace: WorkspaceRecord;
+  runner: ReturnType<typeof useWorkspaceDraftRunner>;
   workspaces: readonly WorkspaceRecord[];
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | undefined;
@@ -157,6 +208,8 @@ export function NewChatOptionChips({
     onChangeMcpServerOverrides,
   } = optionsModel;
 
+  // Every chip keeps its place for each runner. An offline runner only disables them.
+  const optionsDisabled = disabled || !runner.choice.ready;
   const mcpOverrideCount = countSessionMcpOverrides(options.mcpServerOverrides);
   const mcpChipLabel = mcpOverrideCount > 0 ? `MCP (${mcpOverrideCount})` : "MCP";
   const mcpTarget = useMemo(() => resolveDraftMcpTarget(options), [options]);
@@ -172,7 +225,7 @@ export function NewChatOptionChips({
       workspaces.map((entry) => ({
         value: entry.workspaceId,
         label: entry.workspaceName,
-        detail: entry.checkout?.repoPath,
+        detail: workspaceCheckoutDetail(entry),
       })),
     [workspaces],
   );
@@ -198,11 +251,12 @@ export function NewChatOptionChips({
             onPress={() => setOpenSheet("workspace")}
           />
         ) : null}
+        {runner.choice.showRunner ? <RunnerChip runner={runner} disabled={disabled} /> : null}
         <OptionChip
           icon={locationChipIcon(options.location)}
           label={locationChipLabel(options)}
           hasError={locationHasError}
-          disabled={disabled}
+          disabled={optionsDisabled}
           accessibilityLabel={`Work location: ${locationChipLabel(options)}`}
           onPress={() => setOpenSheet("location")}
         />
@@ -210,7 +264,7 @@ export function NewChatOptionChips({
           icon="git-compare"
           label={effectiveTargetBranch ? targetLabel(effectiveTargetBranch) : "Target branch"}
           hasError={Boolean(fieldErrors.targetBranch)}
-          disabled={disabled}
+          disabled={optionsDisabled}
           accessibilityLabel={`Target branch: ${effectiveTargetBranch ? targetLabel(effectiveTargetBranch) : "Unset"}`}
           onPress={() => setOpenSheet("target")}
         />
@@ -218,15 +272,15 @@ export function NewChatOptionChips({
           icon="bot"
           label={roleChip.label}
           hasError={Boolean(fieldErrors.role)}
-          disabled={disabled}
+          disabled={optionsDisabled}
           accessibilityLabel={roleChip.accessibilityLabel}
           onPress={() => setOpenSheet("role")}
         />
-        {supportsSessionMcp && runtimeKind ? (
+        {supportsSessionMcp ? (
           <OptionChip
             icon="cable"
             label={mcpChipLabel}
-            disabled={disabled}
+            disabled={optionsDisabled || !runtimeKind}
             accessibilityLabel={`MCP servers: ${mcpChipLabel}`}
             onPress={() => setOpenSheet("mcp")}
           />
@@ -283,7 +337,7 @@ export function NewChatOptionChips({
         <EditableSessionMcpSheet
           visible={openSheet === "mcp"}
           onClose={closeSheet}
-          workspace={workspaceCheckoutRef(workspace)}
+          workspace={runner.checkout}
           runtimeKind={runtimeKind}
           runtimeProfileId={runtimeProfileId}
           target={mcpTarget}
@@ -298,12 +352,14 @@ export function NewChatOptionChips({
 
 /** In-place sheet for picking the draft's runtime, model, effort, speed, and profile. */
 export function DraftModelOptionsSheet({
+  runnerId,
   visible,
   onClose,
   model,
   repoConfig,
   disabled,
 }: {
+  runnerId: string | null;
   visible: boolean;
   onClose: () => void;
   model: NewChatModel;
@@ -315,10 +371,11 @@ export function DraftModelOptionsSheet({
     <InPlaceSheet visible={visible} title="Message Options" onClose={onClose}>
       <FormBody>
         <ModelField
+          runnerId={runnerId}
           runtimes={model.runtimes}
           favorites={model.favorites}
           selection={model.selection}
-          placeholder={model.state.kind === "loading" ? "Loading models…" : "Select a model"}
+          placeholder="Select a model"
           disabled={disabled}
           error={model.error}
           onOpen={model.onCatalogSelectorOpen}
@@ -396,6 +453,8 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
   },
+  // The status dot is wider than the icon, so it needs its own space before the name.
+  runnerIcon: { paddingEnd: 2 },
   chipError: {
     borderColor: theme.colors.redBorder,
     backgroundColor: theme.colors.redSoft,

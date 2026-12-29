@@ -1,3 +1,4 @@
+import { testRunnerServices } from "../../remote-host/src/test-support/runner-services";
 import { browserRemoteAuthorizationStore } from "../../frontend/src/lib/remote/authorization-store";
 import { savedTestAuthorization } from "../../host-client/src/remote/test-support/authorization";
 Object.defineProperty(globalThis, "localStorage", {
@@ -64,7 +65,6 @@ const work = createRemoteWorkInterface(
   {
     ...router,
     hostInstanceId: "host-a",
-    runnerFeatures: { subagents: false, modelSelection: false, sessionDraftTools: false },
     hostSettings: {
       readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),
       saveRemoteAccessSettings: () => Effect.void,
@@ -72,9 +72,11 @@ const work = createRemoteWorkInterface(
     eventBus: new BufferedHostEventBus({ report: () => {} }),
     notificationStream: notifications,
     taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
-    terminalService: terminal.service,
-    localAttachmentService: attachments,
-    localAttachments: createLocalAttachmentAdapter(),
+    ...testRunnerServices(terminal.service),
+    previewAttachment: (runnerId, file) => {
+      assert.equal(runnerId, TEST_RUNNER_ID);
+      return attachments.preview(file);
+    },
     taskAssetReadService: {
       readBatch: () => Effect.die("Unexpected task asset batch read."),
       read: () =>
@@ -257,7 +259,12 @@ try {
   const previews = [];
   for (const file of [previewPath, lookupName]) {
     const before = requests;
-    previews.push(await a.resolveLocalAttachmentPreview(file, new AbortController().signal));
+    previews.push(
+      await a.resolveLocalAttachmentPreview(
+        { runnerId: TEST_RUNNER_ID, path: file },
+        new AbortController().signal,
+      ),
+    );
     assert.equal(requests - before, 1, "Each preview needs one remote request.");
   }
   for (const source of [asset, ...previews]) {
@@ -277,10 +284,16 @@ try {
     [path.join(stage, "missing.png"), LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE],
     [outsidePath, "Attachment path is not a staged local attachment."],
   ] as const) {
-    await assert.rejects(a.resolveLocalAttachmentPreview(file, new AbortController().signal), {
-      name: HostInvokeError.name,
-      message,
-    });
+    await assert.rejects(
+      a.resolveLocalAttachmentPreview(
+        { runnerId: TEST_RUNNER_ID, path: file },
+        new AbortController().signal,
+      ),
+      {
+        name: HostInvokeError.name,
+        message,
+      },
+    );
     assert.equal(a.remoteConnection!.readState().status, "connected");
   }
 } finally {

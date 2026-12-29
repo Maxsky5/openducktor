@@ -35,6 +35,8 @@ import { useAnnounce } from "./use-announce";
 export type ActionMenuItem<Id extends string = string> = {
   id: Id;
   title: string;
+  leading?: ReactElement | undefined;
+  accessibilityLabel?: string | undefined;
   icon?: IconName | undefined;
   /** A Workflow Role whose icon replaces `icon`, as on the desktop role actions. */
   role?: WorkflowIcon | undefined;
@@ -70,6 +72,7 @@ const HEADING_LINE = 16;
  */
 export function ActionMenu<Id extends string = string>({
   title,
+  titleDetail,
   items,
   onSelect,
   accessibilityLabel,
@@ -82,6 +85,8 @@ export function ActionMenu<Id extends string = string>({
   children,
 }: PropsWithChildren<{
   title?: string | undefined;
+  /** Up to two lines of context below the menu title. */
+  titleDetail?: ReactElement | undefined;
   /** The spoken name of a menu without a title. */
   accessibilityLabel?: string | undefined;
   items: readonly ActionMenuItem<Id>[];
@@ -109,7 +114,7 @@ export function ActionMenu<Id extends string = string>({
   const commandsBlocked = gate !== null && !gate.open;
   const triggerDisabled = disabled || items.length === 0;
   const { trigger, show, view } = useAnchoredPopover(
-    (screen, insets) => menuLayout(items, title, screen, insets).size,
+    (screen, insets) => menuLayout(items, title, titleDetail, screen, insets).size,
     onOpenChange,
   );
   const { close } = view;
@@ -150,6 +155,7 @@ export function ActionMenu<Id extends string = string>({
           <MenuTriggerContext value={null}>
             <MenuCard
               title={title}
+              titleDetail={titleDetail}
               items={items}
               screen={screen}
               insets={insets}
@@ -171,13 +177,15 @@ export function ActionMenu<Id extends string = string>({
 const menuLayout = <Id extends string>(
   items: readonly ActionMenuItem<Id>[],
   title: string | undefined,
+  titleDetail: ReactElement | undefined,
   screen: ScaledSize,
   insets: EdgeInsets,
 ) => {
   const scale = Math.max(1, screen.fontScale);
   const itemHeight = (item: ActionMenuItem<Id>): number =>
     Math.max(MENU_ITEM_HEIGHT, TITLE_LINE * scale + 10) + (item.detail ? DETAIL_LINE * scale : 0);
-  const headingHeight = title ? HEADING_LINE * scale + 18 : 0;
+  const headingHeight =
+    (title ? HEADING_LINE * scale + 18 : 0) + (titleDetail ? 2 * DETAIL_LINE * scale + 4 : 0);
   const ordered = orderMenuItems(items);
   const window = {
     width: screen.width - insets.left - insets.right,
@@ -207,6 +215,7 @@ const menuLayout = <Id extends string>(
 /** The card of an open menu. It mounts only while the menu is open. */
 function MenuCard<Id extends string>({
   title,
+  titleDetail,
   items,
   screen,
   insets,
@@ -214,13 +223,14 @@ function MenuCard<Id extends string>({
   onChoose,
 }: {
   title: string | undefined;
+  titleDetail: ReactElement | undefined;
   items: readonly ActionMenuItem<Id>[];
   screen: ScaledSize;
   insets: EdgeInsets;
   commandsBlocked: boolean;
   onChoose: (id: Id) => void;
 }): ReactElement {
-  const { columns: menuColumns } = menuLayout(items, title, screen, insets);
+  const { columns: menuColumns } = menuLayout(items, title, titleDetail, screen, insets);
   // The card keeps its place and width when it shows a submenu, so the submenu uses its columns.
   const [submenu, setSubmenu] = useState<{
     title: string;
@@ -260,9 +270,12 @@ function MenuCard<Id extends string>({
           </Text>
         </Touchable>
       ) : title ? (
-        <Text variant="caption2" tone="tertiary" overline numberOfLines={1} style={styles.title}>
-          {title}
-        </Text>
+        <View style={styles.title}>
+          <Text variant="caption2" tone="tertiary" overline numberOfLines={1}>
+            {title}
+          </Text>
+          {titleDetail}
+        </View>
       ) : null}
       {/* A menu taller than the space beside its trigger, such as a long session history, scrolls. */}
       <ScrollView
@@ -324,23 +337,27 @@ function MenuItems<Id extends string>({
               disabled={disabled}
               radius={theme.radius.md}
               accessibilityRole="menuitem"
-              accessibilityLabel={item.detail ? `${item.title}, ${item.detail}` : item.title}
+              accessibilityLabel={
+                item.accessibilityLabel ??
+                (item.detail ? `${item.title}, ${item.detail}` : item.title)
+              }
               accessibilityState={{ disabled, checked: item.checked }}
               style={styles.item}
             >
-              {item.role ? (
-                <RoleIcon
-                  hint={item.role}
-                  size={17}
-                  color={item.destructive ? color : theme.colors.secondaryLabel}
-                />
-              ) : item.icon ? (
-                <Icon
-                  name={item.icon}
-                  size={17}
-                  colorValue={item.destructive ? color : theme.colors.secondaryLabel}
-                />
-              ) : null}
+              {item.leading ??
+                (item.role ? (
+                  <RoleIcon
+                    hint={item.role}
+                    size={17}
+                    color={item.destructive ? color : theme.colors.secondaryLabel}
+                  />
+                ) : item.icon ? (
+                  <Icon
+                    name={item.icon}
+                    size={17}
+                    colorValue={item.destructive ? color : theme.colors.secondaryLabel}
+                  />
+                ) : null)}
               <View style={styles.itemText}>
                 <Text variant="body" weight="medium" numberOfLines={2} style={{ color }}>
                   {item.title}
@@ -374,7 +391,7 @@ const styles = StyleSheet.create((theme) => ({
   items: { flexGrow: 0, flexShrink: 1 },
   columns: { flexDirection: "row" },
   column: { flex: 1, minWidth: 0 },
-  title: { paddingHorizontal: 10, paddingTop: 8, paddingBottom: 10 },
+  title: { gap: 4, paddingHorizontal: 10, paddingTop: 8, paddingBottom: 10 },
   back: {
     flexDirection: "row",
     alignItems: "center",

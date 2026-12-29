@@ -56,7 +56,7 @@ const setup = (chat: WorkspaceSession = session) => {
           repoConfigFixture({
             workspaceId: "fairnest",
             workspaceName: "Fairnest",
-            checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+            checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
           }),
         ),
     },

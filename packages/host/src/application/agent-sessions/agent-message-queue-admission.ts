@@ -53,7 +53,7 @@ export const createMessageQueueAdmission = ({
             const entry = registry.enqueue(draft, content, position);
             if (unknown) {
               markAcceptanceUnknown(entry, unknown.messageId);
-              draft.pause = { cause: "acceptance_unknown" };
+              draft.pause ??= { cause: "acceptance_unknown" };
             }
             yield* keep(entry, unknown !== undefined);
           }),

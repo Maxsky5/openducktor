@@ -1,4 +1,4 @@
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { createWorkspaceRecordFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import {
@@ -10,6 +10,7 @@ import {
   standingOf,
   summarizeRepositories,
   workflowsToCompare,
+  checkoutKey,
 } from "./workflow-repository-model";
 import {
   back,
@@ -142,7 +143,7 @@ describe("workflow repository model", () => {
     const alpha = createWorkspaceRecordFixture({
       workspaceId: "alpha",
       workspaceName: "alpha",
-      checkout: testWorkspaceRecordCheckout("/work/web-app"),
+      checkouts: testWorkspaceRecordCheckouts("/work/web-app"),
     });
     const model = buildWorkflowRepositories({
       entries,
@@ -163,7 +164,7 @@ describe("workflow repository model", () => {
     expect(names("nothing")).toEqual([]);
     // The order of the last Apply keeps a row in place while its write changes its file.
     expect(
-      sortRepositoryStates(model.statesOf("review"), ["front", "back"]).map(
+      sortRepositoryStates(model.statesOf("review"), [checkoutKey(front), checkoutKey(back)]).map(
         ({ workspace }) => workspace.workspaceId,
       ),
     ).toEqual(["front", "back", "alpha"]);

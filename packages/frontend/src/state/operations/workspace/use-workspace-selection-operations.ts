@@ -1,3 +1,9 @@
+import { resolveWorkspacePathQueryOptions } from "@openducktor/frontend-core/workspaces/checkout-setup";
+import { connectionOf } from "@openducktor/frontend-core/connection/client-connection";
+import {
+  runnersListQueryOptions,
+  requireSelectedRunner,
+} from "@openducktor/frontend-core/queries/runners";
 import { invalidateGitlabQueries } from "@openducktor/frontend-core/queries/gitlab";
 import type {
   IncompleteWorkspaceRemoval,
@@ -32,7 +38,6 @@ import {
   writeWorkspaceCatalogToQuery,
   writeWorkspaceListToQuery,
 } from "@openducktor/frontend-core/queries/workspace";
-import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
 import { shouldResetBranchStateForWorkspaceChange } from "./workspace-operations-model";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 
@@ -64,8 +69,8 @@ type UseWorkspaceSelectionOperationsResult = {
   ) => Promise<void>;
   closeWorkspace: (input: WorkspaceLifecycleTargetInput) => Promise<void>;
   removeWorkspace: (input: WorkspaceRemovalInput) => Promise<void>;
-  reopenWorkspace: (input: WorkspaceLifecycleTargetInput) => Promise<void>;
-  resolveWorkspacePath: (repoPath: string) => Promise<WorkspacePathResolution>;
+  reopenWorkspace: (input: WorkspaceLifecycleTargetInput & { runnerId?: string }) => Promise<void>;
+  resolveWorkspacePath: (repoPath: string, runnerId?: string) => Promise<WorkspacePathResolution>;
   reorderWorkspaces: (workspaceIds: string[]) => Promise<void>;
   applyWorkspaceRecords: (records: WorkspaceRecord[]) => void;
   applyWorkspaceRecord: (record: WorkspaceRecord) => void;
@@ -464,6 +469,9 @@ export function useWorkspaceSelectionOperations({
           const result = await hostClient.workspaceRemove(input);
           applyLifecycleCatalog(result.catalog);
           dropWorkspaceQueries(queryClient, input.workspaceId);
+          const serverId = queryClient.getQueryData(runnersListQueryOptions().queryKey)?.serverId;
+          if (serverId)
+            connectionOf(queryClient).runnerSelection.removed(serverId, input.workspaceId);
           // Removal deletes a GitLab account that only this workspace linked.
           void invalidateGitlabQueries(queryClient);
           const removedWorktreeCount = result.removedWorktrees.length;
@@ -485,29 +493,32 @@ export function useWorkspaceSelectionOperations({
   );
 
   const reopenWorkspace = useCallback(
-    (input: WorkspaceLifecycleTargetInput): Promise<void> =>
+    (input: WorkspaceLifecycleTargetInput & { runnerId?: string }): Promise<void> =>
       runLifecycleAction(async () => {
         const catalog = await hostClient.workspaceReopen(input.workspaceId);
+        if (input.runnerId)
+          connectionOf(queryClient).runnerSelection.select(input.workspaceId, input.runnerId);
         applyLifecycleCatalog(catalog);
         const reopened = catalog.openWorkspaces.find(
           (workspace) => workspace.workspaceId === input.workspaceId,
         );
         return {
           title: "Workspace reopened",
-          description: reopened?.checkout?.repoPath ?? reopened?.workspaceName ?? input.workspaceId,
+          description: reopened?.workspaceName ?? input.workspaceId,
         };
       }),
-    [applyLifecycleCatalog, hostClient, runLifecycleAction],
+    [applyLifecycleCatalog, hostClient, queryClient, runLifecycleAction],
   );
 
   const resolveWorkspacePath = useCallback(
-    // The folder pickers of this client browse the machine of the host, so its embedded runner.
-    async (repoPath: string): Promise<WorkspacePathResolution> =>
-      hostClient.workspaceResolvePath({
-        runnerId: await loadEmbeddedRunnerId(queryClient),
-        repoPath,
-      }),
-    [hostClient, queryClient],
+    async (repoPath: string, runnerId?: string): Promise<WorkspacePathResolution> =>
+      queryClient.fetchQuery(
+        resolveWorkspacePathQueryOptions(
+          await requireSelectedRunner(queryClient, undefined, undefined, runnerId),
+          repoPath,
+        ),
+      ),
+    [queryClient],
   );
 
   return {

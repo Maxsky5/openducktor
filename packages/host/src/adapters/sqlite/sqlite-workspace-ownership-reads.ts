@@ -41,6 +41,7 @@ import { workspaceSessions } from "./sqlite-workspace-session-schema";
 export const readWorktreeOwnershipChats = (
   session: HostDatabaseSession,
   workspaceIds: readonly string[],
+  runnerId?: string,
 ) =>
   Effect.gen(function* () {
     const rows = yield* session.execute(
@@ -59,7 +60,12 @@ export const readWorktreeOwnershipChats = (
           })
           .from(workspaceSessions)
           .leftJoin(sideChats, workspaceSideChat)
-          .where(inArray(workspaceSessions.workspaceId, sqliteValues(workspaceIds)))
+          .where(
+            and(
+              inArray(workspaceSessions.workspaceId, sqliteValues(workspaceIds)),
+              runnerId ? eq(workspaceSessions.runnerId, runnerId) : undefined,
+            ),
+          )
           .orderBy(asc(workspaceSessions.workspaceId), desc(workspaceSessions.updatedAt)),
       "workspaceSessionStore.worktreeOwners",
     );
@@ -84,6 +90,7 @@ const readTaskWorktreeDirectories = (
   session: HostDatabaseSession,
   workspaceIds: readonly string[],
   includeClosedTasks: boolean,
+  runnerId?: string,
 ) =>
   Effect.gen(function* () {
     const rows = yield* session.execute(
@@ -103,6 +110,9 @@ const readTaskWorktreeDirectories = (
           .where(
             and(
               inArray(tasks.workspaceId, sqliteValues(workspaceIds)),
+              runnerId
+                ? sql`coalesce(${tasks.runnerId},${tasks.pendingRunnerId}) = ${runnerId}`
+                : undefined,
               includeClosedTasks ? undefined : ne(tasks.status, TASK_CLOSED_STATE),
             ),
           )
@@ -143,6 +153,7 @@ export const readLiveSessionRoots = (
       (db) =>
         db
           .select({
+            runnerId: workspaceSessions.runnerId,
             workspaceId: workspaceSessions.workspaceId,
             runtimeKind: workspaceSessions.runtimeKind,
             runtimeProfileId: workspaceSessions.runtimeProfileId,
@@ -169,6 +180,7 @@ export const readLiveSessionRoots = (
       (db) =>
         db
           .select({
+            runnerId: taskSessions.runnerId,
             workspaceId: taskSessions.workspaceId,
             taskId: taskSessions.taskId,
             role: taskSessions.role,
@@ -205,6 +217,7 @@ export const readLiveSessionRoots = (
         chat;
       const subagent = yield* readActivation(chat);
       roots.push({
+        runnerId: chat.runnerId,
         sessionScope: {
           ...repositoryScopeForSession(workspaceId, chat.roleSnapshotId),
           ...(subagent && { subagent }),
@@ -227,6 +240,7 @@ export const readLiveSessionRoots = (
       } = row;
       const subagent = yield* readActivation(row);
       roots.push({
+        runnerId: row.runnerId,
         sessionScope: {
           kind: "workflow",
           workspaceId,
@@ -252,14 +266,20 @@ export const createSqliteTaskOwnershipReader = (
     access: "administrative" | "ownership",
     includeClosedTasks: boolean,
     operation: string,
+    runnerId?: string,
   ) =>
     readWorkspaceSet(readWorkspaces, workspaces, access, operation, (context) =>
-      readTaskWorktreeDirectories(context.session, context.workspaceIds, includeClosedTasks),
+      readTaskWorktreeDirectories(
+        context.session,
+        context.workspaceIds,
+        includeClosedTasks,
+        runnerId,
+      ),
     );
   return {
-    listTaskDirectoriesForWorktreeOwnership: ({ workspaces }) =>
-      read(workspaces, "administrative", true, "taskStore.worktreeClaims"),
-    listOpenTasksForWorktreeOwnership: ({ workspaces }) =>
-      read(workspaces, "ownership", false, "taskStore.worktreeOwners"),
+    listTaskDirectoriesForWorktreeOwnership: ({ workspaces, runnerId }) =>
+      read(workspaces, "administrative", true, "taskStore.worktreeClaims", runnerId),
+    listOpenTasksForWorktreeOwnership: ({ workspaces, runnerId }) =>
+      read(workspaces, "ownership", false, "taskStore.worktreeOwners", runnerId),
   };
 };

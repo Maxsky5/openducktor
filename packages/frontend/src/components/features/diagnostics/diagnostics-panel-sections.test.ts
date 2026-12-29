@@ -45,12 +45,12 @@ const renderSections = (workspace: ModelInput["workspace"], overrides: Partial<M
   );
 
 describe("DiagnosticsPanelSections", () => {
-  test("renders the overview, then the host group, then the workspace message", () => {
+  test("renders the overview, then the runner group, then the workspace message", () => {
     const html = renderSections(null);
 
     const order = [
       'data-testid="diagnostics-overview"',
-      "Host",
+      "Runner",
       "Shared by all workspaces",
       "Agent runtimes",
       "Tools and services",
@@ -73,14 +73,18 @@ describe("DiagnosticsPanelSections", () => {
       abbreviation: null,
       tileColor: null,
       isActive: true,
-      checkout: {
-        runnerId: TEST_RUNNER_ID,
-        repoPath: "/repo-a",
-        hasConfig: true,
-        configuredWorktreeBasePath: null,
-        defaultWorktreeBasePath: null,
-        effectiveWorktreeBasePath: "/worktrees",
-      },
+      checkouts: [
+        {
+          runnerId: TEST_RUNNER_ID,
+          checkout: {
+            repoPath: "/repo-a",
+            hasConfig: true,
+            configuredWorktreeBasePath: null,
+            defaultWorktreeBasePath: null,
+            effectiveWorktreeBasePath: "/worktrees",
+          },
+        },
+      ],
     });
 
     expect(html).toContain("Repo A");

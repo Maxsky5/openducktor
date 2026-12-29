@@ -1,3 +1,4 @@
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { ChevronDown, GitBranch } from "lucide-react";
 import { memo, type ReactElement, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -59,7 +60,7 @@ export const RepositoryBranchSwitcher = memo(function RepositoryBranchSwitcher({
     switchBranch,
   } = useWorkspaceBranchState();
   const workspaceId = activeWorkspace?.workspaceId ?? null;
-  const workspaceRepoPath = activeWorkspace?.checkout?.repoPath ?? null;
+  const workspaceRepoPath = useWorkspaceCheckout(activeWorkspace)?.repoPath ?? null;
   const [pendingBranchSelection, setPendingBranchSelection] =
     useState<PendingBranchSelection | null>(null);
   const pendingBranchRequestIdRef = useRef(0);

@@ -29,6 +29,7 @@ import { createRuntimeTaskActivityGuard } from "./runtime-task-activity-guard";
 import { createRuntimeRegistryPort } from "./test-support/task-workflow-harness";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { runnerCheckoutsOfSettings } from "../../test-support/worktree-bases";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 type StoredTaskCard = import("@openducktor/contracts").TaskCard & TaskWorkflowAssignment;
 
@@ -43,7 +44,8 @@ const task = (overrides: Partial<StoredTaskCard> = {}): StoredTaskCard => ({
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
-  runnerId: null,
+  pendingRunnerId: null,
+  runnerId: TEST_RUNNER_ID,
   workflow: specPlanBuildReference(),
   workflowSteps: [],
   availableActions: [],
@@ -104,11 +106,12 @@ const createService = ({
   const workspaceSettingsService = createWorkspaceSettingsServiceTestDouble(
     savedRepoSettingsReads(
       repoConfigFixture({
-        checkout: {
-          runnerId: TEST_RUNNER_ID,
-          repoPath: "/repo",
-          worktreeBasePath: "/worktrees/repo",
-        },
+        checkouts: [
+          {
+            runnerId: TEST_RUNNER_ID,
+            checkout: { repoPath: "/repo", worktreeBasePath: "/worktrees/repo" },
+          },
+        ],
         hooks: { beforeWorktreeRemoval },
       }),
     ),
@@ -116,7 +119,6 @@ const createService = ({
   const serviceInput: CreateTaskServiceInput = {
     taskWorkflows: builtinTaskWorkflows,
     workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
-    runnerId: TEST_RUNNER_ID,
     taskStore: createTaskStoreTestDouble({
       getTask: () => Effect.succeed(current),
       getTaskMetadata: () => Effect.succeed({ artifacts: {}, agentSessions: [], ...metadata }),
@@ -308,18 +310,19 @@ describe("remove the worktree of a closed task", () => {
   test("keeps the worktree and terminals during an unresolved handoff", async () => {
     const calls: string[] = [];
     let unresolved = true;
-    const taskActivityGuard = createRuntimeTaskActivityGuard({
-      runnerId: TEST_RUNNER_ID,
-      hasUnresolvedTaskHandoff: ({ workspaceId, taskId }) =>
-        unresolved && workspaceId === input.workspaceId && taskId === input.taskId,
-      runtimeRegistry: createRuntimeRegistryPort({}),
-      readSessionRootRefs: () => Effect.die(new Error("Unexpected runtime cleanup")),
-      sessionService: {
-        list: () => Effect.die(new Error("Unexpected runtime cleanup")),
-        releaseSession: () => Effect.die(new Error("Unexpected runtime cleanup")),
-        stopSession: () => Effect.die(new Error("Unexpected runtime cleanup")),
-      },
-    });
+    const taskActivityGuard = serviceOnTestRunner(
+      createRuntimeTaskActivityGuard({
+        hasUnresolvedTaskHandoff: ({ workspaceId, taskId }) =>
+          unresolved && workspaceId === input.workspaceId && taskId === input.taskId,
+        runtimeRegistry: createRuntimeRegistryPort({}),
+        readSessionRootRefs: () => Effect.die(new Error("Unexpected runtime cleanup")),
+        sessionService: {
+          list: () => Effect.die(new Error("Unexpected runtime cleanup")),
+          releaseSession: () => Effect.die(new Error("Unexpected runtime cleanup")),
+          stopSession: () => Effect.die(new Error("Unexpected runtime cleanup")),
+        },
+      }),
+    );
     const service = createService({
       current: task({ status: "closed" }),
       calls,

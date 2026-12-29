@@ -289,7 +289,7 @@ export const useReplyForkSupport = (
   source: AgentSessionIdentity | null,
   profileId: string | undefined,
 ): boolean => {
-  const profiles = useHostRuntimeProfiles();
+  const profiles = useHostRuntimeProfiles(source?.runnerId);
   return (
     use(SideChatContext)?.kind !== "delegated" &&
     source !== null &&

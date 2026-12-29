@@ -142,6 +142,7 @@ export function installWorkflowStartupRecovery({
             id,
             (startup) =>
               host.agentSessionWorkflowLaunch({
+                runnerId: record.runnerId,
                 workspaceId: request.workspaceId,
                 taskId: request.taskId,
                 startup,

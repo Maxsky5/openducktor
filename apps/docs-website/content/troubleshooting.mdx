@@ -251,8 +251,9 @@ Cause: the task store of the workspace does not work. The **Health** and **Datab
 
 Cause: the repository moved, or it is no longer a Git repository.
 
-1. Select **Settings**, then **Repositories**, then your repository. Open the **Configuration** tab.
-2. Select <Action>Change folder</Action> beside **Repository folder**, and choose the current folder. The workspace ID stays the same.
+1. In **Settings**, open [Runners](/settings-reference/#runners). If you have more than one computer, select the computer where the repository moved.
+2. Select the repository. Select <Action>Change</Action> beside **Repository folder** and choose the current Git folder.
+3. Review the shared files before you trust the new folder. The workspace ID stays the same.
 
 </Accordion>
 <Accordion id="tasks-could-not-load" title="The sidebar shows Tasks could not load">
@@ -268,6 +269,7 @@ Cause: one read of the workspace failed.
 Cause: the workspace is closed.
 
 1. Run <Action>Reopen a workspace</Action> in the command palette, or select <Action>Open repository</Action>.
+2. Select <Action>Reopen</Action> beside the workspace. You can reopen it while its runner is offline. Work on that computer waits until the runner reconnects.
 
 </Accordion>
 <Accordion id="before-worktree-removal-failed" title="Before worktree removal script command failed:">

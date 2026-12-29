@@ -281,6 +281,7 @@ export const modelPickerFavoriteDisabledReason = (
 
 export function resolveModelPickerPresentation({
   runtimes,
+  runtimesPending = false,
   activeView,
   searchQuery,
   favoriteState,
@@ -288,18 +289,19 @@ export function resolveModelPickerPresentation({
   lockedRuntimeProfileId = null,
 }: {
   runtimes: readonly ModelPickerRuntime[];
+  /** The first runtime reads still run, so an empty list is not a result. */
+  runtimesPending?: boolean;
   activeView: ModelPickerView;
   searchQuery: string;
   favoriteState: Pick<ModelPickerFavoriteState, "isLoading" | "readError">;
   lockedRuntimeKind: RuntimeKind | null;
   lockedRuntimeProfileId?: RuntimeProfileId | null | undefined;
 }) {
-  const allLoading = runtimes.every((runtime) => runtime.resource.status === "loading");
   const visibleResources = runtimes.filter((runtime) => {
     if (!matchesRuntimeProfileLock(runtime, lockedRuntimeKind, lockedRuntimeProfileId)) {
       return false;
     }
-    if (allLoading || searchQuery.trim() || activeView === "favorites") {
+    if (searchQuery.trim() || activeView === "favorites") {
       return true;
     }
     return modelPickerRuntimeProfileId(runtime) === activeView;
@@ -309,14 +311,15 @@ export function resolveModelPickerPresentation({
 
   const emptyMessage = (() => {
     if (runtimes.length === 0) {
-      return "No agent runtimes are available.";
+      return runtimesPending ? null : "No agent runtimes are available.";
     }
+    if (visibleResources.some((runtime) => runtime.resource.status === "loading")) return null;
     if (searchQuery.trim()) {
       return "No models match your search.";
     }
     if (activeView === "favorites") {
       if (favoriteState.isLoading) {
-        return "Loading favorites...";
+        return null;
       }
       if (favoriteState.readError) {
         return "Favorites are unavailable until settings load succeeds.";

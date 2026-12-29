@@ -1,3 +1,5 @@
+import { RunnerName } from "@/components/features/runners/runner-owner";
+import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
 import { SessionChildRows } from "@/features/session-panels/session-child-list";
 import { SessionSubagentDetails } from "@/features/session-panels/session-subagent-details";
 import type { NativeRow, SessionChildRow } from "@/features/session-panels/session-child-rows";
@@ -17,7 +19,7 @@ import {
   buildContextUsagePresentation,
   type ContextUsageSeverity,
 } from "@openducktor/frontend-core/sessions/composer/context-usage/context-usage-presentation";
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { readableCheckout } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
@@ -53,6 +55,7 @@ type SessionDetailsContextUsage = {
 };
 
 export type SessionDetailsOverlayProps = {
+  readonly runnerId?: string | null | undefined;
   readonly roleLabel?: string | null | undefined;
   readonly roleKindLabel?: string | null | undefined;
   readonly workingDirectory?: string | null | undefined;
@@ -122,7 +125,7 @@ const prefetchSessionMcp = (
     }
     return;
   }
-  const workspace: WorkspaceCheckoutRef | null = mcp.workspace;
+  const workspace = readableCheckout(mcp.workspace);
   const runtimeKind: RuntimeKind | null = mcp.runtimeKind;
   const target: SessionMcpOptionsTarget | null = mcp.target;
   if (workspace && runtimeKind && target) {
@@ -483,9 +486,25 @@ const buildWorkspaceGitRows = ({
 };
 
 function WorkspaceGitSection(
-  props: Parameters<typeof buildWorkspaceGitRows>[0],
+  props: Parameters<typeof buildWorkspaceGitRows>[0] & Pick<SessionDetailsOverlayProps, "runnerId">,
 ): ReactElement | null {
+  const runner = useRunnerIdentity(props.runnerId);
   const rows = buildWorkspaceGitRows(props);
+  if (runner)
+    rows.unshift(
+      <div
+        key="runner"
+        role="group"
+        aria-label="Runner"
+        className="flex min-h-8 items-center px-2.5 py-1"
+      >
+        <RunnerName
+          identity={runner}
+          expanded
+          className="gap-2.5 text-foreground [&>span:first-child]:text-muted-foreground"
+        />
+      </div>,
+    );
   if (rows.length === 0) return null;
   return <div className="space-y-0.5 p-1.5">{rows}</div>;
 }
@@ -572,6 +591,7 @@ const NO_SUBAGENTS: readonly NativeRow[] = [];
  * and context window usage.
  */
 export function SessionDetailsOverlay({
+  runnerId,
   roleLabel,
   roleKindLabel,
   workingDirectory,
@@ -659,6 +679,7 @@ export function SessionDetailsOverlay({
       >
         <div className="max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain divide-y divide-border/60">
           <WorkspaceGitSection
+            runnerId={runnerId}
             workingDirectory={workingDirectory}
             isWorktree={isWorktree}
             branchName={branchName}

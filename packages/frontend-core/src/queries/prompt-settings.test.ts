@@ -9,7 +9,8 @@ import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const createRepoConfig = (): EffectiveRepoConfig => ({
   workspaceId: "repo",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   blockedSharedSettings: null,
   workspaceName: "Repo",
   branchPrefix: "odt/",
@@ -50,24 +51,6 @@ const workspaceGetRepoConfigMock = mock(
   async (_workspaceId: string): Promise<EffectiveRepoConfig> => createRepoConfig(),
 );
 
-const workspaceListMock = mock(async () => [
-  {
-    workspaceId: "repo",
-    workspaceName: "Repo",
-    abbreviation: null,
-    tileColor: null,
-    isActive: true,
-    checkout: {
-      runnerId: TEST_RUNNER_ID,
-      repoPath: "/repo",
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: "/worktrees/repo",
-      effectiveWorktreeBasePath: "/worktrees/repo",
-    },
-  },
-]);
-
 const workspaceGetSettingsSnapshotMock = mock(async (): Promise<SettingsSnapshot> =>
   createSettingsSnapshot(),
 );
@@ -76,12 +59,10 @@ let connection: ClientConnection;
 
 beforeEach(() => {
   workspaceGetRepoConfigMock.mockClear();
-  workspaceListMock.mockClear();
   workspaceGetSettingsSnapshotMock.mockClear();
   connection = createTestClientConnection({
     client: {
       workspaceGetRepoConfig: workspaceGetRepoConfigMock,
-      workspaceList: workspaceListMock,
       workspaceGetSettingsSnapshot: workspaceGetSettingsSnapshotMock,
     },
   });
@@ -108,7 +89,6 @@ describe("loadPromptSettings", () => {
     const [firstResult, secondResult] = await Promise.all([firstLoad, secondLoad]);
 
     expect(workspaceGetRepoConfigMock).toHaveBeenCalledTimes(1);
-    expect(workspaceListMock).not.toHaveBeenCalled();
     expect(workspaceGetSettingsSnapshotMock).toHaveBeenCalledTimes(1);
     expect(firstResult).toEqual(secondResult);
     expect(firstResult).toEqual({
@@ -130,7 +110,6 @@ describe("loadPromptSettings", () => {
     ]);
 
     expect(workspaceGetRepoConfigMock).toHaveBeenCalledTimes(1);
-    expect(workspaceListMock).not.toHaveBeenCalled();
     expect(workspaceGetSettingsSnapshotMock).toHaveBeenCalledTimes(1);
     expect(firstResult).toEqual(secondResult);
   });

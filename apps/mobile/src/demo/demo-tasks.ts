@@ -102,6 +102,7 @@ export const taskRecord = (
 ): TaskRecordData =>
   taskRecordDataSchema.parse({
     artifactSummary: workflow.emptyArtifactSummary(),
+    pendingRunnerId: null,
     runnerId: null,
     ...fields,
   });

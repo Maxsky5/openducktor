@@ -1,3 +1,7 @@
+import { RUNNER_STREAM_COMMAND } from "@openducktor/contracts/runner-link";
+import { Effect } from "effect";
+import { openRunnerLinkEnd } from "./runner-end";
+import { createRunnerSessionJournal } from "./runner-session-journal";
 import { describe, expect, test } from "bun:test";
 import {
   encodeHostChannelFrame,
@@ -150,6 +154,174 @@ describe("runner link", () => {
     });
     expect(seen.map((entry) => entry.caller)).toEqual([null, null, null, caller, rejected]);
     peer.close(new Error("Test complete"));
+  });
+
+  test("the runner refuses work until it verifies the server welcome", async () => {
+    const [server, runner] = createInMemoryLinkTransport();
+    const serverId = crypto.randomUUID();
+    const requests: string[] = [];
+    const responder = responderOf(async (command) => {
+      requests.push(command);
+      return { result: "ok" };
+    });
+    const peer = createRunnerLinkEnd({
+      transport: server,
+      responder,
+      refusal: () => null,
+      control: () => ({ result: { protocolVersion: 1, optionalCapabilities: [], serverId } }),
+      reportFailure: () => {},
+    });
+    const early = peer
+      .request({ method: "invoke", command: "git_get_status", args: {} })
+      .catch((cause: unknown) => cause);
+    const opened = await openRunnerLinkEnd(
+      runner,
+      { runnerId: crypto.randomUUID(), appVersion: "test", serverId },
+      () => responder,
+      () => {},
+    );
+    try {
+      expect(await early).toMatchObject({
+        error: { kind: "refused", failure: { code: "invalid_protocol" } },
+      });
+      expect(requests).toEqual([]);
+      expect(await peer.request({ method: "invoke", command: "runner.ping", args: {} })).toBe("ok");
+      expect(requests).toEqual(["runner.ping"]);
+    } finally {
+      opened.close();
+    }
+  });
+
+  test("a failed transfer releases its slot without a reset overtaking the request error", async () => {
+    const [server, runner] = createInMemoryLinkTransport();
+    const frames: string[] = [];
+    const responder = responderOf(async () => ({ result: null }));
+    const accepted = acceptRunnerLink({
+      transport: server,
+      responder,
+      reportFailure: () => {},
+      onHostEvent: () => {},
+      onHostEventBatch: () => {},
+      onJournalFrame: () => {},
+      onStream: (header) => frames.push(header.type),
+    });
+    const runnerId = crypto.randomUUID();
+    const opened = await openRunnerLinkEnd(
+      runner,
+      { runnerId, appVersion: "test" },
+      () => ({
+        ...responder,
+        stream: async () =>
+          hostCommandFailure(new HostValidationError({ message: "Preview is unavailable." })),
+      }),
+      () => {},
+    );
+    const args = {
+      runnerId,
+      streamId: crypto.randomUUID(),
+      resource: { purpose: "preview", path: "picture" },
+    };
+    const transfer = () =>
+      accepted.end.request({ method: "invoke", command: RUNNER_STREAM_COMMAND, args });
+    try {
+      await expect(transfer()).rejects.toThrow("Preview is unavailable.");
+      expect(frames).toEqual(["open"]);
+      await expect(transfer()).rejects.toThrow("Preview is unavailable.");
+      expect(frames).toEqual(["open", "open"]);
+    } finally {
+      opened.close();
+    }
+  });
+
+  test("a version 1 server without durable replay sees only link-relative cursors", async () => {
+    const [server, runner] = createInMemoryLinkTransport();
+    const seen: { cursor: number; body: string }[] = [];
+    const responder = responderOf(async () => ({ result: null }));
+    const accepted = acceptRunnerLink({
+      transport: server,
+      responder,
+      reportFailure: () => {},
+      onHostEvent: () => {},
+      onHostEventBatch: () => {},
+      onJournalFrame: ({ cursor, body }) =>
+        seen.push({ cursor, body: new TextDecoder().decode(body) }),
+    });
+    const durable = createRunnerSessionJournal({
+      lastCursor: () => Effect.succeed(24),
+      append: () => Effect.die("An old peer must not advance durable cursors."),
+      prune: () => Effect.die("An old peer must not confirm saved facts."),
+      readAfter: () => Effect.die("An old peer must not receive saved facts."),
+    });
+    const runnerId = crypto.randomUUID();
+    const opened = await openRunnerLinkEnd(
+      runner,
+      { runnerId, appVersion: "test" },
+      () => responder,
+      () => {},
+      { durable },
+    );
+    await opened.startJournal();
+    expect(await Effect.runPromise(opened.journal.lastCursor())).toBe(0);
+    await Effect.runPromise(
+      opened.journal.append({
+        kind: "user_message_accepted",
+        startedAtMs: 10,
+        model: null,
+        userMessageId: "accepted",
+        userMessageHash: "hash",
+        titleText: "",
+        submissionId: "submission",
+        ref: {
+          runnerId,
+          workspaceId: "ws",
+          workingDirectory: "/repo",
+          runtimeKind: "codex",
+          externalSessionId: "s",
+        },
+      }),
+    );
+    await opened.requester.request({ method: "invoke", command: "ready", args: {} });
+    expect(seen.map((row) => row.cursor)).toEqual([1]);
+    expect(JSON.parse(seen[0]!.body)).not.toHaveProperty("submissionId");
+    expect(await Effect.runPromise(durable.journal.lastCursor())).toBe(24);
+    accepted.end.close(new Error("Test complete"));
+  });
+
+  test("an older server can read but cannot start replay-dependent work", async () => {
+    const [server, runner] = createInMemoryLinkTransport();
+    const responder = responderOf(async () => ({ result: "read" }));
+    const accepted = acceptRunnerLink({
+      transport: server,
+      responder,
+      reportFailure: () => {},
+      onHostEvent: () => {},
+      onHostEventBatch: () => {},
+      onJournalFrame: () => {},
+    });
+    const opened = await openRunnerLinkEnd(
+      runner,
+      { runnerId: crypto.randomUUID(), appVersion: "test" },
+      () => responder,
+      () => {},
+    );
+    const invoke = (command: string) =>
+      accepted.end.request({ method: "invoke", command, args: {} });
+    try {
+      for (const command of [
+        "live.startSession",
+        "live.forkSession",
+        "live.resumeSession",
+        "live.continueInterruptedTurn",
+        "live.sendUserMessage",
+        "live.controlGoal",
+        "queueAttachments.list",
+      ]) {
+        await expect(invoke(command)).rejects.toThrow("Update the server");
+      }
+      expect(await invoke("live.read")).toBe("read");
+    } finally {
+      opened.close();
+    }
   });
 
   test("an older runner receives ordinary forks and file reads without new options", async () => {

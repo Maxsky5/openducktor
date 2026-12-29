@@ -90,6 +90,7 @@ export const buildSessionStartKickoffPrompt = ({
 };
 /** Message launches without an explicit instruction use their declared template and context. */
 export const prepareSessionStartInstruction = async ({
+  runnerId,
   queryClient,
   workspaceId,
   task,
@@ -97,6 +98,7 @@ export const prepareSessionStartInstruction = async ({
   targetBranch,
 }: {
   queryClient: QueryClient;
+  runnerId?: string;
   workspaceId: string | null;
   task: TaskCard | null;
   request: SessionStartFlowRequest;
@@ -114,8 +116,8 @@ export const prepareSessionStartInstruction = async ({
   const workflow = task.taskWorkflow;
   const [repoConfig, settings] = workspaceId
     ? await Promise.all([
-        loadRepoConfigFromQuery(queryClient, workspaceId),
-        loadPromptSettings(workspaceId, queryClient),
+        loadRepoConfigFromQuery(queryClient, workspaceId, runnerId ?? task.runnerId),
+        loadPromptSettings(workspaceId, queryClient, runnerId ?? task.runnerId),
       ])
     : [null, EMPTY_PROMPT_SETTINGS];
   const effectiveTargetBranch = targetBranch ?? task.targetBranch;

@@ -1,8 +1,8 @@
 import {
   type AgentModelFavorite,
-  agentModelFavoriteKey,
+  modelProfileKey,
+  type ModelProfileRef,
   defaultRuntimeProfileId,
-  isSameAgentModelFavorite,
   resolveRuntimeProfileId,
   type RuntimeDescriptor,
   type RuntimeKind,
@@ -27,7 +27,7 @@ import type {
   RuntimeModelCatalogResource,
 } from "../../queries/use-runtime-model-catalogs";
 
-export type ModelPickerValue = AgentModelFavorite & { variant?: string | undefined };
+export type ModelPickerValue = ModelProfileRef & { variant?: string | undefined };
 export type ModelPickerView = "favorites" | RuntimeProfileId;
 
 export type ModelPickerCatalogResource =
@@ -95,7 +95,7 @@ export const toModelPickerCatalogResource = ({
   if (!isAvailable) {
     return unavailableModelPickerCatalogResource(unavailableReason);
   }
-  if (isLoading) {
+  if (isLoading && !catalog) {
     return { status: "loading", catalog: null, retry: requiredRetry(retry) };
   }
   if (error) {
@@ -387,7 +387,7 @@ export type ModelPickerFavoriteState = {
   mutationError: string | null;
   canMutate: boolean;
   toggleFavorite: (
-    favorite: AgentModelFavorite,
+    favorite: ModelPickerValue,
     savedFavorites?: readonly AgentModelFavorite[],
   ) => void;
   retryRead: () => void;
@@ -423,13 +423,12 @@ export type ModelPickerItem = {
   catalogIndex: number;
 };
 
-export const modelPickerValueKey = (value: ModelPickerValue): string =>
-  agentModelFavoriteKey(value);
+export const modelPickerValueKey = (value: ModelPickerValue): string => modelProfileKey(value);
 
 export const isSameModelPickerValue = (
   left: ModelPickerValue | null,
   right: ModelPickerValue | null,
-): boolean => isSameAgentModelFavorite(left, right);
+): boolean => (left && right ? modelProfileKey(left) === modelProfileKey(right) : left === right);
 
 const normalizeSearchTerms = (query: string): string[] =>
   query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -480,6 +479,7 @@ export const buildModelPickerItems = ({
   favorites,
   activeView,
   searchQuery,
+  prioritizeFavorites = true,
   lockedRuntimeKind,
   lockedRuntimeProfileId = null,
 }: {
@@ -487,11 +487,14 @@ export const buildModelPickerItems = ({
   favorites: readonly AgentModelFavorite[] | null;
   activeView: ModelPickerView;
   searchQuery: string;
+  prioritizeFavorites?: boolean;
   lockedRuntimeKind: RuntimeKind | null;
   lockedRuntimeProfileId?: RuntimeProfileId | null | undefined;
 }): ModelPickerItem[] => {
+  const terms = normalizeSearchTerms(searchQuery);
   const items = runtimes.flatMap((runtime, runtimeIndex) => {
     const profileId = modelPickerRuntimeProfileId(runtime);
+    if (!terms.length && activeView !== "favorites" && activeView !== profileId) return [];
     const catalog = selectableModelPickerCatalog(runtime.resource);
     if (
       !catalog ||
@@ -504,7 +507,7 @@ export const buildModelPickerItems = ({
     const favoritesByModel = new Map<string, AgentModelFavorite[]>();
     for (const favorite of favorites ?? []) {
       if (!matchesFavoriteRuntime(runtime, favorite)) continue;
-      const key = agentModelFavoriteKey(resolveSavedModelAlias(catalog, favorite));
+      const key = modelProfileKey(resolveSavedModelAlias(catalog, favorite));
       favoritesByModel.set(key, [...(favoritesByModel.get(key) ?? []), favorite]);
     }
     return catalog.models.map((model, catalogIndex) => {
@@ -516,7 +519,7 @@ export const buildModelPickerItems = ({
       if (runtime.runtimeProfileId !== undefined) {
         value.runtimeProfileId = runtime.runtimeProfileId;
       }
-      const savedFavorites = favoritesByModel.get(agentModelFavoriteKey(value)) ?? [];
+      const savedFavorites = favoritesByModel.get(modelProfileKey(value)) ?? [];
       const item: ModelPickerItem = {
         value,
         runtime: runtime.descriptor,
@@ -534,19 +537,16 @@ export const buildModelPickerItems = ({
       return item;
     });
   });
-  const terms = normalizeSearchTerms(searchQuery);
+  const compare = (left: ModelPickerItem, right: ModelPickerItem) =>
+    (prioritizeFavorites ? Number(right.isFavorite) - Number(left.isFavorite) : 0) ||
+    compareStableCatalogOrder(left, right);
   if (terms.length > 0) {
     return items
       .flatMap((item) => {
         const score = scoreItem(item, terms);
         return score === null ? [] : [{ item, score }];
       })
-      .toSorted(
-        (left, right) =>
-          left.score - right.score ||
-          Number(right.item.isFavorite) - Number(left.item.isFavorite) ||
-          compareStableCatalogOrder(left.item, right.item),
-      )
+      .toSorted((left, right) => left.score - right.score || compare(left.item, right.item))
       .map(({ item }) => item);
   }
   if (activeView === "favorites") {
@@ -554,11 +554,5 @@ export const buildModelPickerItems = ({
       .filter((item) => item.isFavorite && item.isEnabledForFavorites)
       .toSorted(compareStableCatalogOrder);
   }
-  return items
-    .filter((item) => item.runtimeProfileId === activeView)
-    .toSorted(
-      (left, right) =>
-        Number(right.isFavorite) - Number(left.isFavorite) ||
-        compareStableCatalogOrder(left, right),
-    );
+  return prioritizeFavorites ? items.toSorted(compare) : items;
 };

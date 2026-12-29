@@ -195,6 +195,7 @@ export const createAgentSessionCommandService = ({
           ),
         ),
       ),
+    forgetRunnerOperations: owner.forgetRunner,
     queueOwnership: owner.queueOwnership,
     commitQueueResume: owner.commit,
     prepareQueueResume: (input: AgentSessionSendContent) =>

@@ -21,7 +21,12 @@ export function ModelMentionText({
   compact?: boolean;
 }) {
   const { workspace, identity } = useSessionTarget();
-  const scope = useSessionMentionScope(workspace.workspaceId, null, identity.workingDirectory);
+  const scope = useSessionMentionScope(
+    workspace.workspaceId,
+    null,
+    identity.workingDirectory,
+    identity.runnerId,
+  );
   const display = useModelMentionDisplay(scope, target);
   const unavailable = display?.unavailable ?? false;
   const { feedback } = useFeedbackStore();

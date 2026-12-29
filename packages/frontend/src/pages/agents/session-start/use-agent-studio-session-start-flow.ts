@@ -1,3 +1,4 @@
+import type { LaunchWorkspace } from "@openducktor/frontend-core/sessions/start/use-session-start-target";
 import {
   type WorkflowLaunchActionId as SessionLaunchActionId,
   type WorkflowRoleId as AgentRole,
@@ -6,7 +7,6 @@ import {
 } from "@openducktor/workflows";
 import type { SessionCreateOption } from "../agents-page-session-tabs";
 import { useSessionStartContext } from "@openducktor/frontend-core/sessions/start/use-session-start-context";
-import type { GitBranch } from "@openducktor/contracts";
 import type { AgentModelSelection } from "@openducktor/core";
 import { useCallback } from "react";
 import type { SessionStartModalModel } from "@openducktor/frontend-core/sessions/start/session-start-modal-model";
@@ -30,7 +30,6 @@ import type {
   AgentSessionIdentity,
   AgentSessionState,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
-import type { RepoSettingsInput } from "@/types/state-slices";
 import type { AgentStudioSessionQuickActionOption } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
 import {
   buildAgentStudioSelectionQueryUpdate,
@@ -40,13 +39,10 @@ import { useAsyncActivityTracker } from "@openducktor/frontend-core/lib/use-asyn
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { buildAgentStudioSessionActivityKey } from "../agent-studio-session-activity-key";
 import { useAgentStudioHumanReviewFeedbackFlow } from "../use-agent-studio-human-review-feedback-flow";
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 
 type CanStartRole = (role: AgentRole) => boolean;
 
 type UseAgentStudioSessionStartFlowArgs = {
-  branches?: GitBranch[];
-  favoriteState: SessionStartModalModel["favoriteState"];
   taskId: string;
   role: AgentRole | null;
   launchActionId: SessionLaunchActionId | null;
@@ -57,9 +53,8 @@ type UseAgentStudioSessionStartFlowArgs = {
   canStartRole: CanStartRole;
   isSessionWorking: boolean;
   selectionForNewSession: AgentModelSelection | null;
-  repoSettings: RepoSettingsInput | null;
   workspaceId: string | null;
-  workspaceCheckout: WorkspaceCheckoutRef | null;
+  workspace: LaunchWorkspace | null;
   runSessionStartWorkflow: RunSessionStartWorkflow;
   scheduleQueryUpdate: (updates: QueryUpdate) => void;
 };
@@ -68,8 +63,6 @@ type AgentStudioSessionStartRequest = SessionStartLaunchRequest;
 type AgentStudioSessionStartGateResult = SessionStartWorkflowResult | undefined;
 
 export function useAgentStudioSessionStartFlow({
-  branches = [],
-  favoriteState,
   taskId,
   role,
   launchActionId,
@@ -80,9 +73,8 @@ export function useAgentStudioSessionStartFlow({
   canStartRole,
   isSessionWorking,
   selectionForNewSession,
-  repoSettings,
   workspaceId,
-  workspaceCheckout,
+  workspace,
   runSessionStartWorkflow,
   scheduleQueryUpdate,
 }: UseAgentStudioSessionStartFlowArgs) {
@@ -106,10 +98,7 @@ export function useAgentStudioSessionStartFlow({
   const { sessionStartModal, runSessionStartRequest: runInternalSessionStartRequest } =
     useSessionStartModalRunner({
       scopeKey: contextKey,
-      branches,
-      favoriteState,
-      repoSettings,
-      workspaceCheckout,
+      workspace,
     });
 
   const executeRequestedSessionStart = useCallback(

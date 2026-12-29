@@ -78,6 +78,8 @@ export const createAgentSessionRuntimeAdapterTestDouble = <
 export const createGitPortTestDouble = <Overrides extends Partial<MachineGitPort>>(
   overrides: Overrides,
 ): MachineGitPort => ({
+  clone: () => Effect.die(new Error("unexpected clone")),
+  cancelClone: () => Effect.die(new Error("unexpected clone cancel")),
   readPublicationTarget: unexpectedEffectCall("Git port", "readPublicationTarget"),
   inspectPublication: unexpectedEffectCall("Git port", "inspectPublication"),
   readCheckout: unexpectedEffectCall("Git port", "readCheckout"),
@@ -274,6 +276,7 @@ export const createWorkspaceSettingsServiceTestDouble = <
     "prepareSettingsSnapshot",
   ),
   selectWorkspace: unexpectedEffectCall("workspace settings service", "selectWorkspace"),
+  getTheme: unexpectedEffectCall("workspace settings service", "getTheme"),
   setTheme: unexpectedEffectCall("workspace settings service", "setTheme"),
   updateAgentModelFavorites: unexpectedEffectCall(
     "workspace settings service",

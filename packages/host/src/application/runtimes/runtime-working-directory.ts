@@ -47,7 +47,7 @@ export const requireRuntimeWorkingDirectoryOf = (
     RuntimeWorkingDirectoryDependencies,
     "filesystem" | "gitPort" | "worktreeBases"
   >,
-  repoConfig: Pick<RepoConfig, "workspaceId" | "checkout">,
+  repoConfig: Pick<RepoConfig, "workspaceId" | "checkouts">,
   input: Pick<RuntimeWorkingDirectoryInput, "workspaceId" | "workingDirectory">,
 ) =>
   Effect.gen(function* () {

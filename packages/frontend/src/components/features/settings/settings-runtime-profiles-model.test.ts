@@ -11,7 +11,7 @@ import {
   prepareRuntimeProfilesForSave,
   validateRuntimeProfilesDraft,
 } from "./settings-runtime-profiles-model";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const makeSnapshot = (
   profiles?: RuntimeProfileSettings[],
@@ -297,7 +297,7 @@ describe("findDefaultsUsingProfile", () => {
       createWorkspaceRecordFixture({
         workspaceId: "ws-1",
         workspaceName: "Alpha",
-        checkout: testWorkspaceRecordCheckout("/tmp/alpha"),
+        checkouts: testWorkspaceRecordCheckouts("/tmp/alpha"),
       }),
     ];
 

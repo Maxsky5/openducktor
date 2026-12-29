@@ -11,6 +11,7 @@ import {
   FilesystemFileOperationError,
   type FilesystemFileSnapshot,
   type FilesystemPort,
+  type OpenMediaFileStream,
 } from "../../ports/filesystem-port";
 import { readBoundedFileBytes } from "./bounded-file-read";
 import { conditionallyReplaceOpenFile } from "./conditional-file-replace";
@@ -139,10 +140,7 @@ const verifyOpenFileContainment = async (
 };
 
 /** The methods of `FilesystemPort` that only compute path text. They read no file. */
-export const filesystemPathText: Pick<
-  FilesystemPort,
-  "join" | "relative" | "parent" | "extension"
-> = {
+const filesystemPathText: Pick<FilesystemPort, "join" | "relative" | "parent" | "extension"> = {
   join: (...paths) => path.join(...paths),
   relative: (from, to) => path.relative(from, to),
   parent: (inputPath) => {
@@ -293,14 +291,7 @@ export const createFilesystemAdapter = (): FilesystemPort => ({
 });
 
 /** Stream the descriptor whose identity the runner checked, even if the path changes later. */
-export const openMediaFileStream = (input: {
-  rootPath: string;
-  relativePath: string;
-  revision: string;
-  start: number;
-  end: number;
-  signal: AbortSignal;
-}) =>
+export const openMediaFileStream: OpenMediaFileStream = (input) =>
   Effect.tryPromise({
     try: async () => {
       const file = await open(

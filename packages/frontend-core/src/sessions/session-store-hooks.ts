@@ -32,11 +32,8 @@ const useActivitySnapshotField = <Field extends keyof AgentActivitySessionsSnaps
  */
 export const useAgentSessionSummaries = (): AgentSessionSummary[] => {
   const summaries = useActivitySnapshotField("sessions");
-  const { sessionReadModelLoadState } = useAgentSessionReadModelStateContext();
-  return useMemo(
-    () => observeAgentSessionSummaries(sessionReadModelLoadState, summaries),
-    [sessionReadModelLoadState, summaries],
-  );
+  const readModel = useAgentSessionReadModelStateContext();
+  return useMemo(() => observeAgentSessionSummaries(readModel, summaries), [readModel, summaries]);
 };
 
 export const useAgentPendingInputSessions = (): AgentSessionPendingInputSummary[] =>

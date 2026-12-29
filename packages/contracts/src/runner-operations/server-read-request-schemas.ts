@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { globalConfigSchema } from "../config-schemas";
+import { globalConfigSchema, unqualifiedModelFavoriteSchema } from "../config-schemas";
 import type { SharedSettingField } from "../shared-repo-settings-schemas";
 import { workspaceIdSchema, workspaceRefSchema } from "../workspace-id-schemas";
 import { workspaceSessionSchema } from "../workspace-session-schemas";
@@ -35,6 +35,7 @@ const localRepoConfigSchema = serverRepoConfigSchema.omit({
   actions: true,
   hooks: true,
   worktreeCopyPaths: true,
+  environment: true,
 } satisfies Record<SharedSettingField, true>);
 
 /** The workspaces of one cross-workspace read. */
@@ -72,6 +73,7 @@ const workspaceSessionWorktreeOwnerSchema = z.object({
   workingDirectory: z.string(),
   id: workspaceSessionSchema.shape.id,
   runtimeKind: workspaceSessionSchema.shape.runtimeKind,
+  runtimeProfileId: workspaceSessionSchema.shape.runtimeProfileId.optional(),
   externalSessionId: workspaceSessionSchema.shape.externalSessionId,
   generatedTitle: workspaceSessionSchema.shape.generatedTitle,
   manualTitle: workspaceSessionSchema.shape.manualTitle,
@@ -91,7 +93,10 @@ export const SERVER_READ_REQUESTS = {
   /** Without `workspaceIds`, the config has all workspaces. With `[]`, it has none. */
   "settings.configRead": {
     input: z.strictObject({ workspaceIds: z.array(workspaceIdSchema).optional() }),
-    result: serverConfigSchema,
+    // An earlier version 1 server had only its embedded runner and omitted the owner.
+    result: serverConfigSchema.extend({
+      agentModelFavorites: z.array(unqualifiedModelFavoriteSchema).default([]),
+    }),
   },
   "settings.agentRuntimesRead": {
     input: emptyOperationInputSchema,

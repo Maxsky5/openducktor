@@ -27,6 +27,7 @@ const connection: AzureDevOpsConnectionPort = {
   cancelCloudSignIn: () => Effect.void,
   disconnect: () => Effect.void,
   removeWorkspaceCredentials: () => Effect.void,
+  removeUnusedCredentials: () => Effect.void,
 };
 const repositoryPort: GitProviderRepositoryPort<AzureDevOpsRepository> = {
   detectRepository: () => Effect.die("unexpected repository detection"),

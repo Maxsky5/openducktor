@@ -59,7 +59,6 @@ export const DRAFT_TEXT = {
   title: "New session",
   discard: "Discard",
   heading: "Start a new session",
-  lead: "Choose where the agent works and send your first message.",
   /** The read-only reason of the composer while the session starts. */
   starting: "Starting session…",
   /** The state of the first message until the runtime has it. */
@@ -114,18 +113,15 @@ export function DraftHeader({ workspace, message }: DraftHeaderProps): ReactElem
 function DraftHeading({ workspace }: { workspace: WorkspaceName }): ReactElement {
   return (
     <div className="sd-heading">
-      <div className="sd-heading-row">
-        <h2>{DRAFT_TEXT.heading}</h2>
-        <span className="sd-in">
-          <span>in</span>
-          <span className="sd-picker">
-            <WorkspaceTile workspace={workspace} />
-            <span>{workspace}</span>
-            <ChevronsUpDown />
-          </span>
+      <h2>{DRAFT_TEXT.heading}</h2>
+      <span className="sd-in">
+        <span>in</span>
+        <span className="sd-picker">
+          <WorkspaceTile workspace={workspace} />
+          <span>{workspace}</span>
+          <ChevronsUpDown />
         </span>
-      </div>
-      <p>{DRAFT_TEXT.lead}</p>
+      </span>
     </div>
   );
 }

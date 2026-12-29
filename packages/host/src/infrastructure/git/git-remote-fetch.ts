@@ -29,19 +29,10 @@ export const fetchRemote = (
   remote: string,
 ): Effect.Effect<string, GitCommandError> =>
   Effect.gen(function* () {
-    const sshCommand = yield* readNoPromptSshCommand(runner, env, repoPath);
     const result = yield* runner(
       repoPath,
       ["fetch", "--prune", "--no-write-fetch-head", "--end-of-options", remote],
-      {
-        allowFailure: true,
-        env: {
-          // An empty value makes Git skip every askpass program, also one that a terminal sets.
-          GIT_ASKPASS: "",
-          GCM_INTERACTIVE: "never",
-          GIT_SSH_COMMAND: sshCommand,
-        },
-      },
+      { allowFailure: true, env: yield* readNoPromptEnvironment(runner, env, repoPath) },
     );
     if (!result.ok) {
       return yield* new HostOperationError({
@@ -52,6 +43,21 @@ export const fetchRemote = (
     }
     return combineOptionalOutput(result.stdout, result.stderr) || `Fetched ${remote}`;
   });
+
+/** The variables that stop every question of Git, its credential helpers, and SSH. */
+export const readNoPromptEnvironment = (
+  runner: GitCommandRunner,
+  env: NodeJS.ProcessEnv,
+  directory: string,
+): Effect.Effect<Record<string, string>, GitCommandError> =>
+  readNoPromptSshCommand(runner, env, directory).pipe(
+    Effect.map((sshCommand) => ({
+      // An empty value makes Git skip every askpass program, also one that a terminal sets.
+      GIT_ASKPASS: "",
+      GCM_INTERACTIVE: "never",
+      GIT_SSH_COMMAND: sshCommand,
+    })),
+  );
 
 /**
  * The SSH command that Git would use, with the option that stops its prompts. Git picks the

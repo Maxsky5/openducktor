@@ -1,8 +1,7 @@
 import type { WorkspaceSessionRefInput } from "@openducktor/contracts";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { sessionCommentOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
-import { hostRunsDraftTools } from "@openducktor/frontend-core/drafts/session-draft-tools";
-import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
+import { countBusyDraftTerminals } from "@openducktor/frontend-core/drafts/session-draft-tools";
 import { browserAnnotationStoreOf } from "@/features/browser-annotations/browser-annotation-store";
 import { fileTabRegistryOf, unsavedFileStates } from "@/features/file-tabs/file-tab-registry";
 import { sessionPanelOwnerKey } from "@/features/session-panels/session-panel-layout";
@@ -26,7 +25,7 @@ export const readSessionDraftLosses = async (
   connection: ClientConnection,
   draft: WorkspaceSessionRefInput,
 ): Promise<SessionDraftLosses> => {
-  const runningCommands = await countRunningCommands(connection, draft);
+  const runningCommands = await countBusyDraftTerminals(connection, draft);
   const { inlineComments, newWorkspaceSessions } = connection.drafts;
   return {
     isEdited: newWorkspaceSessions.isEdited(draft.sessionId),
@@ -47,16 +46,6 @@ export const countDraftAnnotations = (
   // Annotations and diff comments have the same owner keys.
   browserAnnotationStoreOf(connection).getState().annotationsByOwner[sessionCommentOwnerKey(draft)]
     ?.length ?? 0;
-
-const countRunningCommands = async (
-  connection: ClientConnection,
-  draft: WorkspaceSessionRefInput,
-): Promise<number> => {
-  if (!hostRunsDraftTools(connection)) return 0;
-  const runnerId = await loadEmbeddedRunnerId(connection.queryClient);
-  const { client } = connection.host;
-  return (await client.workspaceSessionDraftBusyTerminals({ runnerId, ...draft })).length;
-};
 
 export const losesDraftWork = (losses: SessionDraftLosses): boolean =>
   losses.isEdited ||

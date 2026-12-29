@@ -16,9 +16,10 @@ import {
   type SessionEntryDotTone,
   sessionEntryDotTone,
 } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
-import type {
-  SessionNavigationEntry,
-  SessionNavigationSourceIssue,
+import {
+  type SessionNavigationEntry,
+  type SessionNavigationSourceIssue,
+  sessionEntryRunnerId,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import {
   ATTENTION_REASON_LABELS,
@@ -59,7 +60,7 @@ export function SessionEntryRuntimeIcon({
 }: {
   entry: SessionNavigationEntry;
 }): ReactElement | null {
-  const profiles = useHostRuntimeProfiles();
+  const profiles = useHostRuntimeProfiles(sessionEntryRunnerId(entry));
   if (entry.runtimeKind === null) return null;
   const badge = resolveSessionProfileBadge({
     runtimeKind: entry.runtimeKind,

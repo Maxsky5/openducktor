@@ -1,3 +1,4 @@
+import type { CreateTaskServiceInput } from "../task-service";
 import { HostDependencyError } from "../../../effect/host-errors";
 import type { GitPort } from "../../../ports/git-port";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
@@ -34,11 +35,13 @@ export const requireTaskCloseDependencies = (
 
 export const requireTaskWorktreeDependencies = (
   operation: string,
-  gitPort: GitPort | undefined,
-  settingsConfig: SettingsConfigPort | undefined,
-  workspaceSettingsService: WorkspaceSettingsService | undefined,
-  taskWorktreeService: TaskWorktreeService | undefined,
-  branchClaims: TaskBranchClaimsPort | undefined,
+  {
+    gitPort,
+    settingsConfig,
+    workspaceSettingsService,
+    taskWorktreeService,
+    taskBranchClaims: branchClaims,
+  }: CreateTaskServiceInput,
 ): TaskCleanupDependencies & {
   taskWorktreeService: TaskWorktreeService;
   branchClaims: TaskBranchClaimsPort;

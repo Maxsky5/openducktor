@@ -1,3 +1,4 @@
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createWireTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import { WorkflowTestProvider } from "@/test-utils/workflow-provider";
@@ -29,7 +30,6 @@ import type {
 } from "@openducktor/frontend-core/types/state-slices";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { useTaskCreateModalController } from "./use-task-create-modal-controller";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const workspaceState = {
   isSwitchingWorkspace: false,
@@ -49,14 +49,7 @@ const workspaceState = {
     abbreviation: null,
     tileColor: null,
     isActive: true,
-    checkout: {
-      runnerId: TEST_RUNNER_ID,
-      repoPath: "/repo",
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: null,
-      effectiveWorktreeBasePath: null,
-    },
+    checkouts: testWorkspaceRecordCheckouts(),
   },
   branches: [],
   activeBranch: null,
@@ -208,7 +201,7 @@ describe("task workflow editor save ownership", () => {
       const workspaceB = {
         ...workspaceA,
         workspaceId: "workspace-2",
-        checkout: { ...workspaceA.checkout, repoPath: "/other" },
+        checkouts: testWorkspaceRecordCheckouts("/other"),
       };
       let resolveSave = (): void => {};
       const pendingSave = new Promise<void>((resolve) => {

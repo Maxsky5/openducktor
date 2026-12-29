@@ -1,8 +1,10 @@
 import { expect, mock, test } from "bun:test";
+import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
+import { createHostRuntimeStatusContextValue } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { sideChatRow } from "@openducktor/frontend-core/sessions/side-chat-model";
 import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { fireEvent, render } from "@testing-library/react";
-import { SessionChildRows } from "./session-child-list";
+import { ChildRuntimeIcon, SessionChildRows } from "./session-child-list";
 
 test("session details keep the side chat count when folded and its state accessible when open", () => {
   const chat = sideChatRow(
@@ -34,4 +36,38 @@ test("session details keep the side chat count when folded and its state accessi
     view.getByRole("button", { name: /Check signature 2 pending requests just now/ }),
   );
   expect(open).toHaveBeenCalledWith(row);
+});
+
+test("a child icon reads the profile name from the runner of the child", () => {
+  const remoteRunnerId = "00000000-0000-4000-8000-000000000002";
+  const status = (name: string) =>
+    createHostRuntimeStatusContextValue({
+      profilesById: {
+        "codex:work": {
+          id: "codex:work",
+          runtimeKind: "codex",
+          name,
+          removed: false,
+          revision: 1,
+          status: null,
+        },
+      },
+    });
+  const selected = status("Selected runner profile");
+  const remote = status("Remote profile");
+  const forRunner = (runnerId: string) => (runnerId === remoteRunnerId ? remote : selected);
+  const view = render(
+    <HostRuntimeStatusContext value={{ ...selected, forRunner }}>
+      <ChildRuntimeIcon
+        runtime={{
+          runnerId: remoteRunnerId,
+          runtimeKind: "codex",
+          runtimeProfileId: "codex:work",
+        }}
+        showProfile
+      />
+    </HostRuntimeStatusContext>,
+  );
+  expect(view.getByText("Remote profile")).toBeTruthy();
+  expect(view.queryByText("Selected runner profile")).toBeNull();
 });

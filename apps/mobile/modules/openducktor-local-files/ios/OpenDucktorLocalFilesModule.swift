@@ -23,6 +23,27 @@ public final class OpenDucktorLocalFilesModule: Module {
       }
     }.runOnQueue(.main)
 
+    Function("draftUri") { (digest: String) in
+      try self.draftFile(digest).absoluteString
+    }
+
+    AsyncFunction("saveDraft") { (digest: String, fromUri: String?, base64: String?) in
+      let destination = try self.draftFile(digest)
+      try self.files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+      if let fromUri {
+        try self.files.copyItem(at: self.readableFile(fromUri), to: destination)
+      } else if let base64, let bytes = Data(base64Encoded: base64) {
+        try bytes.write(to: destination, options: .withoutOverwriting)
+      } else {
+        throw LocalFileError.invalidBase64
+      }
+    }.runOnQueue(queue)
+
+    AsyncFunction("removeDraft") { (digest: String) in
+      let file = try self.draftFile(digest)
+      if self.files.fileExists(atPath: file.path) { try self.files.removeItem(at: file) }
+    }.runOnQueue(queue)
+
     Function("cacheUri") { (parts: [String]) in
       var url = try self.cacheDirectory()
       for part in parts {
@@ -87,6 +108,17 @@ public final class OpenDucktorLocalFilesModule: Module {
     defer { handle.closeFile() }
     try handle.seekToEnd()
     try handle.write(contentsOf: bytes)
+  }
+
+  private func draftFile(_ digest: String) throws -> URL {
+    guard digest.count == 64, digest.allSatisfy({ $0.isHexDigit }) else {
+      throw LocalFileError.invalidName
+    }
+    let documents = try files.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+    let file = documents.appendingPathComponent("draft-attachments", isDirectory: true)
+      .appendingPathComponent(digest)
+    guard isInside(file, directory: documents) else { throw LocalFileError.outsideApp }
+    return file
   }
 
   private func cacheDirectory() throws -> URL {

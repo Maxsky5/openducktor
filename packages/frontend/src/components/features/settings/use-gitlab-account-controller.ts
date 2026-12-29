@@ -40,6 +40,8 @@ type UseGitlabAccountControllerInput = {
    * Disconnect, so the open draft does not auto-link its instance.
    */
   fromSavedSettings: boolean;
+  /** Opens on the token entry that updates this account. */
+  replaceAccountId?: string | undefined;
   /**
    * Links an account to the repository draft, or removes the link. A result can arrive after
    * the user changed the draft or closed the form, so the caller applies it only while its
@@ -66,6 +68,7 @@ export function useGitlabAccountController({
   draft,
   enabled,
   fromSavedSettings,
+  replaceAccountId: initialReplaceAccountId,
   onLink,
 }: UseGitlabAccountControllerInput) {
   const openExternalUrl = useOpenExternalUrl();
@@ -83,7 +86,7 @@ export function useGitlabAccountController({
   const isGitlabCom = instanceUrl !== null && isGitlabComInstance(instanceUrl);
 
   const [connectMode, setConnectMode] = useState<GitlabConnectMode>("closed");
-  const [replaceAccountId, setReplaceAccountId] = useState<string | null>(null);
+  const [replaceAccountId, setReplaceAccountId] = useState(initialReplaceAccountId ?? null);
   const [token, setToken] = useState("");
   const [deviceCode, setDeviceCode] = useState<GitlabDeviceCode | null>(null);
   const [pendingOperation, setPendingOperation] = useState<GitlabAccountOperation | null>(null);

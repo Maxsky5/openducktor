@@ -1,6 +1,5 @@
 import { goalObjectiveLengthProblem } from "@openducktor/core";
-import { REMOTE_SUBAGENTS_CAPABILITY } from "@openducktor/contracts";
-import { useHostCapability } from "../../connection/use-host-capability";
+import { useRunnerSubagents } from "../../queries/runners";
 import { useState } from "react";
 import { errorMessage } from "../../lib/errors";
 import type { SessionStartGoalMode, SessionStartModalModel } from "./session-start-modal-model";
@@ -126,7 +125,7 @@ export function useSessionStartInstructionDrafts(
     "requestId" | "open" | "goalMode" | "kickoffPrompt" | "workspace"
   >,
 ): SessionStartInstructionDrafts {
-  const supportsModels = useHostCapability(REMOTE_SUBAGENTS_CAPABILITY);
+  const supportsModels = useRunnerSubagents(model.workspace?.runnerId);
   const goal = useSessionStartGoalDraft({
     requestId: model.requestId,
     open: model.open,

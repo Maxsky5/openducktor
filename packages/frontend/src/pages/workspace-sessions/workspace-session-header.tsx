@@ -1,3 +1,4 @@
+import type { RunnerChoice } from "@openducktor/frontend-core/queries/runners";
 import { CommandPaletteRegistryContext } from "@/features/command-palette/command-palette-registry-context";
 import {
   useOnSessionViewHide,
@@ -36,6 +37,7 @@ import { WorkspaceSessionRenameDialog } from "./workspace-session-rename-dialog"
 export type HeaderChromeReveal = "default" | "deferred" | "smooth";
 
 type Props = {
+  owner?: RunnerChoice;
   workspace: ActiveWorkspace;
   record: WorkspaceSession;
   repoActions: ReactNode;
@@ -84,12 +86,14 @@ export const WorkspaceSessionHeader = memo(function WorkspaceSessionHeader({
   mcpControl = null,
   viewControls,
   onArchive,
+  owner,
   isArchiving,
   chromeReveal = "default",
   startupTitleFallback = null,
 }: Props): ReactElement {
   const shortcutRegistry = use(CommandPaletteRegistryContext);
   const [menuOpen, setMenuOpen] = useState(false);
+  const machineBlocked = !!owner && !owner.ready;
   const [renaming, setRenaming] = useState(false);
   useOnSessionViewHide(() => setRenaming(false));
   const renameMounted = useDialogPresence(renaming);
@@ -111,7 +115,7 @@ export const WorkspaceSessionHeader = memo(function WorkspaceSessionHeader({
   };
   return (
     <>
-      {shortcutRegistry ? (
+      {shortcutRegistry && !machineBlocked ? (
         <WorkspaceSessionShortcuts
           workspace={workspace}
           record={record}
@@ -139,7 +143,7 @@ export const WorkspaceSessionHeader = memo(function WorkspaceSessionHeader({
                   <span className="inline-flex">
                     <SessionActionButton
                       aria-label="Archive session"
-                      disabled={isArchiving}
+                      disabled={isArchiving || machineBlocked}
                       onClick={(event) => archive(event.currentTarget)}
                     >
                       <Archive className="size-3.5" aria-hidden="true" />
@@ -189,7 +193,7 @@ export const WorkspaceSessionHeader = memo(function WorkspaceSessionHeader({
                     variant="ghost"
                     size="sm"
                     className="w-full justify-start"
-                    disabled={isArchiving}
+                    disabled={isArchiving || machineBlocked}
                     onClick={() => archive(actionsButton.current)}
                   >
                     <Archive aria-hidden="true" />
@@ -202,14 +206,19 @@ export const WorkspaceSessionHeader = memo(function WorkspaceSessionHeader({
         }
         openIn={
           <div className={chromeRevealClass(chromeReveal)}>
-            <SessionOpenInAction
-              contextMode={contextMode}
-              targetPath={workingDirectory}
-              targetLabel={contextMode === "repository" ? "repository root" : "workspace worktree"}
-              disabledReason={
-                workingDirectory ? null : "The selected working directory is unavailable."
-              }
-            />
+            {!machineBlocked && (
+              <SessionOpenInAction
+                runnerId={record.runnerId}
+                contextMode={contextMode}
+                targetPath={workingDirectory}
+                targetLabel={
+                  contextMode === "repository" ? "repository root" : "workspace worktree"
+                }
+                disabledReason={
+                  workingDirectory ? null : "The selected working directory is unavailable."
+                }
+              />
+            )}
           </div>
         }
         // The draft already shows the panel buttons, so they stay while the session starts.

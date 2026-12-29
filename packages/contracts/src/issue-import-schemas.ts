@@ -1,4 +1,4 @@
-import { workspaceRefSchema } from "./workspace-id-schemas";
+import { workspaceProviderScopeSchema, workspaceRefSchema } from "./workspace-id-schemas";
 import { z } from "zod";
 import { sourceIssueReferenceSchema } from "./git-schemas";
 import { issueTypeSchema } from "./issue-type-schemas";
@@ -83,5 +83,5 @@ export const issueItemsImportResultSchema = z.object({
 });
 export type IssueItemsImportResult = z.infer<typeof issueItemsImportResultSchema>;
 
-export const azureAreaPathsInputSchema = workspaceRefSchema;
+export const azureAreaPathsInputSchema = workspaceProviderScopeSchema;
 export const azureAreaPathsResultSchema = z.array(z.string().min(1));

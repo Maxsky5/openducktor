@@ -41,7 +41,7 @@ export function useSessionPromptInput({
   >[0]["runtimeReadinessState"];
   reusablePrompts: ReusablePrompt[];
 }) {
-  const runtime = useRuntimeAvailabilityContext();
+  const runtime = useRuntimeAvailabilityContext(identity?.runnerId ?? checkout?.runnerId);
   const queryClient = useQueryClient();
   const promptInputRuntime = useMemo(() => {
     const source: ChatComposerPromptInputRuntimeSource = identity
@@ -69,7 +69,11 @@ export function useSessionPromptInput({
       }),
     [runtime.allRuntimeDefinitions, runtimeKind],
   );
-  const goals = useRuntimeGoalAvailability(runtimeKind, runtimeProfileId);
+  const goals = useRuntimeGoalAvailability(
+    runtimeKind,
+    runtimeProfileId,
+    identity?.runnerId ?? checkout?.runnerId,
+  );
   const slashCommands = useChatComposerSlashCommands({
     promptInputRuntime,
     runtimeSupportsSlashCommands: support.runtimeSupportsSlashCommands,

@@ -1,3 +1,6 @@
+import { homedir } from "node:os";
+import { Effect } from "effect";
+import { usageHistoryKeys } from "../../../adapters/usage/usage-locations";
 import type { UsageIndexProgress } from "@openducktor/contracts";
 import {
   createServerAgentRuntimesReader,
@@ -16,7 +19,6 @@ import type { WorkspaceSettingsService } from "../../../application/workspaces/w
 import type { ServerLinkPort } from "../../../ports/server-request-port";
 import { createRuntimeSettingsOperationHandlers } from "../../../interface/runner-link/runner/runtime-settings-operation-handlers";
 import { createAgentRuntimePreviewModelsCommandHandlers } from "../../../interface/commands/agent-runtime-query-command-handlers";
-import { createUsageCommandHandlers } from "../../../interface/commands/usage-command-handlers";
 import type { AgentRuntimesReaderPort } from "../../../ports/agent-runtimes-reader-port";
 import type { GitPort } from "../../../ports/git-port";
 import type { RunnerSettingsPort } from "../../../ports/runner-settings-port";
@@ -76,8 +78,6 @@ export const createRuntimeSettingsRunnerServices = (
     worktreeBases: machine.worktreeBases,
     runtimeProfileService: tools.runtimeProfiles,
     taskOwnership: createServerTaskReads(link.server),
-    // The runner time zone dates the activity.
-    timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
     now: Date.now,
   });
   const runtimeDefinitionsService = createHostRuntimeDefinitionsService();
@@ -86,9 +86,22 @@ export const createRuntimeSettingsRunnerServices = (
       profiles,
       usageIndex,
       usageReport,
+      ({ runtime }) =>
+        tools.runtimeProfiles
+          .listActiveProfiles()
+          .pipe(
+            Effect.flatMap((profiles) =>
+              usageHistoryKeys(
+                tools.readEnv(),
+                homedir(),
+                runtime ? profiles.filter((profile) => profile.runtimeKind === runtime) : profiles,
+              ),
+            ),
+          ),
       createServerUsageCommitReads(link.server).isLatestCommit,
     ),
     commands: {
+      usage_sources_list: usageReport.listSources,
       ...createAgentRuntimePreviewModelsCommandHandlers(
         createModelCatalogPreviewComposition(
           machine.localTools,
@@ -104,7 +117,6 @@ export const createRuntimeSettingsRunnerServices = (
         toolDiscovery: machine.localTools.toolDiscovery,
         readEnv: tools.readEnv,
       }),
-      ...createUsageCommandHandlers(usageReport),
     },
     runtimeInputs: {
       runtimeProfiles: tools.runtimeProfiles,

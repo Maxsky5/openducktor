@@ -34,6 +34,8 @@ Each citation keeps the Markdown of its passage, so the quote shows with its for
 
 The selector grows to the cut, so its quote is the citation text of the excerpt. A plain-text artifact gives its cited text in a `text` fence. `citePlainTextPassage` makes the fence longer than any backtick run in the passage.
 
+A selection that spans two text blocks keeps an image block between them. The quote uses the [local image rules](tanstack-query-cache-strategy.md#local-images-and-panel-image-previews) of the chat session, including in the message queue.
+
 ## Pending citations
 
 `ClientConnection.drafts.citations` holds the pending citations of each chat. The owner is the chat draft identity of the composer: a runtime session, or a Workspace Session record. A new-session draft has no transcript, so it has no owner. Only the comment of a citation can change. A submitting citation is read-only until its send settles.
@@ -42,10 +44,10 @@ Citations follow the [pending item storage rules](pending-item-storage.md).
 
 | Owner | Storage key |
 |---|---|
-| Runtime session | `openducktor:chat-citations:v1:<encoded workspaceId>:<agentSessionIdentityKey>` |
+| Runtime session | `openducktor:chat-citations:v2:<encoded workspaceId>:<agentSessionIdentityKey>` |
 | Workspace Session | `openducktor:chat-citations:workspace-session:v1:<encoded workspaceId>:<encoded workspaceSessionId>` |
 
-A record has `version`, `workspaceId`, `updatedAt`, `citations`, and one of `session` or `workspaceSessionId`. Each citation has `id`, `source`, `selector`, `markdown`, `comment`, and `createdAt`.
+A record has `version`, `workspaceId`, `updatedAt` and `citations`. A runtime session record uses version 2 and includes `runnerId` in `session`. A Workspace Session record uses version 1 and identifies the session by `workspaceSessionId`. Each citation has `id`, `source`, `selector`, `markdown`, `comment` and `createdAt`.
 
 ## Feedback UX
 

@@ -5,31 +5,21 @@ import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { HostConnectionState, useHostUnavailable } from "@/host-session/host-connection-state";
 import { routes } from "@/navigation/routes";
 import { Button } from "@/ui/button";
-import { haptics } from "@/ui/haptics";
 import { EmptyState, ErrorState, LoadingState } from "@/ui/states";
-import { usePendingAction } from "@/ui/use-pending-action";
-import { workspaceCheckoutMissingFailure } from "./workspace-checkout-missing";
 
-/**
- * The host has no open workspace. Mobile cannot open one, so the user goes to another client.
- * Check Again shows its progress. A failed check sets the error of the workspace list, so the
- * parent view replaces this state with the failure and its retry.
- */
 export function NoOpenWorkspaceState(): ReactElement {
-  const { refreshWorkspaces } = useMobileWorkspaces();
-  const check = usePendingAction(refreshWorkspaces, haptics.error);
+  const router = useRouter();
   return (
     <EmptyState
       icon="folder-open"
       title="No Open Workspace"
-      message="Open a workspace in the desktop or web app, then check again."
+      message="Open a Git folder or clone a repository."
       action={
         <Button
-          label="Check Again"
-          icon="refresh"
+          label="Open Runners"
+          icon="server"
           variant="tinted"
-          loading={check.pending}
-          onPress={check.run}
+          onPress={() => router.push(routes.runners())}
         />
       }
     />
@@ -81,27 +71,6 @@ export function OtherWorkspaceState(): ReactElement {
       icon="link-off"
       title="Another Workspace Is Selected"
       message="This sheet belongs to another workspace. Close it, select that workspace, and open the sheet again."
-    />
-  );
-}
-
-/**
- * A view that reads the repository folder of a workspace that has none on the host. Check Again
- * reads the workspaces again, so the view shows when the host lists the folder.
- */
-export function WorkspaceCheckoutMissingState({
-  workspace,
-}: {
-  workspace: Pick<WorkspaceRecord, "workspaceName">;
-}): ReactElement {
-  const { refreshWorkspaces } = useMobileWorkspaces();
-  const failure = workspaceCheckoutMissingFailure(workspace.workspaceName);
-  return (
-    <ErrorState
-      title={failure.title}
-      message={failure.message}
-      onRetry={refreshWorkspaces}
-      retryLabel="Check Again"
     />
   );
 }

@@ -420,7 +420,7 @@ const createWorkflowHarness = async ({
   const repo = repoConfigFixture({
     workspaceId: "workflow",
     workspaceName: "Workflow",
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
     hooks: { beforeWorktreeRemoval: [] },
   });
   const config = globalConfigSchema.parse({
@@ -494,6 +494,7 @@ const createWorkflowHarness = async ({
     taskService,
     settingsConfig: {
       readGlobalConfig: () => publicationGate.pipe(Effect.as(config)),
+      readWorkspaceCatalogSnapshot: () => Effect.die("Unexpected task sync loop"),
     },
     workspaceSettingsService,
     mergeDetection: noMergeDetection,
@@ -521,6 +522,7 @@ const createWorkflowHarness = async ({
   const actions: string[] = [];
   const outcomes: AutopilotOutcome[] = [];
   autopilot = createAutopilotService({
+    runnerFor: () => Effect.succeed(TEST_RUNNER_ID),
     taskWorkflows,
     settingsConfig,
     tasks,

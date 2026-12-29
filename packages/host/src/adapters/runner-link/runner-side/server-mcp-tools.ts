@@ -10,31 +10,40 @@ import { serverCaller } from "../link-caller";
 /**
  * Sends one MCP tool call to the server and gives the payload of the server. A tool that the server
  * refused fails with its error payload unchanged. The server answers each tool call with a payload,
- * so another failure means that the runner cannot reach the server.
+ * so another failure means that the runner cannot reach the server, or that it lost the answer. The
+ * server can run a call whose answer is lost, so only an unsent call is safe to repeat.
  */
 export const createServerMcpToolForwarder =
   (server: ServerRequestPort) =>
   (call: McpToolInvokeInput): Effect.Effect<JSONType, McpForwardedToolError | HostOperationError> =>
-    server.request("mcp.toolInvoke", call).pipe(
-      Effect.mapError(
-        (failure) =>
-          new HostOperationError({
-            operation: "mcp.toolInvoke",
-            message: `The OpenDucktor server is not reachable, so ${call.toolName} did not run: ${failure.message} Check that OpenDucktor runs, then call the tool again.`,
-            cause: failure,
-          }),
-      ),
-      Effect.flatMap((result) =>
-        result.status === "ok"
-          ? Effect.succeed(result.payload)
-          : Effect.fail(
-              new McpForwardedToolError({
-                message: result.payload.error.message,
-                payload: result.payload,
-              }),
-            ),
-      ),
-    );
+    Effect.suspend(() => {
+      let sent = false;
+      const onSend = () => {
+        sent = true;
+      };
+      return server.request("mcp.toolInvoke", call, { onSend }).pipe(
+        Effect.mapError(
+          (failure) =>
+            new HostOperationError({
+              operation: "mcp.toolInvoke",
+              message: sent
+                ? `The result of ${call.toolName} is unknown: ${failure.message} The OpenDucktor server may have run it. Read the current task or session before you call the tool again.`
+                : `The OpenDucktor server is not reachable, so ${call.toolName} did not run: ${failure.message} Check that OpenDucktor runs, then call the tool again.`,
+              cause: failure,
+            }),
+        ),
+        Effect.flatMap((result) =>
+          result.status === "ok"
+            ? Effect.succeed(result.payload)
+            : Effect.fail(
+                new McpForwardedToolError({
+                  message: result.payload.error.message,
+                  payload: result.payload,
+                }),
+              ),
+        ),
+      );
+    });
 
 /**
  * The server part of the caller resolution: the server reads the saved owner of a caller chain of

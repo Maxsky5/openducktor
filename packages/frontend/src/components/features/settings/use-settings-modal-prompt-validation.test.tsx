@@ -3,9 +3,11 @@ import { describe, expect, test } from "bun:test";
 import type { SettingsSnapshot } from "@openducktor/contracts";
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
+import {
+  createRepoSettingsConfigFixture,
+  createSettingsSnapshotFixture,
+} from "@/test-utils/shared-test-fixtures";
 import { useSettingsModalPromptValidation } from "./use-settings-modal-prompt-validation";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HookArgs = Parameters<typeof useSettingsModalPromptValidation>[0];
 
@@ -25,15 +27,7 @@ const createSnapshot = (): SettingsSnapshot =>
     },
     workspaces: {
       "repo-a": {
-        workspaceId: "repo-a",
-        workspaceName: "Repo A",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-a", worktreeBasePath: "/tmp/a" },
-        branchPrefix: "obp",
-        defaultTargetBranch: { remote: "origin", branch: "main" },
-        git: {},
-        hooks: { beforeWorktreeRemoval: [] },
-        actions: { items: [], defaultActionId: null },
-        worktreeCopyPaths: [],
+        ...createRepoSettingsConfigFixture("repo-a", "/repo-a"),
         promptOverrides: {
           [specPlanBuildPromptKey("messages.build_start")]: {
             template: "invalid {{unknown.value}}",
@@ -47,21 +41,10 @@ const createSnapshot = (): SettingsSnapshot =>
             enabled: true,
           },
         },
-        agentDefaults: {},
       },
       "repo-b": {
-        workspaceId: "repo-b",
+        ...createRepoSettingsConfigFixture("repo-b", "/repo-b"),
         workspaceName: "Repo B",
-        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-b", worktreeBasePath: "/tmp/b" },
-        branchPrefix: "obp",
-        defaultTargetBranch: { remote: "origin", branch: "main" },
-        git: {},
-        hooks: { beforeWorktreeRemoval: [] },
-        actions: { items: [], defaultActionId: null },
-        worktreeCopyPaths: [],
-        promptOverrides: {},
-        promptAppends: {},
-        agentDefaults: {},
       },
     },
   });
@@ -82,6 +65,7 @@ describe("useSettingsModalPromptValidation", () => {
       "keyboard-shortcuts": 0,
       general: 0,
       "remote-access": 0,
+      runners: 0,
       git: 0,
       runtimes: 0,
       repositories: 0,
@@ -115,6 +99,7 @@ describe("useSettingsModalPromptValidation", () => {
       "keyboard-shortcuts": 0,
       general: 0,
       "remote-access": 0,
+      runners: 0,
       git: 0,
       runtimes: 0,
       repositories: 1,

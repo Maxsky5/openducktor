@@ -21,6 +21,8 @@ export type RetainedCreateChoice = {
   step: ComposerStep;
   issueType: IssueType;
   workflowId: string | null;
+  /** The checkout that the user chose for repository workflows, or null without a choice. */
+  workflowRunnerId: string | null;
 };
 export type RetainedTaskFields = {
   composer: ComposerState;

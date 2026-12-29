@@ -183,7 +183,6 @@ describe("the new session copied from the app", () => {
       `> ${DRAFT_TEXT.title} </h1>`,
       `<span>${DRAFT_TEXT.discard}</span>`,
       `<h2>${DRAFT_TEXT.heading}</h2>`,
-      DRAFT_TEXT.lead,
       `<span>${DRAFT_TEXT.sending}</span>`,
       `label: "${DRAFT_TEXT.autoBranch}"`,
       `label: "${DRAFT_TEXT.noRole}"`,

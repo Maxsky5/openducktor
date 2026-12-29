@@ -55,6 +55,25 @@ open_app() {
   ab set viewport 1440 900 >/dev/null || fail "Could not set the browser viewport."
   ab open "$FRONTEND_URL/$1" >/dev/null || fail "Could not open $FRONTEND_URL/$1."
   wait_for "the startup splash leaves" "#openducktor-startup" --state detached
+  open_without_trusting
+}
+
+# The app asks if the user trusts the shared files of the open repository, and the question covers the
+# page. It shows some time after the workspace, so this waits for it when the runner database says that
+# it comes. The runner saves the answer, so each repository asks one time in a run.
+open_without_trusting() {
+  local name repo
+  name=$(eval_text "document.querySelector('button[aria-label^=\"New task in \"]')?.getAttribute('aria-label').slice(12) ?? ''") ||
+    fail "Could not read the open workspace."
+  [[ -n $name ]] || return 0
+  repo=$(cd "$CONFIG_DIR" && sqlite3 -readonly runner.sqlite "attach 'database.sqlite' as host;
+    select c.repo_path from checkouts c join host.workspaces w on w.workspace_id = c.workspace_id
+    where w.workspace_name = $(sql_string "$name") and c.trust_declined = 0 and c.trusted_repo_path is null")
+  [[ -n $repo ]] || return 0
+  [[ -e $repo/.openducktor.json || -n $(ls "$repo/.openducktor/workflows" 2>/dev/null) ]] || return 0
+  press "Open without trusting"
+  wait_for "the trust question of '$name' closes" --fn "!document.querySelector('[role=dialog]')"
+  info "opened '$name' without trusting its shared files"
 }
 
 # Toasts show at the bottom right, above dialogs, and can cover a dialog button. Some never close by
@@ -88,17 +107,14 @@ fill_field() {
   ab find label "$1" fill "$2" >/dev/null || fail "Could not fill the field '$1'."
 }
 
-# The folder steps of onboarding and of the Open repository dialog: opens <folder> as workspace
-# <name>. Only the button that accepts the folder differs. The workspace step fills in the folder
-# name after it renders, so the name waits for it; a fill before that merges both names.
+# Onboarding and New workspace share the same repository form.
 open_repository_folder() {
-  local folder=$1 accept_button=$2 name=$3
+  local folder=$1 name=$2
   fill_field "Open path" "$folder"
   press "Load path"
-  press "$accept_button"
-  press "Skip Git provider setup"
+  press "Use this folder"
   wait_for "the workspace name gets its default" --fn "!!($JS_FIELD)('Workspace name')?.value"
   fill_field "Workspace name" "$name"
-  press "Continue to models"
-  press "Open repository"
+  press "Continue"
+  press "Create workspace"
 }

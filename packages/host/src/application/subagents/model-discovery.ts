@@ -144,6 +144,7 @@ type ProfileCatalog = {
 };
 
 function rankModels(
+  runnerId: string,
   catalogs: ProfileCatalog[],
   search: SubagentModelSearch,
   current: AgentModelFavorite | null,
@@ -182,7 +183,7 @@ function rankModels(
         ...(variants.length > 0 && { variants }),
       };
       if (!query) {
-        const key = agentModelFavoriteKey(entry);
+        const key = agentModelFavoriteKey({ ...entry, runnerId });
         if (key === currentKey) group = exactOrCurrent;
         else if (favoriteKeys.has(key)) group = favorites;
       }
@@ -250,7 +251,7 @@ export function createModelDiscovery(deps: {
       const catalogs = yield* Effect.forEach(profiles, (profile) => loadCatalog(caller, profile), {
         concurrency: "unbounded",
       });
-      const matches = rankModels(catalogs, search, current, favoriteKeys);
+      const matches = rankModels(caller.runnerId, catalogs, search, current, favoriteKeys);
       return yield* modelPage(matches, search, caller, deps.digest);
     });
 }

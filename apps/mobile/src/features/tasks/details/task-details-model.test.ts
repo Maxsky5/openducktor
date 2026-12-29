@@ -42,7 +42,7 @@ describe("resolveTaskDetailsActions", () => {
     expect(actions.core).toEqual([]);
   });
 
-  test("disables Open Builder until the view finds the Builder session", () => {
+  test("disables Open Builder until the session history loads", () => {
     const task = createTaskCardFixture({
       status: "in_progress",
       availableActions: ["open_builder", "reset_implementation"],
@@ -56,7 +56,7 @@ describe("resolveTaskDetailsActions", () => {
       workingDirectory: "/wt/task-1",
       selectedModel: null,
     };
-    const all = (historicalSessions: AgentSessionRecord[]) => {
+    const all = (historicalSessions: AgentSessionRecord[] | undefined) => {
       const actions = resolveTaskDetailsActions({
         task,
         taskSessions: [],
@@ -68,8 +68,9 @@ describe("resolveTaskDetailsActions", () => {
         action ? [[action.action, action.disabled]] : [],
       );
     };
-    expect(all([])).toContainEqual(["open_builder", true]);
-    expect(all([])).toContainEqual(["reset_implementation", false]);
+    expect(all(undefined)).toContainEqual(["open_builder", true]);
+    expect(all(undefined)).toContainEqual(["reset_implementation", false]);
+    expect(all([])).toContainEqual(["open_builder", false]);
     expect(all([builder])).toContainEqual(["open_builder", false]);
   });
 

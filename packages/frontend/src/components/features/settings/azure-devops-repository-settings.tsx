@@ -35,7 +35,7 @@ type AzureRepositoryController = Pick<
 type AzureDevOpsRepositorySettingsProps = {
   controller: AzureRepositoryController;
   disabled: boolean;
-  repoPath: string;
+  repoPath: string | null;
   workspaceName: string;
   defaultManualOpen?: boolean;
   showErrors?: boolean;
@@ -100,7 +100,9 @@ export function AzureDevOpsRepositorySettings({
           1. Repository
         </h3>
         <p className="text-xs text-muted-foreground">
-          Detect the Azure Repos remote from the selected workspace, or enter its address.
+          {repoPath === null
+            ? "Choose an online computer with this repository to detect its remote or change its connection. You can enter the repository address manually."
+            : "Detect the Azure Repos remote from the selected workspace, or enter its address."}
         </p>
       </div>
 
@@ -110,16 +112,18 @@ export function AzureDevOpsRepositorySettings({
             <p className="truncate text-sm font-medium text-foreground" title={workspaceName}>
               {workspaceName}
             </p>
-            <p className="truncate font-mono text-xs text-muted-foreground" title={repoPath}>
-              {repoPath}
-            </p>
+            {repoPath ? (
+              <p className="truncate font-mono text-xs text-muted-foreground" title={repoPath}>
+                {repoPath}
+              </p>
+            ) : null}
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             <Button
               type="button"
               size="sm"
               variant="outline"
-              disabled={disabled || isDetecting}
+              disabled={disabled || isDetecting || repoPath === null}
               onClick={() => void handleDetection()}
             >
               {isDetecting ? (

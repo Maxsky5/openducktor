@@ -1,3 +1,4 @@
+import { useAreRuntimesPending } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { RUNTIME_DESCRIPTORS_BY_KIND, resolveRuntimeProfileId } from "@openducktor/contracts";
 import { type AgentModelSelection, STANDARD_SPEED } from "@openducktor/core";
 import {
@@ -38,7 +39,6 @@ import { ModelPickerFocusContext } from "./model-picker-focus-context";
 import {
   ModelPickerFavoriteNotice,
   ModelPickerList,
-  ModelPickerLoadingNotice,
   ModelPickerResourceNotice,
 } from "./model-picker-list";
 import { ModelPickerOptionsPane } from "./model-picker-options-pane";
@@ -128,6 +128,7 @@ const isNestedPopoverTarget = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest("[data-slot='popover-content']") !== null;
 
 function useModelPickerController({
+  runnerId,
   runtimes,
   value,
   favoriteState,
@@ -140,7 +141,13 @@ function useModelPickerController({
   onOpenChange,
 }: Pick<
   ModelPickerProps,
-  "runtimes" | "value" | "favoriteState" | "selectionPolicy" | "options" | "onValueChange"
+  | "runnerId"
+  | "runtimes"
+  | "value"
+  | "favoriteState"
+  | "selectionPolicy"
+  | "options"
+  | "onValueChange"
 > & {
   getModelDisabledReason: ModelPickerProps["getModelDisabledReason"] | undefined;
   onOpenChange: ModelPickerProps["onOpenChange"] | undefined;
@@ -240,11 +247,13 @@ function useModelPickerController({
     searchInputRef,
   });
 
+  const runtimesPending = useAreRuntimesPending(runnerId);
   const { visibleResources, emptyMessage } = useMemo(
     () =>
       effectiveOpen
         ? resolveModelPickerPresentation({
             runtimes,
+            runtimesPending,
             activeView,
             searchQuery,
             favoriteState,
@@ -255,6 +264,7 @@ function useModelPickerController({
     [
       effectiveOpen,
       runtimes,
+      runtimesPending,
       activeView,
       searchQuery,
       favoriteState,
@@ -263,7 +273,7 @@ function useModelPickerController({
     ],
   );
 
-  const hostProfiles = useHostRuntimeProfiles();
+  const hostProfiles = useHostRuntimeProfiles(runnerId);
   const selectedProfileId = value
     ? resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId)
     : null;
@@ -541,7 +551,6 @@ function ModelPickerPopoverPanel({
           </div>
           <ModelPickerFavoriteNotice state={favoriteState} />
           <div className="flex min-h-0 max-h-80 flex-1 flex-col overflow-y-auto overflow-x-hidden">
-            <ModelPickerLoadingNotice runtimes={ctrl.visibleResources} />
             {ctrl.visibleResources.map((runtime) => (
               <ModelPickerResourceNotice
                 key={modelPickerRuntimeProfileId(runtime)}
@@ -580,6 +589,7 @@ function ModelPickerPopoverPanel({
 }
 
 export function ModelPicker({
+  runnerId,
   shortcutId,
   runtimes,
   value,
@@ -599,6 +609,7 @@ export function ModelPicker({
 }: ModelPickerProps): ReactElement {
   const disabledReasonId = useId();
   const ctrl = useModelPickerController({
+    runnerId,
     runtimes,
     value,
     favoriteState,

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -56,7 +57,12 @@ const favoriteState = (
 
 describe("resolveModelPickerActiveView", () => {
   const runtimes = [runtime(OPENCODE_RUNTIME_DESCRIPTOR), runtime(CLAUDE_RUNTIME_DESCRIPTOR)];
-  const claudeFavorite = { runtimeKind: "claude" as const, providerId: "openai", modelId: "gpt-5" };
+  const claudeFavorite = {
+    runnerId: TEST_RUNNER_ID,
+    runtimeKind: "claude" as const,
+    providerId: "openai",
+    modelId: "gpt-5",
+  };
 
   test("opens favorites when a usable runtime has one", () => {
     expect(resolveModelPickerActiveView(runtimes, [claudeFavorite], { kind: "editable" })).toBe(
@@ -166,6 +172,22 @@ describe("resolveModelPickerPresentation", () => {
     ]);
   });
 
+  test("reports no runtimes only after the first runtime reads end", () => {
+    const input = {
+      runtimes: [],
+      activeView: "favorites" as const,
+      searchQuery: "",
+      favoriteState: favoriteState(),
+      lockedRuntimeKind: null,
+    };
+    expect(
+      resolveModelPickerPresentation({ ...input, runtimesPending: true }).emptyMessage,
+    ).toBeNull();
+    expect(resolveModelPickerPresentation(input).emptyMessage).toBe(
+      "No agent runtimes are available.",
+    );
+  });
+
   test("explains an empty favorites view and an empty search", () => {
     const input = {
       runtimes: [runtime(OPENCODE_RUNTIME_DESCRIPTOR)],
@@ -178,7 +200,7 @@ describe("resolveModelPickerPresentation", () => {
         ...input,
         favoriteState: favoriteState({ isLoading: true }),
       }).emptyMessage,
-    ).toBe("Loading favorites...");
+    ).toBeNull();
     expect(
       resolveModelPickerPresentation({ ...input, favoriteState: favoriteState() }).emptyMessage,
     ).toBe("No favorite models are available here. Use a model row's star to add one.");
@@ -292,7 +314,14 @@ describe("resolveModelTriggerSummary", () => {
     expect(
       resolveModelPickerActiveView(
         runtimes,
-        [{ runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" }],
+        [
+          {
+            runnerId: TEST_RUNNER_ID,
+            runtimeKind: "opencode",
+            providerId: "openai",
+            modelId: "gpt-5",
+          },
+        ],
         { kind: "speed_only", runtimeKind: "claude", reason: "Reused session" },
       ),
     ).toBe("claude");

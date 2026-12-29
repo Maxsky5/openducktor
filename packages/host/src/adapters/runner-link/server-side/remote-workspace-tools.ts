@@ -22,9 +22,13 @@ const createRemoteQueueAttachments = (runner: RunnerPort): QueueAttachments => {
     keep: (entry, parts) => call("queueAttachments.keep", { entry, parts }),
     verify: (parts) => call("queueAttachments.verify", { parts }),
     materialize: (parts) => call("queueAttachments.materialize", { parts }),
-    prune: (entry, parts) => call("queueAttachments.prune", { entry, parts }).pipe(Effect.asVoid),
+    prune: ({ workspaceId, submissionId }, parts) =>
+      call("queueAttachments.prune", { entry: { workspaceId, submissionId }, parts }).pipe(
+        Effect.asVoid,
+      ),
     removeWorkspace: (workspaceId) =>
       call("queueAttachments.removeWorkspace", { workspaceId }).pipe(Effect.asVoid),
+    list: () => call("queueAttachments.list", {}),
     sweep: (saved) =>
       call("queueAttachments.sweep", {
         saved,

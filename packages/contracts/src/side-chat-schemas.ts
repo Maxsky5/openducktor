@@ -40,6 +40,7 @@ export const sideChatSchema = z.discriminatedUnion("kind", [
 export type SideChat = z.infer<typeof sideChatSchema>;
 
 export const sideChatStartSchema = z.strictObject({
+  sideChatId: z.uuid().optional(),
   parent: agentChatRefSchema,
   expectedActive: handoffNativeSessionSchema,
   question: z

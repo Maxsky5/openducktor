@@ -4,9 +4,9 @@ The pull request sync of each workspace links pull requests to Workspace Session
 
 ## Pass
 
-`openWorkspacePullRequestPass` in `packages/host/src/application/pull-requests/workspace-pull-request-pass.ts` reads the settings and resolves the Git provider once for each pass. A provider that is not configured or is disabled skips the pass.
+`openPullRequestSync` in `packages/host/src/application/tasks/sync/pull-request-sync-target.ts` resolves the Git provider once per workspace. Each online checkout has its own pass because its remotes, repository path and default target can differ. The sync defers work on offline runners. A provider that is not configured or is disabled skips the pass.
 
-The pass reads the open pull requests of the repository at most once, at the first use. `PullRequestProviderPort.listOpen` reads all pages and leaves out each pull request whose source branch is not in the repository of the workspace, such as a fork. Tasks and sessions use the same list to find a new link, so the search for links sends no provider request for each session or task. The refresh of a linked open task still reads its pull request, as before.
+Each checkout reads the open pull requests of the repository at most once, at the first use. `PullRequestProviderPort.listOpen` reads all pages and leaves out each pull request whose source branch is not in the repository of the workspace, such as a fork. Tasks and sessions use the same list to find a new link, so the search for links sends no provider request for each session or task. The refresh of a linked open task still reads its pull request, as before.
 
 `WorkspacePullRequestPass` answers three questions and hides its reads. `findOpenForBranch` finds the open pull request of a branch, and it reads the default target of the repository once. `refreshLinked` reads one linked pull request once for each URL. `refreshOpenLinked` first looks in the list, and it calls `refreshLinked` only when the link is not there, because it merged or closed. Sessions with the same link share that read.
 

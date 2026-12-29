@@ -1,8 +1,12 @@
+import { createHostRuntimeStatusContextValue } from "@/test-utils/shared-test-fixtures";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { describe, expect, mock, test } from "bun:test";
 import {
   type AgentModelFavorite,
-  agentModelFavoritesSchema,
+  agentModelFavoriteEditSchema,
+  modelProfileKey,
+  type ModelProfileRef,
   CODEX_RUNTIME_DESCRIPTOR,
   OPENCODE_RUNTIME_DESCRIPTOR,
 } from "@openducktor/contracts";
@@ -21,9 +25,15 @@ import {
   type ModelPickerCatalogResource,
   type ModelPickerRuntime,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
-import { ModelPicker } from "./model-picker";
+import { FavoriteModelPicker } from "./favorite-model-picker";
+import { ModelPicker as RunnerModelPicker } from "./model-picker";
+import type { ModelPickerProps } from "./model-picker-types";
 
 setupTestingLibraryFakeTimers();
+
+const ModelPicker = (props: Omit<ModelPickerProps, "runnerId">) => (
+  <RunnerModelPicker runnerId={TEST_RUNNER_ID} {...props} />
+);
 
 const catalog = (runtimeKind: "opencode" | "codex"): AgentModelCatalog => ({
   runtime: runtimeKind === "opencode" ? OPENCODE_RUNTIME_DESCRIPTOR : CODEX_RUNTIME_DESCRIPTOR,
@@ -87,12 +97,13 @@ const makeLargeRuntimes = (count = 80): ModelPickerRuntime[] => [
   },
 ];
 
-const value: AgentModelFavorite = {
+const value: ModelProfileRef = {
   runtimeKind: "opencode",
   providerId: "openai",
   modelId: "gpt-5",
 };
 
+const savedValue = { ...value, runnerId: TEST_RUNNER_ID };
 const favoriteState = (
   overrides: Partial<ModelPickerFavoriteState> = {},
 ): ModelPickerFavoriteState => ({
@@ -116,13 +127,51 @@ const defaultOptions = {
   },
 };
 
+test("starring in runner settings keeps the runtime and search rows in place", () => {
+  const runtimes = makeLargeRuntimes(3);
+  const picker = (favorites: AgentModelFavorite[]) => (
+    <FavoriteModelPicker state={favoriteState({ favorites })} runtimes={runtimes} />
+  );
+  const view = render(picker([]));
+  try {
+    const order = () => screen.getAllByRole("option").map((row) => row.textContent);
+    const initial = order();
+    view.rerender(picker([{ ...savedValue, modelId: "model-2" }]));
+    expect(screen.getByRole("option", { name: "Remove Model 2 from favorites" })).toBeDefined();
+    expect(order()).toEqual(initial);
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "model" } });
+    expect(order()).toEqual(initial);
+  } finally {
+    view.unmount();
+  }
+});
+
+test("runner favorites show catalog names and keep a missing profile removable", () => {
+  const missing = { ...savedValue, runtimeProfileId: "retired", modelId: "retired-model" };
+  const state = favoriteState({ favorites: [savedValue, missing] });
+  const view = render(<FavoriteModelPicker state={state} runtimes={makeRuntimes()} />);
+  try {
+    expect(screen.getByText("GPT Five")).toBeDefined();
+    fireEvent.click(screen.getByRole("option", { name: "Remove retired-model from favorites" }));
+    expect(state.toggleFavorite).toHaveBeenCalledWith(missing, [missing]);
+    fireEvent.click(screen.getByRole("button", { name: "Codex runtime" }));
+    fireEvent.click(screen.getByRole("option", { name: "Add GPT 5 Codex to favorites" }));
+    expect(state.toggleFavorite).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimeKind: "codex", modelId: "gpt-5" }),
+      [],
+    );
+  } finally {
+    view.unmount();
+  }
+});
+
 describe("ModelPicker", () => {
   test.each([
     {
       name: "Favorites when a favorite exists",
       selectedValue: { runtimeKind: "codex" as const, providerId: "openai", modelId: "gpt-5" },
       triggerName: "Select model, Codex, GPT 5 Codex",
-      favorites: [value],
+      favorites: [savedValue],
       expectedView: "Favorite models",
       expectedModel: "Select GPT Five model",
       switchToView: "Codex runtime",
@@ -191,7 +240,7 @@ describe("ModelPicker", () => {
       <ModelPicker
         runtimes={[disabledRuntime, makeRuntimes()[1]!]}
         value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState({ favorites: [value] })}
+        favoriteState={favoriteState({ favorites: [savedValue] })}
         selectionPolicy={{ kind: "editable" }}
         options={defaultOptions}
         onValueChange={() => {}}
@@ -215,7 +264,7 @@ describe("ModelPicker", () => {
         runtimes={[disabledRuntime, makeRuntimes()[1]!]}
         value={null}
         favoriteState={favoriteState({
-          favorites: [value, { ...value, runtimeKind: "codex" }],
+          favorites: [savedValue, { ...savedValue, runtimeKind: "codex" }],
         })}
         selectionPolicy={{ kind: "editable" }}
         options={defaultOptions}
@@ -239,7 +288,7 @@ describe("ModelPicker", () => {
       <ModelPicker
         runtimes={[disabledRuntime]}
         value={value}
-        favoriteState={favoriteState({ favorites: [value] })}
+        favoriteState={favoriteState({ favorites: [savedValue] })}
         selectionPolicy={{
           kind: "runtime_locked",
           runtimeKind: "opencode",
@@ -266,9 +315,11 @@ describe("ModelPicker", () => {
   });
 
   test.each([
-    { favorites: [value], expectedView: "Favorite models" },
+    { favorites: [savedValue], expectedView: "Favorite models" },
     {
-      favorites: [{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }],
+      favorites: [
+        { runnerId: TEST_RUNNER_ID, runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
+      ],
       expectedView: "OpenCode runtime",
     },
   ] as const)("opens a locked runtime on $expectedView", async ({ favorites, expectedView }) => {
@@ -407,7 +458,7 @@ describe("ModelPicker", () => {
     let finishSave = (): void => {};
 
     function Harness() {
-      const [selection, setSelection] = useState<AgentModelFavorite>({
+      const [selection, setSelection] = useState<ModelProfileRef>({
         runtimeKind: "opencode",
         providerId: "openai",
         modelId: "model-0",
@@ -457,7 +508,7 @@ describe("ModelPicker", () => {
     expect(trigger.getAttribute("aria-label")).toBe("Select model, OpenCode, Model 1");
   });
 
-  test("shows one loader for all runtimes whose catalogs are not loaded yet", async () => {
+  test("keeps search usable without loading notices before the first catalogs arrive", async () => {
     const loadingRuntimes: ModelPickerRuntime[] = [
       {
         descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
@@ -474,7 +525,7 @@ describe("ModelPicker", () => {
       <ModelPicker
         runtimes={loadingRuntimes}
         value={null}
-        favoriteState={favoriteState({ favorites: [value] })}
+        favoriteState={favoriteState({ favorites: [savedValue] })}
         selectionPolicy={{ kind: "editable" }}
         options={defaultOptions}
         onValueChange={() => {}}
@@ -485,14 +536,13 @@ describe("ModelPicker", () => {
       fireEvent.click(screen.getByRole("button", { name: "Select model, Select a model" }));
     });
 
-    const statuses = screen.getAllByRole("status");
-    expect(statuses).toHaveLength(1);
-    expect(statuses[0]?.textContent).toBe("Loading models…");
+    expect(screen.queryByText(/Loading/i)).toBeNull();
+    expect(screen.getByPlaceholderText(/Search models/)).toBeTruthy();
   });
 
   test("removes a favorite that was saved as an alias", async () => {
     const toggleFavorite = mock(() => {});
-    const savedAlias = { ...value, modelId: "gpt-five" };
+    const savedAlias = { ...savedValue, modelId: "gpt-five" };
     const opencodeCatalog = catalog("opencode");
     render(
       <ModelPicker
@@ -566,7 +616,7 @@ describe("ModelPicker", () => {
         <ModelPicker
           runtimes={makeRuntimes()}
           value={value}
-          favoriteState={favoriteState({ favorites: isFavorite ? [value] : [] })}
+          favoriteState={favoriteState({ favorites: isFavorite ? [savedValue] : [] })}
           selectionPolicy={{ kind: "editable" }}
           options={defaultOptions}
           onValueChange={() => {}}
@@ -971,7 +1021,7 @@ describe("ModelPicker", () => {
           value={null}
           favoriteState={favoriteState({
             favorites,
-            toggleFavorite: (favorite) => setFavorites([favorite]),
+            toggleFavorite: (favorite) => setFavorites([{ ...favorite, runnerId: TEST_RUNNER_ID }]),
           })}
           selectionPolicy={{ kind: "editable" }}
           options={defaultOptions}
@@ -2297,10 +2347,7 @@ describe("ModelPicker", () => {
   test("keeps the harness icon and profile badge when the selected profile is disabled", () => {
     render(
       <HostRuntimeStatusContext.Provider
-        value={{
-          snapshot: null,
-          statusByKind: {},
-          statusByProfileId: {},
+        value={createHostRuntimeStatusContextValue({
           profilesById: {
             opencode: {
               id: "opencode",
@@ -2319,17 +2366,7 @@ describe("ModelPicker", () => {
               status: null,
             },
           },
-          isCurrent: true,
-          readError: null,
-          streamError: null,
-          isLoading: false,
-          isRefreshing: false,
-          runtimeEvents: {
-            subscribeEvents: () => () => {},
-            getStreamHealth: () => ({ state: "live", error: null, epoch: 0 }),
-          },
-          refresh: async () => {},
-        }}
+        })}
       >
         <ModelPicker
           runtimes={makeRuntimes()}
@@ -2393,16 +2430,19 @@ describe("ModelPicker", () => {
     });
 
     const existingFavorite: AgentModelFavorite = {
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "opencode",
       providerId: "openai",
       modelId: "gpt-5",
     };
     const defaultAstraFavorite: AgentModelFavorite = {
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "codex",
       providerId: "codex",
       modelId: "gpt-6.3-astra",
     };
     const workAstraFavorite: AgentModelFavorite = {
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "codex",
       runtimeProfileId: "codex:work",
       providerId: "codex",
@@ -2417,9 +2457,11 @@ describe("ModelPicker", () => {
         );
       }
       if (command === "workspace_update_agent_model_favorites") {
-        const parsed = agentModelFavoritesSchema.parse(args?.favorites);
-        storedFavorites = parsed;
-        return resultSchema.parse(parsed);
+        const { target, favorite } = agentModelFavoriteEditSchema.parse(args?.change);
+        storedFavorites = favorite
+          ? [...storedFavorites, target]
+          : storedFavorites.filter((row) => modelProfileKey(row) !== modelProfileKey(target));
+        return resultSchema.parse(storedFavorites);
       }
       throw new Error(`Unexpected command: ${command}`);
     });
@@ -2432,6 +2474,7 @@ describe("ModelPicker", () => {
 
     function PickerWithRealFavorites() {
       const favorites = useAgentModelFavorites({
+        runnerId: TEST_RUNNER_ID,
         saveAgentModelFavorites: hostClient.workspaceUpdateAgentModelFavorites,
       });
       return (

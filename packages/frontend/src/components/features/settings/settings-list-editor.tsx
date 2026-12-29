@@ -7,41 +7,47 @@ import { SettingsPicker, type SettingsListItem } from "./settings-picker";
 
 export function SettingsListEditor({
   title,
-  description,
   items,
   selectedId,
   disabled,
-  addLabel,
   onSelect,
-  onAdd,
   children,
+  ...controls
 }: {
   title: string;
-  description: string;
   items: SettingsListItem[];
   selectedId: string | null;
   disabled: boolean;
-  addLabel: string;
   onSelect: (id: string) => void;
-  onAdd: () => void;
   children: ReactNode;
-}) {
+} & ({ headerAction: ReactNode } | { description: string; addLabel: string; onAdd: () => void })) {
+  const singleItem = "headerAction" in controls && items.length === 1 ? items[0] : null;
   return (
-    <div className={SETTINGS_SPLIT_CLASS_NAME}>
+    <div
+      className={cn(SETTINGS_SPLIT_CLASS_NAME, "md:grid-cols-[224px_minmax(0,1fr)] md:grid-rows-1")}
+    >
       <aside
         className={cn(
-          "flex min-h-0 min-w-0 items-center gap-2 border-b border-border bg-pane/50 p-2 lg:flex-col lg:items-stretch lg:gap-3 lg:border-b-0 lg:border-r lg:p-3",
-          !selectedId && "max-lg:hidden",
+          "flex min-h-0 min-w-0 items-center gap-2 border-b border-border bg-pane/50 p-2 md:flex-col md:items-stretch md:gap-3 md:border-b-0 md:border-r md:p-3",
+          !selectedId && "max-md:hidden",
+          "headerAction" in controls && "max-md:px-4 max-md:py-3",
         )}
       >
-        <div className="hidden shrink-0 flex-col gap-1 lg:flex">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            {title}
-          </p>
-          <p className="text-xs text-muted-foreground">{description}</p>
-        </div>
-        {selectedId ? (
-          <div className="min-w-0 flex-1 lg:hidden">
+        {"description" in controls && (
+          <div className="hidden shrink-0 flex-col gap-1 md:flex">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              {title}
+            </p>
+            <p className="text-xs text-muted-foreground">{controls.description}</p>
+          </div>
+        )}
+        {singleItem ? (
+          <div className="flex min-w-0 flex-1 items-center gap-2.5 text-sm font-semibold md:hidden">
+            {singleItem.icon}
+            <span className="line-clamp-2 wrap-anywhere">{singleItem.label}</span>
+          </div>
+        ) : selectedId ? (
+          <div className="min-w-0 flex-1 md:hidden">
             <SettingsPicker
               label={title}
               items={items}
@@ -51,39 +57,54 @@ export function SettingsListEditor({
             />
           </div>
         ) : null}
-        <div className="hidden min-h-0 flex-1 flex-col gap-1 overflow-y-auto lg:flex">
+        {"headerAction" in controls && controls.headerAction}
+        <div className="hidden min-h-0 flex-1 flex-col gap-1 overflow-y-auto md:flex">
           {items.map((item) => (
             <Button
               key={item.id}
               type="button"
               variant={item.id === selectedId ? "accent" : "ghost"}
               aria-current={item.id === selectedId ? "true" : undefined}
-              className="w-full shrink-0 justify-between"
+              className={cn(
+                "w-full shrink-0 justify-between",
+                item.icon && "h-auto min-h-9 justify-start gap-2.5",
+              )}
               disabled={disabled}
               onClick={() => onSelect(item.id)}
-              title={item.errorTitle}
+              title={item.errorTitle ?? item.label}
             >
-              <span className="min-w-0 truncate text-left">{item.label}</span>
+              {item.icon}
+              <span
+                className={cn(
+                  "min-w-0 text-left",
+                  item.icon ? "line-clamp-2 whitespace-normal wrap-anywhere" : "truncate",
+                )}
+              >
+                {item.label}
+              </span>
+              {item.description && <span className="sr-only">{item.description}</span>}
               {item.errorTitle ? (
                 <CircleAlert className="ml-2 shrink-0 text-destructive-muted" aria-hidden="true" />
               ) : null}
             </Button>
           ))}
         </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="shrink-0 lg:w-full"
-          disabled={disabled}
-          onClick={onAdd}
-        >
-          {addLabel}
-        </Button>
+        {"onAdd" in controls && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="shrink-0 md:w-full"
+            disabled={disabled}
+            onClick={controls.onAdd}
+          >
+            {controls.addLabel}
+          </Button>
+        )}
       </aside>
       <div
         key={selectedId}
-        className="settings-pane min-h-0 min-w-0 overflow-y-auto p-4 max-lg:row-start-2"
+        className="settings-pane min-h-0 min-w-0 overflow-y-auto p-4 max-md:row-start-2"
       >
         {children}
       </div>

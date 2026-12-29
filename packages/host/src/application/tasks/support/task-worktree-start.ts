@@ -10,15 +10,14 @@ import {
   type TaskWorktreeStartPoint,
   type TaskWorktreeStartPointPlan,
 } from "./task-branches";
-import { failOperationAfterRollback } from "./start-rollback-failure";
 import type { HostError } from "../../../effect/host-errors";
-import type { TaskRecord, TaskStorePort } from "../../../ports/task-repository-ports";
+import type { TaskRecord } from "../../../ports/task-repository-ports";
 import type { ReferenceRead, WorktreeStartPort } from "../../../ports/worktree-start-port";
 
 type BuildStartDependencies = ReturnType<typeof requireBuildStartDependencies>;
 /** The settings of a new task worktree, which `taskWorktreeSetupSettings` requires. */
 type TaskWorktreeSetupConfig = TaskTargetSettings &
-  Pick<RepoConfig, "workspaceId" | "worktreeCopyPaths" | "actions">;
+  Pick<RepoConfig, "workspaceId" | "worktreeCopyPaths" | "actions" | "environment">;
 
 export type PreparedTaskWorktree = {
   rollback: () => Effect.Effect<void, HostError>;
@@ -82,16 +81,13 @@ export const planNewTaskWorktree = (
   });
 
 /**
- * Prepares a new task worktree on the runner in one operation, then gives the task the runner. The
+ * Prepares a new task worktree on the runner in one operation. The
  * runner rolls back its own failure. An interruption cancels the operation, which also rolls back.
  * After a later failure, the caller rolls the worktree back with `rollback`.
  */
 export const prepareNewTaskWorktree = (
   dependencies: {
-    taskStore: Pick<TaskStorePort, "assignTaskRunner">;
     worktreeStart: Pick<WorktreeStartPort, "prepareTask" | "rollbackTask">;
-    /** The embedded runner, which the task gets with its first worktree. */
-    runnerId: string;
   },
   repoConfig: TaskWorktreeSetupConfig,
   task: TaskRecord,
@@ -116,6 +112,9 @@ export const prepareNewTaskWorktree = (
           upstreamRemote: startPoint.upstreamRemote,
           copyPaths: repoConfig.worktreeCopyPaths,
           actions: repoConfig.actions,
+          ...(Object.keys(repoConfig.environment).length && {
+            environment: repoConfig.environment,
+          }),
         }),
       );
       const rollback = () =>
@@ -126,20 +125,6 @@ export const prepareNewTaskWorktree = (
           branch,
           ...prepared,
         });
-      // The task runs on the runner of its first worktree.
-      const assigned = yield* Effect.result(
-        dependencies.taskStore.assignTaskRunner({
-          workspaceId,
-          taskId: task.id,
-          runnerId: dependencies.runnerId,
-        }),
-      );
-      if (assigned._tag === "Failure") {
-        return yield* failOperationAfterRollback(rollback(), assigned.failure, {
-          operation: "task.build_start.prepare_worktree",
-          details: { repoPath: canonicalRepoPath, taskId: task.id, worktreePath },
-        });
-      }
       return { rollback, worktreePath } satisfies PreparedTaskWorktree;
     }),
   );

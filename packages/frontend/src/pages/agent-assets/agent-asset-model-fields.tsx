@@ -167,7 +167,7 @@ export function RuntimeModelFields({
         <Combobox
           value={choice.model ?? ""}
           options={modelChoices}
-          placeholder={modelResource?.isLoading ? "Loading models…" : SESSION_OPTION.label}
+          placeholder={SESSION_OPTION.label}
           searchPlaceholder={`Search ${label} models`}
           emptyText="No model matches."
           triggerAriaLabelledBy={labelId}

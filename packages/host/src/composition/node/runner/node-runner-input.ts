@@ -1,3 +1,4 @@
+import type { HeadlessSecrets } from "../../../infrastructure/security/headless-secret-store";
 import type { Effect } from "effect";
 import type { GeneratedImageWorkers } from "../../../adapters/attachments/generated-image-worker-client";
 import { createClaudeSessionMetadataAdapter } from "../../../adapters/claude/claude-session-metadata-adapter";
@@ -17,9 +18,9 @@ import { createNodeRuntimeProfileService } from "./node-runtime-profile-composit
 import { createNodeQueueAttachments } from "./queue-attachment-composition";
 import type { createNodeRunnerStore } from "./runner-store-composition";
 
-/** What the process root gives the embedded runner. */
 export type NodeRunnerInput = {
   runnerId: string;
+  secrets?: HeadlessSecrets | undefined;
   /** The host process of the runner. The runtimes and the MCP host bridge name it. */
   hostInstanceId: string;
   clientVersion: string;
@@ -47,6 +48,7 @@ export const createNodeRunnerMachinePorts = ({
   environment,
   machine,
   store,
+  secrets,
   imageWorkers,
   lifecycleLogger,
   mcpBridge,
@@ -63,6 +65,7 @@ export const createNodeRunnerMachinePorts = ({
       runtimeProfiles: createNodeRuntimeProfileService({
         runnerStore: store.manager,
         configRoot: configDir.root,
+        headless: secrets,
         readEnv,
       }),
       runnerSettings: store.ports.runnerSettings,

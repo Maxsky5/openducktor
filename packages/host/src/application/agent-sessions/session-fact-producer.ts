@@ -28,9 +28,12 @@ type ObservedSession = {
  * session and the turns of each session. Baselines and streamed text never report a date. The
  * runner journals each fact, and the server saves it.
  */
-export const createSessionFactProducer = (sink: SessionFactSink): AgentSessionPersistencePort => {
+export const createSessionFactProducer = (
+  sink: SessionFactSink,
+  needsTitle: (ref: AgentSessionLiveRef) => boolean,
+): AgentSessionPersistencePort => {
   const sessions = new Map<string, ObservedSession>();
-  const turns = createAgentSessionTurnRecorder(sink);
+  const turns = createAgentSessionTurnRecorder(sink, needsTitle);
   /** Reports activity of the root session. */
   const record = (ref: AgentSessionLiveRef, at: number): Effect.Effect<void, HostError> =>
     Effect.gen(function* () {
@@ -48,7 +51,7 @@ export const createSessionFactProducer = (sink: SessionFactSink): AgentSessionPe
         if (!parent) break;
         root = { ...root, externalSessionId: parent };
       }
-      sink({ kind: "session_activity", rootRef: root, atMs: at });
+      yield* sink({ kind: "session_activity", rootRef: root, atMs: at });
     });
   const flush = (ref: AgentSessionLiveRef, current: ObservedSession) =>
     Effect.gen(function* () {
@@ -124,7 +127,7 @@ export const createSessionFactProducer = (sink: SessionFactSink): AgentSessionPe
         const at = Date.parse(event.timestamp);
         if (isAcceptedUserMessage(event)) {
           // The accepted message saves the chat activity with its title, so it comes first.
-          turns.start(event);
+          yield* turns.start(event);
           yield* record(ref, at);
           current ??= { ref, pending: new Set<string>(), untimedStatusChange: false };
           current.activity = "running";
@@ -134,7 +137,7 @@ export const createSessionFactProducer = (sink: SessionFactSink): AgentSessionPe
         }
         // A pending message is not accepted yet, so it is no session activity.
         if (event.type === "user_message") return;
-        turns.observe(event);
+        yield* turns.observe(event);
         if (event.type === "assistant_message") {
           current ??= { ref, pending: new Set<string>(), untimedStatusChange: false };
           current.finalMessage = withFinalReply(current.finalMessage, event.messageId, at);

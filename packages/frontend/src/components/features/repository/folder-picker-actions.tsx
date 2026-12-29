@@ -1,38 +1,27 @@
+import { Check, type LucideIcon } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import type { FolderPickerController } from "./use-folder-picker-controller";
 
-export function FolderPickerCancelAction({
-  controller,
-}: {
-  controller: FolderPickerController;
-}): ReactElement {
-  return (
-    <Button
-      type="button"
-      variant="secondary"
-      disabled={controller.isSubmitting}
-      onClick={controller.close}
-    >
-      Cancel
-    </Button>
-  );
-}
-
 export function FolderPickerConfirmAction({
   controller,
   confirmLabel,
+  icon: Icon = Check,
 }: {
   controller: FolderPickerController;
   confirmLabel: string;
+  icon?: LucideIcon | undefined;
 }): ReactElement {
   return (
     <Button
       type="button"
-      disabled={!controller.isCurrentPathSelectable || controller.isSubmitting}
+      // Most folders open at once, so the button keeps its look and shows only the spinner.
+      disabled={!controller.isCurrentPathSelectable}
+      aria-busy={controller.isSubmitting}
       onClick={() => void controller.confirm()}
     >
-      {controller.isSubmitting ? "Confirming…" : confirmLabel}
+      {controller.isSubmitting ? <Spinner className="size-4" /> : <Icon />} {confirmLabel}
     </Button>
   );
 }

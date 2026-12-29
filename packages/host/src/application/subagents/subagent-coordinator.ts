@@ -1,3 +1,4 @@
+import type { RunOnRunner } from "../../ports/runner-registry-port";
 import {
   type AgentChatRef,
   type AgentSessionLiveEnvelope,
@@ -19,8 +20,8 @@ import type { SideChatStorePort } from "../../ports/side-chat-store-port";
 import type {
   AgentMessageDeliveryDependencies,
   AgentMessageDeliveryService,
-  SubagentMessageDelivery,
 } from "../agent-sessions/agent-message-delivery-service";
+import type { SubagentMessageDelivery } from "../agent-sessions/subagent-message-delivery";
 import type { AgentSessionLiveControlPort } from "../agent-sessions/agent-session-live-state-service";
 import { hasQueuedMessages } from "../agent-sessions/queued-messages";
 import type { SubagentTools, SubagentCaller } from "../mcp/odt-mcp-bridge-subagent-tools";
@@ -41,6 +42,7 @@ import {
   latestRun,
   statusOf,
 } from "./subagent-runs";
+import { createSubagentRecovery } from "./subagent-recovery";
 import { createSubagentRelease } from "./subagent-release";
 import { createSubagentStop } from "./subagent-stop";
 import type { SubagentWork } from "./subagent-work";
@@ -56,8 +58,12 @@ type Dependencies = Omit<
     "runSessionOperation" | "releaseSession" | "reattachSession" | "log"
   > & {
     live: Pick<AgentSessionLiveControlPort, "hasScheduledAutoResume">;
-    turns: Pick<AgentSessionTurnStorePort, "listTurns" | "relateTurn" | "recordTurnEnd">;
+    turns: Pick<
+      AgentSessionTurnStorePort,
+      "listTurns" | "listUnreportedSubagents" | "relateTurn" | "recordTurnEnd"
+    >;
     store: SideChatStorePort;
+    onRunner: RunOnRunner;
     awaitJournal: () => Effect.Effect<void, HostError>;
     persist: (write: Effect.Effect<void, HostError>) => void;
     messages: SubagentMessageDelivery & Pick<AgentMessageDeliveryService, "listQueues">;
@@ -71,11 +77,16 @@ type Dependencies = Omit<
   };
 
 export function createSubagentCoordinator(deps: Dependencies) {
-  const { messages, live, newId, runBackground, store } = deps;
+  const { messages, live, newId, runBackground, store, digest } = deps;
   const parents = createSubagentParents(deps);
   const schedule = (parent: Conversation): void => delivery.schedule(parent);
   const runs = createSubagentRuns({
-    newId,
+    // An open question keeps its ID after a server restart, so its parent can still answer it.
+    questionId: (runId, { requestId, requestInstanceId }) =>
+      digest(new TextEncoder().encode(JSON.stringify([runId, requestId, requestInstanceId]))).slice(
+        0,
+        32,
+      ),
     now: deps.now,
     stopped: (ref): boolean => stop.stopped(ref),
     schedule,
@@ -118,10 +129,16 @@ export function createSubagentCoordinator(deps: Dependencies) {
     end?: AgentSessionTurnRecord["end"],
   ) => {
     const { runtimeKind, externalSessionId, workspaceId } = ref;
-    const turn = { runtimeKind, externalSessionId, workspaceId, userMessageId };
+    const turn = {
+      runnerId: ref.runnerId,
+      runtimeKind,
+      externalSessionId,
+      workspaceId,
+      userMessageId,
+    };
     deps.persist(
       Effect.gen(function* () {
-        yield* deps.awaitJournal();
+        yield* deps.onRunner(ref.runnerId, deps.awaitJournal());
         if (end) yield* deps.turns.recordTurnEnd(turn, end);
         yield* deps.turns.relateTurn(turn, relation);
       }),
@@ -159,6 +176,7 @@ export function createSubagentCoordinator(deps: Dependencies) {
     messages,
     live,
     runBackground,
+    onRunner: deps.onRunner,
     newId,
     stopped: stop.stopped,
     refreshReceipts: history.refreshReceipts,
@@ -174,6 +192,12 @@ export function createSubagentCoordinator(deps: Dependencies) {
     stopped: stop.stopped,
   });
   const answers = createSubagentAnswers({ runs, history, live, reply: deps.reply });
+  const recovery = createSubagentRecovery({
+    runs,
+    events,
+    history,
+    awaitJournal: deps.awaitJournal,
+  });
   const direct = (
     caller: SubagentCaller,
     input: { subagentId: string; runId?: string | undefined },
@@ -202,6 +226,7 @@ export function createSubagentCoordinator(deps: Dependencies) {
         } = yield* parents.identify(caller);
         const favorite = current
           ? {
+              runnerId: target.runnerId,
               runtimeKind: target.runtimeKind,
               runtimeProfileId: target.runtimeProfileId,
               providerId: current.providerId,
@@ -226,9 +251,9 @@ export function createSubagentCoordinator(deps: Dependencies) {
       direct(caller, input).pipe(Effect.flatMap((run) => answers.answer(run, input))),
     odt_stop_subagent: (caller, input) =>
       Effect.gen(function* () {
-        yield* direct(caller, input);
+        const run = yield* direct(caller, input);
         yield* stop.stop({
-          runnerId: deps.runnerId,
+          runnerId: run.session.parent.target.runnerId,
           workspaceId: caller.workspaceId,
           subagentId: input.subagentId,
         });
@@ -261,7 +286,7 @@ export function createSubagentCoordinator(deps: Dependencies) {
     },
   };
   const rebind = (chat: AgentChatRef, target: AgentSessionLiveRef) =>
-    runs.rebind(conversation(chat, deps.runnerId, target));
+    runs.rebind(conversation(chat, target.runnerId, target));
   return {
     prepareSubagent: (ref: AgentSessionLiveRef) => history.forRef(ref).pipe(Effect.asVoid),
     prepareHandoff: (
@@ -297,26 +322,31 @@ export function createSubagentCoordinator(deps: Dependencies) {
     list: ({ workspaceId }: WorkspaceRef) =>
       history.list(workspaceId).pipe(Effect.map((rows) => rows.map((item) => item.link))),
     listRuns: runs.list,
-    evict: (scope: WorkspaceRef & { taskId?: string; roles?: readonly string[] }) => {
+    evict: (
+      scope: (WorkspaceRef & { taskId?: string; roles?: readonly string[] }) | { runnerId: string },
+    ) => {
       const keys = new Set<string>();
+      const owns = ({ chat, target }: Conversation) => {
+        if ("runnerId" in scope) return target.runnerId === scope.runnerId;
+        if (chat.workspaceId !== scope.workspaceId) return false;
+        return (
+          !scope.taskId ||
+          (chat.kind === "task_session" &&
+            chat.taskId === scope.taskId &&
+            (!scope.roles || scope.roles.includes(chat.role)))
+        );
+      };
       for (const session of runs.sessions.values()) {
         const { parent, child } = session;
-        if (parent.chat.workspaceId !== scope.workspaceId) continue;
-        if (
-          scope.taskId &&
-          (parent.chat.kind !== "task_session" ||
-            parent.chat.taskId !== scope.taskId ||
-            (scope.roles && !scope.roles.includes(parent.chat.role)))
-        )
-          continue;
+        if (!owns(parent)) continue;
         keys.add(agentSessionRefKey(parent.target));
         if (child) keys.add(agentSessionRefKey(child.target));
         runs.remove(session);
         // The link publisher only knows about launches which created a saved session.
-        if (scope.taskId && !child)
+        if ("taskId" in scope && scope.taskId && !child)
           deps.publish({
             type: "subagent_link_changed",
-            runnerId: deps.runnerId,
+            runnerId: parent.target.runnerId,
             workspaceId: scope.workspaceId,
             subagentId: session.id,
             link: null,
@@ -334,6 +364,8 @@ export function createSubagentCoordinator(deps: Dependencies) {
           release.check(runs.byRef(change.ref));
       }
     },
+    awaitedTargets: runs.awaitedTargets,
+    recover: recovery.recover,
     resend: (scope: SubagentResultResend) =>
       Effect.gen(function* () {
         // Delivery must see receipts that arrived while runtime history was loading.

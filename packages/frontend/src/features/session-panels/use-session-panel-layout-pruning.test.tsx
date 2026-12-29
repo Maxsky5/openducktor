@@ -1,6 +1,6 @@
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { WorkspaceSession } from "@openducktor/contracts";
@@ -40,7 +40,7 @@ const closedWorkspace = createWorkspaceRecordFixture({
 
 const inactiveWorkspace = createWorkspaceRecordFixture({
   workspaceId: `workspace-${globalThis.crypto.randomUUID()}`,
-  checkout: testWorkspaceRecordCheckout("/inactive"),
+  checkouts: testWorkspaceRecordCheckouts("/inactive"),
   isActive: false,
 });
 

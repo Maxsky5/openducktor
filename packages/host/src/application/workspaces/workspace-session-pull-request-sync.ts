@@ -12,6 +12,8 @@ import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import type { TaskStoreError } from "../../ports/task-repository-ports";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import { isOpenPullRequest, pullRequestRecordsMatch } from "../pull-requests/pull-request-records";
+import { runnerSyncFailure } from "../tasks/sync/runner-sync-failure";
+import type { PullRequestSync, PullRequestCheckout } from "../tasks/sync/pull-request-sync-target";
 import type { WorkspacePullRequestPass } from "../pull-requests/workspace-pull-request-pass";
 import type { WorkspaceSessionUpdatedPublisher } from "./workspace-session-persistence-callbacks";
 import type { WorkspaceSessionService } from "./workspace-session-service";
@@ -33,7 +35,11 @@ export type WorkspaceSessionPullRequestSyncDependencies = {
 };
 
 type SyncError = HostError | GitProviderRepositoryError | TaskStoreError;
-type MergedSession = { session: WorkspaceSession; linked: PullRequest };
+type MergedSession = {
+  session: WorkspaceSession;
+  linked: PullRequest;
+  checkout: PullRequestCheckout;
+};
 
 /**
  * The session step of the pull request sync of a workspace. It refreshes the open links, links
@@ -121,18 +127,32 @@ export const createWorkspaceSessionPullRequestSync = ({
       return null;
     });
 
-  const sync = (pass: WorkspacePullRequestPass): Effect.Effect<void, SyncError> =>
+  const sync = (pass: PullRequestSync): Effect.Effect<void, SyncError> =>
     Effect.gen(function* () {
       const workspace = { workspaceId: pass.workspaceId };
       const merged: MergedSession[] = [];
-      for (const session of yield* store.listActive(workspace)) {
+      // A runner that failed stops only its own sessions. The sync reports it at the end.
+      const runnerFailures = new Map<string, SyncError>();
+      const active = yield* store.listActive(workspace);
+      for (const session of active) {
         const branch = workspaceSessionWorktreeBranch(session);
         // A draft has no agent yet, so it has no pull request of its own.
         if (branch === null || session.externalSessionId === null) continue;
-        const linked = yield* syncLink(pass, session, branch);
-        if (linked?.state === "merged") merged.push({ session, linked });
+        const checkout = pass.checkouts.get(session.runnerId);
+        if (!checkout) continue;
+        if (runnerFailures.has(session.runnerId)) continue;
+        const outcome = yield* Effect.result(
+          checkout.run(Effect.flatMap(checkout.read, (owner) => syncLink(owner, session, branch))),
+        );
+        if (outcome._tag === "Failure") {
+          runnerFailures.set(session.runnerId, outcome.failure);
+          continue;
+        }
+        const linked = outcome.success;
+        if (linked?.state === "merged") merged.push({ session, linked, checkout });
       }
 
+      const lastFailed = lastFailures.get(pass.workspaceId);
       const failures = new Set<string>();
       if (merged.length > 0) {
         const globalAction = (yield* settingsConfig.readGlobalConfig()).git
@@ -141,15 +161,31 @@ export const createWorkspaceSessionPullRequestSync = ({
           const { session } = entry;
           const action = session.pullRequestMergeAction ?? globalAction;
           if (action === "keep") continue;
-          const message = yield* applyMergeAction(pass, entry, action);
+          if (runnerFailures.has(session.runnerId)) continue;
+          const { checkout } = entry;
+          const outcome = yield* Effect.result(
+            checkout.run(
+              Effect.flatMap(checkout.read, (owner) => applyMergeAction(owner, entry, action)),
+            ),
+          );
+          if (outcome._tag === "Failure") {
+            runnerFailures.set(session.runnerId, outcome.failure);
+            continue;
+          }
+          const message = outcome.success;
           if (message === null) continue;
           failures.add(session.id);
-          if (lastFailures.get(pass.workspaceId)?.has(session.id)) continue;
+          if (lastFailed?.has(session.id)) continue;
           const failedAt = new Date(yield* Clock.currentTimeMillis).toISOString();
           notifyArchiveBlocked(workspace, { session, message, failedAt });
         }
       }
+      // A session that this pass did not finish keeps its last failure, so it does not notify again.
+      for (const { id, runnerId } of active)
+        if (runnerFailures.has(runnerId) && lastFailed?.has(id)) failures.add(id);
       lastFailures.set(pass.workspaceId, failures);
+      const failure = runnerSyncFailure("session-pull-request-sync", [...runnerFailures.values()]);
+      if (failure) return yield* Effect.fail(failure);
     });
 
   return { sync };

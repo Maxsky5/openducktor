@@ -58,23 +58,54 @@ export const unresolvedLiveStreamFailure = (
   return null;
 };
 
-/**
- * The load state of a failed task-record or task-list read. An unresolved live-stream failure
- * wins, so a view cannot show the last live state as current while the stream is down. The
- * task-record failure shows after a fresh snapshot resolves the live-stream failure.
- */
-export const failedTaskRecordsLoadState = ({
-  workspaceId,
-  message,
-  liveStreamFailure,
-}: {
-  workspaceId: string;
-  message: string;
-  liveStreamFailure: string | null;
-}): AgentSessionReadModelLoadState =>
-  liveStreamFailure === null
-    ? failedAgentSessionReadModelLoadState(workspaceId, message, "task-records")
-    : failedAgentSessionReadModelLoadState(workspaceId, liveStreamFailure, "live-stream");
+export type SessionReadModelLoadStates = {
+  sessionReadModelLoadState: AgentSessionReadModelLoadState;
+  /** The saved session records of the workspace. No runner is needed to read them. */
+  recordsLoadState?: AgentSessionReadModelLoadState;
+  /** The records and the live stream of each online runner. */
+  runnerLoadStates?: ReadonlyMap<string, AgentSessionReadModelLoadState>;
+};
+
+/** Without a stream, only the saved records can tell if a session of the runner exists. */
+export const sessionReadModelForRunner = (
+  { sessionReadModelLoadState, recordsLoadState, runnerLoadStates }: SessionReadModelLoadStates,
+  runnerId: string | null | undefined,
+): AgentSessionReadModelLoadState => {
+  if (!runnerId || !runnerLoadStates) return sessionReadModelLoadState;
+  const state = runnerLoadStates.get(runnerId);
+  if (state) return state;
+  return recordsLoadState && recordsLoadState.kind !== "ready"
+    ? recordsLoadState
+    : unavailableAgentSessionReadModelLoadState;
+};
+
+/** Navigation can use saved records when any runner is ready, or all are offline. */
+export function sessionReadModelLoadStates(
+  records: AgentSessionReadModelLoadState,
+  streams: ReadonlyMap<string, AgentSessionReadModelLoadState>,
+): SessionReadModelLoadStates {
+  if (records.kind === "unavailable") return { sessionReadModelLoadState: records };
+  const runnerLoadStates = new Map<string, AgentSessionReadModelLoadState>();
+  for (const [runnerId, stream] of streams) {
+    if (stream.kind === "unavailable" || stream.workspaceId !== records.workspaceId) continue;
+    // Only a new snapshot on this runner can clear its failure, even through a task read retry.
+    const failure = unresolvedLiveStreamFailure(stream);
+    const state =
+      records.kind === "failed" && failure !== null
+        ? failedAgentSessionReadModelLoadState(records.workspaceId, failure, "live-stream")
+        : records.kind === "failed" || stream.kind === "ready"
+          ? records
+          : stream;
+    runnerLoadStates.set(runnerId, state);
+  }
+  const states = Array.from(runnerLoadStates.values());
+  const sessionReadModelLoadState =
+    states.find((state) => state.kind === "ready") ??
+    states.find((state) => state.kind === "loading") ??
+    states[0] ??
+    records;
+  return { sessionReadModelLoadState, recordsLoadState: records, runnerLoadStates };
+}
 
 export const currentAgentSessionReadModelLoadState = ({
   workspaceId,

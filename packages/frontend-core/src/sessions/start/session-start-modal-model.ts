@@ -73,6 +73,10 @@ export type SessionStartModalModel = {
   onContinueInBackground: () => void;
   onEditChoices: () => void;
   open: boolean;
+  runnerChoice?: import("../../queries/runners").RunnerChoice;
+  checkoutError?: string | null;
+  /** True during the first read of the checkout settings and branches. */
+  checkoutPending?: boolean;
   /** The checkout of the workspace on the runner that runs the session. */
   workspace?: WorkspaceCheckoutRef | null | undefined;
   requestId?: string | undefined;
@@ -86,7 +90,6 @@ export type SessionStartModalModel = {
   /** Present only when the launch offers Goal mode. */
   goalMode?: SessionStartGoalMode | undefined;
   title: string;
-  description: string;
   confirmLabel: string;
   backgroundConfirmLabel?: string;
   cancelLabel?: string;
@@ -101,6 +104,8 @@ export type SessionStartModalModel = {
   supportsVariants: boolean;
   selectionCatalogError: string | null;
   disabledModelReason?: string | null;
+  /** Why the runtime of the start is not ready, or null. */
+  runtimeBlockedReason?: string | null;
   isSelectionCatalogLoading: boolean;
   runtimeDefinitionsError: string | null;
   isRuntimeDefinitionsLoading: boolean;
@@ -162,6 +167,25 @@ const selectedRuntimeCatalog = (model: SessionStartModalModel) => {
   );
 };
 
+export function runnerRuntimeNotice(model: SessionStartModalModel): string | null {
+  const runner = model.runnerChoice?.runner;
+  if (
+    !runner ||
+    !model.runnerChoice?.ready ||
+    model.selectedStartMode === "reuse" ||
+    model.modelPickerRuntimes.length ||
+    model.isSelectionCatalogLoading ||
+    model.selectionCatalogError ||
+    !model.hasRuntimeSettingsSnapshot ||
+    model.isRuntimeDefinitionsLoading ||
+    model.runtimeDefinitionsError
+  )
+    return null;
+  return model.runnerChoice.showRunner
+    ? `No runtime is available on ${runner.displayName}. Enable a runtime profile on this runner in Settings.`
+    : "No runtime is available. Enable a runtime profile in Settings.";
+}
+
 /** The first cause that blocks Start, in the order that the user can fix the causes. */
 const sessionStartBlockedReason = (
   model: SessionStartModalModel,
@@ -170,6 +194,9 @@ const sessionStartBlockedReason = (
   speedBlockedReason: string | null,
 ): string | null => {
   if (model.isStarting) return null;
+  if (model.runnerChoice?.reason) return model.runnerChoice.reason;
+  if (model.checkoutError) return model.checkoutError;
+  if (model.runnerChoice?.isPending || model.checkoutPending) return "Loading checkout settings…";
   const reuse = model.selectedStartMode === "reuse";
   const needsSource = reuse || model.selectedStartMode === "fork";
   if (model.isRuntimeDefinitionsLoading) return "Loading the runtimes…";
@@ -180,6 +207,7 @@ const sessionStartBlockedReason = (
   if (!model.hasRuntimeSettingsSnapshot && model.runtimeSettingsError !== null) {
     return "The runtime settings did not load.";
   }
+  if (model.runtimeBlockedReason) return model.runtimeBlockedReason;
   if (model.isKickoffPromptLoading === true) return "Loading the first message…";
   if (model.kickoffPromptError) return "Could not load the first message.";
   if (!reuse && model.selectionCatalogError !== null) return "The models did not load.";
@@ -188,6 +216,8 @@ const sessionStartBlockedReason = (
   if (model.showTargetBranchSelector && !model.selectedTargetBranch) {
     return "Choose a target branch to start.";
   }
+  const notice = runnerRuntimeNotice(model);
+  if (notice) return notice;
   if (!reuse && (!model.selectedRuntimeKind || !model.selectedModelSelection)) {
     return "Choose a model to start.";
   }

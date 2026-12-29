@@ -1,7 +1,7 @@
 import {
   RUNNER_COMMAND_INPUT_SCHEMAS,
+  isRunnerCommand,
   type HostCommandInputRecord,
-  type RunnerCommandName,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { HostChannelReply } from "../../../ports/runner-link-channel-port";
@@ -21,9 +21,6 @@ export type RunnerCommandRunner = {
   ): Promise<HostChannelReply>;
 };
 
-const isRunnerCommand = (command: string): command is RunnerCommandName =>
-  Object.hasOwn(RUNNER_COMMAND_INPUT_SCHEMAS, command);
-
 /**
  * Runs the relayed client commands of a runner. A reply has the same result or error response as
  * a reply of the host channel.
@@ -31,7 +28,7 @@ const isRunnerCommand = (command: string): command is RunnerCommandName =>
 export const createRunnerCommandRunner = ({
   runnerId,
   handlers,
-}: Pick<CreateHostCommandRouterInput, "runnerId" | "handlers">): RunnerCommandRunner => {
+}: Required<Pick<CreateHostCommandRouterInput, "runnerId" | "handlers">>): RunnerCommandRunner => {
   const router = createEffectHostCommandRouter({ runnerId, handlers });
   return {
     invokeCommand: async (command, args, signal) => {

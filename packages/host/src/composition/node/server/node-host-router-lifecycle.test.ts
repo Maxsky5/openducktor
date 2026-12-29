@@ -49,6 +49,7 @@ const createLifecycle = async (
     runnerLogger = recordingLogger(logs),
     phaseFailures = {},
     shutdownWorkspaceImports = () => Effect.void,
+    headless = false,
   }: {
     /** The runner phases whose part fails, with its error. */
     failParts?: Partial<Record<RunnerStopPhase, () => Error>>;
@@ -56,6 +57,7 @@ const createLifecycle = async (
     /** The runner phases whose runner link call fails, with their error. */
     phaseFailures?: Partial<Record<RunnerStopPhase, Error>>;
     shutdownWorkspaceImports?: () => Effect.Effect<void, HostOperationErrorAggregate>;
+    headless?: boolean;
   } = {},
 ) => {
   let link: TestRunnerLink | null = null;
@@ -89,9 +91,9 @@ const createLifecycle = async (
         "lifecycle.stop": phase("stop"),
         "lifecycle.close": phase("close"),
         "journal.readCursor": () =>
-          Effect.sync(() => ({ cursor: requireLink().runnerEnd.journal.lastCursor() })),
+          Effect.map(requireLink().runnerEnd.journal.lastCursor(), (cursor) => ({ cursor })),
         "journal.seal": () =>
-          Effect.sync(() => ({ lastCursor: requireLink().runnerEnd.journal.seal() })),
+          Effect.map(requireLink().runnerEnd.journal.seal(), (lastCursor) => ({ lastCursor })),
       },
       invokeCommand: () => Promise.reject(new Error("The test relays no command.")),
     }),
@@ -136,7 +138,7 @@ const createLifecycle = async (
     },
     autopilot,
     workspaceProviderSetup: { shutdown: () => Effect.void },
-    runner: createRemoteRunnerLifecycle(link.serverEnd.runner),
+    runner: headless ? null : createRemoteRunnerLifecycle(link.serverEnd.runner),
     lifecycleLogger: recordingLogger(logs),
     startupSweep: () => Effect.void,
     taskAssetStagingService: {
@@ -180,6 +182,13 @@ describe("host router lifecycle", () => {
     // The typed terminal error of the runner reaches the shutdown report.
     expect(logs).toContain("Failed to stop runner_stop: Terminal terminal-1 did not stop.");
     expect(failure.message).toBe("runner_stop: Terminal terminal-1 did not stop.");
+  });
+
+  test("a headless server saves its pending records before the task store closes", async () => {
+    const order: string[] = [];
+    const lifecycle = await createLifecycle(order, [], { headless: true });
+    await Effect.runPromise(lifecycle.dispose());
+    expect(order).toEqual(STOP_ORDER.filter((step) => !step.startsWith("runner_")));
   });
 
   test("reports each failed runner part and server step in stop order and stops every later step", async () => {

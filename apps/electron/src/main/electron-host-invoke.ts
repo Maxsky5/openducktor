@@ -37,6 +37,8 @@ export const createElectronHostDispatch =
               nativeTheme.themeSource = nativeThemeSource(
                 settingsSnapshotSchema.parse(value).theme,
               );
+            else if (command === "get_theme")
+              nativeTheme.themeSource = nativeThemeSource(themePreferenceSchema.parse(value));
             else if (command === "set_theme")
               nativeTheme.themeSource = nativeThemeSource(
                 themePreferenceSchema.unwrap().parse(args?.theme),

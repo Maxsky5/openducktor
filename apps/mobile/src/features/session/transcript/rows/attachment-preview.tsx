@@ -119,12 +119,15 @@ function StagedImageRead({ path, name, label, mediaType }: StagedImageProps): Re
   const { action, share } = useImageActions();
   const { resources } = useActiveSession();
   const files = useResourceFiles();
+  const {
+    sessionRef: { runnerId },
+  } = useTranscriptRows();
   const options = useMemo(
     () =>
-      resourceFileQueryOptions(files, ["staged-preview", path], (signal) =>
-        resources.readStagedPreview(path, signal),
+      resourceFileQueryOptions(files, ["staged-preview", runnerId, path], (signal) =>
+        resources.readStagedPreview({ runnerId, path }, signal),
       ),
-    [files, path, resources],
+    [files, path, resources, runnerId],
   );
   const query = useQuery(options);
   const source = useMemo(() => (query.data ? { uri: query.data.uri } : null), [query.data]);

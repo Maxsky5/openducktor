@@ -1,7 +1,10 @@
-import type { WorkspaceProcessGroup, WorkspaceProcessRow } from "@openducktor/contracts";
+import type {
+  WorkspaceProcessGroup,
+  WorkspaceProcessRow,
+  WorkspaceProcessStopRequest,
+} from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
-  type EmbeddedRunnerProcessStopRequest,
   readProcessActionState,
   stopWorkspaceProcesses,
   subscribeProcessActionState,
@@ -35,10 +38,12 @@ const reportOutcomes = (label: string, outcomes: WorkspaceProcessStopOutcomes): 
 };
 
 const stopRequest = (
+  runnerId: string,
   group: WorkspaceProcessGroup,
   rows: readonly WorkspaceProcessRow[],
-): EmbeddedRunnerProcessStopRequest => {
-  const request: EmbeddedRunnerProcessStopRequest = {
+): WorkspaceProcessStopRequest => {
+  const request: WorkspaceProcessStopRequest = {
+    runnerId,
     workspaceId: group.workspaceId,
     checkoutPath: group.checkoutPath,
     processRefs: rows.map((row) => row.processRef),
@@ -53,13 +58,15 @@ const stopRequest = (
  * The stop requests of the Processes dialog. The connection keeps the pending stops and the
  * out-of-date rows, so a new dialog shows them too.
  */
-export function useProcessStops() {
+export function useProcessStops(runnerId: string) {
   const queryClient = useQueryClient();
   const subscribe = useCallback(
-    (listener: () => void) => subscribeProcessActionState(queryClient, listener),
-    [queryClient],
+    (listener: () => void) => subscribeProcessActionState(queryClient, runnerId, listener),
+    [queryClient, runnerId],
   );
-  const actionState = useSyncExternalStore(subscribe, () => readProcessActionState(queryClient));
+  const actionState = useSyncExternalStore(subscribe, () =>
+    readProcessActionState(queryClient, runnerId),
+  );
   const { outdated } = actionState;
 
   /** Stops the processes that may stop, together, such as a command and its children. */
@@ -67,10 +74,13 @@ export function useProcessStops() {
     async (group: WorkspaceProcessGroup, rows: readonly WorkspaceProcessRow[], label: string) => {
       const stoppable = rows.filter((row) => row.stop.allowed);
       if (stoppable.length === 0) return;
-      const outcomes = await stopWorkspaceProcesses(queryClient, stopRequest(group, stoppable));
+      const outcomes = await stopWorkspaceProcesses(
+        queryClient,
+        stopRequest(runnerId, group, stoppable),
+      );
       reportOutcomes(label, outcomes);
     },
-    [queryClient],
+    [queryClient, runnerId],
   );
 
   const isOutdated = useCallback(

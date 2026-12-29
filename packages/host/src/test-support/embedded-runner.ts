@@ -6,7 +6,7 @@ export const embeddedRunnerId = async (
   router: Pick<EffectHostCommandRouter, "dispatch">,
 ): Promise<string> => {
   const { runners } = await Effect.runPromise(router.dispatch("runners_list"));
-  const runner = runners.find(({ embedded }) => embedded);
+  const runner = runners.find(({ kind }) => kind === "embedded");
   if (!runner) throw new Error("The host has no embedded runner.");
   return runner.runnerId;
 };

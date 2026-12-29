@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, jest, mock, test } from "bun:test";
 import type { WorkflowImportPreview, WorkflowLibraryInputs } from "@openducktor/contracts";
 import { MINIMUM_LOADER_MS } from "@openducktor/frontend-core/lib/use-minimum-loader";
@@ -91,6 +92,7 @@ describe("WorkflowsPage changed repository files", () => {
     expect(workflowRepositorySave).not.toHaveBeenCalled();
     await clickAndSettle(within(dialog).getByRole("button", { name: "Replace" }));
     expect(workflowRepositorySave.mock.calls[0]![0]).toEqual({
+      runnerId: TEST_RUNNER_ID,
       scope: team,
       workflowId: "review-flow",
       version: 2,
@@ -123,6 +125,7 @@ describe("WorkflowsPage changed repository files", () => {
     ).toBeTruthy();
     await clickAndSettle(within(dialog).getByRole("button", { name: "Remove" }));
     expect(workflowRepositoryRemove.mock.calls[0]![0]).toEqual({
+      runnerId: TEST_RUNNER_ID,
       scope: team,
       path: ".openducktor/workflows/review-flow.workflow.yaml",
       expectedRevision: "edited",

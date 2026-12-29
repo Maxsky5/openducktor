@@ -1,3 +1,4 @@
+import { selectedRunnerId } from "../../ports/runner-registry-port";
 import {
   resolveRuntimeProfileId,
   type AgentSessionLiveRef,
@@ -18,8 +19,6 @@ import type {
 } from "../../ports/task-activity-guard-port";
 
 export type CreateRuntimeTaskActivityGuardInput = {
-  /** The embedded runner, whose live sessions the guard reads. */
-  runnerId: string;
   runtimeRegistry: RuntimeRegistryCallsPort;
   withOwnerCleanup?: import("../subagents/subagent-coordinator").SubagentCoordinator["withOwnerCleanup"];
   hasUnresolvedTaskHandoff: (input: { workspaceId: string; taskId: string }) => boolean;
@@ -243,7 +242,6 @@ const childrenFirst = (
 };
 
 export const createRuntimeTaskActivityGuard = ({
-  runnerId,
   runtimeRegistry,
   hasUnresolvedTaskHandoff,
   withOwnerCleanup,
@@ -277,6 +275,7 @@ export const createRuntimeTaskActivityGuard = ({
         failureContext: "checking task sessions",
       });
       const { workspaceId } = input;
+      const runnerId = yield* selectedRunnerId;
       const roots = yield* readSessionRootRefs({ runnerId, workspaceId });
       const sessions = yield* sessionService.list({ runnerId, workspaceId });
       const affected = new Set(

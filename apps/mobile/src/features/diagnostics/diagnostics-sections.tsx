@@ -340,10 +340,10 @@ function CheckRow({ check }: { check: DiagnosticsCheckModel }): ReactElement {
   );
 }
 
-/** Agent runtimes and the tools that every workspace of the host shares. */
+/** Agent runtimes and the tools that every workspace of the selected runner shares. */
 export function DiagnosticsHostGroup({ host }: { host: DiagnosticsHostModel }): ReactElement {
   return (
-    <DiagnosticsGroup title="Host" description="Shared by all workspaces">
+    <DiagnosticsGroup title="Runner" description="Shared by all workspaces">
       <DiagnosticsCard title="Agent runtimes">
         {host.runtimes.notice ? (
           <View style={styles.cardNotice}>
@@ -396,15 +396,17 @@ export function DiagnosticsWorkspaceGroup({
               <Text weight="medium" numberOfLines={1}>
                 {workspace.name}
               </Text>
-              <Text
-                variant="monoSmall"
-                tone="tertiary"
-                numberOfLines={1}
-                ellipsizeMode="middle"
-                selectable
-              >
-                {workspace.path}
-              </Text>
+              {workspace.path ? (
+                <Text
+                  variant="monoSmall"
+                  tone="tertiary"
+                  numberOfLines={1}
+                  ellipsizeMode="middle"
+                  selectable
+                >
+                  {workspace.path}
+                </Text>
+              ) : null}
             </View>
           </View>
         }

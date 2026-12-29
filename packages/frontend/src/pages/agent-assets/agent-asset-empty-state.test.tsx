@@ -49,13 +49,13 @@ describe("AgentAssetLoadFailed", () => {
 });
 
 describe("AgentAssetCheckoutMissing", () => {
-  test("tells the user to open the repository of the workspace again", () => {
+  test("tells the user to choose a runner or attach the checkout", () => {
     const view = render(<AgentAssetCheckoutMissing workspaceName="Shop" />);
     try {
       expect(screen.getByText("The assets of this workspace did not load")).toBeTruthy();
       expect(
         screen.getByText(
-          'Workspace "Shop" has no repository folder on this computer. Open the repository again in Settings.',
+          'Workspace "Shop" needs a repository folder. Choose a computer under Runners and set up this repository.',
         ),
       ).toBeTruthy();
     } finally {

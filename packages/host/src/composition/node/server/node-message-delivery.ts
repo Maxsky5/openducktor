@@ -122,8 +122,8 @@ export const createNodeMessageDelivery = ({
     submit: (...args: Parameters<typeof service.submit>) => supervise(service.submit(...args)),
     manage: (input: Parameters<typeof service.manage>[0]) => supervise(service.manage(input)),
     /** Stops background deliveries before the runtimes that they send to stop. */
-    shutdown: () =>
-      service.pauseInterruptedTurns().pipe(
+    shutdown: (stoppingRunnerId?: string | null) =>
+      service.pauseInterruptedTurns(stoppingRunnerId).pipe(
         Effect.andThen(
           Effect.suspend(() => {
             closing = true;

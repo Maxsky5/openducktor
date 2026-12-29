@@ -49,6 +49,7 @@ type Attempt = {
   /** The mutation gate key of the mutation that committed the change. */
   gateKey: string;
   task: { id: string; title: string };
+  status: string;
   eventId: string;
   actionId: string;
 };
@@ -57,6 +58,7 @@ type HeldOutcome = { outcome: AutopilotOutcome; recoveryClaimed: boolean };
 
 export type AutopilotServiceDependencies = {
   settingsConfig: SettingsConfigPort;
+  runnerFor: import("./autopilot-runner").AutopilotRunner;
   taskWorkflows: TaskWorkflowResolver;
   tasks: Pick<TaskService, "listTaskIds">;
   mutations: Pick<TaskSyncService, "runMutation">;
@@ -109,7 +111,12 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
     return null;
   };
 
-  const startCheck = (attempt: Attempt): AutomaticWorkflowLaunchStartCheck =>
+  const runnerFor = (attempt: Attempt, wait: boolean) =>
+    deps.runnerFor(
+      { taskId: attempt.task.id, workspaceId: attempt.workspaceId, status: attempt.status },
+      wait,
+    );
+  const startCheck = (attempt: Attempt, runnerId: string): AutomaticWorkflowLaunchStartCheck =>
     Effect.gen(function* () {
       const closed = workspaceSkip(attempt);
       if (closed) return closed;
@@ -120,6 +127,10 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
       if (closedDuringRead) return closedDuringRead;
       if (!taskIds.includes(attempt.task.id))
         return skip("The task was deleted before the action started.");
+      const current = yield* Effect.result(runnerFor(attempt, false));
+      if (current._tag === "Failure") return skip(errorMessage(current.failure));
+      if (current.success !== runnerId)
+        return skip("The runner of the task changed before the action started.");
       // The rules are read last, so a save that commits during the earlier reads disables them.
       const settings = yield* deps.settingsConfig.readAutopilotSettings().pipe(
         Effect.mapError(
@@ -263,16 +274,21 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
       // The launch lane of the task runs launches in arrival order. The start check makes an
       // attempt that waited behind a later change of its task skip.
       const result = yield* Effect.result(
-        deps.workflowLaunch.launch({
-          workspaceId: attempt.workspaceId,
-          taskId: attempt.task.id,
-          policy: {
-            kind: "automatic",
-            actionId: attempt.actionId,
-            startCheck: startCheck(attempt),
-          },
-          instruction: { kind: "kickoff" },
-        }),
+        runnerFor(attempt, true).pipe(
+          Effect.flatMap((runnerId) =>
+            deps.workflowLaunch.launch({
+              runnerId,
+              workspaceId: attempt.workspaceId,
+              taskId: attempt.task.id,
+              policy: {
+                kind: "automatic",
+                actionId: attempt.actionId,
+                startCheck: startCheck(attempt, runnerId),
+              },
+              instruction: { kind: "kickoff" },
+            }),
+          ),
+        ),
       );
       yield* settle(attempt, result);
     });
@@ -327,6 +343,7 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
           generation,
           sequence,
           gateKey: workspaceId,
+          status: statusChange.task.status,
           task: { id: statusChange.task.id, title: statusChange.task.title },
           eventId,
           actionId,
@@ -387,6 +404,13 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
           deps.publish({ type: "autopilot_settings_saved" });
       }),
     observe,
+    /** Drops the outcomes whose session went with a removed runner. */
+    forgetRunner: (runnerId: string): void => {
+      for (const held of outcomes.values())
+        for (const [key, { outcome }] of held)
+          if (outcome.kind !== "skipped" && outcome.launch?.session?.runnerId === runnerId)
+            held.delete(key);
+    },
     readState: ({ workspaceId }: AutopilotStateReadInput): AutopilotState => ({
       outcomes: [...(outcomes.get(workspaceId)?.values() ?? [])]
         .map(({ outcome }) => outcome)

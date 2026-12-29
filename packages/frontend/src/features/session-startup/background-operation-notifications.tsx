@@ -37,12 +37,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  hasMountedModalDialog,
-  returnFocusOnClose,
-  subscribeDialogFocusReleased,
-  subscribeOpenDialogs,
-} from "@/components/ui/open-dialogs";
+import { afterModalDialogs, returnFocusOnClose } from "@/components/ui/open-dialogs";
 import { ToastResizeContent } from "@/components/ui/toast-resize";
 import { TraceIcon } from "@/components/ui/trace";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
@@ -239,19 +234,12 @@ function BackgroundResults({
   const finishClose = useRef(false);
   useEffect(() => {
     if (!next || showing) return;
-    const check = () => {
-      if (hasMountedModalDialog()) return;
+    return afterModalDialogs(() => {
       returnTarget.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setShowing(next);
-    };
-    const offFocus = subscribeDialogFocusReleased(check);
-    const offOpen = subscribeOpenDialogs(() => queueMicrotask(check));
-    queueMicrotask(check);
-    return () => {
-      offFocus();
-      offOpen();
-    };
+      return true;
+    });
   }, [next, showing]);
 
   if (!showing) return null;

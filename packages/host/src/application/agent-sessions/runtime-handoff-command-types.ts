@@ -35,8 +35,6 @@ export type RuntimeHandoffOwner = {
 };
 
 export type RuntimeHandoffCommandDependencies = {
-  /** The runner of the chat sessions. */
-  runnerId: string;
   sideChats?: import("./side-chat-commands").SideChatCommands;
   runtime: Pick<
     AgentSessionLiveStateService,

@@ -16,6 +16,8 @@ export type { TerminalCommandResult } from "@openducktor/contracts";
 export type TerminalCommandRequest = TerminalOwnedLaunchSpec & {
   label: string;
   commandLines: TerminalCommandLines;
+  /** The action read these values together with the command. */
+  environment?: Readonly<Record<string, string>>;
   startedBy: TerminalStartedBy;
   onResult?: (result: TerminalCommandResult) => void;
 };

@@ -6,15 +6,14 @@ import {
   type WorkspaceSessionLocation,
 } from "@openducktor/contracts";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
 import { errorMessage } from "../../lib/errors";
 import type { AppVisibility } from "../../platform/app-visibility";
 import { repoConfigQueryOptions } from "../../queries/workspace";
 import { updateWorkspaceSessionQueries } from "../../queries/workspace-sessions";
-import type { ActiveWorkspace } from "../../types/session-slices";
 import { useWorkspaceSessionBranch } from "./use-workspace-session-branch";
-import { requireWorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
+import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import {
   sessionSubjectId,
   type SessionSubject,
@@ -73,24 +72,30 @@ export function useSessionTarget(
  * while a checkout of the root runs.
  */
 export function useWorkspaceSessionGit({
-  workspace,
+  repo,
+  isReadable = true,
   folder,
   target: { location, savedTarget },
   activeBranch,
   isSwitchingBranch,
   visibility,
 }: {
-  workspace: ActiveWorkspace;
+  /** The checkout of the workspace on the runner of the session, a stable object. */
+  repo: WorkspaceCheckoutRef;
+  /** False while the runner of a draft is offline, so nothing reads from it. */
+  isReadable?: boolean;
   folder: SessionWorkFolder;
   target: Pick<SessionTargetSource, "location" | "savedTarget">;
   activeBranch: GitCurrentBranch | null;
   isSwitchingBranch: boolean;
   visibility: AppVisibility;
 }) {
-  const repoConfig = useQuery(repoConfigQueryOptions(workspace.workspaceId));
+  const repoConfig = useQuery({
+    ...repoConfigQueryOptions(repo.workspaceId, repo.runnerId),
+    enabled: isReadable,
+  });
   const workingDirectory = workFolderDirectory(folder);
   const isWorktree = folder.kind === "available" && folder.checkout === "worktree";
-  const repo = useMemo(() => requireWorkspaceCheckoutRef(workspace), [workspace]);
   const branch = useWorkspaceSessionBranch({
     repo,
     workingDirectory,

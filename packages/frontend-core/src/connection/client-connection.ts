@@ -1,99 +1,32 @@
-import {
-  type ChatCitationStoreApi,
-  createChatCitationStore,
-} from "../citations/chat-citation-store";
-import { getProductionTaskViewSync } from "../queries/task-view-sync";
-import {
-  createBackgroundOperationStore,
-  type BackgroundOperationStore,
-} from "../operations/background-operation-store";
+import type { SettingsSnapshot } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
-import type { SettingsSnapshot, WorkspaceSessionRefInput } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
-import {
-  type AgentChatDraftStore,
-  ChatDraftTooLargeError,
-  createAgentChatDraftStore,
-} from "../drafts/agent-chat-draft-store";
-import { AGENT_CHAT_DRAFT_STORAGE_MAX_BYTES } from "../drafts/agent-chat-draft-storage";
-import {
-  createQueuedMessageEditDrafts,
-  type QueuedMessageEditDrafts,
-} from "../drafts/agent-chat-queued-message-drafts";
-import {
-  createNewWorkspaceSessionDraftStore,
-  type NewWorkspaceSessionDraftStore,
-} from "../drafts/new-workspace-session-draft-store";
-import {
-  releaseHostDraftTools,
-  releaseSessionDraftTools,
-  removeDraftComments,
-} from "../drafts/session-draft-tools";
-import { updateWorkspaceSessionQueries } from "../queries/workspace-sessions";
-import {
-  createInlineCommentDraftStore,
-  type InlineCommentDraftStoreApi,
-  sessionCommentOwnerKey,
-} from "../drafts/inline-comment-draft-store";
-import { errorMessage } from "../lib/errors";
-import type { ScheduleTask } from "../lib/scheduling";
+import type { ChatCitationStoreApi } from "../citations/chat-citation-store";
+import type { AgentChatDraftStore } from "../drafts/agent-chat-draft-store";
+import type { QueuedMessageEditDrafts } from "../drafts/agent-chat-queued-message-drafts";
+import type { InlineCommentDraftStoreApi } from "../drafts/inline-comment-draft-store";
+import type { NewWorkspaceSessionDraftStore } from "../drafts/new-workspace-session-draft-store";
+import type { BackgroundOperationStore } from "../operations/background-operation-store";
 import type { ClientFeedback } from "../platform/client-feedback";
 import type { ClientStorage } from "../platform/client-storage";
 import type { AttachmentStager } from "../platform/device-file";
+import type { StartupAttemptStore } from "../sessions/startup/startup-attempt-store";
+import type { TaskEditorDrafts } from "../tasks/create/task-editor-drafts";
 import type { HostConnection } from "./host-connection";
-import {
-  createStartupAttemptStore,
-  type StartupAttemptStore,
-} from "../sessions/startup/startup-attempt-store";
-import {
-  adoptStartupPreparedHandoff,
-  isStartupPreparedHandoffCurrent,
-  releaseStartupPreparationAttempt,
-  releaseStartupPreparations,
-} from "../sessions/startup/startup-prepared-handoff";
-import { releaseStartupTerminalOutput } from "../terminals/use-startup-terminal-output";
-import {
-  createTaskEditorDraftState,
-  type TaskEditorDrafts,
-} from "../tasks/create/task-editor-drafts";
-
-export type ClientConnectionOptions = {
-  host: HostConnection;
-  /** A new query client for this connection only. */
-  queryClient: QueryClient;
-  /** Device storage for host-scoped drafts. A remote host gets memory storage. */
-  storage: ClientStorage;
-  /**
-   * Device storage for the UI layout of this host, such as the session panels. It keeps the layout
-   * after a reload, also for a remote host. The default is `storage`.
-   */
-  layoutStorage?: ClientStorage;
-  /**
-   * False when `storage` ends with the connection, such as the memory storage of a remote host.
-   * Disposal then drops unsaved drafts, so it does not wait for their attachment uploads. The
-   * default is true.
-   */
-  saveDraftsOnDispose?: boolean;
-  feedback: ClientFeedback;
-  stageAttachment: AttachmentStager;
-  /**
-   * Removes the saved panels of a draft that ended without a session. Only a client with session
-   * panels in its new session drafts gives it.
-   */
-  forgetSessionDraftPanels?: (
-    connection: ClientConnection,
-    draft: WorkspaceSessionRefInput,
-  ) => void;
-  /** Releases the host transport, such as a remote admission. It must not stop host work. */
-  releaseHost?: () => Promise<void>;
-  /** Schedules debounced draft writes. The default uses timers. */
-  scheduleTask?: ScheduleTask;
-};
+import type { createRunnerChanges } from "./runner-changes";
+import type { createRunnerSelection } from "./runner-selection";
 
 /** Drafts that belong to one host connection. Repository paths alone never identify a host. */
 type ClientDrafts = {
   readonly taskEditors: TaskEditorDrafts;
-  readonly settings: { retained: { baseline: SettingsSnapshot; draft: SettingsSnapshot } | null };
+  readonly settings: {
+    retained: {
+      /** The runner of the runtime or shared file edits. Other edits belong to no runner. */
+      runnerId?: string | null;
+      baseline: SettingsSnapshot;
+      draft: SettingsSnapshot;
+    } | null;
+  };
   readonly chat: AgentChatDraftStore;
   readonly newWorkspaceSessions: NewWorkspaceSessionDraftStore;
   readonly inlineComments: InlineCommentDraftStoreApi;
@@ -113,6 +46,8 @@ export type ClientConnection = {
   readonly storage: ClientStorage;
   /** Device storage for the UI layout of this host. Only this host reads and writes its keys. */
   readonly layoutStorage: ClientStorage;
+  readonly runnerSelection: ReturnType<typeof createRunnerSelection>;
+  readonly runnerChanges: ReturnType<typeof createRunnerChanges>;
   readonly feedback: ClientFeedback;
   readonly stageAttachment: AttachmentStager;
   readonly drafts: ClientDrafts;
@@ -132,194 +67,15 @@ export type ClientConnection = {
   dispose(): Promise<void>;
 };
 
-// Each entry belongs to one connection. Query functions find their host through their own client.
 const connectionsByQueryClient = new WeakMap<QueryClient, ClientConnection>();
 
-/** Repeated saves of one long draft replace this one message. */
-const CHAT_DRAFT_TOO_LARGE_FEEDBACK_ID = "chat-draft-too-large";
-
-/**
- * The composer keeps a draft that is too long to save, so the user must know that closing the app
- * loses it. Other draft failures go to the console.
- */
-const chatDraftPersistenceReporter =
-  (feedback: ClientFeedback) =>
-  (error: Error): void => {
-    if (!(error instanceof ChatDraftTooLargeError)) {
-      console.error(error);
-      return;
-    }
-    const maxKilobytes = Math.floor(AGENT_CHAT_DRAFT_STORAGE_MAX_BYTES / 1024);
-    feedback.show("warning", "Draft too long to save", {
-      id: CHAT_DRAFT_TOO_LARGE_FEEDBACK_ID,
-      description: `The app does not save drafts over ${maxKilobytes} KB. Shorten the draft or send it before you close the app.`,
-    });
-  };
-
-export const createClientConnection = ({
-  host,
-  queryClient,
-  storage,
-  layoutStorage = storage,
-  saveDraftsOnDispose = true,
-  feedback,
-  stageAttachment,
-  forgetSessionDraftPanels,
-  releaseHost,
-  scheduleTask,
-}: ClientConnectionOptions): ClientConnection => {
+export const registerClientConnection = (connection: ClientConnection) => {
+  const { queryClient } = connection;
   if (connectionsByQueryClient.has(queryClient)) {
     throw new Error("This query client already belongs to another host connection.");
   }
-  const startupAttempts = createStartupAttemptStore(host, {
-    adopt: (snapshot) => adoptStartupPreparedHandoff(queryClient, snapshot),
-    isCurrent: (id, handoff) => isStartupPreparedHandoffCurrent(queryClient, id, handoff),
-    release: (id) => releaseStartupPreparationAttempt(queryClient, id),
-    onWorkspaceOwnershipSaved: ({ workspaceId, record }) => {
-      updateWorkspaceSessionQueries(queryClient, workspaceId, record);
-    },
-  });
-  const chatDrafts = createAgentChatDraftStore({
-    storage,
-    stageAttachment,
-    reportPersistenceError: chatDraftPersistenceReporter(feedback),
-    ...(scheduleTask && { scheduleTask }),
-  });
-  const inlineComments = createInlineCommentDraftStore({
-    storage,
-    ...(scheduleTask && { scheduleTask }),
-  });
-  const drafts: ClientDrafts = {
-    taskEditors: createTaskEditorDraftState((workspaceId, assetIds) =>
-      host.client.taskAssetDiscardStaged({ workspaceId, assetIds }),
-    ),
-    settings: { retained: null },
-    chat: chatDrafts,
-    newWorkspaceSessions: createNewWorkspaceSessionDraftStore({
-      storage,
-      chatDrafts,
-      startupAttempts,
-      ...(forgetSessionDraftPanels && {
-        tools: {
-          releaseExpired: async (draft) => {
-            try {
-              return await releaseSessionDraftTools({ host, queryClient }, draft);
-            } catch (cause) {
-              feedback.show("error", "Could not remove an expired draft session", {
-                description: errorMessage(cause),
-              });
-              throw cause;
-            }
-          },
-          forget: (draft) => {
-            removeDraftComments(inlineComments, draft);
-            forgetSessionDraftPanels(connection, draft);
-          },
-          refreshComments: (draft) =>
-            inlineComments.getState().refreshOwner(sessionCommentOwnerKey(draft)),
-        },
-      }),
-    }),
-    inlineComments,
-    citations: createChatCitationStore({
-      storage,
-      ...(scheduleTask && { scheduleTask }),
-    }),
-    queuedMessageEdits: createQueuedMessageEditDrafts(),
-  };
-  const saveDrafts = async (): Promise<void> => {
-    // All saves start before the first await, so page hide keeps the drafts.
-    const results = await Promise.allSettled([
-      drafts.chat.saveAll(),
-      (async () => drafts.inlineComments.saveAll())(),
-      (async () => drafts.citations.saveAll())(),
-    ]);
-    const failures = results.flatMap((result) =>
-      result.status === "rejected" ? [result.reason] : [],
-    );
-    if (failures.length === 1) throw failures[0];
-    if (failures.length > 1) {
-      throw new AggregateError(
-        failures,
-        failures.map((failure) => errorMessage(failure)).join(" "),
-      );
-    }
-  };
-  /**
-   * Closes the terminals and the web pages of the drafts that end with this connection. For a draft
-   * that starts, the host first waits for the result of the start.
-   */
-  const releaseSessionDrafts = async (): Promise<void> => {
-    // The transport closes next, so each release ends first, also after another one failed.
-    const results = await Promise.allSettled(
-      drafts.newWorkspaceSessions
-        .draftsWithHostTools()
-        .map((draft) => releaseHostDraftTools({ host, queryClient }, draft)),
-    );
-    const failure = results.find((result) => result.status === "rejected");
-    if (failure) throw failure.reason;
-  };
-  let disposal: Promise<void> | null = null;
-  const connection: ClientConnection = {
-    host,
-    queryClient,
-    storage,
-    layoutStorage,
-    feedback,
-    stageAttachment,
-    drafts,
-    startupAttempts,
-    backgroundOperations: createBackgroundOperationStore(host, (attempt) => {
-      if (
-        attempt.progress?.steps.some((step) => step.id === "publish" && step.state === "failed")
-      ) {
-        void getProductionTaskViewSync(queryClient)
-          .refreshManually(attempt.workspace)
-          .catch((cause) =>
-            feedback.show("error", "Could not refresh tasks", {
-              description: `${attempt.workspace.workspaceId}. ${errorMessage(cause)}`,
-            }),
-          );
-      }
-    }),
-    saveDrafts,
-    dispose: () => {
-      disposal ??= (async () => {
-        const failures: unknown[] = [];
-        const attempt = async (step: () => void | Promise<void>) => {
-          try {
-            await step();
-          } catch (cause) {
-            failures.push(cause);
-          }
-        };
-        // Page hide runs this. The draft writes start before the first await, so they end before unload.
-        const draftsSaved = attempt(saveDraftsOnDispose ? saveDrafts : releaseSessionDrafts);
-        connection.backgroundOperations.dispose();
-        startupAttempts.dispose();
-        releaseStartupTerminalOutput(connection);
-        releaseStartupPreparations(queryClient);
-        drafts.queuedMessageEdits.dispose();
-        drafts.settings.retained = null;
-        await attempt(() => drafts.taskEditors.dispose());
-        await attempt(() => queryClient.cancelQueries());
-        await draftsSaved;
-        drafts.chat.dispose();
-        drafts.newWorkspaceSessions.dispose();
-        drafts.inlineComments.dispose();
-        drafts.citations.dispose();
-        queryClient.clear();
-        connectionsByQueryClient.delete(queryClient);
-        if (releaseHost) await attempt(releaseHost);
-        if (failures.length > 0) {
-          throw new AggregateError(failures, "The host connection did not release all its state.");
-        }
-      })();
-      return disposal;
-    },
-  };
   connectionsByQueryClient.set(queryClient, connection);
-  return connection;
+  return () => connectionsByQueryClient.delete(queryClient);
 };
 
 /** The connection that owns `queryClient`. */

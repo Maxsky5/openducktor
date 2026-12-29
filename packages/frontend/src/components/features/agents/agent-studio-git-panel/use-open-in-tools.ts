@@ -15,19 +15,26 @@ export const OPEN_IN_TOOLS_TEXT = {
 } as const;
 
 /** The apps that the host detected, and a refresh that looks for them again. */
-export function useOpenInTools({ enabled = true }: { enabled?: boolean } = {}) {
-  const query = useQuery({ ...openInToolsQueryOptions(), enabled });
+export function useOpenInTools({
+  runnerId,
+  enabled = true,
+}: {
+  runnerId: string | null;
+  enabled?: boolean;
+}) {
+  const query = useQuery({ ...openInToolsQueryOptions(runnerId), enabled: enabled && !!runnerId });
   const queryClient = useQueryClient();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const refresh = useCallback(async (): Promise<void> => {
+    if (!runnerId) return;
     setIsRefreshing(true);
     try {
-      await refreshOpenInToolsFromQuery(queryClient);
+      await refreshOpenInToolsFromQuery(queryClient, runnerId);
     } catch (error) {
       toast.error("Failed to refresh supported apps", { description: errorMessage(error) });
     } finally {
       setIsRefreshing(false);
     }
-  }, [queryClient]);
+  }, [queryClient, runnerId]);
   return { query, isRefreshing, refresh };
 }

@@ -10,10 +10,20 @@ const localAttachmentStageDirName = "openducktor-local-attachments";
 export const queueAttachmentDirectory = (configRoot: string) =>
   path.join(configRoot, "message-queue-attachments");
 
-export const createLocalAttachmentAdapter = (configRoot?: string): LocalAttachmentPort => ({
+export const createLocalAttachmentAdapter = (
+  configRoot?: string,
+  standaloneRunnerId?: string,
+): LocalAttachmentPort => ({
   ...(configRoot && { queueDirectory: () => queueAttachmentDirectory(configRoot) }),
   stageDirectory() {
-    return path.join(os.tmpdir(), localAttachmentStageDirName);
+    // Embedded drafts use the original direct paths. Standalone directories are siblings so
+    // neither the embedded runner nor a different profile owns their files.
+    return path.join(
+      os.tmpdir(),
+      standaloneRunnerId
+        ? `${localAttachmentStageDirName}-${standaloneRunnerId}`
+        : localAttachmentStageDirName,
+    );
   },
   joinPath(...segments) {
     return path.join(...segments);
@@ -35,14 +45,14 @@ export const createLocalAttachmentAdapter = (configRoot?: string): LocalAttachme
   },
   ensureDirectory(inputPath) {
     return Effect.tryPromise({
-      try: () => mkdir(inputPath, { recursive: true }),
+      try: () => mkdir(inputPath, { recursive: true, mode: 0o700 }),
       catch: (cause) =>
         toHostOperationError(cause, "localAttachment.ensureDirectory", { path: inputPath }),
     }).pipe(Effect.asVoid);
   },
   writeFile(inputPath, bytes) {
     return Effect.tryPromise({
-      try: () => writeFile(inputPath, bytes),
+      try: () => writeFile(inputPath, bytes, { flag: "wx", mode: 0o600 }),
       catch: (cause) =>
         toHostOperationError(cause, "localAttachment.writeFile", {
           path: inputPath,
@@ -56,10 +66,12 @@ export const createLocalAttachmentAdapter = (configRoot?: string): LocalAttachme
         catch: (cause) =>
           toHostOperationError(cause, "localAttachment.readDirectory", { path: inputPath }),
       });
-      return entries.map((entry): LocalAttachmentEntry => ({
-        path: path.join(inputPath, entry.name),
-        fileName: entry.name,
-      }));
+      return entries
+        .filter((entry) => entry.isFile())
+        .map((entry): LocalAttachmentEntry => ({
+          path: path.join(inputPath, entry.name),
+          fileName: entry.name,
+        }));
     });
   },
   modifiedTimeMs(inputPath) {
@@ -88,7 +100,7 @@ export const createLocalAttachmentAdapter = (configRoot?: string): LocalAttachme
   },
   readFile(inputPath) {
     return Effect.tryPromise({
-      try: async () => new Uint8Array(await readFile(inputPath)),
+      try: () => readFile(inputPath),
       catch: (cause) =>
         toHostOperationError(cause, "localAttachment.readFile", { path: inputPath }),
     });

@@ -1,6 +1,7 @@
 import { TASK_CLOSED_STATE } from "@openducktor/contracts";
 import type { WorkflowIcon } from "@openducktor/contracts";
 import {
+  roleStartLaunchAction,
   roleWorkflowForTask,
   workflowRoleIcon,
   type ResolvedTaskCard,
@@ -98,9 +99,7 @@ export const buildWorkflowRail = <Session>(
       state,
       stateLabel: stateLabel(task, state),
       session,
-      launchActionId: projected.available
-        ? task.taskWorkflow.stepLaunchAction(task, step.id)
-        : null,
+      launchActionId: roleStartLaunchAction(step.roleId, task),
       ...workflowStepRailState({ state, hasSession: session !== null }),
     };
   });

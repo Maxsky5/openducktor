@@ -11,6 +11,7 @@ import type {
   AgentSlashCommandCatalog,
   AgentSubagentCatalog,
 } from "@openducktor/core";
+import { awaitPreviewPlugins } from "./opencode-catalog-readiness";
 import type { OpenCodeRequester } from "./opencode-client";
 
 export const readModelCatalog = async (
@@ -19,6 +20,15 @@ export const readModelCatalog = async (
 ): Promise<AgentModelCatalog> => {
   const models = await client.model.list({ location: { directory } });
   return readModelCatalogFromModels(client, directory, models.data);
+};
+
+export const readPreviewModelCatalog = async (
+  client: OpenCodeClient,
+  directory: string,
+  signal?: AbortSignal,
+) => {
+  await awaitPreviewPlugins(client, directory, signal);
+  return readModelCatalog(client, directory);
 };
 
 export const readCatalog = async (

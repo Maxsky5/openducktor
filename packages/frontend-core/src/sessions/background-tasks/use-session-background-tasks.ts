@@ -128,7 +128,7 @@ const useObservedBackgroundTasks = (
   identity: AgentSessionIdentity | null,
 ): AgentSessionState["backgroundTasks"] => {
   const sessionStore = useAgentSessionsContext();
-  const { sessionReadModelLoadState } = useAgentSessionReadModelStateContext();
+  const { sessionReadModelLoadState } = useAgentSessionReadModelStateContext(identity?.runnerId);
   const read = () => {
     const session = sessionStore.getSessionSnapshot(identity);
     return session &&

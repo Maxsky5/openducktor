@@ -1,4 +1,5 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
+import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
 import { createTaskWorkflow, resolveWorkspaceBoard } from "@openducktor/workflows";
@@ -103,6 +104,22 @@ describe("getTaskFooter without Open view actions", () => {
     expect(footer.actions.primaryAction).toBeNull();
     expect(footer.actions.secondaryActions).toEqual([]);
     expect(footer.shortcuts).toEqual([]);
+  });
+
+  test("an Open action without a session waits only for the session list", () => {
+    const disabledWith = (historicalSessions: AgentSessionRecord[] | undefined) =>
+      getTaskFooter({
+        task: createTaskCardFixture({
+          status: "in_progress",
+          availableActions: ["open_builder", "reset_implementation"],
+        }),
+        taskSessions: [],
+        historicalSessions,
+        hasActiveSession: false,
+        taskActivityState: "idle",
+      }).disabledActions;
+    expect(disabledWith(undefined)).toEqual(["open_builder"]);
+    expect(disabledWith([])).toEqual([]);
   });
 
   test("moves non-session actions to secondaryActions and keeps other role shortcuts", () => {

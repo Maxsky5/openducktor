@@ -41,6 +41,7 @@ export const createWorkflowSessionHistoryPromptPolicy = ({
     }
 
     const { systemPrompt } = await loadSessionPromptContext({
+      runnerId: session.runnerId,
       workspaceId,
       role,
       task,

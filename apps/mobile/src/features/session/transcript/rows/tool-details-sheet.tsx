@@ -445,7 +445,7 @@ function ToolCallDetails({
   timeLabel,
 }: { meta: ToolMeta } & DetailsTiming): ReactElement {
   const { desktop } = useAppTheme();
-  const { presentToolCall, workingDirectory } = useTranscriptRows();
+  const { presentToolCall, workingDirectory, sessionRef } = useTranscriptRows();
   // A workflow event shows its note before its input, as on desktop.
   const { note } = readToolDetailsHeading(meta, presentToolCall(meta.tool, meta.displayLabel));
   const { hasInput, hasOutput } = readToolDetailAvailability(meta);
@@ -480,7 +480,7 @@ function ToolCallDetails({
               Note
             </Text>
           </View>
-          <MarkdownView markdown={note} selectable />
+          <MarkdownView markdown={note} runnerId={sessionRef.runnerId} selectable />
         </View>
       ) : null}
       <ToolCallInputOutput meta={meta} />

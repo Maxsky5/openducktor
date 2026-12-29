@@ -18,7 +18,7 @@ describe("task asset read service", () => {
   test("authorizes the exact registry relation and returns safe response headers", async () => {
     let registryInput: unknown;
     const service = createTaskAssetReadService({
-      resolveRepoPath: () => Effect.succeed("/repo"),
+      resolveWorkspaceId: (workspaceId) => Effect.succeed(workspaceId),
       registry: {
         getAsset: (input) => {
           registryInput = input;
@@ -58,7 +58,7 @@ describe("task asset read service", () => {
   test("returns not found for foreign or missing registry relations without reading disk", async () => {
     let readDisk = false;
     const service = createTaskAssetReadService({
-      resolveRepoPath: () => Effect.succeed("/repo"),
+      resolveWorkspaceId: (workspaceId) => Effect.succeed(workspaceId),
       registry: { getAsset: () => Effect.succeed(null) },
       filePort: {
         readDurable: () => {
@@ -79,14 +79,14 @@ describe("task asset read service", () => {
     };
     const missing = createTaskAssetReadService({
       ...dependencies,
-      resolveRepoPath: () =>
+      resolveWorkspaceId: () =>
         Effect.fail(
           new HostValidationError({ message: "Workspace is not configured", field: "workspaceId" }),
         ),
     });
     const unavailable = createTaskAssetReadService({
       ...dependencies,
-      resolveRepoPath: () =>
+      resolveWorkspaceId: () =>
         Effect.fail(
           new HostOperationError({
             operation: "settings.read",
@@ -122,7 +122,7 @@ describe("task asset read service", () => {
   test("rejects invalid registered byte sizes before reading a durable file", async () => {
     let readDisk = false;
     const service = createTaskAssetReadService({
-      resolveRepoPath: () => Effect.succeed("/repo"),
+      resolveWorkspaceId: (workspaceId) => Effect.succeed(workspaceId),
       registry: {
         getAsset: () =>
           Effect.succeed({
@@ -157,7 +157,7 @@ describe("task asset read service", () => {
     const thirdAssetId = "2ee9b455-b45d-485b-862b-70909b1c58bd";
     let durableReadCount = 0;
     const service = createTaskAssetReadService({
-      resolveRepoPath: () => Effect.succeed("/repo"),
+      resolveWorkspaceId: (workspaceId) => Effect.succeed(workspaceId),
       registry: {
         getAsset: ({ assetId }) =>
           Effect.succeed({

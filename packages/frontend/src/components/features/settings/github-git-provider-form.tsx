@@ -25,6 +25,8 @@ type GithubGitProviderFormModel = {
   githubReadinessLabel: string;
   githubReadinessMessage: string;
   githubReady: boolean;
+  /** The first readiness check still runs. */
+  isCheckingGithub?: boolean;
   providerLabel: string;
   providerDescription: string;
   providerStatusLabel: string;
@@ -127,6 +129,7 @@ function GithubProviderHeader({ model }: Pick<GithubGitProviderFormProps, "model
     githubReadinessLabel,
     githubReadinessMessage,
     githubReady,
+    isCheckingGithub = false,
     githubControlsDisabled,
     hasConfiguredNonGithubProvider,
     providerLabel,
@@ -136,7 +139,7 @@ function GithubProviderHeader({ model }: Pick<GithubGitProviderFormProps, "model
   } = model;
   let readinessVariant: "success" | "warning" | "outline" = "outline";
   if (githubReady) readinessVariant = "success";
-  else if (githubEnabled) readinessVariant = "warning";
+  else if (githubEnabled && !isCheckingGithub) readinessVariant = "warning";
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
       <div className="flex min-w-0 items-start gap-3">

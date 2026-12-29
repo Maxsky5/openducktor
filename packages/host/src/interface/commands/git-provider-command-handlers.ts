@@ -3,25 +3,15 @@ import {
   GITHUB_PROVIDER_DESCRIPTOR,
   GITLAB_PROVIDER_DESCRIPTOR,
   type WorkspaceRef,
+  workspaceProviderScopeSchema,
 } from "@openducktor/contracts";
 import type { GitProviderService } from "../../application/git/git-provider-service";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
-import {
-  commandInputRecordSchema,
-  commandInputStringSchema,
-  type HostCommandArgs,
-  requireRecord,
-  requireString,
-} from "./command-inputs";
+import { parseCommandInput, type HostCommandArgs } from "./command-inputs";
 
 const parseWorkspace = (args: HostCommandArgs, command: string): WorkspaceRef => {
-  const record = requireRecord(commandInputRecordSchema.safeParse(args), `${command} input`);
-  return {
-    workspaceId: requireString(
-      commandInputStringSchema.safeParse(record.workspaceId),
-      "workspaceId",
-    ),
-  };
+  const { workspaceId } = parseCommandInput(workspaceProviderScopeSchema, args, command);
+  return { workspaceId };
 };
 
 export const createGitProviderCommandHandlers = ({ service }: { service: GitProviderService }) =>

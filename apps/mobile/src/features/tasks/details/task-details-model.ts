@@ -68,6 +68,8 @@ export const taskDocumentsSummary = (task: TaskCard): string | null => {
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 };
 
+const NO_RECORDS: readonly AgentSessionRecord[] = [];
+
 export type TaskDetailsAction = {
   action: TaskWorkflowAction;
   label: string;
@@ -77,8 +79,8 @@ export type TaskDetailsAction = {
   icon: import("@/ui/icon-names").IconName;
   roleIconHint?: WorkflowIcon | undefined;
   /**
-   * True for an action that opens a session the view cannot find yet, as on the board card. The
-   * session history can still load or have failed.
+   * True for an action that opens a session while the session history loads or after it failed, as
+   * on the board card. Without a session, the action then starts the step.
    */
   disabled: boolean;
 };
@@ -106,20 +108,22 @@ export const resolveTaskDetailsActions = ({
 }: {
   task: TaskCard;
   taskSessions: readonly KanbanTaskSession[];
-  historicalSessions: readonly AgentSessionRecord[];
+  /** Undefined until the session history of the task loads. */
+  historicalSessions: readonly AgentSessionRecord[] | undefined;
   activeSessionRole: AgentRole | undefined;
   /** A closed task still has its worktree or task branch. */
   canRemoveWorktree: boolean;
 }): TaskDetailsActions => {
+  const records = historicalSessions ?? NO_RECORDS;
   const resolved = resolveTaskCardActions(task, {
     surface: "details",
     include: taskDetailsWorkflowActions(task),
     hasActiveSession: activeSessionRole !== undefined,
-    historicalSessionRoles: resolveHistoricalSessionRoles(historicalSessions),
+    historicalSessionRoles: resolveHistoricalSessionRoles(records),
     activeSessionRole,
   });
   const sessionOptionsOf = (role: AgentRole) =>
-    resolveSessionTargetOptions(historicalSessions, taskSessions, role);
+    resolveSessionTargetOptions(records, taskSessions, role);
   const describe = (action: TaskWorkflowAction): TaskDetailsAction => ({
     action,
     label: taskActionLabel(action, task),
@@ -128,7 +132,9 @@ export const resolveTaskDetailsActions = ({
     command: taskActionSendsCommand(task, action),
     icon: taskActionIcon(action, task),
     roleIconHint: taskActionRoleIcon(action, task),
-    disabled: resolveTaskActionDestination(task, action, sessionOptionsOf).kind === "no_session",
+    disabled:
+      !historicalSessions &&
+      resolveTaskActionDestination(task, action, sessionOptionsOf).kind === "no_session",
   });
   return {
     primary: resolved.primaryAction ? describe(resolved.primaryAction) : null,

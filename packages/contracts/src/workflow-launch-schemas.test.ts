@@ -14,6 +14,7 @@ const sourceSession = {
 };
 const selectedModel = { runtimeKind: "codex" as const, providerId: "openai", modelId: "gpt" };
 const conflictLaunch = (decision: DecisionInput) => ({
+  runnerId: "00000000-0000-4000-8000-000000000001",
   workspaceId: "workspace-1",
   taskId: "task-1",
   policy: { kind: "manual", actionId: "build_rebase_conflict_resolution", decision },

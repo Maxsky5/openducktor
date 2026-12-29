@@ -33,12 +33,12 @@ const createTaskWorktreeService = ({
       filesystem,
       createWorktreeLocations({
         checkouts: createWorkspaceCheckoutsTestDouble(
-          config.checkout
+          config.checkouts[0]?.checkout
             ? [
                 {
                   workspaceId: config.workspaceId,
-                  repoPath: config.checkout.repoPath,
-                  worktreeBasePath: config.checkout.worktreeBasePath ?? null,
+                  repoPath: config.checkouts[0]?.checkout.repoPath,
+                  worktreeBasePath: config.checkouts[0]?.checkout.worktreeBasePath ?? null,
                 },
               ]
             : [],
@@ -55,10 +55,8 @@ const repoConfig = ({
 }: Partial<RepoConfig> & { worktreeBasePath?: string } = {}): RepoConfig => ({
   workspaceId: "repo",
   workspaceName: "Repo",
-  checkout:
-    worktreeBasePath === undefined
-      ? { runnerId: TEST_RUNNER_ID, repoPath: "/repo" }
-      : { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath },
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo", worktreeBasePath } }],
+  environment: {},
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -148,11 +146,11 @@ describe("task worktree reads of the runner", () => {
       ...createPathPorts({
         existingPaths: new Set(["/home/dev/.openducktor/worktrees/repo/task-1"]),
       }),
-      config: repoConfig({ checkout: null }),
+      config: repoConfig({ checkouts: [] }),
     });
     await expect(
       Effect.runPromise(service.getTaskWorktree({ workspaceId: "repo", taskId: "task-1" })),
-    ).rejects.toThrow("Workspace repo has no checkout on its runner.");
+    ).rejects.toThrow("Workspace repo has no checkout on the selected runner.");
   });
 
   test("rejects a workspace that the server does not save, before the runner reads", async () => {

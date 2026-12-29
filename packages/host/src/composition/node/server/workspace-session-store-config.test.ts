@@ -53,7 +53,7 @@ test("does not import Issues into SQLite when a custom Task store is active", as
   const root = await mkdtemp(path.join(os.tmpdir(), "odt-custom-task-store-"));
   const repoPath = path.join(root, "repo");
   const repoConfig = repoConfigFixture({
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
   });
   const settings: Pick<
     WorkspaceSettingsService,
@@ -129,7 +129,7 @@ test("custom config session ownership and import do not read other installations
   }
   const repoConfig = repoConfigFixture({
     ...scope,
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
   });
   const settings: Pick<
     WorkspaceSettingsService,
@@ -212,7 +212,7 @@ test("ownership reads reject removal and removed workspaces without recreating t
   let configured = true;
   const config = repoConfigFixture({
     ...scope,
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
   });
   const settings = createWorkspaceSettingsServiceTestDouble({
     getLocalRepoConfig: () =>
@@ -233,7 +233,13 @@ test("ownership reads reject removal and removed workspaces without recreating t
         incompleteRemovals: [],
       }),
   });
-  const admission = createWorkspaceAdmissionService({ workspaceSettingsService: settings });
+  const admission = createWorkspaceAdmissionService({
+    settingsConfig: {
+      readWorkspaceCatalogSnapshot: () =>
+        Effect.succeed({ catalogRevision: 0, workspaceOrder: [], workspaces: [] }),
+    },
+    workspaceSettingsService: settings,
+  });
   const manager = await initializeDatabase(root, config);
   const services = createNodeTaskAssetServices({
     contextManager: manager,

@@ -28,7 +28,7 @@ export function TaskSideChat(props: Props) {
   const session = useAgentSession(props.row.identity);
   const task = controller.selection.view.selectedTask;
   const { getSessionFault, sessionReadModelLoadState, reloadSessionReadModel } =
-    useAgentSessionReadModelStateContext();
+    useAgentSessionReadModelStateContext(props.row.identity.runnerId);
   const failure =
     getSessionFault(props.row.identity)?.message ??
     (sessionReadModelLoadState.kind === "failed" ? sessionReadModelLoadState.message : null);

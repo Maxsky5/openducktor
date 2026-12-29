@@ -1,4 +1,6 @@
 import {
+  type AgentSessionAuthorizedRoot,
+  type AgentSessionControlSummary,
   type AgentSessionLiveRef,
   type RuntimeProfileId,
   RUNTIME_HOST_TRAITS_BY_KIND,
@@ -57,6 +59,14 @@ export type LiveSessionControlOperations = Pick<
   | "stopBackgroundTask"
   | "releaseSession"
 >;
+
+const identifyStartedRoot =
+  (
+    roots: ReturnType<typeof createStartedSessionRoots>,
+    { workspaceId, sideChat }: Pick<AgentSessionAuthorizedRoot, "workspaceId" | "sideChat">,
+  ) =>
+  (summary: AgentSessionControlSummary) =>
+    roots.identifyStart({ ...summary, workspaceId }, sideChat);
 
 export const createLiveSessionControlOperations = ({
   readModelPreferences,
@@ -117,7 +127,9 @@ export const createLiveSessionControlOperations = ({
     runResolvedControl(input, runtimeProfileId, (adapter) =>
       readModelPreferences(input.runtimeKind, adapter.binding.runtimeProfileId).pipe(
         Effect.flatMap((profile) => requireEnabledModel(input.runtimeKind, profile, input.model)),
-        Effect.andThen(() => adapter.startSession(input)),
+        Effect.andThen(() =>
+          adapter.startSession(input).pipe(Effect.tap(identifyStartedRoot(startedRoots, input))),
+        ),
       ),
     ),
   ),
@@ -140,7 +152,9 @@ export const createLiveSessionControlOperations = ({
             Effect.flatMap((profile) =>
               requireEnabledModel(input.runtimeKind, profile, input.model),
             ),
-            Effect.andThen(() => adapter.forkSession(input)),
+            Effect.andThen(() =>
+              adapter.forkSession(input).pipe(Effect.tap(identifyStartedRoot(startedRoots, input))),
+            ),
           ),
         ),
       ),
@@ -156,6 +170,8 @@ export const createLiveSessionControlOperations = ({
           const adapter = engagement.trackControls(
             yield* adapterRegistry.resolveControlForScope({ ...input, runtimeProfileId }),
           );
+          // A handoff continues a named chat. Its first native prompt can contain private history.
+          if (input.handoff) startedRoots.excludeHandoff(input);
           const acceptedMessage = yield* adapter.sendUserMessage(input, options);
           observations.clearLaunchFailure(input);
           yield* lifecycle

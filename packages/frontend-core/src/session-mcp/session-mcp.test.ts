@@ -51,9 +51,6 @@ describe("session MCP frontend-core model", () => {
     const storage = createMemoryClientStorage();
     const chatDrafts = createAgentChatDraftStore({
       storage,
-      stageAttachment: async () => {
-        throw new Error("unused");
-      },
     });
     const store = createNewWorkspaceSessionDraftStore({ storage, chatDrafts });
     const draft = store.createDraft("ws-1");

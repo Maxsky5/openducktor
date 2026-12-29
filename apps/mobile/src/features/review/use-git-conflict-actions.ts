@@ -135,7 +135,9 @@ export function useGitConflictActions({
       if (request.initialStartMode === "reuse" && request.initialSourceSession) {
         decision = { startMode: "reuse", sourceSession: request.initialSourceSession };
       } else {
-        const config = await queryClient.fetchQuery(repoConfigQueryOptions(workspaceId));
+        const config = await queryClient.fetchQuery(
+          repoConfigQueryOptions(workspaceId, checkout.runnerId),
+        );
         decision = {
           startMode: "fresh",
           selectedModel: await resolveRequiredDefaultSessionSelection({

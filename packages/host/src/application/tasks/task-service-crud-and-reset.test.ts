@@ -1,3 +1,4 @@
+import { testSyncTargets } from "../../test-support/task-sync-targets";
 import {
   createExistingPathsFilesystemTestDouble,
   noWorktreeOwners,
@@ -36,6 +37,7 @@ import {
   type MachineWorktreeFilePort,
 } from "./test-support/task-workflow-harness";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 const createCleanupWorktreeFiles = (calls: unknown[]): MachineWorktreeFilePort =>
   ({
@@ -176,31 +178,32 @@ describe("createTaskService task mutations and reset", () => {
           ],
         },
       });
-      const taskActivityGuard = createRuntimeTaskActivityGuard({
-        runnerId: TEST_RUNNER_ID,
-        hasUnresolvedTaskHandoff: ({ workspaceId, taskId }) =>
-          unresolved && workspaceId === ref.workspaceId && taskId === ref.taskId,
-        readSessionRootRefs: () => Effect.succeed([]),
-        sessionService: {
-          list: () => Effect.succeed([]),
-          releaseSession: () => Effect.void,
-          stopSession: () => Effect.void,
-        },
-        runtimeRegistry: createRuntimeRegistryPort({
-          probeSessionStatus: ({ externalSessionId }) =>
-            Effect.sync(() => {
-              probes.push(externalSessionId);
-              return {
-                supported: true,
-                hasLiveSession: externalSessionId === destination.externalSessionId,
-              };
-            }),
-          stopSession: ({ externalSessionId }) =>
-            Effect.sync(() => {
-              cleanup.push(`stop ${externalSessionId}`);
-            }),
+      const taskActivityGuard = serviceOnTestRunner(
+        createRuntimeTaskActivityGuard({
+          hasUnresolvedTaskHandoff: ({ workspaceId, taskId }) =>
+            unresolved && workspaceId === ref.workspaceId && taskId === ref.taskId,
+          readSessionRootRefs: () => Effect.succeed([]),
+          sessionService: {
+            list: () => Effect.succeed([]),
+            releaseSession: () => Effect.void,
+            stopSession: () => Effect.void,
+          },
+          runtimeRegistry: createRuntimeRegistryPort({
+            probeSessionStatus: ({ externalSessionId }) =>
+              Effect.sync(() => {
+                probes.push(externalSessionId);
+                return {
+                  supported: true,
+                  hasLiveSession: externalSessionId === destination.externalSessionId,
+                };
+              }),
+            stopSession: ({ externalSessionId }) =>
+              Effect.sync(() => {
+                cleanup.push(`stop ${externalSessionId}`);
+              }),
+          }),
         }),
-      });
+      );
       const service = createTaskService({
         ...createCleanupTaskServiceInput(taskStore),
         settingsConfig,
@@ -365,6 +368,9 @@ describe("createTaskService task mutations and reset", () => {
         paths: cleanupInput.settingsConfig,
       });
       const service = createTaskDeleteUseCase({
+        syncTargets: testSyncTargets,
+        onCheckout: () => (work) => work,
+        reconcileForReset: () => Effect.die("Unexpected reset while deleting a task."),
         taskWorkflows: builtinTaskWorkflows,
         ...cleanupInput,
         taskStore: cleanupInput.atomicTaskStore,
@@ -373,7 +379,6 @@ describe("createTaskService task mutations and reset", () => {
         taskGit: runner.taskGit,
         checkoutReads: runner.checkoutReads,
         worktreeStart: runner.worktreeStart,
-        runnerId: TEST_RUNNER_ID,
         completionState,
         taskSessionLifecycleCoordinator:
           createTaskSessionLifecycleCoordinator(createWorktreeGates()),
@@ -586,49 +591,10 @@ describe("createTaskService task mutations and reset", () => {
             }),
         });
       },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
       getTaskMetadata(input) {
         return Effect.sync(() => {
           calls.push({ type: "metadata", input });
           return metadataWithSessions();
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
         });
       },
     };
@@ -687,45 +653,6 @@ describe("createTaskService task mutations and reset", () => {
           try: async () => {
             calls.push({ type: "delete", input });
             return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
           },
           catch: (cause) =>
             new HostOperationError({
@@ -939,45 +866,6 @@ describe("createTaskService task mutations and reset", () => {
           try: async () => {
             calls.push({ type: "delete", input });
             return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
           },
           catch: (cause) =>
             new HostOperationError({
@@ -1403,45 +1291,6 @@ describe("createTaskService task mutations and reset", () => {
             }),
         });
       },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
       getTaskMetadata() {
         return Effect.succeed(metadataWithSessions(currentSessions));
       },
@@ -1671,45 +1520,6 @@ describe("createTaskService task mutations and reset", () => {
             }),
         });
       },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
       getTaskMetadata() {
         return Effect.succeed(metadataWithSessions(currentSessions));
       },
@@ -1827,7 +1637,7 @@ describe("createTaskService task mutations and reset", () => {
         }),
       ),
     ).rejects.toThrow(
-      "task_reset requires runtime session activity checks for tasks with spec, planner, build, or QA sessions.",
+      "task_reset requires runtime session activity checks for tasks with workflow sessions.",
     );
   });
   test("aborts task reset before destructive work when stopping live sessions fails", async () => {

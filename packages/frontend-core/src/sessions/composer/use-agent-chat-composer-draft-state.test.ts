@@ -642,9 +642,6 @@ test.each([false, true])(
     const taskId = "task-recovery";
     const drafts = createAgentChatDraftStore({
       storage: createMemoryClientStorage(),
-      stageAttachment: async (file) => {
-        throw new Error(`The test draft store cannot stage '${file.name}'.`);
-      },
     });
     const persistence: AgentChatDraftPersistence = {
       targetKey: toAgentChatDraftStorageKey(identity),
@@ -684,9 +681,6 @@ test.each([false, true])(
 test("restores external workspace session draft writes into a mounted composer without echoing local commits", async () => {
   const drafts = createAgentChatDraftStore({
     storage: createMemoryClientStorage(),
-    stageAttachment: async (file) => {
-      throw new Error(`The test draft store cannot stage '${file.name}'.`);
-    },
   });
   const persistence = createWorkspaceSessionChatDraftPersistence(drafts, "ws-1", "saved-1");
   const externalEvents = mock(() => {});
@@ -718,9 +712,6 @@ test("restores external workspace session draft writes into a mounted composer w
 test("restores terminal excerpts on failed send and prevents stale recovery from overwriting newer external adds", async () => {
   const drafts = createAgentChatDraftStore({
     storage: createMemoryClientStorage(),
-    stageAttachment: async (file) => {
-      throw new Error(`The test draft store cannot stage '${file.name}'.`);
-    },
   });
   const persistence = createAgentStudioChatDraftPersistence({
     drafts,

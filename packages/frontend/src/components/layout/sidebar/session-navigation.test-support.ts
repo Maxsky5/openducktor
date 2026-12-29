@@ -13,7 +13,7 @@ import type {
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 export const NOW = Date.parse("2026-09-30T12:00:00.000Z");
@@ -21,7 +21,7 @@ export const NOW = Date.parse("2026-09-30T12:00:00.000Z");
 export const alphaWorkspace: SessionNavigationWorkspace = {
   workspaceId: "alpha",
   workspaceName: "openducktor",
-  checkout: testWorkspaceRecordCheckout("/repos/alpha"),
+  checkouts: testWorkspaceRecordCheckouts("/repos/alpha"),
   abbreviation: "OP",
   tileColor: "#7c3aed",
   iconDataUrl: null,
@@ -30,7 +30,7 @@ export const alphaWorkspace: SessionNavigationWorkspace = {
 export const betaWorkspace: SessionNavigationWorkspace = {
   workspaceId: "beta",
   workspaceName: "fairnest",
-  checkout: testWorkspaceRecordCheckout("/repos/beta"),
+  checkouts: testWorkspaceRecordCheckouts("/repos/beta"),
   abbreviation: null,
   tileColor: null,
   iconDataUrl: null,
@@ -135,7 +135,7 @@ export const workspaceSessionEntry = (
           runtimeKind: "codex",
           executionTarget: {
             kind: "local_repo_root",
-            workingDirectory: workspace.checkout?.repoPath ?? "/repos/alpha",
+            workingDirectory: workspace.checkouts[0]?.checkout?.repoPath ?? "/repos/alpha",
           },
           roleSnapshot: null,
           selectedModel: null,

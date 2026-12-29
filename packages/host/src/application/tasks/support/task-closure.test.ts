@@ -32,6 +32,7 @@ const closedTask = (): StoredTaskCard => ({
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
+  pendingRunnerId: null,
   runnerId: null,
   workflow: specPlanBuildReference(),
   workflowSteps: [],

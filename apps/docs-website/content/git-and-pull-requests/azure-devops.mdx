@@ -51,7 +51,26 @@ Microsoft sign-in works only on Azure DevOps Services, with a work or school acc
 
 ### One connection for each repository [#connections]
 
-The connection belongs to this repository only. Each repository on Azure DevOps connects on its own, also when two repositories are in the same project. OpenDucktor keeps the sign-in or the token in the secure store of your system. <Action>Disconnect</Action> removes it.
+A saved connection belongs to one repository, also when two repositories are in the same project. OpenDucktor never shares it automatically. When you [search for a repository to clone](#search), you can allow a new workspace to reuse the account of a saved connection. OpenDucktor keeps the sign-in or the token in the secure store of your system. <Action>Disconnect</Action> removes it. When you change the repository folder or forget a runner, OpenDucktor removes the connection of the old folder if all computers of the workspace are online.
+
+### Search and reuse an account [#search]
+
+When you create a workspace from a clone, you can search the repositories of one Azure DevOps Services organization.
+
+<Steps>
+<Step>Select **Clone**, then **Azure DevOps**.</Step>
+<Step>Choose the connection of an open workspace, or **New connection**. OpenDucktor selects none for you. When no open workspace uses Azure DevOps Services, only the new connection shows.</Step>
+<Step>For the connection of a workspace, check the **Account** and the **Organization**, then select <Action>Allow and search</Action>. For a new connection, enter the **Organization**, then select <Action>Sign in with Microsoft</Action>, or paste a token and select <Action>Save and validate PAT</Action>. When you connect, you allow the search and the reuse for the new workspace.</Step>
+<Step>Select the repository, check the destination, and confirm the clone.</Step>
+</Steps>
+
+- **Scope**: OpenDucktor uses the connection to search that organization and to connect the repository that you clone. This does not change the permissions of the account or the token. The list shows only repositories that the account can read.
+- **Saved connections**: the connection of the other workspace does not change. The new repository gets its own copy when you create the workspace. If you revoke a token, every connection that uses it stops.
+- **Token scopes**: the search needs **Code** read. The new repository also needs the [other scopes](#before-you-start).
+- **Credentials**: the server keeps the sign-in or the token in memory until you create the workspace. Git clones with the credentials of the runner. If you cancel or the server restarts, connect again.
+- **Failed clone**: you can try again with the same connection.
+
+To clone without a search, or from Azure DevOps Server, select **Paste URL**.
 
 ## Import work items [#import]
 

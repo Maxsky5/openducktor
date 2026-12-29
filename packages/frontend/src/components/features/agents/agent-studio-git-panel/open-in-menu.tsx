@@ -30,6 +30,7 @@ import { getDefaultOpenInTool, getOpenInToolLabel } from "./open-in-tool-metadat
 import { OPEN_IN_TOOLS_TEXT, useOpenInTools } from "./use-open-in-tools";
 
 type OpenInMenuProps = {
+  runnerId: string | null;
   contextMode: "repository" | "worktree";
   targetPath: string | null;
   targetLabel?: string;
@@ -38,6 +39,7 @@ type OpenInMenuProps = {
 };
 
 export function OpenInMenu({
+  runnerId,
   contextMode,
   targetPath,
   targetLabel: targetLabelOverride,
@@ -54,7 +56,7 @@ export function OpenInMenu({
     query: toolsQuery,
     isRefreshing: isRefreshingTools,
     refresh: refreshTools,
-  } = useOpenInTools();
+  } = useOpenInTools({ runnerId });
   const targetLabel =
     targetLabelOverride ?? (contextMode === "repository" ? "repository root" : "task worktree");
 
@@ -68,6 +70,7 @@ export function OpenInMenu({
     return tools.filter((tool) => tool.toolId !== defaultTool.toolId);
   }, [defaultTool, toolsQuery.data]);
   const resolvedDisabledReason = resolveOpenInDisabledReason({
+    runnerId,
     contextMode,
     targetLabel,
     targetPath,

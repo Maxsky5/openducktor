@@ -18,9 +18,6 @@ function CommandInput({
   visuallyHidden = false,
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input> & { visuallyHidden?: boolean }) {
-  // A visually hidden input keeps cmdk keyboard navigation and the combobox role while the
-  // list shows a fixed set of choices. cmdk routes arrow keys and Enter through the focused
-  // input, so a dropdown without it cannot be driven from the keyboard.
   if (visuallyHidden) {
     return (
       <CommandPrimitive.Input

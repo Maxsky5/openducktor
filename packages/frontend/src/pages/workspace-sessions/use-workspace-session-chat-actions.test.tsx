@@ -1,7 +1,7 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { RUNTIME_DESCRIPTORS_BY_KIND, type WorkspaceSession } from "@openducktor/contracts";
 import { type HostClient, HostInvokeError } from "@openducktor/host-client";
@@ -65,7 +65,7 @@ const useWorkspaceChat = (
 const WORKSPACE = {
   workspaceId: "workspace",
   workspaceName: "Workspace",
-  checkout: testWorkspaceRecordCheckout("/repo"),
+  checkouts: testWorkspaceRecordCheckouts("/repo"),
 };
 
 /** Renders a hook of a saved chat with the contexts of the workspace page. */
@@ -120,7 +120,7 @@ test.each(["local_repo_root", "local_worktree"] as const)(
     const workspace = {
       workspaceId: "workspace",
       workspaceName: "Workspace",
-      checkout: testWorkspaceRecordCheckout("/repo"),
+      checkouts: testWorkspaceRecordCheckouts("/repo"),
     };
     try {
       let accepted: AgentMessageSendReceipt | false | undefined;
@@ -371,7 +371,7 @@ test.each([
   const workspace = {
     workspaceId: "workspace",
     workspaceName: "Workspace",
-    checkout: testWorkspaceRecordCheckout("/repo"),
+    checkouts: testWorkspaceRecordCheckouts("/repo"),
   };
   const record =
     action === "send"
@@ -729,7 +729,7 @@ async function renderChatPanes(
   const workspace = {
     workspaceId: "workspace",
     workspaceName: "Workspace",
-    checkout: testWorkspaceRecordCheckout("/repo"),
+    checkouts: testWorkspaceRecordCheckouts("/repo"),
   };
   const store = createAgentSessionsStore("workspace");
   const identity = workspaceSessionIdentity(record);

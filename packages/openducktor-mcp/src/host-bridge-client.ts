@@ -40,7 +40,7 @@ export type WorkspaceTaskToolName = Exclude<
   WorkspaceScopedOdtToolName,
   OdtBrowserToolName | OdtSessionToolName
 >;
-type OdtToolInput = ToolInput<OdtToolName> & { caller?: OdtCaller };
+type OdtToolInput = ToolInput<OdtToolName> & { caller?: OdtCaller; callerWorkspaceId?: string };
 type BrowserBridgeBody = ToolInput<OdtBrowserToolName> & {
   workspaceId: string;
   caller: OdtCaller;
@@ -290,6 +290,14 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
     const body: OdtToolInput = { ...input, workspaceId };
     if (caller) {
       body.caller = caller;
+      if (
+        toolName === "odt_list_sessions" &&
+        input.workspaceId &&
+        input.workspaceId !== workspaceId
+      ) {
+        body.callerWorkspaceId = workspaceId;
+        body.workspaceId = input.workspaceId;
+      }
     }
     // A wait can hold the call for its whole time limit, as a browser wait does, and a send can
     // reattach its target first. A short limit would end a send that the host still delivers.

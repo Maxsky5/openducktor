@@ -1,4 +1,4 @@
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "./runner-fixture";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckouts } from "./runner-fixture";
 import { specPlanBuildWorkflow, SPEC_PLAN_BUILD_BOARD } from "@openducktor/workflows";
 import {
   type ChatSettings,
@@ -123,6 +123,7 @@ const BASE_TASK_CARD_FIXTURE: TaskCardFixture = {
   taskWorkflow: specPlanBuildWorkflow,
   sharedState: SPEC_PLAN_BUILD_BOARD.states[0]!,
   runnerId: TEST_RUNNER_ID,
+  pendingRunnerId: null,
   id: "task-1",
   title: "Task",
   description: "",
@@ -310,7 +311,8 @@ export const createRepoSettingsConfigFixture = (
   settingsRepoConfigSchema.parse({
     workspaceId,
     workspaceName: workspaceId,
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+    environment: {},
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
     defaultTargetBranch: { remote: "origin", branch: "main" },
     git: provider === undefined ? {} : { provider },
   });
@@ -520,7 +522,8 @@ export const createHostRuntimeStatusContextValue = (
     runtimes: Object.values(statusByKind).filter((status) => status !== undefined),
     mcpBridge: createHostMcpBridgeStatusFixture(),
   };
-  return {
+  const status: HostRuntimeStatusContextValue = {
+    forRunner: () => status,
     snapshot,
     isCurrent: true,
     isLoading: false,
@@ -537,10 +540,11 @@ export const createHostRuntimeStatusContextValue = (
     ...overrides,
     statusByKind,
   };
+  return status;
 };
 
 /**
- * A workspace activity observer that reports fixed states.
+ * A workspace activity observer that reports fixed states. The live states belong to the test runner.
  *
  * The state objects are stable per workspace, which `useSyncExternalStore`
  * requires.
@@ -550,7 +554,12 @@ export const createWorkspaceActivityObserverStub = (
   liveStates: Readonly<Record<string, WorkspaceSessionLiveState>> = {},
 ): WorkspaceActivityObserver => {
   const liveSnapshot = {
-    statesByWorkspaceId: new Map(Object.entries(liveStates)),
+    statesByWorkspaceId: new Map(
+      Object.entries(liveStates).map(([workspaceId, live]) => [
+        workspaceId,
+        new Map([[TEST_RUNNER_ID, live]]),
+      ]),
+    ),
     sessionRecordsError: null,
   };
   return {
@@ -559,7 +568,7 @@ export const createWorkspaceActivityObserverStub = (
     subscribe: () => () => {},
     getWorkspaceActivity: (workspaceId) => states[workspaceId] ?? UNKNOWN_WORKSPACE_ACTIVITY,
     getSessionLiveSnapshot: () => liveSnapshot,
-    getWorkspaceProjection: () => null,
+    getProjection: () => null,
     dispose: () => {},
   };
 };
@@ -583,7 +592,7 @@ export const createWorkspaceRecordFixture = (
   tileColor: null,
   iconDataUrl: undefined,
   isActive: true,
-  checkout: testWorkspaceRecordCheckout("/repo"),
+  checkouts: testWorkspaceRecordCheckouts("/repo"),
   ...overrides,
 });
 

@@ -1,15 +1,10 @@
-import {
-  effectiveDefaultActionId,
-  type RepoAction,
-  type RepoActions,
-} from "@openducktor/contracts";
-import { ChevronDown, ChevronUp, Pencil, Plus, Star, Trash2 } from "lucide-react";
-import { type ReactElement, type ReactNode, useState } from "react";
-import { REPO_ACTION_ICONS } from "@/components/features/repository-actions/repo-action-icons";
-import { Badge } from "@/components/ui/badge";
+import type { RepoAction, RepoActions } from "@openducktor/contracts";
+import { ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from "lucide-react";
+import type { ReactElement, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { useDialogPresence } from "@/components/ui/dialog";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useSettingsEditor } from "./use-settings-editor";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { DefaultActionButton, RowButton } from "./settings-row-button";
 import {
   addRepoAction,
   createRepoAction,
@@ -25,6 +20,7 @@ import {
 } from "./repository-sharing/repository-sharing-context";
 import { SharingControl, SharingHint } from "./repository-sharing/sharing-control";
 import { RepoActionDialog } from "./settings-repo-action-dialog";
+import { RepoActionSummary } from "./settings-repo-action-summary";
 
 const actionTarget = (entry: string) => ({ name: "actions", entry }) as const;
 
@@ -36,39 +32,32 @@ type UpdateRepoActions = (updater: (current: RepoActions) => RepoActions) => voi
 
 type Props = {
   actions: RepoActions;
+  /** The default action. It can be one of `runnerActions`. */
+  defaultActionId: string | null;
   isDisabled: boolean;
   onUpdateActions: UpdateRepoActions;
+  /** The actions that only the runner has, under the list. */
+  runnerActions?: ReactNode;
 };
 
-type ActionEditor = {
-  /** A new key for each open gives the dialog a new form state. */
-  key: number;
-  open: boolean;
-  action: RepoAction | null;
-};
-
-export function RepoActionsList({ actions, isDisabled, onUpdateActions }: Props): ReactElement {
-  const [editor, setEditor] = useState<ActionEditor | null>(null);
-  const isEditorMounted = useDialogPresence(editor?.open ?? false);
+export function RepoActionsList({
+  actions,
+  defaultActionId,
+  isDisabled,
+  onUpdateActions,
+  runnerActions = null,
+}: Props): ReactElement {
+  const { editor, show: openEditor, close: closeEditor } = useSettingsEditor<RepoAction | null>();
   const sharingOf = useSharedSettings();
   const hasActions = actions.items.length > 0;
-  const defaultActionId = effectiveDefaultActionId(actions.items, actions.defaultActionId);
   const rows = actions.items.map((action) => ({
     action,
     sharing: sharingOf(actionTarget(action.id)),
   }));
   const canShare = rows.some(({ sharing }) => sharing !== null);
 
-  const openEditor = (action: RepoAction | null): void => {
-    setEditor((current) => ({ key: (current?.key ?? 0) + 1, open: true, action }));
-  };
-
-  const closeEditor = (): void => {
-    setEditor((current) => (current ? { ...current, open: false } : current));
-  };
-
   const saveEditor = (fields: RepoActionFields): void => {
-    const editedAction = editor?.action ?? null;
+    const editedAction = editor?.value ?? null;
     if (editedAction) {
       onUpdateActions((current) => updateRepoAction(current, editedAction.id, fields));
     } else {
@@ -104,7 +93,7 @@ export function RepoActionsList({ actions, isDisabled, onUpdateActions }: Props)
               : null}
           </p>
         </div>
-        {hasActions ? addButton : null}
+        {hasActions || runnerActions ? addButton : null}
       </div>
 
       {hasActions ? (
@@ -132,18 +121,20 @@ export function RepoActionsList({ actions, isDisabled, onUpdateActions }: Props)
             })}
           </ul>
         </TooltipProvider>
-      ) : (
+      ) : runnerActions ? null : (
         <div className="flex items-center justify-between gap-3 rounded-md border border-dashed border-border bg-well-40 p-3">
-          <p className="text-sm text-muted-foreground">No actions yet.</p>
+          <p className="text-sm text-muted-foreground">No workspace actions yet.</p>
           {addButton}
         </div>
       )}
 
-      {editor && isEditorMounted ? (
+      {runnerActions}
+
+      {editor ? (
         <RepoActionDialog
           key={editor.key}
           open={editor.open}
-          action={editor.action}
+          action={editor.value}
           onOpenChange={(open) => {
             if (!open) closeEditor();
           }}
@@ -171,35 +162,12 @@ function RepoActionRow({
   onEdit: () => void;
   onUpdateActions: UpdateRepoActions;
 }): ReactElement {
-  const Icon = REPO_ACTION_ICONS[action.icon].icon;
   const target = actionTarget(action.id);
 
   return (
     <li className="grid gap-1 px-3 py-2.5">
       <div className="flex items-center gap-3 @max-md:flex-wrap">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground">
-          <Icon className="size-4" aria-hidden="true" />
-        </span>
-
-        <div className="grid min-w-0 flex-1 gap-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="truncate text-sm font-medium text-foreground">{action.name}</span>
-            {isDefault ? <Badge variant="secondary">Default</Badge> : null}
-            {action.runOnWorktreeCreate ? (
-              <Badge variant="outline" className="font-normal text-muted-foreground">
-                Runs on worktree creation
-              </Badge>
-            ) : null}
-            {action.waitBeforeAgentStart ? (
-              <Badge variant="outline" className="font-normal text-muted-foreground">
-                Agent waits
-              </Badge>
-            ) : null}
-          </div>
-          <code className="truncate font-mono text-xs text-muted-foreground" title={action.command}>
-            {firstCommandLine(action.command)}
-          </code>
-        </div>
+        <RepoActionSummary action={action} isDefault={isDefault} />
 
         <div className="flex shrink-0 items-center gap-1 @max-md:w-full @max-md:justify-end">
           <RowButton
@@ -218,26 +186,12 @@ function RepoActionRow({
           >
             <ChevronDown />
           </RowButton>
-          {isDefault ? (
-            <RowTooltip label="Default action">
-              <span
-                role="img"
-                aria-label={`${action.name} is the default action`}
-                className="flex size-8 shrink-0 items-center justify-center text-warning-accent"
-              >
-                <Star aria-hidden="true" className="size-4 fill-current" />
-              </span>
-            </RowTooltip>
-          ) : (
-            <RowButton
-              label={`Set ${action.name} as default`}
-              tooltip="Set as default"
-              disabled={isDisabled}
-              onClick={() => onUpdateActions((current) => setDefaultRepoAction(current, action.id))}
-            >
-              <Star />
-            </RowButton>
-          )}
+          <DefaultActionButton
+            name={action.name}
+            isDefault={isDefault}
+            disabled={isDisabled}
+            onSelect={() => onUpdateActions((current) => setDefaultRepoAction(current, action.id))}
+          />
           <SharingControl target={target} label={action.name} iconOnly />
           <RowButton
             label={`Edit ${action.name}`}
@@ -261,52 +215,4 @@ function RepoActionRow({
       <SharingHint target={target} showUntrusted={false} className="pl-11" />
     </li>
   );
-}
-
-function RowTooltip({ label, children }: { label: string; children: ReactElement }): ReactElement {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side="top">{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** An icon button of an action row, with its short label in a tooltip. */
-function RowButton({
-  label,
-  tooltip,
-  destructive = false,
-  disabled,
-  onClick,
-  children,
-}: {
-  /** The label for screen readers, with the name of the action. */
-  label: string;
-  tooltip: string;
-  destructive?: boolean;
-  disabled: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}): ReactElement {
-  return (
-    <RowTooltip label={tooltip}>
-      <Button
-        type="button"
-        variant={destructive ? "destructiveGhost" : "ghost"}
-        size="icon"
-        className="size-8"
-        disabled={disabled}
-        aria-label={label}
-        onClick={onClick}
-      >
-        {children}
-      </Button>
-    </RowTooltip>
-  );
-}
-
-function firstCommandLine(command: string): string {
-  const newlineIndex = command.indexOf("\n");
-  return newlineIndex === -1 ? command : command.slice(0, newlineIndex);
 }

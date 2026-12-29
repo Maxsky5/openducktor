@@ -58,6 +58,7 @@ export const createWorkspaceToolOperationHandlers = (
   "queueAttachments.materialize": ({ parts }) => queueFiles.materialize(parts),
   "queueAttachments.prune": ({ entry, parts }) => queueFiles.prune(entry, parts),
   "queueAttachments.removeWorkspace": ({ workspaceId }) => queueFiles.removeWorkspace(workspaceId),
+  "queueAttachments.list": () => queueFiles.list(),
   "queueAttachments.sweep": ({ saved }) => queueFiles.sweep(saved),
   ...createTerminalOperationHandlers(terminals),
 });

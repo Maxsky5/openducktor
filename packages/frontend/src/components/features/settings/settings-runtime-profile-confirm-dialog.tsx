@@ -1,5 +1,6 @@
-import type { RuntimeProfileSavedSessionImpact } from "@openducktor/contracts";
-import { AlertTriangle, Save, Trash2 } from "lucide-react";
+import { RunnerStatus } from "@/components/features/runners/runner-picker";
+import type { RuntimeProfileSavedSessionImpact, RunnerSummary } from "@openducktor/contracts";
+import { AlertTriangle, Save, Trash2, X } from "lucide-react";
 import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +22,7 @@ export type RuntimeProfileConfirmEntry = {
 
 type RuntimeProfileConfirmDialogProps = {
   onCloseAutoFocus: (event: Event) => void;
+  runner: RunnerSummary | undefined;
   open: boolean;
   entries: readonly RuntimeProfileConfirmEntry[];
   onConfirm: () => void;
@@ -39,6 +41,7 @@ const confirmDialogTitle = (removalCount: number, loginFolderChangeCount: number
 
 export function RuntimeProfileConfirmDialog({
   onCloseAutoFocus,
+  runner,
   open,
   entries,
   onConfirm,
@@ -57,12 +60,17 @@ export function RuntimeProfileConfirmDialog({
         if (!nextOpen) onCancel();
       }}
     >
-      <DialogContent className="max-w-lg overflow-hidden p-0" onCloseAutoFocus={onCloseAutoFocus}>
-        <DialogHeader className="border-b border-border px-6 py-5 pr-14">
+      <DialogContent
+        closeButton={null}
+        className="max-w-lg overflow-hidden p-0"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
+        <DialogHeader className="border-b border-border px-6 py-5">
           <DialogTitle className="text-lg">{title}</DialogTitle>
           <DialogDescription>
             Review how these runtime profile changes affect saved sessions and workspace defaults.
           </DialogDescription>
+          {runner ? <RunnerStatus runner={runner} /> : null}
         </DialogHeader>
         <DialogBody className="space-y-4 overflow-y-auto px-6 py-5">
           {removals.map(({ impact, affectedDefaults, liveSessionCount }) => (
@@ -124,7 +132,7 @@ export function RuntimeProfileConfirmDialog({
         </DialogBody>
         <DialogFooter className="mt-0 gap-3 border-t border-border px-6 py-4">
           <Button type="button" variant="outline" onClick={onCancel}>
-            Cancel
+            <X /> Cancel
           </Button>
           <Button
             type="button"

@@ -7,7 +7,9 @@ import {
   defaultRuntimeProfileRow,
 } from "./sqlite-runtime-profiles-store";
 import type { SqliteRunnerStoreManager } from "./sqlite-runner-store-manager";
-import { checkouts, runtimeProfiles, type RunnerStoreSession } from "./sqlite-runner-store-schema";
+import { HostValidationError } from "../../../effect/host-errors";
+import { checkoutInventory, saveCheckoutOverrides } from "./sqlite-checkout-overrides";
+import { runtimeProfiles, type RunnerStoreSession } from "./sqlite-runner-store-schema";
 import { saveCheckoutInSession } from "./sqlite-workspace-checkouts";
 
 const readOperation = "runnerSettings.read";
@@ -16,17 +18,7 @@ const writeOperation = "runnerSettings.commitSettings";
 /** The checkout of each workspace and the machine settings of each runtime kind. */
 const readValuesInSession = (session: RunnerStoreSession) =>
   Effect.gen(function* () {
-    const checkoutRows = yield* session.execute(
-      (db) =>
-        db
-          .select({
-            workspaceId: checkouts.workspaceId,
-            repoPath: checkouts.repoPath,
-            worktreeBasePath: checkouts.worktreeBasePath,
-          })
-          .from(checkouts),
-      readOperation,
-    );
+    const checkoutRows = yield* checkoutInventory(session);
     const profileRows = yield* session.execute(
       (db) =>
         db
@@ -41,10 +33,7 @@ const readValuesInSession = (session: RunnerStoreSession) =>
     );
     return {
       checkouts: new Map(
-        checkoutRows.map(({ workspaceId, repoPath, worktreeBasePath }) => [
-          workspaceId,
-          { repoPath, worktreeBasePath },
-        ]),
+        checkoutRows.map(({ workspaceId, ...checkout }) => [workspaceId, checkout]),
       ),
       runtimes: new Map(
         profileRows.map(({ runtimeKind, enabled, executablePath }) => [
@@ -77,8 +66,21 @@ export const createSqliteRunnerSettings = (
             yield* saveDefaultProfile(transaction, runtimeKind, values);
           let moved = false;
           for (const checkout of saved) {
-            const currentRepoPath = current.checkouts.get(checkout.workspaceId)?.repoPath;
-            yield* saveCheckoutInSession(transaction, checkout, currentRepoPath);
+            const { workspaceId, expectedRepoPath, overrides, ...paths } = checkout;
+            const existing = current.checkouts.get(workspaceId);
+            const currentRepoPath = existing?.repoPath;
+            if (
+              (expectedRepoPath !== undefined && expectedRepoPath !== currentRepoPath) ||
+              (overrides && !expectedRepoPath)
+            )
+              return yield* new HostValidationError({
+                field: "expectedRepoPath",
+                message:
+                  "Review the current repository folder before saving the checkout settings.",
+              });
+            yield* saveCheckoutInSession(transaction, { workspaceId, ...paths }, currentRepoPath);
+            if (overrides && existing)
+              yield* saveCheckoutOverrides(transaction, { workspaceId, ...existing }, overrides);
             moved ||= currentRepoPath !== checkout.repoPath;
           }
           return { moved };

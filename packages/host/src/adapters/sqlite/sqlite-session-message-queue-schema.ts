@@ -10,12 +10,15 @@ import {
   uniqueIndex,
   type AnySQLiteColumn,
 } from "drizzle-orm/sqlite-core";
-import { workspaces } from "./sqlite-host-settings-schema";
+import { runners, workspaces } from "./sqlite-host-settings-schema";
 import { workspaceSessions } from "./sqlite-workspace-session-schema";
 import { tasks } from "./sqlite-task-schema";
 import { column } from "./sqlite-schema-sql";
 
 const queueKeyColumns = () => ({
+  runnerId: text("runner_id")
+    .notNull()
+    .references(() => runners.runnerId),
   workspaceId: text("workspace_id").notNull(),
   runtimeKind: text("runtime_kind").notNull(),
   workingDirectory: text("working_directory").notNull(),
@@ -24,10 +27,11 @@ const queueKeyColumns = () => ({
 
 const queueKey = (
   table: Record<
-    "workspaceId" | "runtimeKind" | "workingDirectory" | "externalSessionId",
+    "runnerId" | "workspaceId" | "runtimeKind" | "workingDirectory" | "externalSessionId",
     AnySQLiteColumn
   >,
-): [AnySQLiteColumn, AnySQLiteColumn, AnySQLiteColumn, AnySQLiteColumn] => [
+): [AnySQLiteColumn, AnySQLiteColumn, AnySQLiteColumn, AnySQLiteColumn, AnySQLiteColumn] => [
+  table.runnerId,
   table.workspaceId,
   table.runtimeKind,
   table.workingDirectory,

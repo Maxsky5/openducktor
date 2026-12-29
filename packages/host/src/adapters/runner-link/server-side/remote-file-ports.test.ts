@@ -7,7 +7,7 @@ import { Effect } from "effect";
 import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
 import { removeTestDirectory } from "../../../test-support/temp-directory";
-import { createRemoteRepositoryFilesPort } from "./remote-file-ports";
+import { createRemoteFilesystemPort, createRemoteRepositoryFilesPort } from "./remote-file-ports";
 
 const links: RunnerCoreLink[] = [];
 const directories: string[] = [];
@@ -28,6 +28,15 @@ const makeDirectory = async () => {
   directories.push(directory);
   return directory;
 };
+
+test("builds checkout paths with the runner's separators on either server platform", async () => {
+  const files = createRemoteFilesystemPort((await openLink()).runner);
+  expect(files.join("/home/user/repo", ".git")).toBe("/home/user/repo/.git");
+  expect(files.join("C:\\Work\\repo", ".git")).toBe("C:\\Work\\repo\\.git");
+  expect(files.join("\\\\host\\share\\repo", ".git")).toBe("\\\\host\\share\\repo\\.git");
+  expect(files.relative("C:\\Work\\repo", "C:\\Work\\repo\\file.ts")).toBe("file.ts");
+  expect(files.relative("/home/user/repo", "/home/user/repo/file.ts")).toBe("file.ts");
+});
 
 describe("remote repository files port", () => {
   test("reads and publishes the files of a checkout on the runner with the revisions of the server", async () => {

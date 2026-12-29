@@ -1,3 +1,4 @@
+import { LinkWorkspaceDialog } from "@/components/features/repository/link-workspace-dialog";
 import type {
   AgentRuntimes,
   WorkspaceRef,
@@ -17,23 +18,16 @@ import {
 } from "lucide-react";
 import type { ReactElement, RefObject } from "react";
 import {
-  FolderPickerCancelAction,
-  FolderPickerConfirmAction,
-} from "@/components/features/repository/folder-picker-actions";
-import {
-  InlineFolderPickerContent,
-  useInlineFolderPickerController,
-} from "@/components/features/repository/inline-folder-picker";
-import {
   WorkspaceCreationBackAction,
-  WorkspaceCreationFields,
-  WorkspaceCreationSubmitAction,
+  WorkspaceCreationStepper,
+  WorkspaceCreationStep,
 } from "@/components/features/repository/workspace-creation-form";
 import { useWorkspaceCreation } from "@/components/features/repository/use-workspace-creation";
 import {
   useWorkspaceCreationModels,
   useWorkspaceCreationWithRecommendedDefault,
 } from "@/components/features/repository/use-workspace-creation-models";
+import { FooterAction } from "@/components/features/repository/footer-action";
 import { RuntimeExecutablePanel } from "@/components/features/settings/runtime-executable-panel";
 import { SettingsNotificationsSection } from "@/components/features/settings/settings-notifications-section";
 import { Button } from "@/components/ui/button";
@@ -43,10 +37,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { RuntimeExecutableValidationResult } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
 
-const SETUP_STEPS = [
+const setupSteps = (computer: string) => [
   {
     label: "Configure coding agents",
-    detail: "Choose the local coding agents OpenDucktor can run and confirm each executable path.",
+    detail: `Choose coding agents on ${computer} and confirm their executable paths.`,
     icon: Bot,
   },
   {
@@ -56,26 +50,28 @@ const SETUP_STEPS = [
   },
   {
     label: "Open your first workspace",
-    detail: "Choose the local Git repository where tasks and agent sessions will stay scoped.",
+    detail: "Choose a Git repository for your tasks and agent sessions.",
     icon: FolderGit2,
   },
-] as const;
+];
 
 type WelcomeStageProps = {
+  embedded: boolean;
   onContinue: () => void;
 };
 
-export function WelcomeStage({ onContinue }: WelcomeStageProps): ReactElement {
+export function WelcomeStage({ onContinue, embedded }: WelcomeStageProps): ReactElement {
+  const computer = embedded ? "this computer" : "your runner";
   return (
     <Card className="flex min-h-[34rem] flex-col overflow-hidden shadow-sm">
       <CardContent className="grid flex-1 p-0 lg:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)]">
         <section className="flex flex-col justify-center border-b border-border px-6 py-9 sm:px-9 sm:py-12 lg:border-r lg:border-b-0 lg:px-12">
           <h1 className="max-w-2xl text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
-            Set up your local coding workspace
+            {embedded ? "Set up your local coding workspace" : "Set up your coding workspace"}
           </h1>
           <CardDescription className="mt-4 max-w-2xl text-base leading-relaxed sm:text-lg">
-            OpenDucktor works with a local Git repository and guides each change through Spec, Plan,
-            Build, and QA.
+            OpenDucktor uses the Git repository on {computer}. Each change can go through Spec,
+            Plan, Build, and QA.
           </CardDescription>
           <div className="mt-8 rounded-xl border border-border bg-muted/30 p-5">
             <p className="text-sm font-semibold text-foreground">Built around your repository</p>
@@ -91,7 +87,7 @@ export function WelcomeStage({ onContinue }: WelcomeStageProps): ReactElement {
         >
           <p className="text-sm font-semibold text-foreground">Three quick setup steps</p>
           <div className="mt-5 divide-y divide-border border-y border-border">
-            {SETUP_STEPS.map((step, index) => {
+            {setupSteps(computer).map((step, index) => {
               const Icon = step.icon;
               return (
                 <div key={step.label} className="flex gap-4 py-5">
@@ -413,100 +409,76 @@ export function WorkspaceStage({
     ],
     commitWorkspaceProviderSetup: workspaceState.commitWorkspaceProviderSetup,
     resolveRepoPath: workspaceState.resolveWorkspacePath,
-    onReopenClosedWorkspace: (workspace) =>
-      workspaceState.reopenWorkspace({ workspaceId: workspace.workspaceId }),
+    onReopenClosedWorkspace: (workspace, runnerId) =>
+      workspaceState.reopenWorkspace({ workspaceId: workspace.workspaceId, runnerId }),
     onSuccess: onComplete,
     disabled: isFinalizing,
-    initialPickerOpen: true,
   });
   const models = useWorkspaceCreationModels({
     checkout: rawWorkspaceCreation.checkout,
-    active: rawWorkspaceCreation.stage === "models",
+    active: rawWorkspaceCreation.stage !== "repository",
     saveAgentModelFavorites: workspaceState.saveAgentModelFavorites,
   });
   const workspaceCreation = useWorkspaceCreationWithRecommendedDefault(
     rawWorkspaceCreation,
     models,
   );
-  const folderPickerInput: Parameters<typeof useInlineFolderPickerController>[0] = {
-    requireGitRepo: true,
-    onCancel: workspaceCreation.closePicker,
-    onConfirm: workspaceCreation.confirmRepo,
-  };
-  if (workspaceCreation.repoPath) {
-    folderPickerInput.initialPath = workspaceCreation.repoPath;
-  }
-  const folderPicker = useInlineFolderPickerController(folderPickerInput);
+
+  if (workspaceCreation.linkWorkspace)
+    return (
+      <LinkWorkspaceDialog
+        open={workspaceCreation.linkOpen}
+        workspace={workspaceCreation.linkWorkspace}
+        cloneProtocol={workspaceCreation.cloneProtocol}
+        onClose={workspaceCreation.finishLink}
+      />
+    );
 
   return (
-    <Card className="overflow-hidden shadow-sm">
-      <CardHeader className="gap-3 border-b border-border px-6 py-5 sm:px-9 sm:py-6">
+    <Card className="relative overflow-hidden shadow-sm">
+      <CardHeader className="border-b border-border px-4 py-5 sm:px-9 sm:py-6">
         <CardTitle className="text-2xl sm:text-3xl">Open your first workspace</CardTitle>
-        <CardDescription className="max-w-2xl text-sm leading-relaxed sm:text-base">
-          Choose the local Git repository where OpenDucktor will keep tasks, agent sessions, and
-          delivery work scoped together.
-        </CardDescription>
       </CardHeader>
 
-      <CardContent className="bg-muted/20 px-6 py-5 sm:px-9 sm:py-6">
-        <div className="relative rounded-xl border border-border bg-card p-4 sm:p-5">
-          <WorkspaceCreationFields
-            controller={workspaceCreation}
-            modelSurface={models}
-            picker={
-              <InlineFolderPickerContent
-                controller={folderPicker}
-                title="Repository browser"
-                description="Choose an existing Git repository on disk."
-              />
-            }
-          />
-          {isFinalizing ? (
-            <div className="absolute inset-0 flex items-center justify-center rounded-xl bg-card/95 p-6">
-              <div
-                className="flex items-center gap-3 text-sm font-medium text-foreground"
-                role="status"
-              >
-                <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
-                Preparing your workspace…
-              </div>
+      <WorkspaceCreationStep controller={workspaceCreation} models={models}>
+        {({ fields, action, cancel }) => (
+          <>
+            <CardContent className="grid min-w-0 grid-cols-1 gap-4 px-4 py-5 sm:gap-5 sm:px-9">
+              <WorkspaceCreationStepper stage={workspaceCreation.stage} />
+              {fields}
+            </CardContent>
+            <div className="@container/actions flex justify-between gap-2 border-t border-border px-4 py-4 sm:px-9">
+              {cancel ??
+                (workspaceCreation.stage === "repository" ? (
+                  <FooterAction
+                    icon={ArrowLeft}
+                    label="Back to notifications"
+                    disabled={workspaceCreation.busy}
+                    onClick={() => {
+                      void workspaceCreation.abandon().then((done) => {
+                        if (done) onBack();
+                      });
+                    }}
+                  />
+                ) : (
+                  <WorkspaceCreationBackAction controller={workspaceCreation} />
+                ))}
+              {action}
             </div>
-          ) : null}
-        </div>
-      </CardContent>
-      <div className="flex flex-col-reverse justify-between gap-3 border-t border-border bg-card px-6 py-4 sm:flex-row sm:items-center sm:px-9">
-        {workspaceCreation.stage === "repository" ? (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={workspaceCreation.busy}
-            onClick={() => {
-              void workspaceCreation.abandon().then((done) => {
-                if (done) onBack();
-              });
-            }}
-          >
-            <ArrowLeft data-icon="inline-start" /> Back to notifications
-          </Button>
-        ) : (
-          <WorkspaceCreationBackAction controller={workspaceCreation} />
+          </>
         )}
-        <div className="flex flex-col gap-3 sm:ml-auto sm:flex-row sm:items-center sm:justify-end">
-          {workspaceCreation.stage === "repository" && workspaceCreation.pickerOpen ? (
-            <>
-              {workspaceCreation.repoPath ? (
-                <FolderPickerCancelAction controller={folderPicker} />
-              ) : null}
-              <FolderPickerConfirmAction
-                controller={folderPicker}
-                confirmLabel="Choose This Folder"
-              />
-            </>
-          ) : (
-            <WorkspaceCreationSubmitAction controller={workspaceCreation} />
-          )}
+      </WorkspaceCreationStep>
+      {isFinalizing ? (
+        <div className="absolute inset-0 flex items-center justify-center bg-card/95 p-6">
+          <div
+            className="flex items-center gap-3 text-sm font-medium text-foreground"
+            role="status"
+          >
+            <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
+            Preparing your workspace…
+          </div>
         </div>
-      </div>
+      ) : null}
     </Card>
   );
 }

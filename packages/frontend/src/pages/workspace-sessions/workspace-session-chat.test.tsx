@@ -13,7 +13,7 @@ import {
 import { expect, mock, spyOn, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   DEFAULT_AGENT_RUNTIMES,
@@ -137,7 +137,7 @@ test.each(["local_repo_root", "local_worktree"] as const)(
     const workspace = {
       workspaceId: `comment-chat-${kind}`,
       workspaceName: "Test",
-      checkout: testWorkspaceRecordCheckout("/repo"),
+      checkouts: testWorkspaceRecordCheckouts("/repo"),
     };
     const executionTarget: WorkspaceSession["executionTarget"] =
       kind === "local_repo_root"
@@ -457,7 +457,7 @@ const createPresentationScenario = (
   const workspace = {
     workspaceId: "A",
     workspaceName: "Test",
-    checkout: testWorkspaceRecordCheckout("/repo"),
+    checkouts: testWorkspaceRecordCheckouts("/repo"),
   };
   const entry: WorkspaceSession = {
     id: "presentation-session",
@@ -1120,7 +1120,7 @@ test("a missing workspace session retries observation, keeps failure visible, an
   const workspace = {
     workspaceId: "A",
     workspaceName: "Test",
-    checkout: testWorkspaceRecordCheckout("/repo"),
+    checkouts: testWorkspaceRecordCheckouts("/repo"),
   };
   const entry: WorkspaceSession = {
     id: "missing-session",
@@ -1190,7 +1190,7 @@ test("returning to a retained chat expands requests without clearing drafts, whi
   const workspace = {
     workspaceId: "A",
     workspaceName: "Test",
-    checkout: testWorkspaceRecordCheckout("/repo"),
+    checkouts: testWorkspaceRecordCheckouts("/repo"),
   };
   const entry: WorkspaceSession = {
     id: "session-1",
@@ -1300,7 +1300,7 @@ test.each(["retry", "streaming", "record-failure"] as const)(
     const workspace = {
       workspaceId: "A",
       workspaceName: "Test",
-      checkout: testWorkspaceRecordCheckout("/repo"),
+      checkouts: testWorkspaceRecordCheckouts("/repo"),
     };
     const entry: WorkspaceSession = {
       id: "session-1",
@@ -1443,7 +1443,7 @@ test("workspace chat reuses its loaded transcript when the view remounts", async
   const workspace = {
     workspaceId: "A",
     workspaceName: "Test",
-    checkout: testWorkspaceRecordCheckout("/repo"),
+    checkouts: testWorkspaceRecordCheckouts("/repo"),
   };
   const entry: WorkspaceSession = {
     id: "session-1",
@@ -1691,10 +1691,7 @@ test("workspace checks a new blocking question before submitting a staged attach
   });
   const h = createPreparationScenario(
     { ...savedModel, variant: "removed" },
-    createBrowserAttachmentStager(
-      { workspaceStageLocalAttachment: stage },
-      async () => TEST_RUNNER_ID,
-    ),
+    createBrowserAttachmentStager({ workspaceStageLocalAttachment: stage }),
   );
   const update = mock(async () => {});
   const send = mock(async () => null);

@@ -1,7 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { memo, type ReactElement, type ReactNode, useEffect, useMemo, useState } from "react";
@@ -78,7 +78,7 @@ function Harness({
   const [isListed, setIsListed] = useState(true);
   const other = createWorkspaceRecordFixture({
     workspaceId: "beta",
-    checkout: testWorkspaceRecordCheckout("/beta"),
+    checkouts: testWorkspaceRecordCheckouts("/beta"),
   });
   const navigate = useNavigate();
   const tasks = [

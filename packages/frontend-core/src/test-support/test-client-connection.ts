@@ -4,11 +4,11 @@ import {
 } from "./workflow-fixtures";
 import { createHostClient, type HostClient } from "@openducktor/host-client";
 import type { QueryClient } from "@tanstack/react-query";
+import type { ClientConnection } from "../connection/client-connection";
 import {
-  type ClientConnection,
   type ClientConnectionOptions,
   createClientConnection,
-} from "../connection/client-connection";
+} from "../connection/create-client-connection";
 import { createClientQueryClient } from "../connection/client-query-client";
 import type { HostConnection } from "../connection/host-connection";
 import { connectedHostConnectionState } from "../connection/host-connection-state";
@@ -17,7 +17,7 @@ import type { ClientFeedback } from "../platform/client-feedback";
 import { type ClientStorage, createMemoryClientStorage } from "../platform/client-storage";
 import type { AttachmentStager } from "../platform/device-file";
 import { createFeedbackFake } from "./feedback-fake";
-import { TEST_RUNNER_ID } from "./runner-fixture";
+import { testRunnersList } from "./runner-fixture";
 
 const unconfiguredCommand = async (command: string): Promise<never> => {
   throw new Error(`The test host has no handler for '${command}'.`);
@@ -41,7 +41,7 @@ export const createTestHostConnection = (
     client: Object.assign(
       createHostClient(unconfiguredCommand),
       {
-        runnersList: async () => ({ runners: [{ runnerId: TEST_RUNNER_ID, embedded: true }] }),
+        runnersList: async () => testRunnersList(),
         workflowCatalogGet: async () => structuredClone(builtinWorkflowCatalogFixture),
         workspaceWorkflowGet: async () => structuredClone(builtinWorkspaceWorkflowFixture),
       },
@@ -52,6 +52,7 @@ export const createTestHostConnection = (
     connectionState: connectedHostConnectionState,
     subscribeWorkspaceProviderSetupUpdates: noSubscription,
     subscribeWorkspaceSessionUpdates: noSubscription,
+    subscribeRunnerChanges: noSubscription,
     subscribeRuntimeChanges: noSubscription,
     subscribeTaskMergeStatusUpdates: noSubscription,
     subscribeUsageProgress: noSubscription,

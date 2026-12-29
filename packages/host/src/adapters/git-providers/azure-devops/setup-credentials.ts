@@ -1,23 +1,30 @@
-import type { IPersistence } from "@azure/msal-node-extensions";
+import type { SecurePersistence } from "../../../infrastructure/security/os-secure-store";
 import { PublicClientApplication } from "@azure/msal-node";
+import { connectionScope, type ReadOnlineFolders } from "./connection-scope";
 import { Effect } from "effect";
 import { HostValidationError, toHostOperationError } from "../../../effect/host-errors";
 import type { WorkspaceProviderSetupCredentialsPort } from "../../../ports/workspace-provider-setup-credentials-port";
-import { createAzureDevOpsConnectionAdapter, connectionScope } from "./connection";
+import { createAzureDevOpsConnectionAdapter } from "./connection";
 import type { AzureDevOpsCredentialIndex } from "./credential-index";
+import { requireClientId } from "./connection-validation";
+import { createAzureOrganizationConnections } from "./organization-connections";
 import type { AzureDevOpsProtectedStorage } from "./protected-storage";
-import type { AzureDevOpsPublicClientFactory } from "./public-client";
 import type { AzureDevOpsFetch } from "./rest-client";
+
+type PublishConnectionState = NonNullable<
+  Parameters<typeof createAzureDevOpsConnectionAdapter>[0]["publishConnectionState"]
+>;
 
 /** Stages credentials in memory and tracks each protected write so cleanup removes only owned data. */
 export const createWorkspaceProviderSetupCredentials = (input: {
   clientId: string | undefined;
   protectedStorage: AzureDevOpsProtectedStorage;
   credentialIndex: AzureDevOpsCredentialIndex;
+  readOnlineFolders: ReadOnlineFolders;
   fetchImplementation?: AzureDevOpsFetch;
-  publishConnectionState: NonNullable<
-    Parameters<typeof createAzureDevOpsConnectionAdapter>[0]["publishConnectionState"]
-  >;
+  publishConnectionState: PublishConnectionState;
+  /** Clients match this event by its attempt ID. An organization connection has no workspace. */
+  publishOrganizationConnectionState: PublishConnectionState;
 }): WorkspaceProviderSetupCredentialsPort => {
   const records = new Map<string, string>();
   const applications = new Map<string, PublicClientApplication>();
@@ -34,7 +41,7 @@ export const createWorkspaceProviderSetupCredentials = (input: {
       indexOwned: boolean;
     }
   >();
-  const memoryStore = (key: string): IPersistence => ({
+  const memoryStore = (key: string): SecurePersistence => ({
     save: async (value) => {
       records.set(key, value);
       for (const transfer of transfers.values()) {
@@ -45,17 +52,13 @@ export const createWorkspaceProviderSetupCredentials = (input: {
     },
     load: async () => records.get(key) ?? null,
     delete: async () => records.delete(key),
-    reloadNecessary: async () => false,
-    getFilePath: () => key,
-    getLogger: () => new PublicClientApplication({ auth: { clientId: "memory" } }).getLogger(),
-    verifyPersistence: async () => true,
-    createForPersistenceValidation: async () => memoryStore(key),
   });
   const memoryStorage: AzureDevOpsProtectedStorage = {
+    cachePlugin: () => Effect.die("Staged Azure sign-in uses an in-memory client."),
     readConnection: (scope) => Effect.sync(() => records.get(`${scope}\nconnection`) ?? null),
     open: (scope, record) => Effect.succeed(memoryStore(`${scope}\n${record}`)),
   };
-  const publicClientFactory: AzureDevOpsPublicClientFactory = (clientId, _storage, scope) =>
+  const stagedApplication = (clientId: string, scope: string) =>
     Effect.sync(() => {
       let application = applications.get(scope);
       if (!application) {
@@ -74,7 +77,18 @@ export const createWorkspaceProviderSetupCredentials = (input: {
       list: () => Effect.succeed([]),
       forget: () => Effect.void,
     },
-    publicClientFactory,
+    publicClientFactory: (clientId, _storage, scope) => stagedApplication(clientId, scope),
+    publishConnectionState: (event) => {
+      if (organizationConnections.owns(event.workspaceId)) {
+        const { attemptId } = event;
+        // Other clients receive this event, so it does not name the connection.
+        input.publishOrganizationConnectionState({
+          ...event,
+          workspaceId: attemptId,
+          configurationFingerprint: attemptId,
+        });
+      } else input.publishConnectionState(event);
+    },
   });
   const connection = {
     ...stagedConnection,
@@ -87,14 +101,30 @@ export const createWorkspaceProviderSetupCredentials = (input: {
         ),
       ),
   };
+  const organizationConnections = createAzureOrganizationConnections({
+    staged: {
+      connection,
+      storage: memoryStorage,
+      applications,
+      createApplication: (scope) =>
+        Effect.flatMap(requireClientId(input.clientId), (clientId) =>
+          stagedApplication(clientId, scope),
+        ),
+    },
+    protectedStorage: input.protectedStorage,
+    credentialIndex: input.credentialIndex,
+    readOnlineFolders: input.readOnlineFolders,
+    fetchImplementation: input.fetchImplementation,
+  });
   return {
     connection,
+    organizationConnections,
     complete(source) {
       return Effect.gen(function* () {
         const repository = source.git.provider?.repository;
         if (repository && "deployment" in repository) {
           const scope = connectionScope(source, repository);
-          yield* connection.removeWorkspaceCredentials(source);
+          yield* connection.removeWorkspaceCredentials(source, [source.repoPath]);
           applications.delete(scope);
           records.delete(`${scope}\nconnection`);
           for (const [destination, transfer] of transfers)
@@ -104,7 +134,7 @@ export const createWorkspaceProviderSetupCredentials = (input: {
     },
     release(source) {
       return Effect.gen(function* () {
-        yield* connection.removeWorkspaceCredentials(source);
+        yield* connection.removeWorkspaceCredentials(source, [source.repoPath]);
         const repository = source.git.provider?.repository;
         if (repository && "deployment" in repository) {
           const scope = connectionScope(source, repository);

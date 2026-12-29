@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
 import { matchesSessionRuntimeProfile, runtimeProfileIdSchema } from "./runtime-profile-schemas";
@@ -27,6 +28,7 @@ export type FirstMessageComment = z.infer<typeof firstMessageCommentSchema>;
 
 const workspaceSessionLaunchBaseFields = {
   startup: startupOperationContextSchema.optional(),
+  runnerId: runnerIdSchema,
   workspaceId: workspaceIdSchema,
   draftId: z.string().min(1),
   /**

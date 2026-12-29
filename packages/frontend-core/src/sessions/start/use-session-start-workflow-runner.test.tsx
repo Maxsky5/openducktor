@@ -41,11 +41,11 @@ import { createStartupLiveSourceFake } from "../../test-support/startup-live-sou
 import type { AgentMessageSendReceipt } from "../../types/agent-orchestrator";
 import {
   registerStartupLiveSource,
-  retainStartupPreparationWorkspaces,
+  releaseStartupPreparationCheckout,
 } from "../startup/startup-prepared-handoff";
 import { startupIsPending } from "../startup/startup-navigation";
 import { startupFailureRows } from "../startup/startup-trace";
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckouts } from "../../test-support/runner-fixture";
 
 const createConnection = (client: Partial<HostClient>): ClientConnection => {
   const connection = createTestClientConnection({
@@ -74,7 +74,7 @@ const createWrapper = (
 const workspace = {
   workspaceId: "workspace",
   workspaceName: "Workspace",
-  checkout: testWorkspaceRecordCheckout(),
+  checkouts: testWorkspaceRecordCheckouts(),
 };
 
 test("a local launch guard leaves confirmed unsaved feedback without dispatch", async () => {
@@ -223,7 +223,10 @@ test.each([
       const id = connection.startupAttempts.getSnapshot()[0]!.id;
       expect(connection.startupAttempts.getAttempt(id)?.recoveryActions?.[0]?.kind).toBe("repair");
       if (invalidatedAt === "observation") {
-        retainStartupPreparationWorkspaces(connection.queryClient, []);
+        releaseStartupPreparationCheckout(connection.queryClient, {
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: workspace.workspaceId,
+        });
         registerStartupLiveSource(connection.queryClient, {
           observeWorkspace: () => () => {},
           observeAgentSessionLive: async () => {
@@ -469,7 +472,8 @@ test.each(["acknowledged", "uncertain", "refused", "not_sent"] as const)(
       }),
     });
     const live = createStartupLiveSourceFake(connection.queryClient);
-    const view = renderHook(() => useSessionStartWorkflowRunner({ workspace }), {
+    const view = renderHook((current) => useSessionStartWorkflowRunner({ workspace: current }), {
+      initialProps: workspace,
       wrapper: createWrapper(connection, createAgentOperationsFixture({ sendAgentMessage })),
     });
     let retry: void | Promise<void> = undefined;
@@ -528,7 +532,9 @@ test.each(["acknowledged", "uncertain", "refused", "not_sent"] as const)(
           payload: progress,
         });
       });
+      view.rerender({ ...workspace, checkouts: testWorkspaceRecordCheckouts() });
       const pending = connection.startupAttempts.getAttempt(attempt.id);
+      expect(pending?.presentation).toBe("inline");
       expect(pending?.status).toEqual({ phase: "submitting", confirmation: "current" });
       expect(startupIsPending(pending)).toBe(true);
       expect(pending?.recoveryActions).toBeUndefined();
@@ -665,7 +671,7 @@ test.each([
         effectiveRepoConfigFixture({
           workspaceId: workspace.workspaceId,
           workspaceName: "Workspace",
-          checkout: workspace.checkout,
+          checkouts: workspace.checkouts,
           branchPrefix: "odt",
           promptOverrides: override
             ? {

@@ -1,3 +1,4 @@
+import { QueryProvider } from "@/test-utils/query-provider";
 import {
   createChecksStateFixture,
   createKanbanColumnFixture,
@@ -35,7 +36,9 @@ const KanbanPageContent = (props: Parameters<typeof ProductionKanbanPageContent>
     <ChecksStateContext value={checksState}>
       <TaskWorkflowActionsContext value={workflowActions}>
         <SettingsModalContext value={settingsModalContext}>
-          <ProductionKanbanPageContent {...props} />
+          <QueryProvider>
+            <ProductionKanbanPageContent {...props} />
+          </QueryProvider>
         </SettingsModalContext>
       </TaskWorkflowActionsContext>
     </ChecksStateContext>

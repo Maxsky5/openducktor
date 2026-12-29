@@ -1,10 +1,11 @@
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { createReviewTaskWorkflow } from "@openducktor/workflows/test-support";
 
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { ComposerState } from "@openducktor/frontend-core/tasks/create/task-composer-types";
 import type { TaskCreateWorkspacePicker } from "@openducktor/frontend-core/tasks/create/use-task-create-workspace";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryProvider } from "@/test-utils/query-provider";
 import { act, createElement } from "react";
 import {
   createTaskCardFixture,
@@ -12,7 +13,11 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import * as taskDetailsFormModule from "@/components/features/task-composer/task-details-form";
 import * as taskCreateModalControllerModule from "./use-task-create-modal-controller";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testTwoRunnerWorkspace,
+  testWorkspaceRecordCheckouts,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const taskCreateDiscardDialogModule = await import("./task-create-discard-dialog");
 const taskDocumentEditorModule =
@@ -72,14 +77,17 @@ const controllerMock: ReturnType<
   defaultWorkflowId: specPlanBuildWorkflow.reference.id,
   workflowsForType: [],
   selectWorkflow: (_workflowId: string) => {},
+  workflowSource: null,
+  workflowSourceError: null,
   workflowRead: {
+    checkout: { error: null, issues: null },
+    repositorySource: undefined,
     taskWorkflow: specPlanBuildWorkflow,
     workflowChoices: [specPlanBuildWorkflow],
     defaultWorkflow: specPlanBuildWorkflow,
     pending: false,
     error: null,
     selectionError: null,
-    retry: async () => {},
   },
   mode: "edit",
   workspaceId: "workspace-1",
@@ -175,6 +183,100 @@ describe("TaskCreateModal", () => {
     for (const testSpy of testSpies) testSpy.mockRestore();
     testSpies = [];
     controllerForTest = controllerMock;
+  });
+
+  test("a picked workflow that is gone keeps the title on screen beside the reason", async () => {
+    const error = "Runner offline. Reconnect Studio to continue.";
+    controllerForTest = {
+      ...controllerMock,
+      mode: "create",
+      taskId: null,
+      taskWorkflow: undefined,
+      workflowRead: {
+        ...controllerMock.workflowRead,
+        taskWorkflow: undefined,
+        selectionError: error,
+      },
+      activeDocumentSection: null,
+      isEditingDocument: false,
+      state: { ...controllerMock.state, title: "My task" },
+      footerError: error,
+    };
+    const rendered = render(
+      createElement(TaskCreateModal, { open: true, onOpenChange: () => {}, tasks: [] }),
+      { wrapper: QueryProvider },
+    );
+    try {
+      expect(screen.getByDisplayValue("My task")).toBeTruthy();
+      expect(screen.getAllByText(error)).toHaveLength(1);
+    } finally {
+      await act(async () => rendered.unmount());
+    }
+  });
+
+  test("the workflow step asks which runner adds its repository workflows", async () => {
+    const select = mock((_runnerId: string | null) => {});
+    const { list, remote } = testTwoRunnerWorkspace();
+    controllerForTest = {
+      ...controllerMock,
+      mode: "create",
+      taskId: null,
+      step: "workflow",
+      isWorkflowStepVisible: true,
+      workflowsForType: [specPlanBuildWorkflow],
+      workflowSource: {
+        runnerId: TEST_RUNNER_ID,
+        options: [
+          { runner: list.runners[0]!, problem: null, disabled: false },
+          { runner: { ...remote, status: "offline" }, problem: "Offline", disabled: true },
+        ],
+        issues: "review.yaml is not valid.",
+        longestList: 1,
+        select,
+      },
+      activeDocumentSection: null,
+      isEditingDocument: false,
+    };
+    const rendered = render(
+      createElement(TaskCreateModal, { open: true, onOpenChange: () => {}, tasks: [] }),
+      { wrapper: QueryProvider },
+    );
+    try {
+      const source = within(screen.getByRole("radiogroup", { name: "Repository workflows" }));
+      expect(source.getByRole("radio", { checked: true }).textContent).toBe("This computer");
+      expect(source.getByRole("radio", { name: "Studio · Offline" })).toHaveProperty(
+        "disabled",
+        true,
+      );
+      expect(screen.getByText("review.yaml is not valid.")).toBeTruthy();
+      fireEvent.click(source.getByRole("radio", { name: "None" }));
+      expect(select).toHaveBeenCalledWith(null);
+    } finally {
+      await act(async () => rendered.unmount());
+    }
+  });
+
+  test("a workflow that loads keeps the title on screen and blocks only the save", async () => {
+    controllerForTest = {
+      ...controllerMock,
+      mode: "create",
+      taskId: null,
+      taskWorkflow: undefined,
+      workflowRead: { ...controllerMock.workflowRead, taskWorkflow: undefined, pending: true },
+      activeDocumentSection: null,
+      isEditingDocument: false,
+      state: { ...controllerMock.state, title: "My task" },
+    };
+    const rendered = render(
+      createElement(TaskCreateModal, { open: true, onOpenChange: () => {}, tasks: [] }),
+      { wrapper: QueryProvider },
+    );
+    try {
+      expect(screen.getByDisplayValue("My task")).toHaveProperty("disabled", false);
+      expect(screen.getByRole("button", { name: "Create task" })).toHaveProperty("disabled", true);
+    } finally {
+      await act(async () => rendered.unmount());
+    }
   });
 
   test("returns keyboard focus to the control that opened the task dialog", async () => {
@@ -385,12 +487,12 @@ describe("TaskCreateModal", () => {
     const alphaWork = createWorkspaceRecordFixture({
       workspaceId: "alpha-1",
       workspaceName: "Alpha",
-      checkout: testWorkspaceRecordCheckout("/work/alpha"),
+      checkouts: testWorkspaceRecordCheckouts("/work/alpha"),
     });
     const alphaFork = createWorkspaceRecordFixture({
       workspaceId: "alpha-2",
       workspaceName: "Alpha",
-      checkout: testWorkspaceRecordCheckout("/forks/alpha"),
+      checkouts: testWorkspaceRecordCheckouts("/forks/alpha"),
     });
     controllerForTest = {
       ...controllerMock,

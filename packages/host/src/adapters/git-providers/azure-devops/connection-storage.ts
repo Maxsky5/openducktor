@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import type { IPersistence } from "@azure/msal-node-extensions";
+import type { SecurePersistence } from "../../../infrastructure/security/os-secure-store";
 import { z } from "zod";
 import { HostOperationError, toHostOperationError } from "../../../effect/host-errors";
 import type { AzureDevOpsProtectedStorage } from "./protected-storage";
@@ -45,7 +45,7 @@ export const saveConnection = (
     yield* saveConnectionRecord(store, connection);
   });
 
-export const saveConnectionRecord = (store: IPersistence, connection: StoredConnection) =>
+export const saveConnectionRecord = (store: SecurePersistence, connection: StoredConnection) =>
   Effect.tryPromise({
     try: () => store.save(JSON.stringify(connection)),
     catch: (cause) => toHostOperationError(cause, "azureDevOps.connection.save"),

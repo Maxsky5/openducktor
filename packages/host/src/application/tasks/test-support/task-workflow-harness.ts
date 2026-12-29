@@ -1,4 +1,5 @@
-import { openWorkspacePullRequestPass } from "../../pull-requests/workspace-pull-request-pass";
+import { openPullRequestSync } from "../sync/pull-request-sync-target";
+import { testSyncTargets } from "../../../test-support/task-sync-targets";
 import { requirePullRequestSyncDependencies } from "../support/required-task-dependencies";
 import type { TaskWorkflowAssignment } from "../../../ports/task-workflow-port";
 import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
@@ -66,7 +67,8 @@ const task = (
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
-  runnerId: null,
+  pendingRunnerId: null,
+  runnerId: TEST_RUNNER_ID,
   workflow: specPlanBuildReference(),
   workflowSteps: [],
   availableActions: [],
@@ -210,7 +212,6 @@ const createTaskServiceInput = (input: TaskServiceTestInput): CreateTaskServiceI
       } satisfies NonNullable<CreateTaskServiceInput["terminalService"]>),
     browserTabs: rest.browserTabs ?? { closeOwnerTabs: () => Effect.succeed(false) },
     taskStore: atomicTaskStore ?? createTaskStorePort(taskStore!),
-    runnerId: rest.runnerId ?? TEST_RUNNER_ID,
     taskWorkflows: rest.taskWorkflows ?? builtinTaskWorkflows,
     workspaceWorkflows:
       rest.workspaceWorkflows ?? testWorkspaceWorkflows(rest.taskWorkflows ?? builtinTaskWorkflows),
@@ -230,12 +231,15 @@ const createTaskService = (input: TaskServiceTestInput) => {
     /** Opens a pass with the provider and the settings of the service, as the server does. */
     openPullRequestPass: (workspaceId: string) =>
       Effect.suspend(() =>
-        openWorkspacePullRequestPass(
-          requirePullRequestSyncDependencies({
-            gitProviderResolver: dependencies.gitProviderResolver,
-            workspaceSettingsService: dependencies.workspaceSettingsService,
-          }),
-          workspaceId,
+        openPullRequestSync(
+          { workspaceId },
+          {
+            syncTargets: dependencies.syncTargets ?? testSyncTargets,
+            ...requirePullRequestSyncDependencies({
+              gitProviderResolver: dependencies.gitProviderResolver,
+              workspaceSettingsService: dependencies.workspaceSettingsService,
+            }),
+          },
         ),
       ),
   };
@@ -277,19 +281,23 @@ const createAgentSessionWorkspaceSettingsService = (workspace: {
 }): WorkspaceSettingsService => {
   const record = workspaceRecordFixture({
     iconDataUrl: null,
-    checkout: {
-      runnerId: TEST_RUNNER_ID,
-      repoPath: workspace.repoPath,
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: "/worktrees/repo",
-      effectiveWorktreeBasePath: workspace.effectiveWorktreeBasePath,
-    },
+    checkouts: [
+      {
+        runnerId: TEST_RUNNER_ID,
+        checkout: {
+          repoPath: workspace.repoPath,
+          hasConfig: true,
+          configuredWorktreeBasePath: null,
+          defaultWorktreeBasePath: "/worktrees/repo",
+          effectiveWorktreeBasePath: workspace.effectiveWorktreeBasePath,
+        },
+      },
+    ],
   });
   const config = repoConfigFixture({
     workspaceId: record.workspaceId,
     workspaceName: record.workspaceName,
-    checkout: { runnerId: TEST_RUNNER_ID, repoPath: workspace.repoPath },
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: workspace.repoPath } }],
   });
   return createWorkspaceSettingsServiceTestDouble({
     ...savedRepoSettingsReads(config),
@@ -311,7 +319,7 @@ const createBuildSettingsConfig = (repoPath = "/repo"): SettingsConfigPort & Mac
           version: 4,
           workspaces: {
             repo: repoConfigFixture({
-              checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+              checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
               worktreeCopyPaths: [],
             }),
           },
@@ -339,15 +347,16 @@ const createBuildWorkspaceSettingsService = ({
   repoPath,
   worktreeBasePath,
   ...repoConfig
-}: Partial<Omit<RepoConfig, "checkout">> &
+}: Partial<Omit<RepoConfig, "checkouts">> &
   Pick<RepoConfig, "workspaceId" | "hooks"> & {
     repoPath: string;
     worktreeBasePath?: string;
   }): WorkspaceSettingsService => {
-  const checkout: RepoCheckoutConfig = { runnerId: TEST_RUNNER_ID, repoPath };
+  const checkout: Omit<RepoCheckoutConfig, "runnerId"> = { repoPath };
   if (worktreeBasePath !== undefined) checkout.worktreeBasePath = worktreeBasePath;
   const saved = {
-    checkout,
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout }],
+    environment: {},
     workspaceName: "Repo",
     branchPrefix: "odt",
     defaultTargetBranch: { remote: "origin", branch: "main" },

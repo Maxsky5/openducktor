@@ -3,7 +3,6 @@ import {
   isSessionStartModeUnavailable,
   orderStartModesForDisplay,
   sessionStartModeButtonLabel,
-  sessionStartModelPlaceholder,
   sessionStartModelReadOnlyReason,
   sessionStartRuntimeProfileHelperText,
   sessionStartTargetBranchPlaceholder,
@@ -39,9 +38,9 @@ describe("session start display", () => {
       supportsVariants: true,
       variantCount: 2,
     };
-    expect(sessionStartVariantPlaceholder({ ...base, isSelectionCatalogLoading: true })).toBe(
-      "Loading effort options…",
-    );
+    expect(
+      sessionStartVariantPlaceholder({ ...base, variantCount: 0, isSelectionCatalogLoading: true }),
+    ).toBe("Select effort");
     expect(sessionStartVariantPlaceholder({ ...base, hasSelectedModel: false })).toBe(
       "Select a model first",
     );
@@ -77,7 +76,6 @@ describe("session start display", () => {
       }),
     ).toBeNull();
     expect(sessionStartModelReadOnlyReason(true)).toBe("Session start is in progress.");
-    expect(sessionStartModelPlaceholder(true)).toBe("Loading models…");
     expect(sessionStartTargetBranchPlaceholder(0)).toBe("Branches unavailable");
   });
 });

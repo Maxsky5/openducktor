@@ -1,10 +1,12 @@
 import type { RuntimeProfileEntry } from "@openducktor/contracts";
-import { type Context, createContext, use, useMemo } from "react";
+import { type Context, createContext, use, useCallback, useMemo } from "react";
 import { runtimeProfilesOfSnapshot } from "../lib/runtime-profile-labels";
+import { sessionReadModelForRunner } from "../types/agent-session-read-model";
 import type {
   AgentOperationsContextValue,
   AgentSessionHistoryLoadContextValue,
   AgentSessionReadModelStateContextValue,
+  RunnerRuntimeStatus,
   HostRuntimeStatusContextValue,
 } from "../types/session-slices";
 import type { SessionHistoryPagingOptions } from "./agent-orchestrator/history/session-history-loader";
@@ -33,12 +35,25 @@ const useSessionContext = <T>(context: Context<T | null>, name: string): T => {
 
 const EMPTY_HOST_RUNTIME_PROFILES: readonly RuntimeProfileEntry[] = [];
 
-export const useHostRuntimeStatusContext = (): HostRuntimeStatusContextValue =>
-  useSessionContext(HostRuntimeStatusContext, "useHostRuntimeStatusContext");
+export const useHostRuntimeStatusDirectory = () =>
+  useSessionContext(HostRuntimeStatusContext, "useHostRuntimeStatusDirectory");
+
+export const useHostRuntimeStatusContext = (runnerId?: string | null): RunnerRuntimeStatus => {
+  const status = useHostRuntimeStatusDirectory();
+  return runnerId ? status.forRunner(runnerId) : status;
+};
+
+export const useOptionalHostRuntimeStatus = (runnerId?: string | null) => {
+  const current = use(HostRuntimeStatusContext);
+  return runnerId && current ? current.forRunner(runnerId) : current;
+};
 
 /** Returns the host runtime profiles from context, or an empty list when outside the provider. */
-export const useHostRuntimeProfiles = (): readonly RuntimeProfileEntry[] => {
-  const status = use(HostRuntimeStatusContext);
+export const useHostRuntimeProfiles = (
+  /** The runner that owns the profiles. Without one, the context gives the selected runner. */
+  runnerId: string | null | undefined,
+): readonly RuntimeProfileEntry[] => {
+  const status = useOptionalHostRuntimeStatus(runnerId);
   return useMemo(() => {
     if (!status) return EMPTY_HOST_RUNTIME_PROFILES;
     if (status.profilesById) return Object.values(status.profilesById);
@@ -58,5 +73,22 @@ export const useAgentOperationsContext = (): AgentOperationsContextValue =>
 export const useAgentSessionHistoryLoadContext = (): AgentSessionHistoryLoadContextValue =>
   useSessionContext(AgentSessionHistoryLoadContext, "useAgentSessionHistoryLoadContext");
 
-export const useAgentSessionReadModelStateContext = (): AgentSessionReadModelStateContextValue =>
-  useSessionContext(AgentSessionReadModelStateContext, "useAgentSessionReadModelState");
+export const useAgentSessionReadModelStateContext = (runnerId?: string | null) => {
+  const model = useSessionContext(
+    AgentSessionReadModelStateContext,
+    "useAgentSessionReadModelState",
+  );
+  const { reloadSessionReadModel } = model;
+  const reload = useCallback(
+    () => reloadSessionReadModel(runnerId ?? undefined),
+    [reloadSessionReadModel, runnerId],
+  );
+  return useMemo(
+    () => ({
+      ...model,
+      sessionReadModelLoadState: sessionReadModelForRunner(model, runnerId),
+      reloadSessionReadModel: reload,
+    }),
+    [model, runnerId, reload],
+  );
+};

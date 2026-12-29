@@ -6,12 +6,14 @@ import {
   type RemoteFailure,
 } from "@openducktor/contracts";
 import {
-  RUNNER_BRANCH_INCLUDED_CAPABILITY,
-  RUNNER_SESSION_LEFTOVER_CAPABILITY,
   RUNNER_SIDE_CHATS_CAPABILITY,
+  RUNNER_USAGE_HISTORIES,
   RUNNER_MODEL_SELECTION_CAPABILITY,
-  RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY,
   RUNNER_SUBAGENTS_CAPABILITY,
+  RUNNER_CAPABILITIES,
+  RUNNER_DURABLE_JOURNAL,
+  RUNNER_STREAMS,
+  SOLO_USER_ID,
   type RunnerChannelRequest,
   runnerWelcomeSchema,
   mcpToolInvokeInputSchema,
@@ -45,7 +47,7 @@ const runnerProtocolMismatch = (
   );
 };
 
-const refusal = (failure: RemoteFailure): HostChannelReply => ({
+export const refusal = (failure: RemoteFailure): HostChannelReply => ({
   error: { kind: "refused", failure },
 });
 
@@ -57,20 +59,17 @@ const unknownControl = refusal(
   ),
 );
 
-const CAPABILITIES = [
-  RUNNER_BRANCH_INCLUDED_CAPABILITY,
-  RUNNER_SESSION_LEFTOVER_CAPABILITY,
-  RUNNER_SIDE_CHATS_CAPABILITY,
-  MEDIA_PREVIEW_CAPABILITY,
-  RUNNER_MODEL_SELECTION_CAPABILITY,
-  RUNNER_SUBAGENTS_CAPABILITY,
-  RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY,
-];
 function unsupportedFeature(
   request: RunnerChannelRequest,
   capabilities: ReadonlySet<string>,
 ): string | null {
   if (request.method !== "invoke") return null;
+  if (
+    !capabilities.has(RUNNER_USAGE_HISTORIES) &&
+    (request.command === "usage.histories" ||
+      (request.command === "usage.read" && request.args.excludeSourceIds !== undefined))
+  )
+    return "shared usage histories";
   if (!capabilities.has(RUNNER_SIDE_CHATS_CAPABILITY) && needsSideChats(request))
     return "side chats";
   if (
@@ -124,10 +123,18 @@ function needsSideChats(request: RunnerChannelRequest): boolean {
   return input.success && input.data.activeForkMessageId !== undefined;
 }
 
-type LinkEndInput = Pick<RunnerLinkEndOptions, "transport" | "responder" | "reportFailure">;
+type LinkEndInput = Pick<
+  RunnerLinkEndOptions,
+  "transport" | "responder" | "reportFailure" | "onClose" | "onDrain" | "onStream"
+>;
+export type LinkHello = Extract<RunnerChannelRequest, { method: "runner.hello" }>;
+export type LinkAdmission = {
+  runnerId: string;
+  serverId: string;
+  appliedCursor: number;
+};
 
 export type ServerRunnerLink = {
-  capabilities: ReadonlySet<string>;
   end: RunnerLinkEnd;
   /** Resolves with the runner ID when the runner sent a `runner.hello` that the server accepted. */
   welcomed: Promise<string>;
@@ -142,11 +149,18 @@ export const acceptRunnerLink = ({
   onHostEvent,
   onHostEventBatch,
   onJournalFrame,
+  onJournalFault,
+  admission,
+  onWelcome,
+  onClose,
   ...link
 }: LinkEndInput & {
+  admission?: LinkAdmission | undefined;
+  onWelcome?(hello: LinkHello, welcome: RunnerWelcome): void;
   onHostEvent(body: Uint8Array): void;
   onHostEventBatch(boundary: "start" | "end"): void;
   onJournalFrame(frame: { cursor: number; body: Uint8Array }): void;
+  onJournalFault?(message: string): void;
 }): ServerRunnerLink => {
   let runnerId: string | null = null;
   const capabilities = new Set<string>();
@@ -156,6 +170,15 @@ export const acceptRunnerLink = ({
     resolveWelcomed = resolve;
     rejectWelcomed = reject;
   });
+  const refuseHello = (failure: RemoteFailure) => {
+    rejectWelcomed(new Error(`${failure.message} ${failure.nextAction}`));
+    // The refusal goes out before the link closes.
+    setImmediate(() => end.close(new Error(failure.message)));
+    return refusal(failure);
+  };
+  const requireHello = () => {
+    if (!runnerId) throw new Error("The runner must send runner.hello first.");
+  };
   const end = createRunnerLinkEnd({
     ...link,
     refusal: () =>
@@ -168,38 +191,73 @@ export const acceptRunnerLink = ({
           ),
     control: (request) => {
       if (request.method !== "runner.hello" || runnerId) return unknownControl;
+      if (admission && admission.runnerId !== request.runnerId)
+        return refuseHello(
+          remoteFailure(
+            "invalid_protocol",
+            "The runner ID does not match the admitted credential.",
+            "Register the original runner again.",
+          ),
+        );
       const protocolVersion = selectRunnerProtocolVersion(
         SUPPORTED_RUNNER_PROTOCOL_VERSIONS,
         request.supportedProtocolVersions,
       );
-      if (protocolVersion === null) {
-        const failure = runnerProtocolMismatch(
-          SUPPORTED_RUNNER_PROTOCOL_VERSIONS,
-          request.supportedProtocolVersions,
+      if (protocolVersion === null)
+        return refuseHello(
+          runnerProtocolMismatch(
+            SUPPORTED_RUNNER_PROTOCOL_VERSIONS,
+            request.supportedProtocolVersions,
+          ),
         );
-        rejectWelcomed(new Error(`${failure.message} ${failure.nextAction}`));
-        // The refusal goes out before the link closes.
-        setImmediate(() => end.close(new Error(failure.message)));
-        return refusal(failure);
-      }
       runnerId = request.runnerId;
-      for (const capability of CAPABILITIES)
-        if (request.optionalCapabilities.includes(capability)) capabilities.add(capability);
-      resolveWelcomed(runnerId);
+      for (const capability of RUNNER_CAPABILITIES.filter(
+        (capability) =>
+          request.optionalCapabilities.includes(capability) &&
+          (capability !== RUNNER_DURABLE_JOURNAL || admission !== undefined) &&
+          (capability !== RUNNER_STREAMS || link.onStream !== undefined),
+      ))
+        capabilities.add(capability);
       const welcome: RunnerWelcome = {
         protocolVersion,
         optionalCapabilities: [...capabilities],
+        ...(admission && { serverId: admission.serverId }),
+        ...(admission &&
+          capabilities.has(RUNNER_DURABLE_JOURNAL) && {
+            appliedCursor: admission.appliedCursor,
+          }),
       };
+      onWelcome?.(request, welcome);
+      resolveWelcomed(runnerId);
       return { result: welcome };
     },
-    onHostEvent,
-    onHostEventBatch,
-    onJournalFrame,
-    onClose: rejectWelcomed,
+    onHostEvent: (body) => {
+      requireHello();
+      onHostEvent(body);
+    },
+    onHostEventBatch: (boundary) => {
+      requireHello();
+      onHostEventBatch(boundary);
+    },
+    onJournalFrame: (frame) => {
+      requireHello();
+      onJournalFrame(frame);
+    },
+    onJournalFault: (message) => {
+      requireHello();
+      onJournalFault?.(message);
+    },
+    onStream: (header, body) => {
+      if (!capabilities.has(RUNNER_STREAMS)) throw new Error("Runner streams were not negotiated.");
+      link.onStream?.(header, body);
+    },
+    onClose: (cause) => {
+      rejectWelcomed(cause);
+      onClose?.(cause);
+    },
   });
   return {
     welcomed,
-    capabilities,
     end: {
       ...end,
       request(request, options) {
@@ -229,31 +287,84 @@ export const acceptRunnerLink = ({
 export const connectRunnerLink = async ({
   runnerId,
   appVersion,
+  platform,
+  instanceId,
+  serverId,
+  onJournalAck,
   ...link
 }: LinkEndInput & {
   runnerId: string;
   appVersion: string;
-}): Promise<RunnerLinkEnd> => {
+  platform?: string;
+  instanceId?: string;
+  serverId?: string;
+  onJournalAck?: (cursor: number) => void;
+}): Promise<RunnerLinkEnd & { welcome: RunnerWelcome }> => {
+  let welcome: RunnerWelcome | undefined;
+  const optionalCapabilities = RUNNER_CAPABILITIES.filter(
+    (capability) =>
+      (capability !== RUNNER_DURABLE_JOURNAL || onJournalAck !== undefined) &&
+      (capability !== RUNNER_STREAMS || link.onStream !== undefined),
+  );
   const end = createRunnerLinkEnd({
     ...link,
-    refusal: () => null,
+    refusal: () =>
+      welcome
+        ? null
+        : remoteFailure(
+            "invalid_protocol",
+            "The server sent a request before the runner verified its welcome.",
+            "Complete runner.hello before sending work.",
+          ),
     control: () => unknownControl,
+    onJournalAck: (cursor) => {
+      if (!welcome?.optionalCapabilities.includes(RUNNER_DURABLE_JOURNAL))
+        throw new Error("Unexpected runner journal acknowledgement.");
+      onJournalAck?.(cursor);
+    },
+    onStream: (header, body) => {
+      if (!welcome?.optionalCapabilities.includes(RUNNER_STREAMS))
+        throw new Error("Runner streams were not negotiated.");
+      link.onStream?.(header, body);
+    },
   });
   const reply = await end.request({
     method: "runner.hello",
     runnerId,
     appVersion,
+    platform,
+    instanceId,
+    userId: SOLO_USER_ID,
     supportedProtocolVersions: SUPPORTED_RUNNER_PROTOCOL_VERSIONS,
-    optionalCapabilities: CAPABILITIES,
+    optionalCapabilities,
   });
-  const welcome = readWire(runnerWelcomeSchema, reply);
-  if (welcome.status !== "read") {
-    end.close(new Error("The server sent an invalid runner welcome."));
-    throw new Error("The server sent an invalid runner welcome.");
+  const read = readWire(runnerWelcomeSchema, reply);
+  const versions = SUPPORTED_RUNNER_PROTOCOL_VERSIONS;
+  if (
+    read.status !== "read" ||
+    read.data.protocolVersion < versions.min ||
+    read.data.protocolVersion > versions.max ||
+    (serverId && read.data.serverId !== serverId) ||
+    (read.data.optionalCapabilities.includes(RUNNER_DURABLE_JOURNAL) &&
+      read.data.appliedCursor === undefined)
+  ) {
+    const error = new Error(
+      "The server sent an invalid runner welcome. Check the bound server and protocol version.",
+    );
+    end.close(error);
+    throw error;
   }
-  if (welcome.data.optionalCapabilities.includes(RUNNER_SUBAGENTS_CAPABILITY)) return end;
+  welcome = {
+    ...read.data,
+    optionalCapabilities: optionalCapabilities.filter((capability) =>
+      read.data.optionalCapabilities.includes(capability),
+    ),
+  };
+  if (welcome.optionalCapabilities.includes(RUNNER_SUBAGENTS_CAPABILITY))
+    return { ...end, welcome };
   return {
     ...end,
+    welcome,
     request(request, options) {
       if (request.method === "invoke" && request.command === "mcp.toolInvoke") {
         const call = mcpToolInvokeInputSchema.safeParse(request.args);

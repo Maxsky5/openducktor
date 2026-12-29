@@ -13,7 +13,6 @@ export const createTaskQueryUseCases = ({
   settingsConfig,
   workspaceSettingsService,
   checkoutReads,
-  runnerId,
 }: CreateTaskServiceInput): Pick<
   TaskService,
   | "searchTasks"
@@ -118,7 +117,7 @@ export const createTaskQueryUseCases = ({
         const ownershipScope = yield* resolveRuntimeOwnershipScopeInCatalog(
           checkoutReads,
           yield* Effect.fromResult(catalogRead),
-          { workspaceId: workspace.workspaceId, repoPath },
+          { runnerId: session.runnerId, workspaceId: workspace.workspaceId, repoPath },
         );
         yield* dependencies.upsertAgentSession({
           workspaceId: input.workspaceId,
@@ -126,13 +125,6 @@ export const createTaskQueryUseCases = ({
           session,
           ownershipScope,
         });
-        // The task runs on the runner of its first session. A task with a runner keeps it.
-        yield* taskStore.assignTaskRunner({
-          workspaceId: input.workspaceId,
-          taskId,
-          runnerId,
-        });
-
         return true;
       });
     },

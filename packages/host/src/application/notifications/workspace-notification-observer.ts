@@ -1,3 +1,4 @@
+import { onlineCheckoutIds, type RunnerRegistryPort } from "../../ports/runner-registry-port";
 import type { ServerCatalogRepo } from "../../ports/settings-config-port";
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
 import type {
@@ -9,8 +10,11 @@ import type {
   ExternalTaskSyncEvent,
   TaskAutoCloseFailure,
 } from "@openducktor/contracts";
-import { agentSessionRefKey } from "@openducktor/core";
+import { agentSessionRefKey, runnerWorkspaceKey } from "@openducktor/core";
+import { observeOnlineRunner } from "../runners/observe-online-runner";
+import type { OutageRecovery } from "../runners/outage-recovery";
 import { createSessionOccurrenceProjector } from "./session-occurrence-projector";
+import { type ReadReply, withMissedReply } from "./missed-turn-reply";
 import type { SessionNotificationOccurrence } from "./session-notification-builder";
 import { createTaskOccurrenceProjector } from "./task-occurrence-projector";
 import { Effect, Fiber, Queue } from "effect";
@@ -31,7 +35,9 @@ import {
 export type WorkspaceNotificationInput =
   | { type: "task"; event: ExternalTaskSyncEvent }
   | { type: "live"; envelope: AgentSessionLiveEnvelope; provenance: "baseline" | "live" }
+  | { type: "outage_recovery"; recovery: OutageRecovery }
   | { type: "association"; session: WorkspaceSession }
+  | { type: "runner_removed"; runnerId: string }
   | { type: "subagent_work"; work: SubagentWork }
   | { type: "auto_close_blocked"; failure: TaskAutoCloseFailure }
   | ({ type: "snooze_ended" } & SnoozeEnded)
@@ -64,22 +70,23 @@ type WorkspaceState = {
  */
 export const createWorkspaceNotificationObserver = ({
   record,
-  runnerId,
+  registry,
   taskWorkflows,
   tasks,
   live,
   workspaceSessions,
+  readReply,
   select,
   failure,
   recovered,
 }: {
   record: NotificationWorkspace;
-  /** The runner whose live sessions the observer reads. */
-  runnerId: string;
+  registry: RunnerRegistryPort;
   taskWorkflows: TaskWorkflowResolver;
   tasks: Pick<TaskService, "listTasks" | "agentSessionsListForTasks">;
   live: Pick<AgentSessionLiveStateService, "attach">;
   workspaceSessions: Pick<WorkspaceSessionStorePort, "listActive">;
+  readReply: ReadReply;
   select(occurrence: NotificationOccurrence): Effect.Effect<void, HostOperationError>;
   failure(scope: string, source: "initialization" | "task" | "session", cause: unknown): void;
   recovered(scope: string): void;
@@ -101,16 +108,16 @@ export const createWorkspaceNotificationObserver = ({
         taskWorkflows,
       }),
       projector: createSessionOccurrenceProjector({
-        resolveAssociation: (ref) => {
-          if (!state.initialized) return null;
-          const key = agentSessionRefKey(ref);
-          const task = state.taskOwners.get(key);
-          if (task) return task.scope;
-          return state.workspaceOwners.has(key)
-            ? { kind: "repository", workspaceId: state.record.workspaceId }
-            : null;
-        },
+        resolveAssociation: (ref) =>
+          state.initialized ? associationOf(agentSessionRefKey(ref)) : null,
       }),
+    };
+    const associationOf = (key: string): AgentSessionScope | null => {
+      const task = state.taskOwners.get(key);
+      if (task) return task.scope;
+      return state.workspaceOwners.has(key)
+        ? { kind: "repository", workspaceId: state.record.workspaceId }
+        : null;
     };
     /** Adds the workspace name and the task title to a session notification. */
     const decorateSessionOccurrence = ({
@@ -313,6 +320,17 @@ export const createWorkspaceNotificationObserver = ({
           yield* refreshOwners();
           return;
         }
+        if (input.type === "runner_removed") {
+          const { workspaceId } = state.record;
+          const prefix = `${runnerWorkspaceKey({ runnerId: input.runnerId, workspaceId })}|`;
+          for (const owners of [state.taskOwners, state.workspaceOwners])
+            for (const key of owners.keys()) {
+              if (!key.startsWith(prefix)) continue;
+              owners.delete(key);
+              state.projector.invalidateOwnership(key);
+            }
+          return;
+        }
         if (input.type === "subagent_work") {
           yield* publishSession(state.projector.acceptSubagentWork(input.work));
           return;
@@ -321,6 +339,22 @@ export const createWorkspaceNotificationObserver = ({
           // A fault reports a session or runtime read, and the session views show it.
           // The projector only marks the session status as unavailable.
           yield* publishSession(state.projector.accept(input.envelope, input.provenance));
+          return;
+        }
+        if (input.type === "outage_recovery") {
+          for (const occurrence of state.projector.recover(input.recovery)) {
+            if (occurrence.kind !== "agent.session_idle") yield* publishSession([occurrence]);
+            // The read must not hold back the live changes of the workspace.
+            else
+              yield* Effect.forkChild(
+                withMissedReply(occurrence, input.recovery, { readReply, associationOf }).pipe(
+                  Effect.flatMap((shown) => publishSession([shown])),
+                  Effect.catch((cause) =>
+                    Effect.sync(() => failure(state.record.workspaceId, "session", cause)),
+                  ),
+                ),
+              );
+          }
           return;
         }
         const event = input.event;
@@ -361,10 +395,18 @@ export const createWorkspaceNotificationObserver = ({
         const sessions = yield* workspaceSessions.listActive(state.record);
         if (!state.active) return;
         for (const session of sessions) setWorkspaceSession(session);
-        // Observe the workspace so the shared runtime restores its saved sessions when it starts.
-        const snapshot = yield* live.attach({ runnerId, workspaceId: state.record.workspaceId });
+        const { workspaceId } = state.record;
+        const runnerIds = yield* onlineCheckoutIds(registry, workspaceId);
+        const snapshots = yield* Effect.forEach(
+          runnerIds,
+          (runnerId) => {
+            const scope = { runnerId, workspaceId };
+            return observeOnlineRunner(registry, scope, live.attach(scope));
+          },
+          { concurrency: "unbounded" },
+        );
         if (!state.active) return;
-        for (const session of snapshot.sessions) {
+        for (const session of snapshots.flatMap((snapshot) => snapshot?.sessions ?? [])) {
           // Captured live inputs, including removals, take precedence over read-derived state.
           if (!state.liveKeys.has(agentSessionRefKey(session.ref))) {
             yield* publishSession(
@@ -379,6 +421,7 @@ export const createWorkspaceNotificationObserver = ({
           for (const input of pending) yield* consume(input);
         }
         if (!state.active) return;
+        state.projector.seeded(runnerIds.filter((_, index) => snapshots[index] !== undefined));
         state.initialized = true;
         yield* refreshOwners();
         state.liveKeys.clear();

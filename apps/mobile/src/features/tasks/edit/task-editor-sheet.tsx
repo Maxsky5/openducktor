@@ -1,3 +1,7 @@
+import { RunnerIcon } from "@/features/runners/runner-field";
+import { Icon } from "@/ui/icon";
+import { MenuSelect } from "@/ui/form-rows";
+import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import { workflowDocumentPlaceholder } from "@openducktor/workflows";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type { WorkspaceRecord } from "@openducktor/contracts";
@@ -313,18 +317,7 @@ export function TaskEditorSheet({
         >
           <View style={styles.content}>
             {mode === "create" ? (
-              <>
-                <ComposerStepper
-                  steps={controller.steps}
-                  step={step}
-                  disabled={isFormDisabled}
-                  onStepChange={controller.setStep}
-                />
-                {/* The field stays usable while the workflow of the workspace fails to load. */}
-                {controller.workspacePicker ? (
-                  <TaskWorkspaceField picker={controller.workspacePicker} />
-                ) : null}
-              </>
+              <CreateIntro controller={controller} />
             ) : (
               <EditIntro controller={controller} taskId={task?.id ?? null} />
             )}
@@ -332,7 +325,13 @@ export function TaskEditorSheet({
                 save then closes the sheet. See react-native-screens#5202 under Design system in the
                 mobile README. */}
             <View collapsable={false} style={[styles.body, isFormDisabled && styles.disabled]}>
-              <EditorContent controller={controller} imageContext={imageContext} images={images} />
+              <LocalImageRunnerContext value={task?.runnerId ?? null}>
+                <EditorContent
+                  controller={controller}
+                  imageContext={imageContext}
+                  images={images}
+                />
+              </LocalImageRunnerContext>
             </View>
             {controller.footerError ? (
               <Callout
@@ -365,6 +364,7 @@ function EditorSaveButton({
     documentSection: !isTaskSection,
     title: controller.state.title,
     beforeDetails: controller.mode === "create" && controller.step !== "details",
+    workflowPending: controller.workflowRead.pending,
     destinationError: controller.destinationError !== null,
     documentDirty: controller.isActiveDocumentDirty,
     documentDraft: controller.activeDraft,
@@ -408,6 +408,64 @@ const taskImageContext = (workspace: WorkspaceRecord, task: TaskCard | null) =>
         issue: task.sourceIssue ? { providerId: task.sourceIssue.providerId } : null,
       }
     : null;
+
+const NO_RUNNER = "none";
+const NO_RUNNER_MARK = <Icon name="circle-slash" size={16} color="tertiaryLabel" />;
+
+/** The runner whose repository workflows join the list of the workflow step. */
+function WorkflowSourceField({
+  source,
+  disabled,
+}: {
+  source: NonNullable<EditorController["workflowSource"]>;
+  disabled: boolean;
+}): ReactElement {
+  const chosen = source.options.find(({ runner }) => runner.runnerId === source.runnerId);
+  return (
+    <FormField label="Repository workflows" note={source.issues}>
+      <MenuSelect
+        title="Repository workflows"
+        placeholder="None"
+        leading={chosen ? <RunnerIcon status={chosen.runner.status} size={16} /> : NO_RUNNER_MARK}
+        disabled={disabled}
+        selected={source.runnerId ?? NO_RUNNER}
+        onSelect={(value) => source.select(value === NO_RUNNER ? null : value)}
+        choices={[
+          { value: NO_RUNNER, label: "None", leading: NO_RUNNER_MARK },
+          ...source.options.map(({ runner, problem, disabled: unavailable }) => ({
+            value: runner.runnerId,
+            label: problem ? `${runner.displayName} · ${problem}` : runner.displayName,
+            leading: <RunnerIcon status={runner.status} size={16} />,
+            disabled: unavailable,
+          })),
+        ]}
+      />
+    </FormField>
+  );
+}
+
+/** The steps of a new task, its workspace, and why repository workflows are missing. */
+function CreateIntro({ controller }: { controller: EditorController }): ReactElement {
+  return (
+    <>
+      <ComposerStepper
+        steps={controller.steps}
+        step={controller.step}
+        disabled={controller.isFormDisabled}
+        onStepChange={controller.setStep}
+      />
+      {/* The field stays usable while the workflow of the workspace fails to load. */}
+      {controller.workspacePicker ? (
+        <TaskWorkspaceField picker={controller.workspacePicker} />
+      ) : null}
+      {controller.workflowSourceError ? (
+        <Text variant="footnote" tone="secondary">
+          {`Repository workflows are unavailable. ${controller.workflowSourceError}`}
+        </Text>
+      ) : null}
+    </>
+  );
+}
 
 /** The text under the title of Edit Task, then its sections. */
 function EditIntro({
@@ -460,15 +518,23 @@ function EditorContent({
   }
   if (controller.isWorkflowStepVisible) {
     return (
-      <WorkflowPicker
-        workflows={controller.workflowsForType}
-        defaultWorkflowId={controller.defaultWorkflowId}
-        issueType={issueType}
-        selectedWorkflowId={controller.taskWorkflow?.reference.id}
-        disabled={controller.isFormDisabled}
-        onSelect={controller.selectWorkflow}
-        onContinue={continueToDetails}
-      />
+      <>
+        {controller.workflowSource ? (
+          <WorkflowSourceField
+            source={controller.workflowSource}
+            disabled={controller.isFormDisabled}
+          />
+        ) : null}
+        <WorkflowPicker
+          workflows={controller.workflowsForType}
+          defaultWorkflowId={controller.defaultWorkflowId}
+          issueType={issueType}
+          selectedWorkflowId={controller.taskWorkflow?.reference.id}
+          disabled={controller.isFormDisabled}
+          onSelect={controller.selectWorkflow}
+          onContinue={continueToDetails}
+        />
+      </>
     );
   }
   if (controller.editSection === "details") {

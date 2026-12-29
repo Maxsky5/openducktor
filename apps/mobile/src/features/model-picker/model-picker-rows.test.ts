@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   type AgentModelFavorite,
@@ -56,8 +57,8 @@ const runtimes: ModelPickerRuntime[] = [
 ];
 
 const favorites: AgentModelFavorite[] = [
-  { runtimeKind: "opencode", providerId: "anthropic", modelId: "sonnet" },
-  { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5-codex" },
+  { runnerId: TEST_RUNNER_ID, runtimeKind: "opencode", providerId: "anthropic", modelId: "sonnet" },
+  { runnerId: TEST_RUNNER_ID, runtimeKind: "codex", providerId: "openai", modelId: "gpt-5-codex" },
 ];
 
 const rowsOf = (view: "favorites" | "opencode" | "codex", searchQuery = "") =>
@@ -153,6 +154,7 @@ describe("modelPickerTabs", () => {
       },
     ];
     const defaultCodexFavorite: AgentModelFavorite = {
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "codex",
       providerId: "openai",
       modelId: "gpt-5-codex",

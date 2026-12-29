@@ -1,3 +1,12 @@
+import {
+  sessionEntryRunnerId,
+  type SessionNavigationEntry,
+  type SessionNavigationGroup,
+  type SessionNavigationModel,
+  type SessionNavigationSourceIssue,
+} from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
+import { RunnerName } from "@/components/features/runners/runner-owner";
+import { useRunnerIdentity, type RunnerIdentity } from "@openducktor/frontend-core/queries/runners";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { SessionPositionHint } from "@/features/shortcuts/position-hint";
 import { AlarmClock, ChevronDown } from "lucide-react";
@@ -17,12 +26,6 @@ import type { SessionNavigationTarget } from "@openducktor/frontend-core/session
 import { useSessionUnread } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import { sessionEntryTitleTone } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
 import { cn } from "@/lib/utils";
-import type {
-  SessionNavigationEntry,
-  SessionNavigationGroup,
-  SessionNavigationModel,
-  SessionNavigationSourceIssue,
-} from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { SessionEntryPreview, SessionPreviewProvider } from "./session-entry-preview";
 import { SessionRowSnoozeButton } from "./session-row-snooze-button";
 import {
@@ -142,9 +145,12 @@ export function SessionNavigationList({
 function SessionRowMetadata({
   entry,
   sampleNow,
+  runnerProblem,
 }: {
   entry: SessionNavigationEntry;
   sampleNow: number | undefined;
+  /** The runner line of the row already tells why the status is unavailable. */
+  runnerProblem: boolean;
 }): ReactElement | null {
   // Each row follows the minute clock itself, so a tick renders only the rows whose time changed.
   const liveTime = useMinuteClockLabel((now) => sessionEntryShortTime(entry, now));
@@ -152,7 +158,9 @@ function SessionRowMetadata({
   if (entry.attention.length > 0) return <AttentionBadges entry={entry} />;
   return (
     <span className="flex shrink-0 items-center gap-1">
-      <SessionEntryIssueIcon entry={entry} />
+      {runnerProblem && entry.status.kind === "unavailable" ? null : (
+        <SessionEntryIssueIcon entry={entry} />
+      )}
       {entry.snooze ? (
         <AlarmClock className="size-3 shrink-0 text-sidebar-muted-foreground" aria-hidden="true" />
       ) : null}
@@ -176,6 +184,7 @@ function SessionRowMetadata({
  */
 export function SessionRowContent({
   entry,
+  runner,
   unread,
   readStatusId,
   commandCount,
@@ -184,6 +193,7 @@ export function SessionRowContent({
   sampleNow,
 }: {
   entry: SessionNavigationEntry;
+  runner?: RunnerIdentity | undefined;
   unread: boolean;
   readStatusId: string;
   commandCount: number;
@@ -238,7 +248,11 @@ export function SessionRowContent({
         )}
         {/* The slot fits the snooze button that a hovered row shows in place of the time. */}
         <span data-row-meta="" className="flex min-w-5 shrink-0 justify-end">
-          <SessionRowMetadata entry={entry} sampleNow={sampleNow} />
+          <SessionRowMetadata
+            entry={entry}
+            sampleNow={sampleNow}
+            runnerProblem={!!runner?.problem}
+          />
         </span>
       </span>
       <span className="flex w-full min-w-0 items-center gap-2">
@@ -265,6 +279,9 @@ export function SessionRowContent({
         <SessionCommandIcon count={commandCount} />
         <SessionEntryRuntimeIcon entry={entry} />
       </span>
+      {runner && (
+        <RunnerName identity={runner} className="mt-0.5 w-full gap-2.5 text-[11px] leading-4" />
+      )}
       {isSelected ? <SessionSelectionIndicator className="absolute -right-1 -top-1" /> : null}
     </>
   );
@@ -356,6 +373,7 @@ const SessionRow = memo(function SessionRow({
   const unread = useSessionUnread(entry);
   const readStatusId = useId();
   const commands = useSessionCommands(entry);
+  const runner = useRunnerIdentity(sessionEntryRunnerId(entry));
   const commandCount = commands.status === "ready" ? commands.commands.length : 0;
   const accessibleName = useMinuteClockLabel((now) => sessionEntryAccessibleName(entry, now));
   return (
@@ -373,6 +391,7 @@ const SessionRow = memo(function SessionRow({
           aria-current={isSelected ? "true" : undefined}
           aria-label={
             (accessibleName ?? "") +
+            (runner ? `, ${runner.label}` : "") +
             (commandCount > 0
               ? `, ${commandCount} active ${commandCount === 1 ? "command" : "commands"}`
               : "")
@@ -386,6 +405,7 @@ const SessionRow = memo(function SessionRow({
           )}
         >
           <SessionRowContent
+            runner={runner}
             entry={entry}
             unread={unread}
             readStatusId={readStatusId}

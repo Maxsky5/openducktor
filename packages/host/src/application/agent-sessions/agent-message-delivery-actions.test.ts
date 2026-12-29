@@ -1,4 +1,7 @@
+import { inMemoryQueuePersistence } from "./test-support/in-memory-queue-persistence";
+import { UncommittedReceiptError } from "./agent-message-send-outcome";
 import { describe, expect, test } from "bun:test";
+import type { AgentSessionUserMessagePart } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import {
@@ -14,6 +17,50 @@ import {
 } from "./test-support/agent-message-delivery-harness";
 
 describe("agent message delivery: queue actions and steering", () => {
+  test("prunes the last attachment after a text-only edit commits", async () => {
+    const persistence = inMemoryQueuePersistence();
+    let saved: AgentSessionUserMessagePart[] = [];
+    let failWrite = false;
+    persistence.store.write = ({ after }) =>
+      failWrite
+        ? Effect.fail(new HostOperationError({ operation: "queue.write", message: "Disk full" }))
+        : Effect.sync(() => {
+            saved = after.entries.flatMap((entry) => entry.parts);
+          });
+    persistence.store.attachmentParts = () => Effect.succeed(saved);
+    const removed = new Set<string>();
+    persistence.attachments.prune = ({ submissionId }, parts) =>
+      Effect.sync(() => {
+        if (!parts.some((part) => part.kind === "attachment")) removed.add(submissionId);
+      });
+    const h = createHarness(undefined, persistence);
+    h.outcomes.push("busy");
+    const submissionId = "with-file";
+    const text = { kind: "text", text: "Keep this" } as const;
+    const file = {
+      kind: "attachment",
+      attachment: { id: "doc", path: "/plan.pdf", name: "plan.pdf", kind: "pdf" },
+    } as const;
+    await h.submitParts(submissionId, [text, file]);
+    const { queue } = await h.manage({ kind: "begin_edit", submissionId });
+    const save = () =>
+      h.manage({
+        kind: "save_edit",
+        submissionId,
+        editId: editIdOf(queue.entries[0]),
+        parts: [text],
+      });
+    failWrite = true;
+    await expect(save()).rejects.toThrow("Disk full");
+    expect(saved).toEqual([text, file]);
+    expect(removed.has(submissionId)).toBe(false);
+
+    failWrite = false;
+    await save();
+    expect(saved).toEqual([text]);
+    expect(removed.has(submissionId)).toBe(true);
+  });
+
   test("holds an edited first message and lets the save replace its content in place", async () => {
     const harness = createHarness();
     harness.outcomes.push("busy");
@@ -378,6 +425,21 @@ describe("agent message delivery: queue actions and steering", () => {
 });
 
 describe("agent message delivery: unknown acceptance", () => {
+  test("preserves evidence when the receipt write failed until the matching fact arrives", async () => {
+    const harness = createHarness();
+    const failure = acceptedThenFailed("first", "new_turn");
+    harness.outcomes.push("busy", new UncommittedReceiptError(failure.failure, failure));
+    await harness.submit("first");
+    await harness.submit("second");
+    harness.idle();
+    await harness.runBackground();
+    expect(harness.queueTexts()).toEqual(["first:acceptance_unknown", "second:queued"]);
+    harness.userMessage("other");
+    expect(harness.queueTexts()).toHaveLength(2);
+    harness.userMessage("message-first");
+    expect(harness.queueTexts()).toEqual(["second:queued"]);
+    expect(harness.pause()).toContain("The agent received");
+  });
   test("keeps a message with an unknown result, blocks every action on it, and clears it when the agent shows it", async () => {
     const harness = createHarness();
     harness.outcomes.push("busy", "unknown");

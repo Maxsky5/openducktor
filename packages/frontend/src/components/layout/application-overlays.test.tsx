@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { WorkspaceScopeContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { CommandPaletteRegistryProvider } from "@/features/command-palette/command-palette-registry";
 import { describe, expect, spyOn, test } from "bun:test";
@@ -22,6 +23,7 @@ import {
 } from "react";
 import { MemoryRouter } from "react-router";
 import * as appUpdates from "@/components/features/app-updates/app-update-prompt";
+import { preloadSettingsDialog } from "@/components/features/settings/settings-dialog-loader";
 import { useSettingsModal } from "@/components/features/settings/settings-modal";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
@@ -31,7 +33,11 @@ import { FeatureTourProvider } from "@/features/feature-tour/feature-tour-contex
 import { FeatureTourDialogHost } from "@/features/feature-tour/feature-tour-dialog-host";
 import * as taskWorkflow from "@/features/task-workflow/task-workflow-actions-provider";
 import { TaskWorkflowActionsProvider } from "@/features/task-workflow/task-workflow-actions-provider";
-import { ChecksStateContext, WorkspaceStateContext } from "@/state/app-state-contexts";
+import {
+  ChecksStateContext,
+  WorkspacePresenceContext,
+  WorkspaceStateContext,
+} from "@/state/app-state-contexts";
 import {
   NotificationContext,
   type NotificationContextValue,
@@ -45,6 +51,7 @@ import {
   createSettingsSnapshotFixture,
   createTasksStateFixture,
   createTaskWorkflowActionsFixture,
+  createWorkspacePresenceFixture,
   createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { ApplicationOverlays } from "./application-overlays";
@@ -91,7 +98,7 @@ const renderOnboardingOverlays = () => {
   queryClient.setQueryData(settingsSnapshotQueryOptions().queryKey, snapshot);
   for (const kind of knownRuntimeKindValues) {
     const path = snapshot.agentRuntimes[kind].executablePath;
-    queryClient.setQueryData(runtimeExecutableQueryOptions(kind, path).queryKey, {
+    queryClient.setQueryData(runtimeExecutableQueryOptions(TEST_RUNNER_ID, kind, path).queryKey, {
       kind,
       path,
       ok: true,
@@ -151,9 +158,13 @@ const renderOnboardingOverlays = () => {
                         <DiagnosticsAutoOpenProvider>
                           <WorkspacePreviewTransitionGuardProvider>
                             <TasksStateContext.Provider value={createTasksStateFixture()}>
-                              <ApplicationOverlays>
-                                <OpenSettingsButton />
-                              </ApplicationOverlays>
+                              <WorkspacePresenceContext
+                                value={createWorkspacePresenceFixture({ hasWorkspaces: false })}
+                              >
+                                <ApplicationOverlays>
+                                  <OpenSettingsButton />
+                                </ApplicationOverlays>
+                              </WorkspacePresenceContext>
                             </TasksStateContext.Provider>
                           </WorkspacePreviewTransitionGuardProvider>
                         </DiagnosticsAutoOpenProvider>
@@ -226,6 +237,7 @@ describe("ApplicationOverlays", () => {
   // This test renders the full overlay tree and hands Settings to the lazy tour dialog. A loaded CI
   // runner can exceed the workspace default of 1 second.
   test("opens the tour from the shared Settings on onboarding, with the focus on Next", async () => {
+    await preloadSettingsDialog();
     const overlays = renderOnboardingOverlays();
     try {
       const page = within(document.body);

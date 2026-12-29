@@ -33,7 +33,7 @@ export function SettingsSection({
   return (
     <View style={styles.section}>
       <View style={styles.sectionHeader}>
-        <View style={styles.flex}>
+        <View style={styles.sectionTitle}>
           <Text variant="headline" accessibilityRole="header">
             {title}
           </Text>
@@ -166,7 +166,8 @@ export function SettingsRow({
     return (
       <View
         style={styles.row}
-        accessible={children === undefined}
+        // One element would hide a button of the row from VoiceOver.
+        accessible={children === undefined && !trailing}
         accessibilityLabel={accessibilityLabel}
       >
         {content}
@@ -250,12 +251,15 @@ const TILE = 36;
 const MIN_ROW_IDENTITY_WIDTH = 180;
 
 const styles = StyleSheet.create((theme) => ({
-  flex: { flex: 1, gap: theme.space.xxs },
+  sectionTitle: { gap: theme.space.xxs, maxWidth: "100%" },
   section: { gap: theme.space.md },
   sectionHeader: {
     flexDirection: "row",
-    alignItems: "flex-end",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    alignItems: "center",
     gap: theme.space.md,
+    rowGap: theme.space.xs,
     paddingHorizontal: theme.space.xs,
   },
   card: {

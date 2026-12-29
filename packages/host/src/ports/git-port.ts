@@ -191,6 +191,13 @@ export type GitBranchRefs = {
  * (`GitPort`) has only the methods that server code calls.
  */
 export type MachineGitPort = {
+  /** Clones into a new folder. Git and SSH never ask for input, so a missing key or access fails. */
+  clone(url: string, destination: string): Effect.Effect<string, GitPortError>;
+  /**
+   * Stops the clone that runs into `destination` and waits until it removed its files. The clone
+   * then fails. False when no clone runs there.
+   */
+  cancelClone(destination: string): Effect.Effect<boolean>;
   readPublicationTarget(input: {
     repoPath: string;
     sourceRef: string;

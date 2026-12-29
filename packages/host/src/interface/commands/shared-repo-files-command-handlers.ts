@@ -2,7 +2,7 @@ import {
   sharedRepoSettingsSaveInputSchema,
   sharedRepoSettingsTrustInputSchema,
   workflowLibraryInputSchemas,
-  workspaceRefSchema,
+  runnerWorkspaceRefSchema,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { SharedRepoFilesService } from "../../application/workspaces/shared-repo-files-service";
@@ -13,7 +13,7 @@ import { decodeCommandInput } from "./command-inputs";
 export const createSharedRepoFilesCommandHandlers = (service: SharedRepoFilesService) =>
   ({
     workspace_get_shared_repo_settings: (args) =>
-      decodeCommandInput(workspaceRefSchema, args, "workspace_get_shared_repo_settings").pipe(
+      decodeCommandInput(runnerWorkspaceRefSchema, args, "workspace_get_shared_repo_settings").pipe(
         Effect.flatMap(service.review),
       ),
     workspace_save_shared_repo_settings: (args) =>
@@ -27,7 +27,11 @@ export const createSharedRepoFilesCommandHandlers = (service: SharedRepoFilesSer
         sharedRepoSettingsTrustInputSchema,
         args,
         "workspace_set_shared_repo_settings_trust",
-      ).pipe(Effect.flatMap(service.setTrust)),
+      ).pipe(
+        Effect.flatMap(({ workspaceId, decision, expectedRepoPath }) =>
+          service.setTrust({ scope: { workspaceId }, decision, expectedRepoPath }),
+        ),
+      ),
     workflow_repository_save: (args) =>
       decodeCommandInput(
         workflowLibraryInputSchemas.workflow_repository_save,

@@ -103,3 +103,18 @@ describe("intakePickedFiles", () => {
     ]);
   });
 });
+
+test("allows local capture before selecting a runner, then checks audio extensions for both actions", () => {
+  expect(
+    resolveAttachmentPickers({
+      runtimeSupportsAttachments: false,
+      support: null,
+      selectingModel: true,
+    }).documentTypes,
+  ).toContain("audio/*");
+  const next = { ...support, audio: true, fileExtensions: { audio: [".mp3"] } };
+  const file = picked("example.wav", "audio/mpeg");
+  expect(intakePickedFiles([file], next).rejected[0]?.reason).toContain(".mp3");
+  const steer = { ...support, audio: true, fileExtensions: { audio: [".wav"] } };
+  expect(intakePickedFiles([file], next, steer).attachments).toHaveLength(1);
+});

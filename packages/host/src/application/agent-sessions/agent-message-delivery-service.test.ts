@@ -1,11 +1,16 @@
+import { runnerFailure } from "../runners/runner-failure";
+import type { RecoveredQueue } from "../../ports/session-message-queue-store-port";
+import { createLiveChangeQueueFeed } from "./server-message-queue-live";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
+import type { QueuePersistenceDependencies } from "./agent-message-queue-persistence";
 import { inMemoryQueuePersistence } from "./test-support/in-memory-queue-persistence";
 import {
   acceptedThenFailed,
   createHarness,
+  type DeliveryHarness,
   failureOf,
   foregroundEnd,
   ref,
@@ -16,7 +21,32 @@ import {
   turnError,
 } from "./test-support/agent-message-delivery-harness";
 
+type ReleaseCheck = Effect.Success<ReturnType<QueuePersistenceDependencies["checkRelease"]>>;
+
+/** Holds the waiting queue as a lost link does, then attaches its idle session again. */
+const reattach = (h: DeliveryHarness) => {
+  h.service.holdRunner(ref.runnerId);
+  h.service.observeAttached(ref);
+};
+
 describe("agent message delivery: submit and drain", () => {
+  test("a removed runner takes its queue without a call to its machine", async () => {
+    const h = createHarness();
+    h.outcomes.push("busy");
+    await h.submit("later");
+    h.service.evictRunner(crypto.randomUUID());
+    expect(h.queueTexts()).toEqual(["later:queued"]);
+    h.service.evictRunner(ref.runnerId);
+    expect(h.service.listQueues(scope)).toEqual([]);
+    expect(h.envelopes.at(-1)).toMatchObject({
+      type: "message_queue_updated",
+      queue: { target: { runnerId: ref.runnerId }, entries: [], pause: null },
+    });
+    await h.runBackground();
+    h.idle();
+    expect(h.sentTexts()).toEqual(["later:new_turn"]);
+  });
+
   test.each(["success", "refusal"] as const)(
     "keeps pending feedback out of snapshots and holds its place until a task write returns %s",
     async (outcome) => {
@@ -398,6 +428,160 @@ describe("agent message delivery: submit and drain", () => {
     expect(h.queueTexts()).toEqual(["queued:queued"]);
   });
 
+  test.each(["onRunner", "checkRelease", "materialize", "verify", "dispatch"] as const)(
+    "holds an unavailable runner during %s without recording a failed delivery or storage write",
+    async (step) => {
+      const storage = inMemoryQueuePersistence();
+      const failures: string[] = [];
+      const pending = Deferred.makeUnsafe<void>();
+      const resume = Deferred.makeUnsafe<void>();
+      const offline = runnerFailure(ref.runnerId, "runner_offline");
+      const disconnected = Effect.gen(function* () {
+        yield* Deferred.succeed(pending, undefined);
+        yield* Deferred.await(resume);
+        return yield* offline;
+      });
+      let available = false;
+      const h = createHarness(undefined, {
+        ...storage,
+        onRunner: (_id, work) => (!available && step === "onRunner" ? disconnected : work),
+        checkRelease: () =>
+          !available && step === "checkRelease" ? disconnected : Effect.succeed("completed"),
+        attachments: {
+          ...storage.attachments,
+          materialize: (parts) =>
+            available || step === "dispatch"
+              ? Effect.succeed(parts)
+              : step === "materialize"
+                ? disconnected
+                : Effect.fail(
+                    new HostOperationError({ operation: "read", message: "Cannot read file." }),
+                  ),
+          verify: () => (available ? Effect.succeed([]) : disconnected),
+        },
+        onBackgroundFailure: (failure) => failures.push(failure.message),
+      });
+      h.outcomes.push("busy");
+      await h.submit("first");
+      if (step === "dispatch") {
+        h.outcomes.push(offline);
+        h.setOnSend(() => {
+          if (!available) h.service.holdRunner(ref.runnerId);
+        });
+      }
+      // Only a recovered queue checks its last turn.
+      if (step === "checkRelease") reattach(h);
+      else h.idle();
+      const drain = h.runBackground();
+      if (step !== "dispatch") {
+        await Effect.runPromise(Deferred.await(pending));
+        h.service.holdRunner(ref.runnerId);
+        Effect.runSync(Deferred.succeed(resume, undefined));
+      }
+      await drain;
+      expect(h.pause()).toBeNull();
+      expect(failures).toEqual([]);
+      expect(h.queueTexts()).toEqual(["first:queued"]);
+      h.calls.length = 0;
+      available = true;
+      h.idle();
+      await h.runBackground();
+      expect(h.sentTexts()).toEqual([]);
+      h.service.observeAttached(ref);
+      await h.runBackground();
+      expect(h.sentTexts()).toEqual(["first:new_turn"]);
+      expect(h.queueTexts()).toEqual([]);
+    },
+  );
+
+  test("pauses a recovered queue with the cause of a failed release check", async () => {
+    const failure = new HostOperationError({
+      operation: "release",
+      message: "Invalid session state.",
+    });
+    const failures: Error[] = [];
+    const h = createHarness(
+      undefined,
+      inMemoryQueuePersistence({
+        checkRelease: () => Effect.fail(failure),
+        onBackgroundFailure: (error) => failures.push(error),
+      }),
+    );
+    h.outcomes.push("busy");
+    await h.submit("first");
+    reattach(h);
+    await h.runBackground();
+    expect(failures).toEqual([failure]);
+    expect(h.pause()).toBe("Invalid session state.");
+    expect(h.queueTexts()).toEqual(["first:queued"]);
+  });
+
+  test.each([
+    ["a second reattachment", "completed", ["not_ready"], reattach, [], ["first:queued"]],
+    ["a live completion", "unfinished", [], (h) => h.idle(), ["first:new_turn"], []],
+    [
+      "the removal of the first message",
+      "completed",
+      ["completed"],
+      (h) => void h.manage({ kind: "remove", submissionId: "submission-first" }),
+      ["second:new_turn"],
+      [],
+    ],
+  ] satisfies [
+    string,
+    ReleaseCheck,
+    ReleaseCheck[],
+    (h: DeliveryHarness) => void,
+    string[],
+    string[],
+  ][])(
+    "reads the current state again when %s arrives during a release check",
+    async (_, first, later, change, sent, waiting) => {
+      const checking = Deferred.makeUnsafe<void>();
+      const answer = Deferred.makeUnsafe<ReleaseCheck>();
+      const answers = [Deferred.await(answer), ...later.map((check) => Effect.succeed(check))];
+      const h = createHarness(
+        undefined,
+        inMemoryQueuePersistence({
+          checkRelease: () =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(checking, undefined);
+              return yield* answers.shift() ?? Effect.die(new Error("Unexpected release check."));
+            }),
+        }),
+      );
+      h.outcomes.push("busy");
+      await h.submit("first");
+      if (sent[0]?.startsWith("second")) await h.submit("second");
+      h.calls.length = 0;
+      reattach(h);
+      const drain = h.runBackground();
+      await Effect.runPromise(Deferred.await(checking));
+      change(h);
+      Effect.runSync(Deferred.succeed(answer, first));
+      await drain;
+      await h.runBackground();
+      expect(h.sentTexts()).toEqual(sent);
+      expect(h.queueTexts()).toEqual(waiting);
+      expect(h.pause()).toBeNull();
+      expect(answers).toEqual([]);
+    },
+  );
+
+  test("never resends a queue entry when the runner disconnected after dispatch", async () => {
+    const h = createHarness();
+    h.outcomes.push("busy", runnerFailure(ref.runnerId, "outcome_unknown"));
+    await h.submit("first");
+    h.setOnSend(() => h.service.holdRunner(ref.runnerId));
+    h.idle();
+    await h.runBackground();
+    h.service.observeAttached(ref);
+    h.idle();
+    await h.runBackground();
+    expect(h.sentTexts()).toEqual(["first:new_turn", "first:new_turn"]);
+    expect(h.queueTexts()).toEqual(["first:acceptance_unknown"]);
+  });
+
   test("shows the attachment error when a queued attachment cannot be read", async () => {
     const failures: unknown[] = [];
     const memory = inMemoryQueuePersistence();
@@ -651,6 +835,50 @@ describe("agent message delivery: usage-limit stops", () => {
   };
   const USAGE_LIMIT_PAUSE =
     "The agent reached a usage limit: Session limit reached. The next message waits until the session resumes.";
+
+  test.each(["live", "journal"])(
+    "counts the failed turn of one usage stop once with %s first",
+    async (first) => {
+      let saved: RecoveredQueue | null = null;
+      const persistence = inMemoryQueuePersistence();
+      persistence.store.read = () => Effect.succeed(saved);
+      persistence.store.write = ({ target, after }) =>
+        Effect.sync(() => {
+          saved = { target, ...after };
+        });
+      const harness = createHarness(undefined, persistence);
+      harness.outcomes.push("busy");
+      await harness.submit("next");
+      const feed = createLiveChangeQueueFeed({
+        observeChanges: (items) => harness.service.observeChanges(items, true),
+      });
+      const journal = () =>
+        Effect.runPromise(
+          harness.service.commitFact(
+            {
+              kind: "turn_ended",
+              ref,
+              turn: null,
+              outcome: "failed",
+              completedAtMs: 5,
+            },
+            Effect.void,
+            (write) => write,
+          ),
+        );
+      const live = () => Effect.runPromise(feed.publish(foregroundEnd("failed"), Effect.void));
+      feed.openBatch();
+      await Effect.runPromise(feed.publish(usageLimitError("limit-1"), Effect.void));
+      if (first === "live") await live();
+      await journal();
+      if (first === "journal") await live();
+      await Effect.runPromise(feed.closeBatch());
+      expect(harness.pause()).toBe(USAGE_LIMIT_PAUSE);
+      await Effect.runPromise(feed.publish(foregroundEnd("completed"), Effect.void));
+      await harness.runBackground();
+      expect(harness.sentTexts()).toEqual(["next:new_turn", "next:new_turn"]);
+    },
+  );
 
   test("a completed turn after the stop releases the queue, also after a late reset", async () => {
     const harness = createHarness();

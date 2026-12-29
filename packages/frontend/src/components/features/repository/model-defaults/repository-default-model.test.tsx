@@ -21,7 +21,8 @@ import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-f
 const repoConfig: SettingsRepoConfig = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+  environment: {},
+  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -92,6 +93,7 @@ const renderBlock = ({
 }) =>
   render(
     <RepositoryDefaultModelBlock
+      runnerId={null}
       selectedRepoConfig={{ ...repoConfig, defaultModel }}
       availableRuntimeDefinitions={[descriptor]}
       catalogResources={[
@@ -274,6 +276,7 @@ describe("RepositoryDefaultModelBlock", () => {
       );
       return (
         <RepositoryDefaultModelBlock
+          runnerId={null}
           selectedRepoConfig={draft}
           availableRuntimeDefinitions={[CODEX_RUNTIME_DESCRIPTOR]}
           catalogResources={[

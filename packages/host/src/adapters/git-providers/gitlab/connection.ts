@@ -26,7 +26,7 @@ import { configuredGitlabRepository } from "./repository";
 import { type GitlabHttp, gitlabFailure, gitlabProblemOf, parseGitlabJson } from "./http";
 import { createGitlabDeviceSignIn, oauthSecretOf, oauthTokenSchema } from "./device-sign-in";
 import type { GitlabSecret, GitlabSecretStore } from "./secret-store";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 
 const REFRESH_MARGIN_MS = 60_000;
 
@@ -249,7 +249,10 @@ export const createGitlabConnectionAdapter = ({
   };
 
   return {
-    listAccounts: (instanceUrl) => accounts.listByInstance(canonicalGitlabInstanceUrl(instanceUrl)),
+    listAccounts: (instanceUrl) =>
+      accounts.list(
+        instanceUrl === undefined ? undefined : canonicalGitlabInstanceUrl(instanceUrl),
+      ),
 
     addToken: (input) =>
       Effect.gen(function* () {
@@ -324,7 +327,7 @@ export const createGitlabConnectionAdapter = ({
         } satisfies GitlabConnectionStatus;
       }),
 
-    authorization: (repoConfig: GitProviderWorkspace) =>
+    authorization: (repoConfig: GitProviderReadScope) =>
       Effect.gen(function* () {
         const repository = yield* configuredGitlabRepository(repoConfig);
         const settings = repoConfig.git.provider?.settings;
@@ -345,6 +348,20 @@ export const createGitlabConnectionAdapter = ({
           account,
           headerValue: yield* headerFor(account),
         };
+      }),
+
+    accountAuthorization: (accountId) =>
+      Effect.gen(function* () {
+        const account = yield* accounts.get(accountId);
+        if (!account)
+          return yield* gitlabFailure(
+            "authorize",
+            "account_missing",
+            "This GitLab account is no longer saved. Choose another account, or connect it again.",
+          );
+        // Only a repository records HTTP consent, and no repository is linked yet.
+        yield* requireTransport(account.instanceUrl, undefined);
+        return { account, headerValue: yield* headerFor(account) };
       }),
 
     release: (accountIds) => (accountIds.length === 0 ? Effect.void : release(accountIds)),

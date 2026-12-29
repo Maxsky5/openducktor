@@ -1,5 +1,5 @@
 import { expect, mock, test } from "bun:test";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { NotificationNavigationTarget, WorkspaceRecord } from "@openducktor/contracts";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
@@ -38,7 +38,7 @@ const renderRegistrar = (
     tileColor: null,
     iconDataUrl: undefined,
     isActive: false,
-    checkout: testWorkspaceRecordCheckout("/second"),
+    checkouts: testWorkspaceRecordCheckouts("/second"),
   } satisfies WorkspaceRecord;
   const workspaceState = {
     activeWorkspace: null,

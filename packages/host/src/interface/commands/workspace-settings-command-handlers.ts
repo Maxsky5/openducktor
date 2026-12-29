@@ -1,8 +1,11 @@
 import {
-  agentModelFavoritesSchema,
+  agentModelFavoriteEditSchema,
   customAgentRoleInputSchema,
   kanbanTaskCardViewSchema,
-  settingsSnapshotSaveInputSchema,
+  settingsRunnerInputSchema,
+  settingsPreviewInputSchema,
+  settingsCommitInputSchema,
+  workspaceConfigReadInputSchema,
   sidebarSessionGroupingSchema,
   themePreferenceSchema,
   workspaceAgentStudioStateSchema,
@@ -18,6 +21,7 @@ import {
   type CommandInputRecord,
   requireNoArgs,
   requireObjectArgs,
+  parseCommandInput,
   requireParsedInput,
   requireString,
 } from "./command-inputs";
@@ -35,18 +39,6 @@ const requireStringArray = (result: z.ZodSafeParseResult<unknown[]>, label: stri
   return result.data.map((entry, index) =>
     requireString(commandInputStringSchema.safeParse(entry), `${label}[${index}]`),
   );
-};
-
-const runtimeConfirmationSchema = z.string().trim().min(1).optional();
-
-const parseRuntimeConfirmation = (record: CommandInputRecord): string | undefined => {
-  const parsed = runtimeConfirmationSchema.safeParse(record.runtimeConfirmation);
-  if (parsed.success) return parsed.data;
-  throw new HostValidationError({
-    message: "workspace_save_settings_snapshot runtimeConfirmation must be a string.",
-    field: "runtimeConfirmation",
-    cause: parsed.error,
-  });
 };
 
 const parseAgentStudioStateInput = (record: CommandInputRecord) => {
@@ -73,6 +65,7 @@ export const createWorkspaceSettingsCommandHandlers = (
     | "replaceAgentStudioState"
     | "applyAgentStudioStateAction"
     | "selectWorkspace"
+    | "getTheme"
     | "setTheme"
     | "updateAgentModelFavorites"
     | "updateKanbanTaskCardView"
@@ -143,43 +136,45 @@ export const createWorkspaceSettingsCommandHandlers = (
         requireParsedInput(workspaceAgentStudioStateActionSchema, record, "action"),
       );
     },
-    workspace_get_repo_config: (args) =>
-      workspaceSettingsService.getEffectiveRepoConfig(
-        requireString(
-          commandInputStringSchema.safeParse(
-            requireObjectArgs("workspace_get_repo_config", args, "workspaceId").workspaceId,
-          ),
-          "workspaceId",
-        ),
-      ),
+    workspace_get_repo_config: (args) => {
+      const { workspaceId, targetRunnerId } = parseCommandInput(
+        workspaceConfigReadInputSchema,
+        args,
+        "workspace_get_repo_config",
+      );
+      return workspaceSettingsService.getEffectiveRepoConfig(
+        workspaceId,
+        targetRunnerId == null ? "server" : "checkout",
+      );
+    },
     workspace_get_settings_snapshot: (args) => {
-      requireNoArgs("workspace_get_settings_snapshot", args);
+      parseCommandInput(settingsRunnerInputSchema, args ?? {}, "workspace_get_settings_snapshot");
       return workspaceSettingsService.getSettingsSnapshot();
     },
     workspace_preview_settings_snapshot_runtime: (args) =>
       hostRuntimeService.previewSettings(
-        requireParsedInput(
-          settingsSnapshotSaveInputSchema,
-          requireObjectArgs("workspace_preview_settings_snapshot_runtime", args, "snapshot"),
-          "snapshot",
-        ),
+        parseCommandInput(
+          settingsPreviewInputSchema,
+          args,
+          "workspace_preview_settings_snapshot_runtime",
+        ).snapshot,
       ),
     workspace_save_settings_snapshot: (args) => {
-      const record = requireObjectArgs("workspace_save_settings_snapshot", args, "snapshot");
-      return hostRuntimeService.saveSettings({
-        snapshot: requireParsedInput(settingsSnapshotSaveInputSchema, record, "snapshot"),
-        runtimeConfirmation: parseRuntimeConfirmation(record),
-      });
+      const { snapshot, runtimeConfirmation } = parseCommandInput(
+        settingsCommitInputSchema,
+        args,
+        "workspace_save_settings_snapshot",
+      );
+      return hostRuntimeService.saveSettings({ snapshot, runtimeConfirmation });
     },
-    workspace_update_agent_model_favorites: (args) => {
-      const record = requireObjectArgs("workspace_update_agent_model_favorites", args, "favorites");
-      const favorites = requireParsedInput(agentModelFavoritesSchema, record, "favorites");
-      return record.preserveNamedProfiles === true
-        ? workspaceSettingsService.updateAgentModelFavorites(favorites, {
-            preserveNamedProfiles: true,
-          })
-        : workspaceSettingsService.updateAgentModelFavorites(favorites);
-    },
+    workspace_update_agent_model_favorites: (args) =>
+      workspaceSettingsService.updateAgentModelFavorites(
+        parseCommandInput(
+          z.strictObject({ change: agentModelFavoriteEditSchema }),
+          args,
+          "workspace_update_agent_model_favorites",
+        ).change,
+      ),
     workspace_update_kanban_task_card_view: (args) =>
       workspaceSettingsService.updateKanbanTaskCardView(
         requireParsedInput(
@@ -196,6 +191,10 @@ export const createWorkspaceSettingsCommandHandlers = (
           "grouping",
         ),
       ),
+    get_theme: (args) => {
+      requireNoArgs("get_theme", args);
+      return workspaceSettingsService.getTheme();
+    },
     set_theme: (args) =>
       workspaceSettingsService.setTheme(
         requireParsedInput(

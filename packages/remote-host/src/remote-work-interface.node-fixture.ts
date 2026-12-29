@@ -1,5 +1,4 @@
-import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
-import { createLocalAttachmentAdapter } from "@openducktor/host";
+import { testRunnerServices } from "./test-support/runner-services";
 import { admittedWorkOptions } from "./remote-approval.test-support";
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
@@ -26,7 +25,7 @@ import type { TaskAssetReadService } from "../../host/src/application/task-asset
 import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createNotificationStream } from "../../host/src/application/notifications/notification-stream";
 import { BufferedHostEventBus } from "./host-event-bus";
-import { createRemoteWorkInterface, type RemoteHostServices } from "./remote-work-interface";
+import { createRemoteWorkInterface } from "./remote-work-interface";
 import { startNodeFetchServer } from "./node-fetch-server";
 import { hostWebSocketHandler } from "./host-websocket-handler";
 
@@ -153,23 +152,18 @@ for (const shell of ["electron", "web"] as const) {
       {
         ...router,
         hostInstanceId: "host-body-test",
-        runnerFeatures: { subagents: false, modelSelection: false, sessionDraftTools: false },
         hostSettings: {
           readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),
           saveRemoteAccessSettings: () => Effect.void,
         },
         taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
         notificationStream: notifications,
-        localAttachmentService: createLocalAttachmentService(createLocalAttachmentAdapter()),
-        localAttachments: createLocalAttachmentAdapter(),
         taskAssetReadService: {
           read: () => Effect.succeed(null),
           readBatch: () => Effect.succeed({ kind: "missing", assetIds: [] }),
         } satisfies TaskAssetReadService,
         eventBus: new BufferedHostEventBus({ report: () => {} }),
-        get terminalService(): RemoteHostServices["terminalService"] {
-          throw new Error("Channel work must not use the terminal service.");
-        },
+        ...testRunnerServices(),
       },
       {
         shell,
@@ -319,22 +313,18 @@ test("closing a channel or a terminal on Node clears the client presence", async
     {
       ...createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, handlers: {} }),
       hostInstanceId: "host-presence-test",
-      runnerFeatures: { subagents: false, modelSelection: false, sessionDraftTools: false },
       hostSettings: {
         readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),
         saveRemoteAccessSettings: () => Effect.void,
       },
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
       notificationStream: notifications,
-      localAttachmentService: createLocalAttachmentService(createLocalAttachmentAdapter()),
-      localAttachments: createLocalAttachmentAdapter(),
       taskAssetReadService: {
         read: () => Effect.succeed(null),
         readBatch: () => Effect.succeed({ kind: "missing", assetIds: [] }),
       } satisfies TaskAssetReadService,
       eventBus: new BufferedHostEventBus({ report: () => {} }),
-      // SAFETY: opening and closing a terminal socket attaches no terminal, so no member is used.
-      terminalService: {} as RemoteHostServices["terminalService"],
+      ...testRunnerServices(),
     },
     {
       shell: "web",

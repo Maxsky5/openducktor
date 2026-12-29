@@ -31,11 +31,9 @@ export const useWorkspaceSessionLiveSnapshot = (): WorkspaceSessionLiveSnapshot 
 /** Preview details use the same live observer as the rail and sidebar. */
 export const useWorkspaceActivityProjection = (
   workspaceId: string,
+  runnerId: string | null | undefined,
 ): WorkspaceActivityProjection | null => {
   const observer = useRequiredContext(WorkspaceActivityContext, "useWorkspaceActivityProjection");
-  return useSyncExternalStore(
-    observer.subscribe,
-    () => observer.getWorkspaceProjection(workspaceId),
-    () => observer.getWorkspaceProjection(workspaceId),
-  );
+  const read = () => (runnerId ? observer.getProjection({ runnerId, workspaceId }) : null);
+  return useSyncExternalStore(observer.subscribe, read, read);
 };

@@ -1,11 +1,13 @@
-import { handoffChatKey } from "../../domain/handoff-chat-key";
-import type {
-  RepoConfig,
-  WorkspaceSession,
-  WorkspaceSessionArchivePreview,
-  TaskWorktreeOwners,
-  WorktreeOwners,
+import { CurrentRunner } from "../../ports/runner-registry-port";
+import {
+  checkoutForRunner,
+  type RepoConfig,
+  type WorkspaceSession,
+  type WorkspaceSessionArchivePreview,
+  type TaskWorktreeOwners,
+  type WorktreeOwners,
 } from "@openducktor/contracts";
+import { handoffChatKey } from "../../domain/handoff-chat-key";
 import { describeWorktreeOwners, emptyWorktreeOwners } from "@openducktor/core";
 import { Effect } from "effect";
 import { normalizePathForComparison } from "../../domain/path-comparison";
@@ -144,6 +146,7 @@ export const readWorktreePathOwners = (
 ): Effect.Effect<TaskWorktreeOwners, HostError | TaskStoreError> =>
   Effect.gen(function* () {
     const { source } = options;
+    const runnerId = (yield* CurrentRunner)?.authority.runnerId;
     const config = yield* dependencies.checkoutSettings.readConfig();
     const byId = new Map<string, OwnerWorkspace>([[scope.workspaceId, { scope, config: null }]]);
     for (const [workspaceId, workspace] of Object.entries(config.workspaces)) {
@@ -155,26 +158,31 @@ export const readWorktreePathOwners = (
     const workspaces = [...byId.values()];
     // A task worktree path needs the workspace settings. Without them, no task can own it.
     const configured = workspaces.flatMap(({ scope: candidate, config: candidateConfig }) =>
-      candidateConfig ? [{ scope: candidate, config: candidateConfig }] : [],
+      candidateConfig && (!runnerId || checkoutForRunner(candidateConfig, runnerId))
+        ? [{ scope: candidate, config: candidateConfig }]
+        : [],
     );
     const [sessions, tasks] = yield* Effect.all(
       [
         dependencies.store.listForWorktreeOwnership({
+          runnerId,
           workspaces: workspaces.map((workspace) => workspace.scope),
         }),
         configured.length === 0
           ? Effect.succeed([])
           : dependencies.taskOwnership.listOpenTasksForWorktreeOwnership({
+              runnerId,
               workspaces: configured.map((workspace) => workspace.scope),
             }),
       ],
       { concurrency: 2 },
     );
-    const checkouts = configured.flatMap(({ scope: candidate, config: candidateConfig }) =>
-      candidate.workspaceId !== scope.workspaceId && candidateConfig.checkout
-        ? [{ name: candidateConfig.workspaceName, repoPath: candidateConfig.checkout.repoPath }]
-        : [],
-    );
+    const checkouts = configured.flatMap(({ scope: candidate, config: candidateConfig }) => {
+      const checkout = checkoutForRunner(candidateConfig, runnerId);
+      return candidate.workspaceId !== scope.workspaceId && checkout
+        ? [{ name: candidateConfig.workspaceName, repoPath: checkout.repoPath }]
+        : [];
+    });
     const chatSessions =
       source.kind === "chat"
         ? outsideChatFamily(sessions, scope.workspaceId, source.sessionId)

@@ -20,7 +20,7 @@ import {
   claudeToolCatalogQueryOptions,
   skippedClaudeToolCatalogQueryOptions,
 } from "@openducktor/frontend-core/queries/claude-tool-catalog";
-import type { HostRuntimeStatusContextValue } from "@openducktor/frontend-core/types/session-slices";
+import type { RunnerRuntimeStatus } from "@openducktor/frontend-core/types/session-slices";
 
 import { ClaudeToolList } from "./settings-claude-tool-list";
 import {
@@ -30,7 +30,7 @@ import {
   RuntimePolicyRoleOverrides,
 } from "./settings-runtime-policy-layout";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
-import { useEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 
 function isReadyClaudeProfile(profile: RuntimeProfileEntry): boolean {
   return profile.status?.state === "ready" && profile.status.runtimeId !== null;
@@ -42,7 +42,7 @@ type ClaudeCatalogTarget = {
   hostInstanceId: string | undefined;
 };
 
-function resolveClaudeCatalogTarget(status: HostRuntimeStatusContextValue): ClaudeCatalogTarget {
+function resolveClaudeCatalogTarget(status: RunnerRuntimeStatus): ClaudeCatalogTarget {
   const claudeProfiles = runtimeProfilesOfSnapshot(status.snapshot).filter(
     (profile) => profile.runtimeKind === "claude" && !profile.removed,
   );
@@ -64,7 +64,7 @@ function resolveClaudeCatalogTarget(status: HostRuntimeStatusContextValue): Clau
 }
 
 function resolveClaudeCatalogError(
-  status: HostRuntimeStatusContextValue,
+  status: RunnerRuntimeStatus,
   runtimeId: string | null,
   queryIsError: boolean,
   queryError: Error | null,
@@ -88,12 +88,13 @@ export function ClaudeToolAvailabilitySettings({
 }: SettingsProps): ReactElement {
   const status = useHostRuntimeStatusContext();
   const hostClient = useHostClient();
-  const runnerId = useEmbeddedRunnerId();
+  const target = useRunnerSelection();
+  const runnerId = target.ready ? target.runnerId : null;
   const { runtimeId, sourceProfileName, hostInstanceId } = resolveClaudeCatalogTarget(status);
   const canQueryCatalog = Boolean(runtimeId && hostInstanceId && runnerId);
   const query = useQuery(
     runtimeId && hostInstanceId && runnerId
-      ? claudeToolCatalogQueryOptions(hostInstanceId, runtimeId, (input) =>
+      ? claudeToolCatalogQueryOptions(runnerId, hostInstanceId, runtimeId, (input) =>
           hostClient.agentRuntimeClaudeToolCatalog({ ...input, runnerId }),
         )
       : skippedClaudeToolCatalogQueryOptions(),

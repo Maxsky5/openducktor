@@ -1,4 +1,4 @@
-import type { WorkspaceRecord } from "@openducktor/contracts";
+import { checkoutForRunner, type WorkspaceRecord } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
 import type { TaskStoreError } from "../../ports/task-repository-ports";
@@ -57,8 +57,8 @@ const matchesCachedCatalog = (
     return (
       current !== undefined &&
       cached.workspaceId === current.workspaceId &&
-      cached.repoPath === (current.checkout?.repoPath ?? null) &&
-      cached.worktreeBasePath === (current.checkout?.effectiveWorktreeBasePath ?? null)
+      cached.repoPath === (checkoutForRunner(current)?.repoPath ?? null) &&
+      cached.worktreeBasePath === (checkoutForRunner(current)?.effectiveWorktreeBasePath ?? null)
     );
   });
 };
@@ -87,7 +87,7 @@ export const createCheckoutCoverageReuse = (
         const reusedRead: ProcessRead = {
           ...read,
           readRoots: (workspace) => {
-            const repoPath = workspace.checkout?.repoPath ?? null;
+            const repoPath = checkoutForRunner(workspace)?.repoPath ?? null;
             const cachedRoots = rootsByWorkspace.get(workspace.workspaceId);
             const rootReadAt = now();
             if (cachedRoots?.repoPath === repoPath && rootReadAt - cachedRoots.readAt < maxAgeMs) {
@@ -117,8 +117,9 @@ export const createCheckoutCoverageReuse = (
                       catalogRevision,
                       workspaces: workspaces.map((workspace) => ({
                         workspaceId: workspace.workspaceId,
-                        repoPath: workspace.checkout?.repoPath ?? null,
-                        worktreeBasePath: workspace.checkout?.effectiveWorktreeBasePath ?? null,
+                        repoPath: checkoutForRunner(workspace)?.repoPath ?? null,
+                        worktreeBasePath:
+                          checkoutForRunner(workspace)?.effectiveWorktreeBasePath ?? null,
                       })),
                       readAt: startedAt,
                       coverage,

@@ -40,7 +40,7 @@ describe("task asset recovery service", () => {
         taskExists: () => Effect.succeed(true),
       },
       taskStore: { deleteTask: () => Effect.succeed(true) },
-      resolveRepoPath: () => Effect.succeed("/repo"),
+      resolveWorkspaceId: (workspaceId) => Effect.succeed(workspaceId),
     });
 
     expect(await Effect.runPromise(service.startupSweep())).toBe(1);
@@ -72,7 +72,7 @@ describe("task asset recovery service", () => {
         taskExists: () => Effect.succeed(false),
       },
       taskStore: { deleteTask: () => Effect.succeed(true) },
-      resolveRepoPath: () => Effect.succeed("/repo"),
+      resolveWorkspaceId: (workspaceId) => Effect.succeed(workspaceId),
     });
 
     expect(await Effect.runPromise(service.startupSweep())).toBe(2);
@@ -107,7 +107,7 @@ describe("task asset recovery service", () => {
       taskStore: {
         deleteTask: (input) => Effect.sync(() => deleted.push(input.taskId)).pipe(Effect.as(true)),
       },
-      resolveRepoPath: () => Effect.succeed("/repo"),
+      resolveWorkspaceId: (workspaceId) => Effect.succeed(workspaceId),
     });
 
     expect(await Effect.runPromise(service.startupSweep())).toBe(1);
@@ -143,7 +143,7 @@ describe("task asset recovery service", () => {
       taskStore: {
         deleteTask: (input) => Effect.sync(() => deleted.push(input.taskId)).pipe(Effect.as(true)),
       },
-      resolveRepoPath: () => Effect.succeed("/repo"),
+      resolveWorkspaceId: (workspaceId) => Effect.succeed(workspaceId),
     });
 
     expect(await Effect.runPromise(service.startupSweep())).toBe(1);
@@ -188,7 +188,7 @@ describe("task asset recovery service", () => {
       taskStore: {
         deleteTask: () => Effect.die("Committed create recovery must not delete the task."),
       },
-      resolveRepoPath: () => Effect.succeed("/repo"),
+      resolveWorkspaceId: (workspaceId) => Effect.succeed(workspaceId),
     });
 
     expect(await Effect.runPromise(service.startupSweep())).toBe(1);

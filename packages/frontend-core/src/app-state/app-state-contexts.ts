@@ -1,3 +1,8 @@
+import {
+  HostRuntimeStatusContext,
+  useOptionalHostRuntimeStatus,
+} from "../sessions/session-contexts";
+
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type {
   AgentRuntimes,
@@ -105,8 +110,30 @@ export type RuntimeAvailabilityContextValue = Omit<
   allRuntimeDefinitions: RuntimeDescriptor[];
 };
 
-export const useRuntimeAvailabilityContext = (): RuntimeAvailabilityContextValue => {
-  const runtimeContext = useRuntimeDefinitionsContext();
+export const useRuntimeAvailabilityContext = (
+  runnerId?: string | null,
+): RuntimeAvailabilityContextValue => {
+  const base = useRuntimeDefinitionsContext();
+  const status = use(HostRuntimeStatusContext);
+  const target = runnerId ? status?.forRunner(runnerId) : undefined;
+  const runtimeContext = useMemo(() => {
+    if (!target) return base;
+    const profiles = Object.values(target.profilesById ?? {}).filter((profile) => !profile.removed);
+    const availableKinds = new Set(
+      profiles.filter((entry) => entry.status?.enabled).map((entry) => entry.runtimeKind),
+    );
+    return {
+      ...base,
+      // The last known runtimes, also while the runner is offline or returns. Readiness gates each use.
+      availableRuntimeDefinitions: base.runtimeDefinitions.filter((runtime) =>
+        availableKinds.has(runtime.kind),
+      ),
+      isLoadingRuntimeSettings: target.isLoading,
+      hasRuntimeSettingsSnapshot: target.isCurrent,
+      runtimeSettingsError: target.readError ?? target.streamError,
+      refreshRuntimeSettings: target.refresh,
+    };
+  }, [base, target]);
   return useMemo(
     () => ({
       availableRuntimeDefinitions: runtimeContext.availableRuntimeDefinitions,
@@ -125,6 +152,21 @@ export const useRuntimeAvailabilityContext = (): RuntimeAvailabilityContextValue
       loadRepoRuntimeFileSearch: runtimeContext.loadRepoRuntimeFileSearch,
     }),
     [runtimeContext],
+  );
+};
+
+/**
+ * True until the first runtime reads of a runner end, so an empty runtime list has no meaning yet.
+ * False outside the providers and after a failed read.
+ */
+export const useAreRuntimesPending = (runnerId: string | null | undefined): boolean => {
+  const definitions = use(RuntimeDefinitionsContext);
+  const status = useOptionalHostRuntimeStatus(runnerId);
+  if (!definitions) return false;
+  return (
+    definitions.isLoadingRuntimeDefinitions ||
+    (status?.isLoading ?? false) ||
+    (!runnerId && definitions.isLoadingRuntimeSettings)
   );
 };
 

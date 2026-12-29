@@ -29,6 +29,7 @@ import {
 } from "../../../effect/host-errors";
 import { AgentSessionAcceptanceUnknownError } from "../../../ports/agent-session-send-error";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { onTestRunner, runOnTestRunner } from "../../../test-support/test-runner";
 import {
   workspaceSessionCatalog,
   workspaceSessionOwnership,
@@ -39,7 +40,7 @@ import type { SubagentWork } from "../subagent-work";
 
 type Dependencies = Parameters<typeof createSubagentCoordinator>[0];
 export const timestamp = "2026-03-01T00:00:00Z";
-const run = Effect.runPromise;
+const run = runOnTestRunner;
 export const transcript = (event: AgentSessionTranscriptEvent): AgentSessionLiveEnvelope => ({
   type: "transcript_event",
   event,
@@ -161,7 +162,7 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
   const history = new Map<string, AgentSessionHistoryMessage[]>();
   const background: Effect.Effect<void, HostError>[] = [];
   const flush = async () => {
-    while (background.length) await run(background.shift()!);
+    while (background.length) await Effect.runPromise(background.shift()!);
   };
   const firstSend = Deferred.makeUnsafe<void>();
   const queued: AgentSessionLiveRef[] = [];
@@ -248,15 +249,16 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
       if (control.inbox === kind) return { ...receiptOf(input), state: "queued" as const };
       if (control.rpcFirst) return receiptOf(input);
       const receipt = yield* accept(input);
-      host.observe([transcript({ ...receipt, sessionRef: input })]);
+      server.observe([transcript({ ...receipt, sessionRef: input })]);
       return receipt;
     });
   const deps: Dependencies = {
-    runnerId,
     store,
     owners,
     tasks: db.store,
     turns,
+    onRunner: (id, work) =>
+      id === runnerId ? onTestRunner(work) : Effect.die(new Error("Unexpected subagent runner.")),
     awaitJournal: () => Effect.void,
     persist: (write) => {
       background.push(write);
@@ -440,10 +442,17 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
     revokeStaleWorkStarts: () => Effect.sync(() => control.revoke?.()),
   };
   const host = createSubagentCoordinator(deps);
+  let server = host;
+  /** Kills the server and starts a new one on the same database. Unfinished work is lost. */
+  const restart = () => {
+    background.length = 0;
+    server = createSubagentCoordinator(deps);
+    return server;
+  };
   const start = (input: SubagentStartInput = request, from = caller) =>
-    run(host.tools.odt_start_subagent(from, input));
+    run(server.tools.odt_start_subagent(from, input));
   const get = (subagentId: string, from = caller) =>
-    run(host.tools.odt_get_subagent(from, { subagentId }));
+    run(server.tools.odt_get_subagent(from, { subagentId }));
   const child = (id: string) => snapshot({ ...parent, externalSessionId: id + "-native" }).ref;
   const childCaller = (id: string): SubagentCaller => ({
     workspaceId,
@@ -459,7 +468,7 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
     },
   });
   const upsert = (ref: AgentSessionLiveRef) =>
-    host.observe([{ type: "session_upsert", session: snapshot(ref) }]);
+    server.observe([{ type: "session_upsert", session: snapshot(ref) }]);
   const end = async (
     ref: AgentSessionLiveRef,
     text: string,
@@ -490,7 +499,7 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
       parts: [],
       ...metadata,
     });
-    host.observe([
+    server.observe([
       transcript({ ...base, type: "assistant_message", messageId, message: text, ...metadata }),
       transcript({ ...base, type: "session_idle", turnOutcome: outcome }),
     ]);
@@ -498,12 +507,15 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
   return {
     db,
     deps,
+    owners,
+    turns,
     parent,
     scope,
     caller,
     childCaller,
     child,
     host,
+    restart,
     get,
     start,
     upsert,

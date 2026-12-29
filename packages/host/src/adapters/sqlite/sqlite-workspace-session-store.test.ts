@@ -137,7 +137,11 @@ describe("SQLite Workspace Session store", () => {
     );
     expect(stale._tag).toBe("Failure");
     expect(await Effect.runPromise(repository.get(ref()))).toEqual(session);
-    expect(await Effect.runPromise(handoffs.prefix({ ...harness.scope, ...to }))).toBeNull();
+    expect(
+      await Effect.runPromise(
+        handoffs.prefix({ runnerId: TEST_RUNNER_ID, ...harness.scope, ...to }),
+      ),
+    ).toBeNull();
 
     await Effect.runPromise(handoffs.commit(input));
     const reopened = await Effect.runPromise(store().get(ref()));
@@ -153,7 +157,8 @@ describe("SQLite Workspace Session store", () => {
     const destinationHistory = await Effect.runPromise(
       projectSavedHandoffHistory(
         [original],
-        (candidate) => handoffs.prefix({ ...harness.scope, ...to, candidate }),
+        (candidate) =>
+          handoffs.prefix({ runnerId: TEST_RUNNER_ID, ...harness.scope, ...to, candidate }),
         digest,
       ),
     );
@@ -168,7 +173,8 @@ describe("SQLite Workspace Session store", () => {
     const history = await Effect.runPromise(
       projectSavedHandoffHistory(
         [copied, forged],
-        (candidate) => handoffs.prefix({ ...harness.scope, ...fork, candidate }),
+        (candidate) =>
+          handoffs.prefix({ runnerId: TEST_RUNNER_ID, ...harness.scope, ...fork, candidate }),
         digest,
       ),
     );
@@ -218,6 +224,10 @@ describe("SQLite Workspace Session store", () => {
       ),
     );
     const admission = createWorkspaceAdmissionService({
+      settingsConfig: {
+        readWorkspaceCatalogSnapshot: () =>
+          Effect.succeed({ catalogRevision: 0, workspaceOrder: [], workspaces: [] }),
+      },
       workspaceSettingsService: {
         getWorkspaceCatalog: () =>
           Effect.succeed({
@@ -289,6 +299,11 @@ describe("SQLite Workspace Session store", () => {
       await expect(Effect.runPromise(repository.listActive(workspaceScope))).rejects.toThrow(
         "closed",
       );
+      expect(
+        await Effect.runPromise(
+          repository.listForWorktreeOwnership({ ...ownershipRead, runnerId: "other-runner" }),
+        ),
+      ).toEqual([]);
       expect(await Effect.runPromise(repository.listForWorktreeOwnership(ownershipRead))).toEqual(
         [...archived.toReversed(), active].map((session) => ({
           workspaceId: workspaceScope.workspaceId,
@@ -757,6 +772,7 @@ describe("SQLite Workspace Session store", () => {
     expect(
       await Effect.runPromise(
         repository.findByRuntimeSession({
+          runnerId: TEST_RUNNER_ID,
           workspaces: [harness.scope],
           runtimeKind: "codex",
           externalSessionId: "absent",
@@ -767,6 +783,7 @@ describe("SQLite Workspace Session store", () => {
       (
         await Effect.runPromise(
           repository.findByRuntimeSession({
+            runnerId: TEST_RUNNER_ID,
             workspaces: [harness.scope],
             runtimeKind: "codex",
             externalSessionId: "runtime-one",

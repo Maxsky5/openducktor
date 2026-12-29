@@ -39,7 +39,7 @@ export function SessionPreviewPendingRequests({
         | Parameters<AgentOperationsContextValue["replyAgentApproval"]>[1],
       kind: "question" | "approval",
     ) => {
-      const projection = observer.getWorkspaceProjection(workspaceId);
+      const projection = observer.getProjection({ runnerId: input.ref.runnerId, workspaceId });
       const key = agentSessionIdentityKey(input.ref);
       const session = projection?.sessions.get(key);
       const fault = projection?.faults.get(key);

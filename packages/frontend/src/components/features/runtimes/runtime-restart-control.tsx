@@ -13,7 +13,7 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { RuntimeImpactDialog } from "./runtime-impact-dialog";
 import { type RuntimeImpactAction, useRuntimeImpactReview } from "./runtime-impact-review";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
-import { useEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 
 export type RuntimeRestartPorts = {
   runtimeRestartImpact: (
@@ -54,9 +54,12 @@ export function RuntimeRestartControl({
 }: RuntimeRestartControlProps): ReactElement {
   const hostClient = useHostClient();
   const ports = suppliedPorts ?? hostClient;
-  // A runtime runs on the runner of the host process.
-  const runnerId = useEmbeddedRunnerId();
-  const { review, open, confirm, cancel } = useRuntimeImpactReview({ kinds: [runtimeKind] });
+  const target = useRunnerSelection();
+  const runnerId = target.ready ? target.runnerId : null;
+  const { review, open, confirm, cancel } = useRuntimeImpactReview({
+    runnerId,
+    kinds: [runtimeKind],
+  });
   const isOpen = review !== null;
   const isDialogMounted = useDialogPresence(isOpen);
 
@@ -110,7 +113,8 @@ export function RuntimeRestartControl({
         <RuntimeImpactDialog
           open={isOpen}
           title={`${actionLabel} ${runtimeLabel} runtime`}
-          description="The host stops the current runtime and starts it again with the saved executable."
+          runner={target.runner}
+          description="The runner stops the current runtime and starts it again with the saved executable."
           confirmLabel={actionLabel}
           confirmIcon={RotateCcw}
           impact={review?.impact ?? null}

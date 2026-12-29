@@ -18,7 +18,7 @@ import {
   type AzureDevOpsJson,
   type AzureDevOpsJsonRecord,
 } from "./json";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 
 type SuggestionPosition = {
   line: number;
@@ -104,7 +104,7 @@ export const readAzureSuggestionFiles = ({
   threads,
 }: {
   client: AzureDevOpsRestClient;
-  repoConfig: GitProviderWorkspace;
+  repoConfig: GitProviderReadScope;
   repository: ResolvedAzureDevOpsRepository;
   sourceCommit: string | null;
   iterationId: number | null;

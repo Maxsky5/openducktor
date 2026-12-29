@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { startupOperationContextSchema } from "./session-startup-context-schemas";
 import { agentSessionModelSelectionSchema } from "./session-schemas";
@@ -45,6 +46,7 @@ export const workflowLaunchDecisionSchema = z.discriminatedUnion("startMode", [
 /** Clients launch only manual decisions. Only the host creates automatic Autopilot launches. */
 export const workflowLaunchRequestSchema = z
   .object({
+    runnerId: runnerIdSchema,
     workspaceId: z.string().min(1),
     startup: startupOperationContextSchema.optional(),
     taskId: z.string().min(1),

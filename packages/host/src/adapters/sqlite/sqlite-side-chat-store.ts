@@ -85,6 +85,7 @@ const insertOwner = (tx: HostDatabaseSession, input: Parameters<SideChatStorePor
       return yield* mismatch();
     const ids = yield* assertRuntimeOwnershipScope(tx, ownershipScope, parent);
     const owners = yield* listRuntimeSessionOwners(tx, ids, {
+      runnerId: session.runnerId,
       runtimeKind: session.runtimeKind,
       externalSessionIds: [session.externalSessionId],
     });
@@ -284,6 +285,10 @@ export const createSqliteSideChatStore = (
     find: (chat) => read(chat, "sideChats.find", (tx) => readSideChatLink(tx, chat)),
     findBySession: (ref) =>
       read(ref, "sideChats.findBySession", (tx) => findSideChatBySession(tx, ref)),
+    has: (ref) =>
+      read(ref, "sideChats.has", (tx) =>
+        readSideChatLinks(tx, ref, sideChatScope(ref)).pipe(Effect.map((rows) => rows.length > 0)),
+      ),
     get: (ref) =>
       read(ref, "sideChats.get", (tx) =>
         getNonDelegatedLink(tx, ref).pipe(Effect.flatMap((link) => getRecord(tx, link))),
@@ -432,8 +437,8 @@ export const createSqliteSideChatStore = (
       write(ref, "sideChats.discard", (tx) =>
         Effect.gen(function* () {
           const link = yield* getNonDelegatedLink(tx, ref);
-          yield* removeUnused(tx, link, onQueuesCleared);
           if (!staged.has(ref.id)) yield* publishSideChatRemovals(tx, ref, [link], publish);
+          yield* removeUnused(tx, link, onQueuesCleared);
         }),
       ),
   };

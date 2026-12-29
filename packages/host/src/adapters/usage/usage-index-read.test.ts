@@ -18,7 +18,6 @@ import { HostOperationError } from "../../effect/host-errors";
 import type { UsageIndexPort, UsageSourceLocation } from "../../ports/usage-index-port";
 import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { removeTestDirectory } from "../../test-support/temp-directory";
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createUsageIndexQueue } from "./usage-index-queue";
 import { createUsageCheckMemo, createUsageIndexReader } from "./usage-index-read";
 import { createUsageIndexStore, type UsageIndexStore } from "./usage-index-store";
@@ -146,6 +145,13 @@ const createPendingReplyHandler = (
   };
 };
 
+/** The window that the server sets for the last 30 days. */
+const LAST_30_DAYS = {
+  range: { start: "2026-10-24", end: "2026-11-22" },
+  timeZone: "UTC",
+  granularity: "day" as const,
+};
+
 const createTestUsageReportService = ({
   directory,
   index,
@@ -182,7 +188,6 @@ const createTestUsageReportService = ({
       join: path.join,
     }),
     taskOwnership: { listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]) },
-    timeZone: () => "UTC",
     now: () => Date.parse("2026-11-22T12:00:00Z"),
   });
 
@@ -485,8 +490,7 @@ describe("createUsageIndexReader", () => {
     // Read claude only; catch-up starts for opencode and pauses before discovery.
     await Effect.runPromise(
       service.read({
-        runnerId: TEST_RUNNER_ID,
-        range: { kind: "last_30_days" },
+        ...LAST_30_DAYS,
         runtime: "claude",
         refresh: true,
       }),
@@ -496,9 +500,7 @@ describe("createUsageIndexReader", () => {
     // Disable both runtimes, then perform a fresh Usage read (returns empty coverage).
     config.agentRuntimes.claude.enabled = false;
     config.agentRuntimes.opencode.enabled = false;
-    const emptyReport = await Effect.runPromise(
-      service.read({ runnerId: TEST_RUNNER_ID, range: { kind: "last_30_days" }, runtime: null }),
-    );
+    const emptyReport = await Effect.runPromise(service.read({ ...LAST_30_DAYS, runtime: null }));
     expect(emptyReport.coverage).toEqual([]);
 
     // Release the held catch-up: it must not discover or parse opencode.
@@ -649,9 +651,7 @@ describe("createUsageIndexReader", () => {
     });
 
     const readPromise = Effect.runPromise(
-      Effect.flip(
-        service.read({ runnerId: TEST_RUNNER_ID, range: { kind: "last_30_days" }, runtime: null }),
-      ),
+      Effect.flip(service.read({ ...LAST_30_DAYS, runtime: null })),
     );
     await catalogStarted.promise;
     // Deliver an authoritative empty runtime set to the index while the catalog read is pending.
@@ -698,9 +698,7 @@ describe("createUsageIndexReader", () => {
         }),
     });
 
-    const reportPromise = Effect.runPromise(
-      service.read({ runnerId: TEST_RUNNER_ID, range: { kind: "last_30_days" }, runtime: null }),
-    );
+    const reportPromise = Effect.runPromise(service.read({ ...LAST_30_DAYS, runtime: null }));
     await catalogStarted.promise;
     config.agentRuntimes.opencode.enabled = false;
     catalogGate.resolve();
@@ -788,9 +786,7 @@ describe("createUsageIndexReader", () => {
       config,
     });
 
-    const initialReport = await Effect.runPromise(
-      service.read({ runnerId: TEST_RUNNER_ID, range: { kind: "last_30_days" }, runtime: null }),
-    );
+    const initialReport = await Effect.runPromise(service.read({ ...LAST_30_DAYS, runtime: null }));
     expect(initialReport.coverage.map((entry) => entry.runtime)).toEqual(["codex", "claude"]);
 
     // Another process disables Codex in the shared settings without notifying this worker.
@@ -798,8 +794,7 @@ describe("createUsageIndexReader", () => {
     config.agentRuntimes.codex.enabled = false;
     const refreshed = await Effect.runPromise(
       service.read({
-        runnerId: TEST_RUNNER_ID,
-        range: { kind: "last_30_days" },
+        ...LAST_30_DAYS,
         runtime: null,
         refresh: true,
       }),

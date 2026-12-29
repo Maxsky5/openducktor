@@ -186,7 +186,11 @@ describe("message acceptance through the command and live adapter modules", () =
         },
       });
       expect(result.failure.message).toContain("Do not send the message again");
-      expect(events.some((event) => event.type === "transcript_event")).toBe(true);
+      if (stage === "observe")
+        expect(events).toContainEqual(
+          expect.objectContaining({ type: "fault", operation: "agent-session.persist" }),
+        );
+      expect(events.some((event) => event.type === "transcript_event")).toBe(stage !== "observe");
     },
   );
 });

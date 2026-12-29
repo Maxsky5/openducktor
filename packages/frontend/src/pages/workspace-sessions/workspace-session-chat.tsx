@@ -107,8 +107,9 @@ const firstError = (errors: readonly (string | null | undefined)[]): string | nu
   errors.find((error) => error != null) ?? null;
 
 function useWorkspaceChatReadiness(record: WorkspaceSession) {
-  const readModel = useAgentSessionReadModelState();
+  const readModel = useAgentSessionReadModelState(record.runnerId);
   const runtimeReadiness = useRuntimeReadiness({
+    runnerId: record.runnerId,
     hasWorkspace: true,
     runtimeTarget: runtimeReadinessTargetForRuntime(record.runtimeKind, record.runtimeProfileId),
   });
@@ -129,10 +130,13 @@ function useWorkspaceSessionChatSurface({
   decorateOutgoingParts,
 }: WorkspaceSessionChatProps) {
   const { record, handoff } = useWorkspaceChatHandoff(workspace, savedRecord);
-  const checkout = useWorkspaceCheckout(workspace);
+  const checkout = useWorkspaceCheckout(workspace, record.runnerId);
   const pullRequestSource = useMemo(
-    () => ({ workspace: { workspaceId: workspace.workspaceId } }),
-    [workspace.workspaceId],
+    () =>
+      checkout && {
+        workspace: { workspaceId: workspace.workspaceId, targetRunnerId: checkout.runnerId },
+      },
+    [workspace.workspaceId, checkout],
   );
   const identity = useStableAgentSessionIdentity(workspaceSessionIdentity(record));
   const session = useAgentSession(identity);
@@ -146,13 +150,14 @@ function useWorkspaceSessionChatSurface({
       workspaceSessionId: record.id,
     },
     record.executionTarget.workingDirectory,
+    record.runnerId,
   );
   const draftPersistence = useMemo(
     () => createWorkspaceSessionChatDraftPersistence(chatDrafts, workspace.workspaceId, record.id),
     [chatDrafts, workspace.workspaceId, record.id],
   );
   const operations = useAgentOperations();
-  const runtime = useRuntimeAvailabilityContext();
+  const runtime = useRuntimeAvailabilityContext(record.runnerId);
   const { readModel, runtimeReadiness, canPrepare } = useWorkspaceChatReadiness(record);
   const actions = useWorkspaceSessionChatActions(
     workspace,

@@ -74,18 +74,18 @@ describe("GitProviderService", () => {
     const contextRepoConfig = repoConfigFixture({
       git: { provider: { id: "github", enabled: false } },
     });
-    const repoConfigs = [detectionRepoConfig, contextRepoConfig];
     const service = createGitProviderService({
       resolver,
-      workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        getLocalRepoConfig: (workspace) => {
-          calls.push(`settings:${workspace instanceof Object ? workspace.workspaceId : workspace}`);
-          const repoConfig = repoConfigs.shift();
-          return repoConfig
-            ? Effect.succeed(repoConfig)
-            : Effect.die("Unexpected repository settings read");
-        },
-      }),
+      workspaceSettingsService: {
+        getLocalRepoConfig: savedRepoSettingsReads((workspaceId) => {
+          calls.push(`detect:${workspaceId}`);
+          return detectionRepoConfig;
+        }).getLocalRepoConfig,
+        getEffectiveRepoConfig: savedRepoSettingsReads((workspaceId) => {
+          calls.push(`server:${workspaceId}`);
+          return contextRepoConfig;
+        }).getEffectiveRepoConfig,
+      },
     });
 
     await expect(
@@ -110,7 +110,7 @@ describe("GitProviderService", () => {
         reason: "GitHub provider is not enabled for this repository.",
       },
     });
-    expect(calls).toEqual(["settings:repo", "/repo", "settings:repo", "health:/repo"]);
+    expect(calls).toEqual(["detect:repo", "/repo", "server:repo", "health:null"]);
   });
 
   test("returns null when no provider is configured", async () => {
