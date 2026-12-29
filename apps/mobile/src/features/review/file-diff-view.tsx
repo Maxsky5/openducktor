@@ -36,11 +36,13 @@ import { useWarmDiffSyntax } from "./use-warm-diff-syntax";
  */
 export function FileDiffView({
   owner,
+  diffData,
   diff,
   group,
   refreshError,
 }: {
   owner: WorkOwner;
+  diffData: WorkOwner["git"]["diffData"];
   diff: GitFileDiff;
   group: ChangedFileGroup;
   /** Why the last Git read failed. The view still shows the last loaded diff. */
@@ -53,7 +55,7 @@ export function FileDiffView({
   const prepared = prepareFileDiff(diff, group);
   const fileKey = changedFileKey(group, diff.file);
   const { commentsByFile, commentsById, addComment, updateComment, removeComment } =
-    useOwnerDiffComments(owner.commentOwner, owner.git.diffData);
+    useOwnerDiffComments(owner.commentOwner, diffData);
   const comments = commentsByFile.get(fileKey) ?? NO_COMMENTS;
   const file = useMemo<CommentFile>(
     () => ({ fileKey, path: diff.file, diffScope }),

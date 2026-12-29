@@ -114,6 +114,7 @@ export const getHunkActionAnnotations = (
 const normalizeDiffLineText = (value: string): string => value.replace(/\n$/, "");
 
 const renderableFileDiffCache = new Map<string, RenderableFileDiff>();
+const largeDiffCache = new Map<string, RenderableFileDiff>();
 
 const hashRenderableDiffCacheInput = (value: string): string => {
   let hash = 0x811c9dc5;
@@ -148,10 +149,12 @@ const withWorkerCacheKey = (
 
 export const getRenderableFileDiff = (patch: string, filePath: string) => {
   const cacheKey = `${filePath}\u0000${patch}`;
-  const cached = renderableFileDiffCache.get(cacheKey);
+  const large = patch.length > 64 * 1024;
+  const cache = large ? largeDiffCache : renderableFileDiffCache;
+  const cached = cache.get(cacheKey);
   if (cached) {
-    renderableFileDiffCache.delete(cacheKey);
-    renderableFileDiffCache.set(cacheKey, cached);
+    cache.delete(cacheKey);
+    cache.set(cacheKey, cached);
     return cached;
   }
 
@@ -167,11 +170,11 @@ export const getRenderableFileDiff = (patch: string, filePath: string) => {
     fallbackPatch: normalizedPatch ?? patch,
   } satisfies RenderableFileDiff;
 
-  renderableFileDiffCache.set(cacheKey, result);
-  if (renderableFileDiffCache.size > MAX_RENDERABLE_DIFF_CACHE_ENTRIES) {
-    const oldestKey = renderableFileDiffCache.keys().next().value;
+  cache.set(cacheKey, result);
+  if (cache.size > (large ? 3 : MAX_RENDERABLE_DIFF_CACHE_ENTRIES)) {
+    const oldestKey = cache.keys().next().value;
     if (oldestKey !== undefined) {
-      renderableFileDiffCache.delete(oldestKey);
+      cache.delete(oldestKey);
     }
   }
 

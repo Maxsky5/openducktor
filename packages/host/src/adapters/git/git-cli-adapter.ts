@@ -30,6 +30,7 @@ import {
   runGitAllowFailure,
 } from "../../infrastructure/git/git-command-runner";
 import { readBranchRefs } from "../../infrastructure/git/git-branch-refs";
+import { readFilePatch } from "../../infrastructure/git/git-file-patch";
 import { buildFileDiffs, loadDiffPayload } from "../../infrastructure/git/git-diff";
 import { createGitCliLocalChangeMethods } from "./git-cli-local-change-methods";
 import { createGitCliCheckoutMethods } from "./git-cli-checkout-methods";
@@ -336,6 +337,9 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
         );
       });
     },
+    getFilePatch(workingDirectory, input) {
+      return readFilePatch(runner, workingDirectory, input);
+    },
     getDiff(workingDirectory, targetBranch) {
       return Effect.gen(function* () {
         const payload = yield* loadDiffPayload(runner, workingDirectory, targetBranch);
@@ -346,6 +350,7 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
           fileStatuses,
           payload.numstat,
           payload.diff,
+          { budget: payload.budget },
         );
       });
     },

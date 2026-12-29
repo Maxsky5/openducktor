@@ -1,7 +1,10 @@
 import {
   type GitReadContext,
   type CommitsAheadBehind,
-  type FileDiff,
+  type GitFileDiff,
+  type GitFilePatch,
+  type GitFilePatchRequest,
+  gitFilePatchRequestSchema,
   type FileStatus,
   type GitBranch,
   type GitChangeSelectionRequest,
@@ -174,7 +177,7 @@ const gitGetDiff = async (
   checkout: RunnerWorkspaceRef,
   targetBranch?: string,
   workingDir?: string,
-): Promise<FileDiff[]> => {
+): Promise<GitFileDiff[]> => {
   return invokeFn("git_get_diff", {
     runnerId: checkout.runnerId,
     workspaceId: checkout.workspaceId,
@@ -423,7 +426,7 @@ export class HostGitClient {
     checkout: RunnerWorkspaceRef,
     targetBranch?: string,
     workingDir?: string,
-  ): Promise<FileDiff[]> {
+  ): Promise<GitFileDiff[]> {
     return gitGetDiff(this.invokeFn, checkout, targetBranch, workingDir);
   }
 
@@ -459,6 +462,14 @@ export class HostGitClient {
     expectedBranch?: GitCurrentBranch,
   ): Promise<GitCommitAllResult> {
     return gitCommitAll(this.invokeFn, checkout, message, workingDir, expectedBranch);
+  }
+
+  gitGetFilePatch(request: GitFilePatchRequest, signal?: AbortSignal): Promise<GitFilePatch> {
+    return this.invokeFn(
+      "git_get_file_patch",
+      gitFilePatchRequestSchema.parse(request),
+      signal ? { signal } : undefined,
+    );
   }
 
   async gitGetLocalChanges(

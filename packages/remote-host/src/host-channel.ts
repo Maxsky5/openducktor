@@ -142,6 +142,13 @@ const sendEvent = (socket: HostChannelSocket, frame: Uint8Array): void => {
   sendFrame(socket, frame);
 };
 
+/** Git bounds the patch bytes at the source. The remaining records grow with the number of files. */
+const GIT_FILE_LIST_REPLIES = new Set([
+  "git_get_diff",
+  "git_get_worktree_status",
+  "git_get_local_changes",
+  "git_change_selection",
+]);
 const createResponder = (socket: HostChannelSocket): HostChannelResponder<HostChannelResult> => {
   const { options } = socket.data;
   const responderOptions: HostChannelResponderOptions<HostChannelResult> = {
@@ -152,7 +159,10 @@ const createResponder = (socket: HostChannelSocket): HostChannelResponder<HostCh
     refusal: () => options.refusal(),
     reportFailure: (cause) => options.reportFailure(cause),
   };
-  if (options.maxReplyBytes !== undefined) responderOptions.maxReplyBytes = options.maxReplyBytes;
+  if (options.maxReplyBytes !== undefined) {
+    responderOptions.maxReplyBytes = (command) =>
+      command && GIT_FILE_LIST_REPLIES.has(command) ? undefined : options.maxReplyBytes;
+  }
   return createHostChannelResponder(
     {
       send: (frame) => socket.data.closed || sendOnSocket(socket, frame),

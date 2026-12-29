@@ -1,3 +1,4 @@
+import { gitPatchIdentity } from "@openducktor/frontend-core/git/use-git-file-patches";
 import type { SetGitActionError } from "./use-agent-studio-git-action-errors";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type {
@@ -64,11 +65,14 @@ const newerChanges = (
   return next.snapshot.observedAtMs >= current.snapshot.observedAtMs ? next : current;
 };
 
-const fileDiffText = (
+const fileDiffIdentity = (
   changes: GitLocalChanges | null,
   group: GitChangeGroup,
   filePath: string,
-): string | undefined => changes?.[group].fileDiffs.find((diff) => diff.file === filePath)?.diff;
+): string | undefined => {
+  const row = changes?.[group].fileDiffs.find((diff) => diff.file === filePath);
+  return row ? gitPatchIdentity(row) : undefined;
+};
 
 /** True until the shown local changes include the Git result of the change. */
 const isShownAsPending = (entry: QueuedChange, shown: GitLocalChanges | null): boolean =>
@@ -151,7 +155,7 @@ export function useAgentStudioGitChangeActions({
   const chunkMoved = useCallback((intent: GitChangeIntent, reviewedDiff: string | undefined) => {
     const { selection } = intent;
     if (selection.kind !== "hunk") return false;
-    return fileDiffText(latest.current, intent.group, selection.filePath) !== reviewedDiff;
+    return fileDiffIdentity(latest.current, intent.group, selection.filePath) !== reviewedDiff;
   }, []);
 
   /** Runs `task` after every earlier change, unless a failure or another directory ended it. */
@@ -259,7 +263,7 @@ export function useAgentStudioGitChangeActions({
       const { selection } = intent;
       const reviewedDiff =
         selection.kind === "hunk"
-          ? fileDiffText(shown.current, intent.group, selection.filePath)
+          ? fileDiffIdentity(shown.current, intent.group, selection.filePath)
           : undefined;
       if (intent.action !== "discard" || selection.kind === "all") {
         stageOrUnstage(intent, reviewedDiff);

@@ -3,6 +3,8 @@ import type {
   WorkspaceFileTreeContext,
   CommitsAheadBehind,
   GitFileDiff,
+  GitFilePatch,
+  GitFilePatchRequest,
   FileStatus,
   GitBranch,
   GitCommitAllResult,
@@ -278,6 +280,10 @@ export type MachineGitPort = {
     targetBranch: string,
     readContext?: GitReadContext,
   ): Effect.Effect<GitChangedFile[], GitPortError>;
+  getFilePatch(
+    workingDir: string,
+    input: GitFilePatchRequest,
+  ): Effect.Effect<GitFilePatch, GitPortError>;
   getDiff(workingDir: string, targetBranch?: string): Effect.Effect<GitFileDiff[], GitPortError>;
   getWorktreeStatusData(
     workingDir: string,

@@ -98,6 +98,8 @@ const openServer = async () => {
         isRegisteredWorktree: () => Effect.succeed(true),
         getCurrentBranch: () => Effect.succeed(BRANCH),
         referenceExists: () => Effect.succeed(true),
+        getFilePatch: () =>
+          Effect.succeed({ diff: "+line\n", hash: "a".repeat(64), truncated: false }),
         getLocalChanges: () =>
           Effect.succeed({
             currentBranch: BRANCH,
@@ -199,6 +201,11 @@ const openServer = async () => {
 type Server = Awaited<ReturnType<typeof openServer>>;
 
 test.each<[string, number, (server: Server) => Effect.Effect<unknown, unknown>]>([
+  [
+    "Git patch read",
+    1,
+    ({ git }) => git("git_get_file_patch", { scope: "unstaged", file: "app.ts" }),
+  ],
   [
     "Git panel load",
     4,

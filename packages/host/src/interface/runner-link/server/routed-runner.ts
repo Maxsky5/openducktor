@@ -8,6 +8,7 @@ import {
 import { parseChannelJson, decodeChannelBody } from "@openducktor/contracts/channel";
 import { readStreamBytes } from "../stream-bytes";
 import {
+  GIT_FILE_PATCH_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
   USAGE_SOURCES_CAPABILITY,
   REMOTE_MAX_REPLY_BYTES,
@@ -39,6 +40,8 @@ import { decodeRunnerLinkError } from "../runner-link-error-codec";
 
 const feature = (command: string, args: HostCommandInputRecord) => {
   switch (command) {
+    case "git_get_file_patch":
+      return GIT_FILE_PATCH_CAPABILITY;
     case "filesystem_read_text_file":
       return args.mediaPreview === true ? MEDIA_PREVIEW_CAPABILITY : undefined;
     case "worktreeStart.prepareTask":

@@ -1,4 +1,4 @@
-import type { GitFileDiff } from "@openducktor/contracts";
+import type { GitFileDiffView } from "@openducktor/frontend-core/git/use-git-file-patches";
 import {
   buildFileDiffRows,
   type DiffRow,
@@ -10,6 +10,8 @@ import type { ChangedFileGroup } from "./changes-model";
 
 /** The parsed diff of one changed file, ready for a virtualized list. */
 export type PreparedFileDiff = {
+  pending?: Exclude<GitFileDiffView["patchRead"], { kind: "ready" }>;
+  preview?: { bytes: number };
   /** The hunk, line, and note rows. The file row header shows the file, so it is left out. */
   rows: readonly DiffRow[];
   /** The old path of a renamed file, or null. */
@@ -23,7 +25,7 @@ export type PreparedFileDiff = {
 };
 
 const emptyFileChange = (
-  diff: GitFileDiff,
+  diff: GitFileDiffView,
   rows: readonly DiffRow[],
 ): PreparedFileDiff["emptyFile"] => {
   if (diff.type !== "added" && diff.type !== "deleted") return null;
@@ -33,6 +35,7 @@ const emptyFileChange = (
 };
 
 const MAX_CACHED_DIFFS = 32;
+const preparedPatches = createHostContentCache<string, PreparedFileDiff>(3);
 const preparedDiffs = createHostContentCache<string, { text: string; prepared: PreparedFileDiff }>(
   MAX_CACHED_DIFFS,
 );
@@ -42,10 +45,31 @@ const preparedDiffs = createHostContentCache<string, { text: string; prepared: P
  * refresh with the same text, a comment change, or a second view of the file reuses the rows. A
  * partly staged file has a diff in two groups, so each group keeps its own entry.
  */
-export const prepareFileDiff = (diff: GitFileDiff, group: ChangedFileGroup): PreparedFileDiff => {
+export const prepareFileDiff = (
+  diff: GitFileDiffView,
+  group: ChangedFileGroup,
+): PreparedFileDiff => {
   const key = JSON.stringify([group, diff.type, diff.file]);
-  const cached = preparedDiffs.get(key);
-  if (cached?.text === diff.diff) return cached.prepared;
+  const deferred = diff.deferredPatch;
+  if (deferred && diff.patchRead?.kind !== "ready") {
+    return {
+      pending: diff.patchRead ?? { kind: "loading" },
+      rows: [],
+      renamedFrom: null,
+      syntax: null,
+      numberDigits: 3,
+      hasText: false,
+      emptyFile: null,
+    };
+  }
+  const patchKey = deferred ? key + deferred.hash : null;
+  if (patchKey) {
+    const cached = preparedPatches.get(patchKey);
+    if (cached) return cached;
+  } else {
+    const cached = preparedDiffs.get(key);
+    if (cached?.text === diff.diff) return cached.prepared;
+  }
   const parsed = buildFileDiffRows(diff.diff, diff.file, { changeType: diff.type }) ?? [];
   const file = parsed.find((row) => row.kind === "file");
   const rows = parsed.filter((row) => row.kind !== "file");
@@ -60,6 +84,10 @@ export const prepareFileDiff = (diff: GitFileDiff, group: ChangedFileGroup): Pre
     hasText: diff.diff.trim().length > 0,
     emptyFile: emptyFileChange(diff, rows),
   };
-  preparedDiffs.set(key, { text: diff.diff, prepared });
+  if (deferred && diff.patchRead?.kind === "ready" && diff.patchRead.truncated) {
+    prepared.preview = { bytes: deferred.bytes };
+  }
+  if (patchKey) preparedPatches.set(patchKey, prepared);
+  else preparedDiffs.set(key, { text: diff.diff, prepared });
   return prepared;
 };

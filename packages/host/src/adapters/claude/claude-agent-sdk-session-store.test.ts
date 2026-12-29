@@ -1,6 +1,6 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, mock, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Logger } from "effect";
 import { scheduleClaudeLiveContextUsageRefresh } from "./claude-agent-sdk-context-usage";
 import { claudeAcceptedUserMessageFixture } from "./claude-agent-sdk-events.test-support";
 import { AsyncInputQueue } from "./claude-agent-sdk-queue";
@@ -483,7 +483,15 @@ describe("createClaudeAgentSdkSessionStore", () => {
         resolve: (decision) => calls.push(decision.behavior),
       });
       store.set(session);
-      await Effect.runPromise(store.stopSessionsForRuntime("runtime-1"));
+      const logs: unknown[] = [];
+      const capture = Effect.provideService(
+        Logger.CurrentLoggers,
+        new Set([Logger.make(({ logLevel, message }) => logs.push([logLevel, message]))]),
+      );
+      await Effect.runPromise(store.stopSessionsForRuntime("runtime-1").pipe(capture));
+      expect(logs).toEqual(
+        fail ? [["Warn", ["Claude input interruption failed.", "Claude interrupt failed"]]] : [],
+      );
       expect(calls).toEqual(["interrupt", "deny", "close"]);
       expect(session.activity).toBe("stopped");
     });

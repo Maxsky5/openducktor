@@ -6,6 +6,7 @@ import {
   gitFetchRemoteRequestSchema,
   gitHistoryPageRequestSchema,
   gitLocalChangesRequestSchema,
+  gitFilePatchRequestSchema,
   gitReadContextSchema,
   gitConflictOperationSchema,
   gitDiffScopeSchema,
@@ -182,6 +183,8 @@ export const parseGitCommitAllInput = (input: HostCommandArgs): GitCommitAllInpu
   return result;
 };
 
+export const parseGitFilePatchInput = (input: HostCommandArgs) =>
+  parseCommandInput(gitFilePatchRequestSchema, input, "git_get_file_patch");
 export const parseGitLocalChangesInput = (input: HostCommandArgs) =>
   parseCommandInput(gitLocalChangesRequestSchema, input, "git_get_local_changes");
 

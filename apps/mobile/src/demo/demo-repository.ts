@@ -397,7 +397,7 @@ export const createDemoRepository = (input: {
   const snapshotHashes = (diffs: GitFileDiff[]) => ({
     hashVersion: 1,
     statusHash: hash16(diffs.map((diff) => `${diff.file}:${diff.type}`).join("|")),
-    diffHash: hash16(diffs.map((diff) => diff.diff).join("|")),
+    diffHash: hash16(diffs.map((diff) => diff.deferredPatch?.hash ?? diff.diff).join("|")),
   });
 
   const repository: DemoRepository = {

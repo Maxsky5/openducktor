@@ -137,7 +137,12 @@ for (const owner of [
       const snapshot = createModel(owner);
       setScopeState(snapshot, "uncommitted", {
         ...createEmptyScopeState(),
-        fileDiffs: [createFileDiff("src/present.ts")],
+        fileDiffs: [
+          {
+            ...createFileDiff("src/present.ts"),
+            deferredPatch: { bytes: 200000, hash: "a".repeat(64) },
+          },
+        ],
       });
 
       const harness = createHookHarness(useGitCommentDraftValidation, snapshot, harnessOptions);
@@ -149,6 +154,7 @@ for (const owner of [
         throw new Error("Expected restored comments after missing-file validation.");
       }
       expect(stored.items.map((comment) => comment.filePath)).toEqual(["src/present.ts"]);
+      expect(stored.items[0]?.codeContext).toEqual(createCommentInput().codeContext);
 
       await harness.unmount();
     });

@@ -532,8 +532,22 @@ export const gitFileDiffTypeSchema = z.enum([
 ]);
 export type GitFileDiffType = z.infer<typeof gitFileDiffTypeSchema>;
 
+/** Use the same thresholds when the host includes text and when the row reserves its height. */
+export const GIT_INLINE_DIFF_LIMITS = { bytes: 512 * 1024, lines: 5_000 } as const;
+
 /** A file change in a Git snapshot, such as local changes or Branch changes. */
-export const gitFileDiffSchema = fileDiffSchema.extend({ type: gitFileDiffTypeSchema });
+export const gitFileDiffSchema = fileDiffSchema.extend({
+  type: gitFileDiffTypeSchema,
+  /** The list omits the patch text. The hash and byte count cover the complete Git output. */
+  deferredPatch: z
+    .object({
+      bytes: z.number().int().positive(),
+      hash: z.string().regex(/^[0-9a-f]{64}$/),
+      originalPath: z.string().optional(),
+      untracked: z.boolean().optional(),
+    })
+    .optional(),
+});
 export type GitFileDiff = z.infer<typeof gitFileDiffSchema>;
 
 /** Full file content emitted by runtime adapters when the tool contract has no diff. */
@@ -641,6 +655,24 @@ export const gitLocalChangesRequestSchema = z.object({
   readContext: gitReadContextSchema.optional(),
 });
 export type GitLocalChangesRequest = z.infer<typeof gitLocalChangesRequestSchema>;
+
+export const gitFilePatchRequestSchema = gitLocalChangesRequestSchema
+  .omit({ readContext: true })
+  .extend({
+    scope: z.enum(["unstaged", "staged", "conflicted", "target", "uncommitted"]),
+    file: z.string().min(1),
+    originalPath: z.string().min(1).optional(),
+    untracked: z.boolean().optional(),
+    targetBranch: z.string().min(1).optional(),
+  });
+export type GitFilePatchRequest = z.infer<typeof gitFilePatchRequestSchema>;
+
+export const gitFilePatchSchema = z.object({
+  diff: z.string(),
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+  truncated: z.boolean(),
+});
+export type GitFilePatch = z.infer<typeof gitFilePatchSchema>;
 
 export const gitLocalChangesSchema = z.object({
   currentBranch: gitCurrentBranchSchema,

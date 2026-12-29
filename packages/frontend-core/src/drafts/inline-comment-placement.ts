@@ -82,7 +82,12 @@ export function placeLocalComments(
     });
     const match =
       candidates.length > 1
-        ? (candidates.find(({ group, diff }) => matches(diff, draft, group)) ?? candidates[0])
+        ? (candidates.find(
+            ({ group, diff }) =>
+              (!diff.deferredPatch || diff.diff.length > 0) && matches(diff, draft, group),
+          ) ??
+          candidates.find(({ diff }) => diff.deferredPatch && !diff.diff) ??
+          candidates[0])
         : candidates[0];
     if (!match) continue;
     const files = placed[match.group];

@@ -3,6 +3,7 @@ import type { GitFileDiff, GitChangeGroup } from "@openducktor/contracts";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { act, type ReactElement, useMemo, useState } from "react";
 import type { DiffScope, GitChangeIntent } from "@openducktor/frontend-core/git/contracts";
+import type { GitFileDiffView } from "@openducktor/frontend-core/git/use-git-file-patches";
 import { gitChangeIntentKey } from "@openducktor/frontend-core/git/model/git-change-intent";
 import { toInlineCommentDraftStorageKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-storage";
 import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
@@ -111,6 +112,7 @@ const addCommentOnSelectedLines = (text: string): void => {
 };
 
 function FileDiffListHarness({
+  patch,
   file = "src/example.ts",
   type = "modified",
   diff = COMMENTABLE_PATCH,
@@ -123,6 +125,7 @@ function FileDiffListHarness({
   changingKey = null,
 }: {
   file?: string;
+  patch?: GitFileDiffView;
   type?: GitFileDiff["type"];
   diff?: string;
   ownerKey?: string;
@@ -140,7 +143,7 @@ function FileDiffListHarness({
       <FileDiffListWithHeader
         {...LIST_VIEW_PROPS}
         changingKey={changingKey}
-        fileDiffs={[{ file, type, additions: 2, deletions: 1, diff }]}
+        fileDiffs={[patch ?? { file, type, additions: 2, deletions: 1, diff }]}
         diffScope={diffScope}
         listKey={diffScope}
         ownerKey={ownerKey}
@@ -168,6 +171,73 @@ function FileDiffListHarness({
     </FileDiffListProviders>
   );
 }
+
+test("loads a deferred row, retries in place and keeps file actions and comments on its preview", () => {
+  const { actions } = createRowActions("unstaged");
+  const file = "src/example.ts";
+  const retry = mock(() => {});
+  const row = (patchRead: NonNullable<GitFileDiffView["patchRead"]>, diff = "") => (
+    <FileDiffListHarness
+      rowActions={actions}
+      patch={{
+        ...commentableFileDiff(file),
+        diff,
+        deferredPatch: { hash: "a".repeat(64), bytes: 25000000 },
+        patchRead,
+      }}
+    />
+  );
+  const view = render(row({ kind: "loading" }));
+  expect(preloaderMock).not.toHaveBeenCalled();
+  fireEvent.click(fileToggle(file));
+  expect(screen.getByText("Loading diff…")).toBeTruthy();
+  view.rerender(row({ kind: "error", message: "File moved", retry }));
+  expect(screen.getByRole("alert").textContent).toBe("File moved");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(retry).toHaveBeenCalledTimes(1);
+  view.rerender(row({ kind: "ready", truncated: true }, COMMENTABLE_PATCH));
+  expect(
+    screen.getByText("First part of a 25 MB diff. Stage, unstage, or discard the whole file."),
+  ).toBeTruthy();
+  expect(screen.getByTestId("pierre-diff-viewer").getAttribute("data-height-mode")).toBe("virtual");
+  expect(viewerMock.mock.calls.at(-1)?.[0].hunkActions).toBeUndefined();
+  addCommentOnSelectedLines("Review this");
+  view.rerender(row({ kind: "loading" }));
+  expect(screen.queryByText(/lines of these comments changed/)).toBeNull();
+  view.rerender(row({ kind: "ready", truncated: false }, COMMENTABLE_PATCH));
+  expect(screen.getByText("Review this")).toBeTruthy();
+  expect(viewerMock.mock.calls.at(-1)?.[0].hunkActions).toHaveLength(2);
+  view.rerender(row({ kind: "ready", truncated: true }));
+  expect(
+    screen.getByText(/This diff has a line that is too long to show \(25 MB\)\./),
+  ).toBeTruthy();
+  expect(screen.getByText(/These comments are outside the part that shows\./)).toBeTruthy();
+});
+
+test.each([
+  [30_000, 230, ""],
+  [512 * 1024, 5000, ""],
+  [512 * 1024 + 1, 200, "virtual"],
+  [30_000, 5001, "virtual"],
+] as const)("chooses the viewer before loading %i bytes and %i changes", (bytes, changes, mode) => {
+  const file = "src/example.ts";
+  const row = (ready: boolean) => (
+    <FileDiffListHarness
+      patch={{
+        ...commentableFileDiff(file),
+        additions: changes - 1,
+        deletions: 1,
+        diff: ready ? COMMENTABLE_PATCH : "",
+        deferredPatch: { hash: "a".repeat(64), bytes },
+        patchRead: ready ? { kind: "ready", truncated: false } : { kind: "loading" },
+      }}
+    />
+  );
+  const view = render(row(false));
+  fireEvent.click(fileToggle(file));
+  view.rerender(row(true));
+  expect(screen.getByTestId("pierre-diff-viewer").getAttribute("data-height-mode")).toBe(mode);
+});
 
 function ScopeSwitchFileDiffListHarness(): ReactElement {
   const [expandedFiles, setExpandedFiles] = useState<Set<string>>(new Set(["src/example.ts"]));

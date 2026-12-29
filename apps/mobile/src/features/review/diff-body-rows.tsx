@@ -1,11 +1,14 @@
 import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { memo, type ReactElement, useCallback } from "react";
-import { View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import type { DiffLineRow } from "@/rich-content/diff/diff-row-model";
 import { DiffRowView } from "@/rich-content/diff/diff-rows";
 import { PIERRE_COLORS } from "@/rich-content/diff/pierre-colors";
 import { useAppTheme } from "@/theme/app-theme-context";
+import { DELAYED_FADE_IN } from "@/theme/tokens";
+import { ErrorState } from "@/ui/states";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
@@ -37,6 +40,8 @@ export function DiffBodyRowView({
   context: DiffBodyContext;
 }): ReactElement | null {
   switch (row.kind) {
+    case "patch-read":
+      return <PatchReadRow row={row} />;
     case "diff": {
       const prepared = context.preparedOf(row.fileKey);
       const file = context.fileOf(row.fileKey);
@@ -62,12 +67,12 @@ export function DiffBodyRowView({
         />
       ) : null;
     }
+    case "preview":
     case "unplaced":
       return (
         <View style={styles.page}>
-          <Text variant="caption1" style={styles.unplaced}>
-            The lines of these comments changed. They stay pending, and Send includes their saved
-            code context.
+          <Text variant="caption1" style={styles.notice}>
+            {row.message}
           </Text>
         </View>
       );
@@ -76,6 +81,7 @@ export function DiffBodyRowView({
         <MoreLines
           fileKey={row.fileKey}
           hiddenLines={row.hiddenLines}
+          action={context.preparedOf(row.fileKey)?.preview ? "Open preview" : "Open full diff"}
           onOpen={context.onOpenFullDiff}
         />
       );
@@ -90,6 +96,36 @@ export function DiffBodyRowView({
     case "end":
       return <View style={styles.end} />;
   }
+}
+
+function PatchReadRow({
+  row,
+}: {
+  row: Extract<DiffBodyRow, { kind: "patch-read" }>;
+}): ReactElement {
+  const theme = useAppTheme();
+  if (row.read.kind === "error") {
+    return (
+      <ErrorState
+        title="Could not read the diff"
+        message={row.read.message}
+        onRetry={row.read.retry}
+        retryLabel="Retry"
+      />
+    );
+  }
+  return (
+    <Animated.View
+      style={[styles.page, styles.loading, DELAYED_FADE_IN]}
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading diff"
+    >
+      <ActivityIndicator size="small" color={theme.colors.tint} />
+      <Text variant="caption1" style={styles.notice}>
+        Loading diff
+      </Text>
+    </Animated.View>
+  );
 }
 
 const DiffBodyLine = memo(function DiffBodyLine({
@@ -121,10 +157,12 @@ const DiffBodyLine = memo(function DiffBodyLine({
 const MoreLines = memo(function MoreLines({
   fileKey,
   hiddenLines,
+  action,
   onOpen,
 }: {
   fileKey: string;
   hiddenLines: number;
+  action: string;
   onOpen: (fileKey: string) => void;
 }): ReactElement {
   const theme = useAppTheme();
@@ -136,14 +174,14 @@ const MoreLines = memo(function MoreLines({
         onPress={() => onOpen(fileKey)}
         radius={6}
         accessibilityRole="button"
-        accessibilityLabel={`${label}. Open the full diff`}
+        accessibilityLabel={`${label}. ${action}`}
         style={styles.more}
       >
         <Text variant="footnote" style={styles.moreCount}>
           {label}
         </Text>
         <Text variant="footnote" weight="semibold" style={styles.moreAction}>
-          Open full diff
+          {action}
         </Text>
         <Icon name="maximize-2" size={13} colorValue={theme.desktop.foreground} />
       </Touchable>
@@ -152,12 +190,18 @@ const MoreLines = memo(function MoreLines({
 });
 
 const styles = StyleSheet.create((theme) => ({
+  loading: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: theme.space.sm,
+  },
   page: {
     paddingHorizontal: theme.space.md,
     paddingVertical: theme.space.sm,
     backgroundColor: PIERRE_COLORS[theme.scheme].background,
   },
-  unplaced: { color: theme.desktop.mutedForeground },
+  notice: { color: theme.desktop.mutedForeground },
   noText: { fontStyle: "italic", color: theme.desktop.mutedForeground },
   morePage: {
     paddingHorizontal: theme.space.sm,

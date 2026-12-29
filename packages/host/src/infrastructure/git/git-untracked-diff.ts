@@ -10,15 +10,12 @@ import {
   type HostValidationErrorAggregate,
   toHostOperationError,
 } from "../../effect/host-errors";
-import { combineOutput, type GitCommandRunner, runGitAllowFailure } from "./git-command-runner";
+import { combineOutput, type GitCommandRunner } from "./git-command-runner";
 import { DIFF_PREFIX_OPTIONS } from "./git-diff-header";
-import {
-  loadUntrackedBatch,
-  patchBody,
-  type UntrackedFile,
-  untrackedDiffText,
-} from "./git-untracked-batch";
+import { createPatchReader, listPatch, type PatchBudget } from "./git-patch-stream";
 import { quoteGitPath } from "./git-quoted-path";
+import { streamGit } from "./git-stream";
+import { loadUntrackedBatch, type UntrackedFile, writePatchBody } from "./git-untracked-batch";
 
 export type GitDiffError =
   | HostOperationErrorAggregate
@@ -37,25 +34,50 @@ const gitResourceError = (
   resource: string,
 ): HostResourceError => new HostResourceError({ message, operation, resource });
 
-const loadNoIndexDiffPayload = (
+export const loadNoIndexDiffPayload = (
   runner: GitCommandRunner,
   workingDirectory: string,
   filePath: string,
   fullIndex: boolean,
-): Effect.Effect<GitFileDiff, GitDiffError> =>
+  display = false,
+) =>
   Effect.gen(function* () {
-    const result = yield* runGitAllowFailure(runner, workingDirectory, [
-      "diff",
-      "--no-index",
-      "--numstat",
-      "-z",
-      "--patch",
-      ...DIFF_PREFIX_OPTIONS,
-      ...(fullIndex ? ["--full-index"] : []),
-      "--",
-      "/dev/null",
-      filePath,
-    ]);
+    const reader = createPatchReader(display);
+    let prefix = Buffer.alloc(0);
+    let readingPatch = false;
+    const consume = (chunk: Buffer) => {
+      if (readingPatch) {
+        reader.write(chunk);
+        return;
+      }
+      const bytes = Buffer.concat([prefix, chunk]);
+      const separator = bytes.indexOf("\0\0");
+      if (separator < 0) {
+        // A missing header must not turn a malformed diff into an unbounded buffer.
+        prefix = bytes.subarray(0, Buffer.byteLength(filePath) + 128);
+        return;
+      }
+      prefix = bytes.subarray(0, separator + 2);
+      readingPatch = true;
+      reader.write(bytes.subarray(separator + 2));
+    };
+    const result = yield* streamGit(
+      runner,
+      workingDirectory,
+      [
+        "diff",
+        "--no-index",
+        "--numstat",
+        "-z",
+        "--patch",
+        ...DIFF_PREFIX_OPTIONS,
+        ...(fullIndex ? ["--full-index"] : []),
+        "--",
+        "/dev/null",
+        filePath,
+      ],
+      consume,
+    );
     if (!result.ok && result.exitCode !== 1) {
       const commandDescription = `git diff --no-index --numstat -z --patch -- /dev/null ${filePath}`;
       return yield* Effect.fail(
@@ -65,7 +87,7 @@ const loadNoIndexDiffPayload = (
         ),
       );
     }
-    const output = result.stdout;
+    const output = prefix.toString();
     // -z keeps paths verbatim. A two-path numstat record starts with an empty path.
     const header = /^(\d+|-)\t(\d+|-)\t([^\0]*)\0/.exec(output);
     let offset = header?.[0].length ?? 0;
@@ -78,12 +100,12 @@ const loadNoIndexDiffPayload = (
         offset = newPathEnd + 1;
       }
     }
-    const patch = output.slice(offset + 1);
+    const patch = reader.finish();
     if (
       !header ||
       file !== filePath ||
       output[offset] !== "\0" ||
-      !patch.startsWith("diff --git ")
+      !patch.text.startsWith("diff --git ")
     ) {
       return yield* Effect.fail(
         gitResourceError(
@@ -95,19 +117,21 @@ const loadNoIndexDiffPayload = (
     }
     return {
       file: filePath,
-      type: "added",
+      type: "added" as const,
       additions: header[1] === "-" ? 0 : Number(header[1]),
       deletions: header[2] === "-" ? 0 : Number(header[2]),
-      diff: untrackedDiffText(patch),
+      patch,
     };
   });
 
 /** Shows the target of a link to a folder, as Git shows it after the link is staged. */
 const folderLinkDiff = (file: string, target: string): GitFileDiff => {
   const label = quoteGitPath(`b/${file}`, true);
-  const { additions, body } = patchBody(label, Buffer.from(target));
+  const reader = createPatchReader();
   const header = `diff --git ${quoteGitPath(`a/${file}`, true)} ${label}\nnew file mode 120000`;
-  const diff = untrackedDiffText(`${header}\n${body}`);
+  reader.write(Buffer.from(`${header}\n`));
+  const additions = writePatchBody(reader.write, label, Buffer.from(target));
+  const diff = reader.finish().text + "\n";
   return { file, type: "added", additions, deletions: 0, diff };
 };
 
@@ -151,14 +175,11 @@ export const expandUntrackedStatusPaths = (
     if (!pathStats?.isDirectory) {
       return [{ path: statusPath, isFile: pathStats?.isFile ?? false }];
     }
-    const result = yield* runGitAllowFailure(runner, workingDirectory, [
-      "ls-files",
-      "--others",
-      "--exclude-standard",
-      "-z",
-      "--",
-      statusPath,
-    ]);
+    const result = yield* runner(
+      workingDirectory,
+      ["ls-files", "--others", "--exclude-standard", "-z", "--", statusPath],
+      { allowFailure: true, records: true },
+    );
     if (!result.ok) {
       return yield* Effect.fail(
         gitOperationError(
@@ -189,20 +210,26 @@ export const loadUntrackedDiffs = (
   workingDirectory: string,
   files: Map<string, UntrackedFile>,
   fullIndex: boolean,
+  budget: PatchBudget,
 ): Effect.Effect<GitFileDiff[], GitDiffError> =>
   Effect.gen(function* () {
     const batched =
       files.size > SINGLE_READ_LIMIT
-        ? yield* loadUntrackedBatch(runner, workingDirectory, files.values(), fullIndex)
+        ? yield* loadUntrackedBatch(runner, workingDirectory, files.values(), fullIndex, budget)
         : new Map<string, GitFileDiff>();
-    return yield* Effect.forEach(
-      files.values(),
-      ({ path: filePath, diff: folderDiff }) => {
-        const diff = folderDiff ?? batched.get(filePath);
-        return diff
-          ? Effect.succeed(diff)
-          : loadNoIndexDiffPayload(runner, workingDirectory, filePath, fullIndex);
-      },
-      { concurrency: SINGLE_READ_CONCURRENCY },
-    );
+    for (const { path, diff } of files.values()) {
+      if (diff) batched.set(path, diff);
+    }
+    // Admit patches in path order, independently of the completion order of Git processes.
+    const singles = [...files.keys()].filter((file) => !batched.has(file));
+    for (let i = 0; i < singles.length; i += SINGLE_READ_CONCURRENCY) {
+      const group = yield* Effect.forEach(
+        singles.slice(i, i + SINGLE_READ_CONCURRENCY),
+        (file) => loadNoIndexDiffPayload(runner, workingDirectory, file, fullIndex),
+        { concurrency: SINGLE_READ_CONCURRENCY },
+      );
+      for (const { patch, ...entry } of group)
+        batched.set(entry.file, { ...entry, ...listPatch(patch, budget, { untracked: true }) });
+    }
+    return [...batched.values()];
   });

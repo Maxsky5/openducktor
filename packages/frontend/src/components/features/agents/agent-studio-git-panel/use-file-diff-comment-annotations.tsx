@@ -1,10 +1,10 @@
-import type { GitFileDiff } from "@openducktor/contracts";
 import type { DiffLineAnnotation, SelectedLineRange } from "@pierre/diffs";
 import { type ReactElement, useCallback, useMemo } from "react";
 import { z } from "zod";
 import type { PierreDiffSelection } from "@/components/features/agents/pierre-diff-viewer";
 import { commentMatchesDiff } from "@/components/features/agents/pierre-diff-viewer-model";
 import type { DiffScope } from "@openducktor/frontend-core/git/contracts";
+import type { GitFileDiffView } from "@openducktor/frontend-core/git/use-git-file-patches";
 import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { DiffAnnotationShell, DraftCommentCard, NewCommentForm } from "./file-diff-comments";
 import { useOwnerScopedCommentActions } from "./use-file-diff-comment-actions";
@@ -79,7 +79,7 @@ const mapCommentSideToAnnotationSide = (
 type UseFileDiffCommentAnnotationsArgs = {
   ownerKey: string | null;
   commentPlaceholder?: string | undefined;
-  diff: GitFileDiff;
+  diff: GitFileDiffView;
   diffScope: DiffScope;
   fileComments: InlineCommentDraft[];
   annotationState: FileDiffAnnotationState;
@@ -179,11 +179,13 @@ export function useFileDiffCommentAnnotations({
   const { placedComments, unplacedComments } = useMemo(() => {
     const placed: InlineCommentDraft[] = [];
     const unplaced: InlineCommentDraft[] = [];
+    if (diff.deferredPatch && diff.patchRead?.kind !== "ready")
+      return { placedComments: placed, unplacedComments: unplaced };
     for (const comment of fileComments) {
       (commentMatchesDiff(diff.diff, diff.file, comment) ? placed : unplaced).push(comment);
     }
     return { placedComments: placed, unplacedComments: unplaced };
-  }, [diff.diff, diff.file, fileComments]);
+  }, [diff.deferredPatch, diff.patchRead?.kind, diff.diff, diff.file, fileComments]);
 
   const lineAnnotations = useMemo<DiffLineAnnotation<GitDiffCommentAnnotationMetadata>[]>(() => {
     const commentAnnotations = placedComments.map((comment) => ({

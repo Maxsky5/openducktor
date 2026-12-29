@@ -1,3 +1,4 @@
+import { useGitFilePatches } from "@openducktor/frontend-core/git/use-git-file-patches";
 import type { GitLocalChanges } from "@openducktor/contracts";
 import { type ReactElement, useCallback, useMemo } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -14,12 +15,27 @@ import type { AgentStudioGitPanelModel, GitPanelView } from "./types";
 import type { FileListState } from "./use-file-list-state";
 
 export function AgentStudioGitTabContent({
-  model,
+  model: source,
   view,
 }: {
   model: AgentStudioGitPanelModel;
   view: GitPanelView;
 }): ReactElement {
+  const expanded = useCallback(
+    (group: string, path: string) => {
+      if (!view.expandedFiles.has(listFileKey(group, path))) return false;
+      // A file can already appear in the destination group before the queued write reaches Git.
+      return !source.pendingChanges?.some(
+        ({ action, selection }) =>
+          ((action === "stage" && group === "staged") ||
+            (action === "unstage" && group === "unstaged")) &&
+          (selection.kind === "all" || (selection.kind === "file" && selection.filePath === path)),
+      );
+    },
+    [source.pendingChanges, view.expandedFiles],
+  );
+  const scopeStatesByScope = useGitFilePatches(source, view.activeTab, expanded);
+  const model = { ...source, scopeStatesByScope };
   const commentOwnerKey = useMemo(
     () => (model.commentOwner ? toInlineCommentDraftOwnerKey(model.commentOwner) : null),
     [model.commentOwner],

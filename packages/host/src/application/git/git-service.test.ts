@@ -254,6 +254,9 @@ const createFakeGitPort = ({
     listChangedFiles() {
       return Effect.succeed([]);
     },
+    getFilePatch() {
+      return Effect.die(new Error("Unexpected patch read"));
+    },
     getDiff(workingDir, targetBranch) {
       return Effect.tryPromise({
         try: async () => {

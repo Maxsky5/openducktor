@@ -12,11 +12,11 @@ import {
   type HostOperationErrorAggregate,
 } from "../../effect/host-errors";
 import {
-  GIT_OUTPUT_LIMIT_BYTES,
   type GitCommandError,
   type GitCommandResult,
   type GitCommandRunner,
 } from "./git-command-runner";
+import { createPatchReader, listPatch, type PatchBudget } from "./git-patch-stream";
 import { quoteGitPath } from "./git-quoted-path";
 
 /**
@@ -119,32 +119,45 @@ const selectPlainPaths = (runner: GitCommandRunner, workingDirectory: string, pa
     return paths.filter((filePath) => !special.has(filePath));
   });
 
-/** The new-file patch after its `index` line, as `git diff` writes it. */
-export const patchBody = (label: string, content: Buffer) => {
-  if (content.length === 0) return { additions: 0, body: "" };
+/** Match Git without building a string or an array of all the added lines. */
+export const writePatchBody = (
+  write: (chunk: Buffer) => void,
+  label: string,
+  content: Buffer,
+): number => {
+  if (content.length === 0) return 0;
   if (content.subarray(0, BINARY_CHECK_BYTES).includes(0)) {
-    return { additions: 0, body: `Binary files /dev/null and ${label} differ\n` };
+    write(Buffer.from(`Binary files /dev/null and ${label} differ\n`));
+    return 0;
   }
-  const text = content.toString();
-  const endsWithNewline = text.endsWith("\n");
-  const lines = (endsWithNewline ? text.slice(0, -1) : text).replaceAll("\n", "\n+");
-  const additions = lines.split("\n").length;
-  return {
-    additions,
-    body: [
-      "--- /dev/null",
-      // Git ends a path that has a space with a tab.
-      `+++ ${label}${label.includes(" ") ? "\t" : ""}`,
-      `@@ -0,0 +1${additions === 1 ? "" : `,${additions}`} @@`,
-      `+${lines}`,
-      endsWithNewline ? "" : "\\ No newline at end of file\n",
-    ].join("\n"),
-  };
+  const endsWithNewline = content.at(-1) === 10;
+  let additions = endsWithNewline ? 0 : 1;
+  for (let i = 0; i < content.length; i++) {
+    if (content[i] === 10) additions++;
+  }
+  // Git ends a path that has a space with a tab.
+  write(
+    Buffer.from(
+      `--- /dev/null\n+++ ${label}${label.includes(" ") ? "\t" : ""}\n@@ -0,0 +1${additions === 1 ? "" : `,${additions}`} @@\n`,
+    ),
+  );
+  for (let start = 0; start < content.length; start += 32 * 1024) {
+    const end = Math.min(start + 32 * 1024, content.length);
+    // Each byte can start a line and need a plus sign.
+    const block = Buffer.allocUnsafe(2 * (end - start));
+    let offset = 0;
+    for (let i = start; i < end; i++) {
+      if (i === 0 || content[i - 1] === 10) block[offset++] = 43;
+      block[offset++] = content[i]!;
+    }
+    write(block.subarray(0, offset));
+  }
+  if (!endsWithNewline) write(Buffer.from("\n\\ No newline at end of file\n"));
+  return additions;
 };
 
-/** Two bytes for each byte are enough for lines of one line feed. Git quotes a path with 4 for 1. */
-const fitsOutputLimit = (filePath: string, size: number): boolean =>
-  2 * size + 16 * Buffer.byteLength(filePath) + 512 <= GIT_OUTPUT_LIMIT_BYTES;
+/** A larger file goes directly to the streaming Git read. */
+const MAX_BATCH_FILE_BYTES = 8 * 1024 * 1024;
 
 /** The file disappeared during the read, or a folder or a link took its place. */
 const CHANGED_FILE_CODES = new Set(["ENOENT", "ENOTDIR", "EISDIR", "ELOOP"]);
@@ -164,10 +177,10 @@ const readPlainFile = (
       );
       try {
         const stats = await handle.stat();
-        if (!stats.isFile() || !fitsOutputLimit(filePath, stats.size)) return null;
+        if (!stats.isFile() || stats.size > MAX_BATCH_FILE_BYTES) return null;
         const content = await handle.readFile();
         const isBinary = content.subarray(0, BINARY_CHECK_BYTES).includes(0);
-        if (!fitsOutputLimit(filePath, content.length) || (!isBinary && !isUtf8(content))) {
+        if (content.length > MAX_BATCH_FILE_BYTES || (!isBinary && !isUtf8(content))) {
           return null;
         }
         const objectId = createHash(objectFormat)
@@ -177,7 +190,7 @@ const readPlainFile = (
         const label = quoteGitPath(`b/${filePath}`, quoteNonAscii);
         const mode = (stats.mode & 0o100) === 0 ? "100644" : "100755";
         const header = `diff --git ${quoteGitPath(`a/${filePath}`, quoteNonAscii)} ${label}\nnew file mode ${mode}`;
-        return { path: filePath, objectId, header, ...patchBody(label, content) };
+        return { path: filePath, objectId, header, label, content };
       } finally {
         await handle.close();
       }
@@ -227,6 +240,7 @@ export const loadUntrackedBatch = (
   workingDirectory: string,
   untrackedFiles: Iterable<UntrackedFile>,
   fullIndex: boolean,
+  budget: PatchBudget,
 ): Effect.Effect<Map<string, GitFileDiff>, GitCommandError> =>
   Effect.gen(function* () {
     const diffs = new Map<string, GitFileDiff>();
@@ -240,30 +254,36 @@ export const loadUntrackedBatch = (
       { concurrency: "unbounded" },
     );
     if (settings === null) return diffs;
-    const read = yield* Effect.forEach(
-      paths,
-      (filePath) => readPlainFile(workingDirectory, filePath, settings),
-      { concurrency: FILE_READ_CONCURRENCY },
-    );
-    const files = read.filter((file) => file !== null);
-    const [first] = files;
-    if (!first) return diffs;
-    const gitObjectIds = yield* readGitObjectIds(
-      runner,
-      workingDirectory,
-      files.map((file) => file.path),
-    );
-    const idLength = fullIndex
-      ? first.objectId.length
-      : yield* readShortIdLength(runner, workingDirectory, first.objectId);
-    for (const [index, { path: file, objectId, header, additions, body }] of files.entries()) {
-      if (gitObjectIds[index] !== objectId) continue;
-      const ids = `${"0".repeat(idLength)}..${objectId.slice(0, idLength)}`;
-      const diff = untrackedDiffText(`${header}\nindex ${ids}\n${body}`);
-      diffs.set(file, { file, type: "added", additions, deletions: 0, diff });
+    // Keep at most one group of file bodies until their patches enter the list budget.
+    const ids = new Map<string, string>();
+    let idLength: number | undefined;
+    for (let i = 0; i < paths.length; i += FILE_READ_CONCURRENCY) {
+      const read = yield* Effect.forEach(
+        paths.slice(i, i + FILE_READ_CONCURRENCY),
+        (filePath) => readPlainFile(workingDirectory, filePath, settings),
+        { concurrency: FILE_READ_CONCURRENCY },
+      );
+      for (const entry of read) {
+        if (!entry) continue;
+        const { path: file, objectId, header, label, content: data } = entry;
+        idLength ??= fullIndex
+          ? objectId.length
+          : yield* readShortIdLength(runner, workingDirectory, objectId);
+        const index = `${"0".repeat(idLength)}..${objectId.slice(0, idLength)}`;
+        const reader = createPatchReader();
+        reader.write(Buffer.from(`${header}\nindex ${index}\n`));
+        const additions = writePatchBody(reader.write, label, data);
+        const content = listPatch(reader.finish(), budget, { untracked: true });
+        ids.set(file, objectId);
+        diffs.set(file, { file, type: "added", additions, deletions: 0, ...content });
+      }
+    }
+    const files = [...ids.keys()];
+    if (files.length) {
+      const gitObjectIds = yield* readGitObjectIds(runner, workingDirectory, files);
+      for (const [index, file] of files.entries()) {
+        if (gitObjectIds[index] !== ids.get(file)) diffs.delete(file);
+      }
     }
     return diffs;
   });
-
-/** Keeps the line endings and the final blank line of the existing FileDiff contract. */
-export const untrackedDiffText = (patch: string): string => `${patch.replace(/\r?\n/g, "\n")}\n`;

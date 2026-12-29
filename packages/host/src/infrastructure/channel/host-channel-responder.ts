@@ -42,7 +42,7 @@ export type HostChannelResponderOptions<Result> = {
   /** Why the responder takes no new work now, or null. */
   refusal(): RemoteFailure | null;
   /** A larger reply fails with `reply_too_large`. */
-  maxReplyBytes?: number;
+  maxReplyBytes?: (command: string | undefined) => number | undefined;
   reportFailure(cause: unknown): void;
 };
 
@@ -108,9 +108,9 @@ export const createHostChannelResponder = <Result>(
     }
   };
 
-  const sendResult = (id: number, result: Result): void => {
+  const sendResult = (id: number, result: Result, command?: string): void => {
     const body = encoder.encode(JSON.stringify(result ?? null));
-    const limit = options.maxReplyBytes;
+    const limit = options.maxReplyBytes?.(command);
     if (limit !== undefined && body.byteLength > limit) {
       sendError(id, { kind: "reply_too_large", limitBytes: limit });
       return;
@@ -144,7 +144,7 @@ export const createHostChannelResponder = <Result>(
       );
       if (cancel?.signal.aborted) return;
       if ("error" in reply) sendError(request.id, reply.error);
-      else sendResult(request.id, reply.result);
+      else sendResult(request.id, reply.result, request.command);
     } finally {
       if (cancel) reads.delete(request.id);
     }
