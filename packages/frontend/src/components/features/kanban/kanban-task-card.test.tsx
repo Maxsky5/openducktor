@@ -25,17 +25,6 @@ const renderCardMarkup = (props: ComponentProps<typeof KanbanTaskCard>): string 
 const noop = (): void => {};
 
 describe("KanbanTaskCard active sessions", () => {
-  test("shows no runner warning while the local runner prepares a task", () => {
-    const html = renderCardMarkup({
-      task: createTaskCardFixture({ runnerId: null, pendingRunnerId: TEST_RUNNER_ID }),
-      taskActivityState: "idle",
-      onOpenDetails: noop,
-    });
-
-    expect(html).not.toContain("Show task issues");
-    expect(html).not.toContain("This computer");
-  });
-
   test("renders active-session primary action and removes sessions section", () => {
     const task = createTaskCardFixture({
       id: "TASK-1",

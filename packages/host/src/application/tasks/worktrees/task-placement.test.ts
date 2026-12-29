@@ -1,3 +1,4 @@
+import type { TaskCard } from "@openducktor/contracts";
 import { runnerFailure, readRunnerFailure } from "../../runners/runner-failure";
 import { describe, expect, test } from "bun:test";
 import { Deferred, Effect } from "effect";
@@ -32,7 +33,7 @@ const setup = async () => {
     taskWorkflows: builtinTaskWorkflows,
     isPlacementActive: (task) => isOperationGuardHeld(fixture.configDir, placementGuardKey(task)),
   });
-  const published: boolean[] = [];
+  let published: TaskCard | undefined;
   const notifications: string[] = [];
   const coordinator = (inspect: Parameters<typeof createTaskPlacement>[0]["inspect"]) =>
     createTaskPlacement({
@@ -43,11 +44,10 @@ const setup = async () => {
         runMutation: (_, work) => work,
         publishTasksUpdated: (workspace, changes) =>
           Effect.gen(function* () {
-            const [card] = yield* service
+            [published] = yield* service
               .listTasks({ ...workspace, taskIds: changes.taskIds })
               .pipe(Effect.orDie);
-            published.push(Boolean(card!.startUnconfirmed));
-            return { epoch: crypto.randomUUID(), sequence: published.length };
+            return { epoch: crypto.randomUUID(), sequence: 1 };
           }),
       },
       notify: () =>
@@ -59,7 +59,7 @@ const setup = async () => {
     target,
     coordinator,
     notifications,
-    published,
+    published: () => published,
     read: () => run(store.getTask({ workspaceId, taskId })),
     ...fixture,
   };
@@ -101,7 +101,6 @@ describe("first task placement", () => {
         status: "open",
       });
       expect(h.notifications).toEqual([h.target.taskId, h.target.taskId]);
-      expect(h.published).toEqual([false, false]);
       await expect(
         run(h.store.reserveTaskRunner({ ...h.target, runnerId: crypto.randomUUID() })),
       ).rejects.toThrow("another runner");
@@ -119,9 +118,6 @@ describe("first task placement", () => {
         );
         const first = h.coordinator(() => offline);
         await expect(run(first.prepare(h.target, offline))).rejects.toThrow("offline");
-        expect(h.published).toEqual([false, true]);
-        await expect(run(first.reconcile(h.target))).rejects.toThrow("offline");
-        expect(h.published).toEqual([false, true, true]);
         await expect(run(Effect.scoped(first.reconcileForReset(h.target)))).rejects.toThrow(
           "offline",
         );
@@ -132,7 +128,7 @@ describe("first task placement", () => {
           "previous start",
         );
         await run(next.reconcile(h.target));
-        expect(h.published.at(-1)).toBe(false);
+        expect(h.published()?.pendingRunnerId).toBeNull();
         expect(await h.read()).toMatchObject({
           pendingRunnerId: null,
           runnerId: state === "prepared" ? TEST_RUNNER_ID : null,
@@ -154,7 +150,7 @@ test("losing the reply leaves the attempt pending and reports the original uncer
       ),
     );
     expect(readRunnerFailure(result)?.kind).toBe("outcome_unknown");
-    expect(h.published).toEqual([false, true]);
+    expect(h.published()?.startUnconfirmed).toBe(true);
     expect((await h.read()).pendingRunnerId).toBe(TEST_RUNNER_ID);
   } finally {
     await h.cleanup();

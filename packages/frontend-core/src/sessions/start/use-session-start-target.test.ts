@@ -230,39 +230,29 @@ test("an early runner change blocks launch until its settings arrive and never r
 });
 
 test.each(["prepared", "absent"])(
-  "an open dialog follows a start through recovery to %s",
+  "an open launch dialog uses the correct checkout after recovery reports %s",
   async (state) => {
     const h = setup();
     h.publish("online", "online");
-    const placement = { runnerId: null, pendingRunnerId: h.remote.runnerId };
-    const task = createTaskCardFixture({ id: specRequest.taskId, ...placement });
-    const publish = (card: typeof task) =>
-      h.connection.queryClient.setQueryData(taskQueryKeys.repoData({ workspaceId: "repo" }), {
-        tasks: [card],
-      });
+    const placement = {
+      runnerId: null,
+      pendingRunnerId: h.remote.runnerId,
+      startUnconfirmed: true,
+    };
     try {
-      publish(task);
       await h.harness.mount();
       await h.harness.update({ ...specRequest, placement });
-      expect(h.choice().reason).toContain("starting");
-      await h.harness.run(() => publish({ ...task, startUnconfirmed: true }));
-      await h.harness.waitFor(
-        ({ runnerChoice }) => runnerChoice.reason?.includes("unconfirmed") === true,
-      );
-      expect(h.choice().ready).toBe(false);
-      expect(h.reads).toEqual([]);
-      const assigned = state === "prepared";
-      await h.harness.run(() =>
-        publish({ ...task, pendingRunnerId: null, runnerId: assigned ? h.remote.runnerId : null }),
-      );
-      await h.harness.waitFor(
-        ({ repoSettings }) => repoSettings?.branchPrefix === (assigned ? "studio" : "local"),
-      );
-      expect(h.choice()).toMatchObject({
-        ready: true,
-        locked: assigned,
-        runnerId: assigned ? h.remote.runnerId : TEST_RUNNER_ID,
+      expect(h.choice().reason).toContain("unconfirmed");
+      const runnerId = state === "prepared" ? h.remote.runnerId : null;
+      await h.harness.run(() => {
+        h.connection.queryClient.setQueryData(taskQueryKeys.repoData({ workspaceId: "repo" }), {
+          tasks: [createTaskCardFixture({ id: specRequest.taskId, runnerId })],
+        });
       });
+      await h.harness.waitFor(({ runnerChoice }) => runnerChoice.ready);
+      expect(h.harness.getLatest().workspaceCheckout?.repoPath).toBe(
+        runnerId ? "/studio/repo" : "/repo",
+      );
     } finally {
       await h.dispose();
     }

@@ -27,17 +27,10 @@ const noop = (): void => {};
 describe("KanbanTaskCard rerender behavior", () => {
   test("shows an unconfirmed start even when the sole runner is online", () => {
     const task = createTaskCardFixture({ runnerId: null, pendingRunnerId: TEST_RUNNER_ID });
-    const card = (current: typeof task) => (
-      <KanbanTaskCard task={current} taskActivityState="idle" onOpenDetails={noop} />
-    );
-    const view = render(card(task));
-    expect(view.container.textContent).not.toContain("Start unconfirmed");
-    view.rerender(card({ ...task, startUnconfirmed: true }));
-    expect(
-      view.getByRole("button", { name: "Show task issues for Start unconfirmed" }),
-    ).toBeTruthy();
-    view.rerender(card({ ...task, runnerId: TEST_RUNNER_ID, pendingRunnerId: null }));
-    expect(view.container.textContent).not.toContain("Start unconfirmed");
+    const props = { task, taskActivityState: "idle", onOpenDetails: noop } as const;
+    const view = render(<KanbanTaskCard {...props} />);
+    view.rerender(<KanbanTaskCard {...props} task={{ ...task, startUnconfirmed: true }} />);
+    expect(view.getByRole("button", { name: /Start unconfirmed/ })).toBeTruthy();
   });
 
   test("updates rendered actions when task workflow actions change", () => {

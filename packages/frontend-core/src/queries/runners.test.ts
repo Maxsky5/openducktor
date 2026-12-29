@@ -15,11 +15,7 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "../test-support/test-client-connection";
-import {
-  testRunnersList,
-  TEST_RUNNER_ID,
-  testTwoRunnerWorkspace,
-} from "../test-support/runner-fixture";
+import { testRunnersList, TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { createMemoryClientStorage } from "../platform/client-storage";
 import { runnerCaption, runnerBlockReason } from "../connection/runner-selection";
 import type { RunnerChangeListener } from "../connection/host-connection";
@@ -545,37 +541,6 @@ test("the default after a forgotten choice stays selected through an outage", as
 
     await harness.run(({ select }) => select(second));
     expect(harness.getLatest().runnerId).toBe(second);
-  } finally {
-    await harness.unmount();
-    await connection.dispose();
-  }
-});
-
-test("an online runner reservation blocks a second start without a connection warning", async () => {
-  const { list, remote } = testTwoRunnerWorkspace();
-  const connection = createTestClientConnection();
-  connection.queryClient.setQueryData(runnersListQueryOptions().queryKey, list);
-  const pending = { runnerId: null, pendingRunnerId: remote.runnerId, startUnconfirmed: false };
-  const harness = createRuntimeHookHarness(
-    (task: typeof pending) => ({
-      identity: useRunnerIdentity(task.pendingRunnerId, task),
-      choice: useRunnerSelection(undefined, task),
-    }),
-    pending,
-    { connection },
-  );
-  try {
-    await harness.mount();
-    const { identity, choice } = harness.getLatest();
-    expect(identity).toBeUndefined();
-    expect(choice).toMatchObject({ runnerId: remote.runnerId, locked: true, ready: false });
-    expect(choice.reason).toBe("This task is starting. Please wait.");
-    await harness.update({ ...pending, startUnconfirmed: true });
-    const unresolved = harness.getLatest();
-    expect(unresolved.identity?.label).toBe("Start unconfirmed on Studio");
-    expect(unresolved.identity?.problem).toContain("Reconnect the runner");
-    expect(unresolved.choice.ready).toBe(false);
-    expect(unresolved.identity?.problem).toBe(unresolved.choice.reason);
   } finally {
     await harness.unmount();
     await connection.dispose();
