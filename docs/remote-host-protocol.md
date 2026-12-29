@@ -526,7 +526,7 @@ The server calls `sessionImport.dispose` when an import ends only if `sessionImp
 
 ## Reply size and compact reads
 
-Git lists keep the file type and line counts for each changed file. When the patch exceeds 64 KiB or 1,500 lines, or the group has used its 1 MiB text budget, `diff` is empty and `deferredPatch` gives the byte count and hash of the complete patch. The client sends the file path, checkout, directory, scope and comparison reference to `git_get_file_patch`. For an untracked file or a rename it also sends `untracked` or `originalPath`. The command returns `diff`, `hash` and `truncated`. A preview stops at a complete line within 1 MiB and 20,000 patch lines. A hash mismatch makes the client refresh the list.
+Git lists keep the file type and line counts for each changed file. When the patch exceeds 512 KiB or 5,000 lines, or the group has used its 8 MiB text budget, `diff` is empty and `deferredPatch` gives the byte count and hash of the complete patch. The client sends the file path, checkout, directory, scope and comparison reference to `git_get_file_patch`. For an untracked file or a rename it also sends `untracked` or `originalPath`. The command returns `diff`, `hash` and `truncated`. A preview stops at a complete line within 1 MiB and 20,000 patch lines. A hash mismatch makes the client refresh the list.
 
 The file lists in `git_get_diff`, `git_get_worktree_status`, `git_get_local_changes` and `git_change_selection` use the result parts of the channel with no total limit on the file records. These commands limit patch text at the source.
 

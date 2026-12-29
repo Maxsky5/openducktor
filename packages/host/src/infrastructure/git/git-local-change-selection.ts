@@ -1,10 +1,3 @@
-import {
-  type ApplyMode,
-  discardStagedFile,
-  discardStagedPatch,
-  checkAndApplyPatch,
-} from "./git-apply-patch";
-import { patchHash } from "./git-patch-stream";
 import path from "node:path";
 import type { GitFileDiff, GitChangeGroup, GitChangeSelectionResult } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -15,6 +8,13 @@ import type {
   GitLocalChangesData,
   GitPortError,
 } from "../../ports/git-port";
+import {
+  type ApplyMode,
+  discardStagedFile,
+  discardStagedPatch,
+  checkAndApplyPatch,
+} from "./git-apply-patch";
+import { patchHash } from "./git-patch-stream";
 import {
   combineOutput,
   GIT_OUTPUT_ENCODING_FIELD,

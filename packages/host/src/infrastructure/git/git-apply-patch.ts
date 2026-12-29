@@ -12,9 +12,11 @@ import {
   runGit,
 } from "./git-command-runner";
 import { invalid, literal, RAW_DIFF_OPTIONS, STALE_SELECTION_MESSAGE } from "./git-local-changes";
+
 export type ApplyMode = { cached: boolean; reverse: boolean };
 
 type WritePatch = { text: string } | { path: string };
+
 const applyPatch = (
   runner: GitCommandRunner,
   workingDirectory: string,

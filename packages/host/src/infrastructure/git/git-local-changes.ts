@@ -1,4 +1,3 @@
-import { runGitRecords } from "./git-stream";
 import type { GitCommitAllResult, GitCurrentBranch } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
@@ -10,6 +9,7 @@ import {
   runGit,
   runGitAllowFailure,
 } from "./git-command-runner";
+import { runGitRecords } from "./git-stream";
 import { buildFileDiffs } from "./git-diff";
 import { patchBudget, readDiffSections } from "./git-patch-stream";
 import { DIFF_PREFIX_OPTIONS } from "./git-diff-header";

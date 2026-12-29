@@ -25,6 +25,7 @@ const exitedGitCommandSchema = z.object({
   stderr: z.union([z.string(), z.instanceof(Buffer).transform(String)]),
   code: z.number(),
 });
+
 const isOutputLimitError = (cause: unknown): boolean =>
   cause instanceof Error && "code" in cause && cause.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
 const OUTPUT_LIMIT_MESSAGE = `Git wrote more than ${GIT_OUTPUT_LIMIT_BYTES / 1024 / 1024} MB of output, which is too large for OpenDucktor. Use a terminal to read it.`;
@@ -349,6 +350,7 @@ export const createDefaultGitRunner = (
       );
     });
 };
+
 export const requireNonEmptyEffect = (
   value: string,
   label: string,

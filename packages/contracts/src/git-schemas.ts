@@ -532,6 +532,9 @@ export const gitFileDiffTypeSchema = z.enum([
 ]);
 export type GitFileDiffType = z.infer<typeof gitFileDiffTypeSchema>;
 
+/** Use the same thresholds when the host includes text and when the row reserves its height. */
+export const GIT_INLINE_DIFF_LIMITS = { bytes: 512 * 1024, lines: 5_000 } as const;
+
 /** A file change in a Git snapshot, such as local changes or Branch changes. */
 export const gitFileDiffSchema = fileDiffSchema.extend({
   type: gitFileDiffTypeSchema,

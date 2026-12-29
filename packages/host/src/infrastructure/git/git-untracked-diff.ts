@@ -1,4 +1,3 @@
-import { streamGit } from "./git-stream";
 import { lstat, readlink, stat } from "node:fs/promises";
 import path from "node:path";
 import type { GitFileDiff } from "@openducktor/contracts";
@@ -15,6 +14,7 @@ import { combineOutput, type GitCommandRunner } from "./git-command-runner";
 import { DIFF_PREFIX_OPTIONS } from "./git-diff-header";
 import { createPatchReader, listPatch, type PatchBudget } from "./git-patch-stream";
 import { quoteGitPath } from "./git-quoted-path";
+import { streamGit } from "./git-stream";
 import { loadUntrackedBatch, type UntrackedFile, writePatchBody } from "./git-untracked-batch";
 
 export type GitDiffError =

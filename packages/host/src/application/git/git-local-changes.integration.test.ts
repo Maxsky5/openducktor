@@ -113,6 +113,19 @@ const initSubmodule = async () => {
 };
 
 describe("local changes", () => {
+  test("keeps ordinary files inline up to the file limits on lines and bytes", async () => {
+    await copyBaseRepository();
+    await write("app.txt", lines(4900));
+    await write("other.txt", "a".repeat(510 * 1024));
+    await write("too-long.txt", "a".repeat(512 * 1024));
+    const { unstaged } = await localChanges();
+    expect(unstaged.fileDiffs).toMatchObject([
+      { file: "app.txt", diff: expect.stringContaining("+line 4900") },
+      { file: "other.txt", diff: expect.stringContaining("+aaa") },
+      { file: "too-long.txt", diff: "", deferredPatch: { bytes: expect.any(Number) } },
+    ]);
+  });
+
   test("opens a deferred file from the list and stages a complete chunk", async () => {
     await copyBaseRepository();
     await write("other.txt", lines(6000));
@@ -225,15 +238,26 @@ describe("local changes", () => {
   test("bounds a batch of small files and keeps its order and hash", async () => {
     await copyBaseRepository();
     await Promise.all(
-      Array.from({ length: 36 }, (_, index) => write(`new${index}.txt`, "x".repeat(40000) + "\n")),
+      Array.from({ length: 36 }, (_, index) => write(`new${index}.txt`, "x".repeat(250000) + "\n")),
     );
     const { unstaged } = await localChanges();
     expect(unstaged.fileDiffs).toHaveLength(36);
     expect(unstaged.fileDiffs.every((entry) => entry.additions === 1)).toBe(true);
     expect(
       unstaged.fileDiffs.reduce((sum, entry) => sum + entry.diff.length, 0),
-    ).toBeLessThanOrEqual(1024 * 1024);
-    expect(unstaged.fileDiffs.some((entry) => entry.deferredPatch)).toBe(true);
+    ).toBeLessThanOrEqual(8 * 1024 * 1024);
+    const deferred = unstaged.fileDiffs.filter((entry) => entry.deferredPatch);
+    expect(deferred).toHaveLength(3);
+    const opened = await Effect.runPromise(
+      service.getFilePatch({
+        ...gitTestCheckout,
+        scope: "unstaged",
+        file: deferred[0]!.file,
+        untracked: true,
+      }),
+    );
+    expect(opened.hash).toBe(deferred[0]!.deferredPatch?.hash ?? "");
+    expect(opened.truncated).toBe(false);
     expect((await localChanges()).unstaged.snapshot).toEqual(unstaged.snapshot);
   });
 

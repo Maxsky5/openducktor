@@ -1,19 +1,20 @@
-import { streamGit } from "./git-stream";
 import { createHash } from "node:crypto";
-import type { GitFileDiff } from "@openducktor/contracts";
+import { GIT_INLINE_DIFF_LIMITS, type GitFileDiff } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
-import { type GitCommandRunner } from "./git-command-runner";
+import type { GitCommandRunner } from "./git-command-runner";
 import { parseDiffGitNewPath } from "./git-diff-header";
 import { headerLinePath } from "./git-quoted-path";
+import { streamGit } from "./git-stream";
 
-const INLINE_BYTES = 64 * 1024;
-const INLINE_LINES = 1500;
+// Chrome blocked for 125 ms at 5,000 lines in the normal viewer and 27 ms at 20,000
+// in the virtual viewer. The byte caps bound memory even for a single 5 MiB line (26 ms).
+const { bytes: INLINE_BYTES, lines: INLINE_LINES } = GIT_INLINE_DIFF_LIMITS;
 const DISPLAY_BYTES = 1024 * 1024;
 const DISPLAY_LINES = 20_000;
 
-/** Each independently read group has its own budget. Concurrent reads cannot change which files fit. */
-export const patchBudget = () => ({ remaining: 1024 * 1024 });
+/** Keep typical branches inline. Separate group budgets make admission independent of read order. */
+export const patchBudget = () => ({ remaining: 8 * 1024 * 1024 });
 export type PatchBudget = ReturnType<typeof patchBudget>;
 
 export const patchHash = (text: string) => createHash("sha256").update(text).digest("hex");

@@ -70,6 +70,7 @@ const readSections = (text: string, budget: PatchBudget) => {
   reader.write(Buffer.from(text));
   return reader.finish();
 };
+
 export const buildFileDiffs = (
   runner: GitCommandRunner,
   workingDirectory: string,
@@ -127,6 +128,7 @@ export const buildFileDiffs = (
     results.sort((left, right) => left.file.localeCompare(right.file));
     return results;
   });
+
 export const loadDiffPayload = (
   runner: GitCommandRunner,
   workingDirectory: string,
@@ -163,6 +165,7 @@ export const loadDiffPayload = (
     );
     return { numstat: numstatResult.stdout, diff, budget };
   });
+
 const emptyTreeOid = (
   runner: GitCommandRunner,
   workingDirectory: string,

@@ -1,4 +1,3 @@
-import { runGitRecords } from "./git-stream";
 import type {
   CommitsAheadBehind,
   FileStatus,
@@ -14,6 +13,7 @@ import {
   runGit,
   runGitAllowFailure,
 } from "./git-command-runner";
+import { runGitRecords } from "./git-stream";
 
 const unmergedStatusPairs = new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
 

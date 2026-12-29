@@ -1,4 +1,3 @@
-import { streamGit } from "./git-stream";
 import type { GitFilePatchRequest } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
@@ -7,6 +6,7 @@ import { resolveBranchDiffBase } from "./git-diff";
 import { DIFF_PREFIX_OPTIONS } from "./git-diff-header";
 import { invalid, literal, RAW_DIFF_OPTIONS } from "./git-local-changes";
 import { createPatchReader, displayPatch } from "./git-patch-stream";
+import { streamGit } from "./git-stream";
 import { loadNoIndexDiffPayload } from "./git-untracked-diff";
 
 export const readFilePatch = (
@@ -51,7 +51,7 @@ export const readFilePatch = (
       return yield* Effect.fail(
         new HostOperationError({
           operation: "git.diff",
-          message: `Could not read the patch for ${file}: ${result.stderr.trim()}. Refresh the changes.`,
+          message: `Could not read the diff for ${file}: ${result.stderr.trim()}. Refresh the changes.`,
         }),
       );
     return displayPatch(reader.finish());
