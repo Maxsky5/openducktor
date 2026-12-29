@@ -45,7 +45,7 @@
     "@openducktor/workflows": "workspace:*",
     "@xterm/addon-serialize": "0.14.0",
     "@xterm/headless": "6.0.0",
-    "diff": "9.0.0",
+    "diff": "10.0.1",
     "drizzle-orm": "0.45.4",
     "effect": "4.2.2",
     "entities": "9.0.0",
