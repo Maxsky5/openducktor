@@ -79,6 +79,7 @@
     "miniflare": {
       "ws": "^8.23.1"
     },
+    "node-forge": "^1.4.6",
     "path-to-regexp": "^8.4.0",
     "tmp": "^0.2.7",
     "undici@^6": "^6.29.1",
