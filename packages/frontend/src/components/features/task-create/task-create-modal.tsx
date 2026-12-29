@@ -432,7 +432,7 @@ export function TaskCreateModal({
       </Dialog>
 
       <TaskCreateDiscardDialog
-        open={controller.pendingDiscardIntent !== null}
+        intent={controller.pendingDiscardIntent}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) {
             controller.clearPendingDiscardIntent();

@@ -1309,6 +1309,46 @@ describe("useTaskCreateModalController", () => {
     }
   });
 
+  test("a confirmed discard from a changed document also drops the task edits and their images", async () => {
+    const host = stagedImageHost();
+    const harness = renderController({
+      task: createTaskCardFixture({ id: "task-1", title: "Saved", description: "Saved body" }),
+      client: host,
+      collectAssetIds: readStagedAssetIds,
+    });
+    const openChangedSpec = async (): Promise<void> => {
+      await act(async () => harness.getController().requestSectionChange({ artifactCode: "spec" }));
+      act(() => harness.getController().updateDocumentDraft("spec", "# Local spec"));
+    };
+    try {
+      act(() => harness.getController().updateState({ title: "Discarded" }));
+      await stageReferencedImage(harness);
+      await openChangedSpec();
+
+      // A discard for a section change drops only the document.
+      act(() => harness.getController().requestSectionChange("details"));
+      await act(async () => harness.getController().confirmDiscard());
+      expect(harness.getController().state.title).toBe("Discarded");
+      expect(host.taskAssetDiscardStaged).not.toHaveBeenCalled();
+
+      await openChangedSpec();
+      await act(async () => harness.getController().close());
+      expect(harness.isOpen()).toBe(true);
+      await act(async () => harness.getController().confirmDiscard());
+      expect(harness.isOpen()).toBe(false);
+      expect(host.taskAssetDiscardStaged).toHaveBeenCalledTimes(1);
+
+      act(() => harness.setOpen(true));
+      const reopened = harness.getController();
+      expect(reopened.state.title).toBe("Saved");
+      expect(reopened.state.description).toBe("Saved body");
+      expect(reopened.isTaskDraftDirty).toBe(false);
+      expect(reopened.isActiveDocumentDirty).toBe(false);
+    } finally {
+      harness.unmount();
+    }
+  });
+
   test("shows a failed image discard on a document section and clears the discard request", async () => {
     const taskAssetStage = mock(async () => ({
       assetId: "550e8400-e29b-41d4-a716-446655440000",

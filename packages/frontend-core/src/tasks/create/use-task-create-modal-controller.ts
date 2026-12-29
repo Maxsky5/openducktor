@@ -35,10 +35,7 @@ import {
 import { useClientConnection } from "../../connection/client-connection-react";
 import { errorMessage } from "../../lib/errors";
 import { useSingleFlight } from "../../lib/use-single-flight";
-import {
-  type TaskDescriptionAssetDraftControls,
-  useTaskDescriptionAssetDraft,
-} from "../description/use-task-description-asset-draft";
+import { useTaskDescriptionAssetDraft } from "../description/use-task-description-asset-draft";
 import { taskAssetFailureRequiresLock } from "../operations/task-asset-failure-recovery";
 import {
   type TaskDescriptionImageFile,
@@ -234,27 +231,23 @@ function useExternalTaskSync({
 
 function createDocumentNavigationActions({
   activeDocumentSection,
-  descriptionAssetDraft,
+  discardAndClose,
   discardDocumentDraft,
   dispatch,
   editSection,
   hasUnsavedActiveDocument,
   isBusy,
   loadDocumentSection,
-  onDiscardFailure,
-  onOpenChange,
   pendingDiscardIntent,
 }: {
   activeDocumentSection: DocumentSection | null;
-  descriptionAssetDraft: TaskDescriptionAssetDraftControls;
+  discardAndClose: () => Promise<void>;
   discardDocumentDraft: ReturnType<typeof useTaskDocumentEditorState>["discardDraft"];
   dispatch: Dispatch<TaskCreateModalAction>;
   editSection: EditTaskSection;
   hasUnsavedActiveDocument: boolean;
   isBusy: boolean;
   loadDocumentSection: ReturnType<typeof useTaskDocumentEditorState>["loadSection"];
-  onDiscardFailure: (message: string) => void;
-  onOpenChange: (open: boolean) => void;
   pendingDiscardIntent: PendingDiscardIntent | null;
 }) {
   const discardCurrentDocumentDraft = (): void => {
@@ -277,12 +270,7 @@ function createDocumentNavigationActions({
     if (!pendingDiscardIntent) return;
     discardCurrentDocumentDraft();
     if (pendingDiscardIntent.type === "close-modal") {
-      try {
-        await descriptionAssetDraft.discardAll();
-        onOpenChange(false);
-      } catch (reason) {
-        onDiscardFailure(errorMessage(reason));
-      }
+      await discardAndClose();
     } else {
       dispatch({ type: "sectionChanged", section: pendingDiscardIntent.next });
       if (isDocumentSection(pendingDiscardIntent.next)) {
@@ -670,23 +658,28 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     [canEditIssueType],
   );
 
-  // A toast shows the failure on each section. The footer shows only the error of the open one.
-  const reportStagedImageDiscardFailure = (message: string): void => {
-    feedback.show("error", "Could not discard images", { description: message });
+  /** Drops the task edits and their staged images, then closes the form. */
+  const discardAndClose = async (): Promise<void> => {
+    try {
+      await descriptionAssetDraft.discardAll();
+      if (draftKey !== null) retainedDrafts.fields.delete(draftKey);
+      onOpenChange(false);
+    } catch (reason) {
+      // A toast shows the failure on each section. The footer shows only the error of the open one.
+      feedback.show("error", "Could not discard images", { description: errorMessage(reason) });
+    }
   };
 
   const { discardCurrentDocumentDraft, requestSectionChange, confirmDiscard } =
     createDocumentNavigationActions({
       activeDocumentSection,
-      descriptionAssetDraft,
+      discardAndClose,
       discardDocumentDraft,
       dispatch,
       editSection,
       hasUnsavedActiveDocument,
       isBusy,
       loadDocumentSection,
-      onDiscardFailure: reportStagedImageDiscardFailure,
-      onOpenChange,
       pendingDiscardIntent,
     });
 
@@ -699,13 +692,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
       dispatch({ type: "discardIntentSet", intent: { type: "close-modal" } });
       return;
     }
-    try {
-      await descriptionAssetDraft.discardAll();
-      if (draftKey !== null) retainedDrafts.fields.delete(draftKey);
-      onOpenChange(false);
-    } catch (reason) {
-      reportStagedImageDiscardFailure(errorMessage(reason));
-    }
+    await discardAndClose();
   };
 
   // The form saves one change at a time, so a double tap saves once. A task save holds the flight

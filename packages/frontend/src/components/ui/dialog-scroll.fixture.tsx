@@ -247,7 +247,7 @@ const FIXTURES = {
   ),
   "discard-changes": () => (
     <TaskCreateDiscardDialog
-      open
+      intent={{ type: "close-modal" }}
       onOpenChange={() => {}}
       onKeepEditing={() => {}}
       onDiscardChanges={() => {}}
