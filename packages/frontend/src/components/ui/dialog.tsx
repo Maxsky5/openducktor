@@ -160,7 +160,9 @@ function DialogContentInner({
           data-motion={motion}
           ref={contentRef}
           className={cn(
-            "t-modal pointer-events-auto relative z-[70] flex outline-none w-full min-h-0 max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-hidden rounded-xl border border-overlay-border bg-dialog px-[var(--dialog-px,1.5rem)] py-6 shadow-xl",
+            // Only the body scrolls. Safari 18 counts the inset of a bleeding body twice, so a hidden
+            // overflow could still move the whole dialog sideways.
+            "t-modal pointer-events-auto relative z-[70] flex outline-none w-full min-h-0 min-w-0 max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-clip rounded-xl border border-overlay-border bg-dialog px-[var(--dialog-px,1.5rem)] py-6 shadow-xl",
             shouldResize && "t-resize",
             className,
           )}

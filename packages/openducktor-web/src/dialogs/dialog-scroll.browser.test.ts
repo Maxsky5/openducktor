@@ -49,6 +49,20 @@ const BROWSER_HELPERS = `<script>
     return Boolean(hit && el.contains(hit));
   };
   window.hasHorizontalOverflow = (el) => el.scrollWidth > el.clientWidth + 1;
+  // The scroll width of a dialog is not exact in Safari 18, so this reads what the user can see.
+  window.dialogOverflowsSideways = (dialog) => {
+    dialog.scrollLeft = 1000;
+    const moved = dialog.scrollLeft !== 0;
+    dialog.scrollLeft = 0;
+    const edge = dialog.getBoundingClientRect();
+    return (
+      moved ||
+      [...dialog.children].some((child) => {
+        const { left, right } = child.getBoundingClientRect();
+        return left < edge.left || right > edge.right || window.hasHorizontalOverflow(child);
+      })
+    );
+  };
   window.waitFrames = async (count) => {
     for (let i = 0; i < count; i += 1) {
       await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -387,7 +401,7 @@ test("long unbroken paths and target branches wrap inside confirmation headers w
     const title = header.querySelector('h2');
     const close = dialog.querySelector(':scope > button');
     return {
-      dialogHorizontalOverflow: window.hasHorizontalOverflow(dialog),
+      dialogHorizontalOverflow: window.dialogOverflowsSideways(dialog),
       titleRight: title.getBoundingClientRect().right,
       headerRight: header.getBoundingClientRect().right,
       titleFits: !window.hasHorizontalOverflow(title),
@@ -411,7 +425,7 @@ test("long unbroken paths and target branches wrap inside confirmation headers w
     const desc = header.querySelector('p');
     const code = desc.querySelector('code');
     return {
-      dialogHorizontalOverflow: window.hasHorizontalOverflow(dialog),
+      dialogHorizontalOverflow: window.dialogOverflowsSideways(dialog),
       descFits: !window.hasHorizontalOverflow(desc),
       codeRight: code.getBoundingClientRect().right,
       headerRight: header.getBoundingClientRect().right,
@@ -453,7 +467,7 @@ async function measureFooterActions() {
       };
     });
     return {
-      dialogHorizontalOverflow: window.hasHorizontalOverflow(dialog),
+      dialogHorizontalOverflow: window.dialogOverflowsSideways(dialog),
       footerBottomInset: Math.round(dr.bottom - fr.bottom),
       bodyHeight: Math.round(body.clientHeight),
       closeHit: window.isHit(close),
