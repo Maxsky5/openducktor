@@ -1,6 +1,6 @@
 {
   "name": "@openducktor/product-scenes",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "type": "module",
   "exports": {
     "./react": "./src/react/Scene.tsx",
