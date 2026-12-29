@@ -16,6 +16,7 @@ import { join } from "node:path";
 import type { AgentAssetLevel } from "@openducktor/contracts";
 import { configTableStore, ownStore, type StoreCandidate, storesOf } from "./agent-asset-locations";
 import { pathExists, readAssetTextOrFailure, realAssetPath } from "./asset-files";
+import { readSkillRealPaths } from "./asset-stores";
 import { openCodeConfigCodec } from "./config-document-codecs";
 import { createOpenCodeAgentStore } from "./opencode-agent-store";
 import {
@@ -34,12 +35,7 @@ import {
   SYSTEM_CONFIG_DIR,
 } from "./opencode-asset-settings";
 import { setSkillEnabled, skillState } from "./opencode-skill-policies";
-import {
-  catalogSkillRecords,
-  readSkillRealPaths,
-  skillRank,
-  unusedSkillReason,
-} from "./opencode-skill-catalog";
+import { catalogSkillRecords, skillRank, unusedSkillReason } from "./opencode-skill-catalog";
 import {
   ANY_CASE,
   createRuntimeAgentAssetAdapter,

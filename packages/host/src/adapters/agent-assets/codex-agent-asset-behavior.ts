@@ -2,7 +2,7 @@ import { CODEX_NATIVE_FIELDS } from "./codex-native-fields";
 import { join } from "node:path";
 import type { AgentAssetLevel } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { configTableStore, ownStore, type StoreCandidate } from "./agent-asset-locations";
+import { configTableStore, ownStore, type StoreCandidate, storesOf } from "./agent-asset-locations";
 import { createCodexAgentStore } from "./codex-agent-store";
 import { tomlConfigCodec } from "./config-document-codecs";
 import { codexMcpDialect } from "./mcp-table-dialects";
@@ -118,12 +118,13 @@ export const createCodexAgentAssets = (input: {
   const behavior: RuntimeAssetBehavior<CodexAssetSettings> = {
     runtimeKind: "codex",
     locate: locateCodexStores,
-    readSettings: ({ roots, homes }, options) =>
+    readSettings: ({ roots, homes, locations }, options) =>
       Effect.gen(function* () {
         const readSettingsEffect = readCodexAssetSettings({
           userConfigPath: join(homes.codexHome, "config.toml"),
           repoRoot: roots.sessionDirectory ?? roots.repoRoot,
           codexHome: homes.codexHome,
+          skillStores: storesOf(locations, "codex", "skill"),
         });
         if (!options.sessionMcp) return yield* readSettingsEffect;
         const cwd = roots.sessionDirectory ?? roots.repoRoot ?? roots.homeDir;

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { parse } from "@decimalturn/toml-patch";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -157,6 +157,42 @@ describe("Codex agent assets", () => {
     );
     expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).not.toContain(skill);
     expect(find(await Effect.runPromise(port.list(roots)), "review").enabled).toBe(true);
+  });
+
+  test("turns a skill in a linked folder off and on again", async () => {
+    const { home, roots } = await setup();
+    const folder = join(home, "dotfiles", "lint");
+    await write(join(folder, "SKILL.md"), "---\nname: lint\n---\nLint.\n");
+    await mkdir(join(home, ".agents", "skills"), { recursive: true });
+    await symlink(folder, join(home, ".agents", "skills", "lint"), "junction");
+    const port = createPort(home, newState());
+    const readSkill = async () => find(await Effect.runPromise(port.list(roots)), "lint");
+
+    expect((await readSkill()).enabled).toBe(true);
+    await Effect.runPromise(port.setEnabled(roots, await readSkill(), false));
+    expect((await readSkill()).enabled).toBe(false);
+    await Effect.runPromise(port.setEnabled(roots, await readSkill(), true));
+    expect((await readSkill()).enabled).toBe(true);
+  });
+
+  test("turns on a skill whose config entry uses another link to its folder", async () => {
+    const { home, roots } = await setup();
+    const folder = join(home, "dotfiles", "lint");
+    await write(join(folder, "SKILL.md"), "---\nname: lint\n---\nLint.\n");
+    await mkdir(join(home, ".agents", "skills"), { recursive: true });
+    await symlink(folder, join(home, ".agents", "skills", "lint"), "junction");
+    const otherLink = join(home, "lint-link");
+    await symlink(folder, otherLink, "junction");
+    await write(
+      join(home, ".codex", "config.toml"),
+      `[[skills.config]]\npath = ${JSON.stringify(join(otherLink, "SKILL.md"))}\nenabled = false\n`,
+    );
+    const port = createPort(home, newState());
+    const readSkill = async () => find(await Effect.runPromise(port.list(roots)), "lint");
+
+    expect((await readSkill()).enabled).toBe(false);
+    await Effect.runPromise(port.setEnabled(roots, await readSkill(), true));
+    expect((await readSkill()).enabled).toBe(true);
   });
 
   test("offers no toggle for a repository skill or a subagent", async () => {

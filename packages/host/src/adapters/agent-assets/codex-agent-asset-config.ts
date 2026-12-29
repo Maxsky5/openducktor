@@ -6,8 +6,9 @@ import {
   HostValidationError,
   toHostOperationError,
 } from "../../effect/host-errors";
-import type { AgentAssetRecord } from "../../ports/runtime-agent-asset-port";
+import type { AgentAssetRecord, AgentAssetStore } from "../../ports/runtime-agent-asset-port";
 import { editAssetFile, readAssetText, realAssetPath } from "./asset-files";
+import { readSkillRealPaths } from "./asset-stores";
 import {
   isJsonObject,
   type JsonObject,
@@ -34,10 +35,8 @@ const userConfigSchema = z
       .optional(),
   })
   .loose();
-type SkillConfigEntry = z.infer<typeof skillConfigEntrySchema>;
 
 type CodexSkillToggle = {
-  readonly path: string | null;
   readonly realPath: string | null;
   readonly name: string | null;
   readonly enabled: boolean;
@@ -51,6 +50,8 @@ export type CodexManagedMcpLocks = {
 export type CodexAssetSettings = {
   readonly userConfigPath: string;
   readonly skillConfig: ReadonlyArray<CodexSkillToggle>;
+  /** Codex matches a skill to its config entry by the real path of the skill file. */
+  readonly skillRealPaths: ReadonlyMap<string, string>;
   readonly untrustedReason: string | null;
   readonly managedMcpLocks: CodexManagedMcpLocks;
 };
@@ -106,31 +107,38 @@ const trustReason = (
   return `Codex does not load project config until you add ${repoRealPath} as a trusted project in ${codexHome}/config.toml.`;
 };
 
+const readSkillToggles = (config: z.infer<typeof userConfigSchema>) =>
+  Effect.forEach(
+    config.skills?.config ?? [],
+    (entry) =>
+      Effect.gen(function* () {
+        return {
+          realPath: entry.path ? yield* realAssetPath(entry.path) : null,
+          name: entry.name ?? null,
+          enabled: entry.enabled !== false,
+        } satisfies CodexSkillToggle;
+      }),
+    { concurrency: "unbounded" },
+  );
+
+const togglesSkill = (entry: CodexSkillToggle, realPath: string | undefined, name: string) =>
+  entry.realPath !== null ? entry.realPath === realPath : entry.name === name;
+
 export const readCodexAssetSettings = (input: {
   userConfigPath: string;
   repoRoot: string | null;
   codexHome: string;
+  skillStores: ReadonlyArray<AgentAssetStore>;
 }): Effect.Effect<CodexAssetSettings, HostError> =>
   Effect.gen(function* () {
     const file = yield* readAssetText(input.userConfigPath);
     const { parsed } = yield* parseConfig(input.userConfigPath, file?.text ?? "", userConfigSchema);
-    const skillConfig = yield* Effect.forEach(
-      parsed.skills?.config ?? [],
-      (entry) =>
-        Effect.gen(function* () {
-          return {
-            path: entry.path ?? null,
-            realPath: entry.path ? yield* realAssetPath(entry.path) : null,
-            name: entry.name ?? null,
-            enabled: entry.enabled !== false,
-          };
-        }),
-      { concurrency: "unbounded" },
-    );
+    const skillConfig = yield* readSkillToggles(parsed);
     const repoRealPath = input.repoRoot ? yield* realAssetPath(input.repoRoot) : null;
     return {
       userConfigPath: input.userConfigPath,
       skillConfig,
+      skillRealPaths: yield* readSkillRealPaths(input.skillStores),
       untrustedReason: repoRealPath
         ? trustReason(parsed.projects, repoRealPath, input.codexHome)
         : null,
@@ -140,27 +148,16 @@ export const readCodexAssetSettings = (input: {
 
 export const codexSkillEnabled = (
   settings: CodexAssetSettings,
-  path: string | null,
+  path: string,
   name: string,
 ): boolean => {
+  const realPath = settings.skillRealPaths.get(path);
   let enabled = true;
   for (const entry of settings.skillConfig) {
-    const matches =
-      entry.path !== null
-        ? path !== null && (entry.path === path || entry.realPath === path)
-        : entry.name === name;
-    if (matches) enabled = entry.enabled;
+    if (togglesSkill(entry, realPath, name)) enabled = entry.enabled;
   }
   return enabled;
 };
-
-const writeToml = (path: string, root: string | null, render: (text: string) => string) =>
-  editAssetFile(path, root, (text) =>
-    Effect.try({
-      try: () => render(text),
-      catch: (cause) => toHostOperationError(cause, "codexAgentAssets.writeConfig", { path }),
-    }),
-  );
 
 export const setCodexSkillEnabled = (
   userConfigPath: string,
@@ -176,25 +173,28 @@ export const setCodexSkillEnabled = (
       });
     }
     const realPath = yield* realAssetPath(path);
-    const matches = (entry: SkillConfigEntry) =>
-      entry.path !== undefined
-        ? entry.path === path || entry.path === realPath
-        : entry.name === record.name;
-    yield* writeToml(userConfigPath, null, (text) => {
-      const { document, parsed } = parseConfigText(userConfigPath, text, userConfigSchema);
-      const raw = readJsonPath(document, ["skills", "config"]);
-      const entries = Array.isArray(raw) ? raw : [];
-      const kept = entries.filter((_entry, index) => {
-        const entry = parsed.skills?.config?.[index];
-        return !entry || !matches(entry);
-      });
-      const config = enabled ? kept : [...kept, { path: realPath, enabled: false }];
-      const current = document.skills;
-      const skills: JsonObject = isJsonObject(current) ? { ...current } : {};
-      if (config.length === 0) delete skills.config;
-      else skills.config = config;
-      if (Object.keys(skills).length === 0) delete document.skills;
-      else document.skills = skills;
-      return patchTomlDocument(text, document);
-    });
+    yield* editAssetFile(userConfigPath, null, (text) =>
+      Effect.gen(function* () {
+        const { document, parsed } = yield* parseConfig(userConfigPath, text, userConfigSchema);
+        const toggles = yield* readSkillToggles(parsed);
+        const raw = readJsonPath(document, ["skills", "config"]);
+        const entries = Array.isArray(raw) ? raw : [];
+        const kept = entries.filter((_entry, index) => {
+          const toggle = toggles[index];
+          return !toggle || !togglesSkill(toggle, realPath, record.name);
+        });
+        const config = enabled ? kept : [...kept, { path: realPath, enabled: false }];
+        const current = document.skills;
+        const skills: JsonObject = isJsonObject(current) ? { ...current } : {};
+        if (config.length === 0) delete skills.config;
+        else skills.config = config;
+        if (Object.keys(skills).length === 0) delete document.skills;
+        else document.skills = skills;
+        return yield* Effect.try({
+          try: () => patchTomlDocument(text, document),
+          catch: (cause) =>
+            toHostOperationError(cause, "codexAgentAssets.writeConfig", { path: userConfigPath }),
+        });
+      }),
+    );
   });
