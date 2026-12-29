@@ -127,6 +127,7 @@ function WorkspaceRunners({ workspace }: { workspace: WorkspaceRecord }): ReactE
       {canLink ? (
         <ListRow
           title="Link another runner"
+          accessory="chevron"
           leading={<Icon name="link-2" size={18} color="secondaryLabel" />}
           accessibilityHint="Choose a folder or clone the repository on another runner."
           onPress={() => router.push(routes.linkRunner(workspace.workspaceId))}

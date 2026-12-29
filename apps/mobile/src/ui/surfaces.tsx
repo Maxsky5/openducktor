@@ -88,9 +88,9 @@ export type ListRowProps = {
   icon?: IconName | undefined;
   leading?: ReactNode | undefined;
   trailing?: ReactNode | undefined;
-  /** `chevron` for a row that opens a screen. */
   disabled?: boolean | undefined;
-  accessory?: "chevron" | "none";
+  /** `chevron` for a row that opens a screen. */
+  accessory: "chevron" | "none";
   onPress: () => void;
   accessibilityLabel?: string | undefined;
   accessibilityHint?: string | undefined;
