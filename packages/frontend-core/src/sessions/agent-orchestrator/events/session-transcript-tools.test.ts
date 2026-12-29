@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { createFeedbackFake } from "../../../test-support/feedback-fake";
 import {
   buildSession,
   createSessionsRef,
@@ -315,37 +314,5 @@ describe("agent-orchestrator session transcript events", () => {
       "tool:tool-msg-1:call-1",
       "assistant-final",
     ]);
-  });
-
-  test("shows a toast when OpenDucktor starts MCP reconnect recovery", async () => {
-    const feedback = createFeedbackFake();
-    const sessionsRef = createSessionsRef([buildSession()]);
-
-    const { handleEvent } = await observeSession(sessionsRef, {
-      updateSession: () => null,
-      feedback,
-    });
-
-    handleEvent({
-      type: "mcp_reconnect_started",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:05.000Z",
-      serverName: "openducktor",
-      workingDirectory: "/tmp/repo/.openducktor/worktrees/task-1",
-      status: "failed",
-      errorDetails: "MCP error -32000: Connection closed",
-    });
-
-    expect(feedback.shown).toEqual([
-      {
-        kind: "info",
-        message: "Reconnecting OpenDucktor MCP",
-        options: {
-          description:
-            "OpenDucktor MCP is failed for /tmp/repo/.openducktor/worktrees/task-1. MCP error -32000: Connection closed.",
-        },
-      },
-    ]);
-    expect(getSessionMessages(sessionsRef)).toEqual([]);
   });
 });

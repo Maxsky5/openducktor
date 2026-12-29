@@ -9,7 +9,6 @@ import {
   getSession,
   getSessionMessages,
 } from "./session-events-test-harness";
-import { createFeedbackFake } from "../../../test-support/feedback-fake";
 import { createAgentSessionTranscriptEventConsumer } from "./session-transcript-events";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
@@ -38,7 +37,6 @@ test("production event projection preserves terminal images without changing act
   const sessionsRef = createSessionsRef([session]);
   const consumer = createAgentSessionTranscriptEventConsumer(
     {
-      feedback: createFeedbackFake(),
       readSession: (identity) => getAgentSession(sessionsRef.current, identity),
       updateSession: createSessionUpdater(sessionsRef),
       updateSessionTodos: () => {

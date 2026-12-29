@@ -6,7 +6,6 @@ const IMMEDIATE_SESSION_EVENT_TYPE_LIST = [
   "user_message",
   "approval_required",
   "approval_resolved",
-  "mcp_reconnect_started",
   "question_required",
   "question_resolved",
   "session_compaction_started",

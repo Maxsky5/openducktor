@@ -5,9 +5,8 @@ import { LIVE_OPERATIONS } from "./live-operation-schemas";
 const sideChatFork = LIVE_OPERATIONS["live.sideChatFork"].result;
 const reply = { forkPoint: { messageId: "reply" } };
 const active = { activeForkMessageId: "turn-end" };
-const anchor = { runtimeHistoryAnchor: "history" };
 
-type ForkTarget = Partial<typeof reply & typeof active & typeof anchor>;
+type ForkTarget = Partial<typeof reply & typeof active>;
 
 const launch = (target: ForkTarget) =>
   LIVE_OPERATIONS["live.forkSession"].input.safeParse({
@@ -35,7 +34,7 @@ describe("runner fork targets", () => {
         dropped: false,
       });
     }
-    for (const target of [{}, reply, active, anchor]) expect(launch(target).success).toBe(true);
+    for (const target of [{}, reply, active]) expect(launch(target).success).toBe(true);
   });
 
   test("rejects a conflicting selection even when the server reads a newer runner result", () => {
@@ -46,11 +45,6 @@ describe("runner fork targets", () => {
   });
 
   test("rejects multiple targets before launching the native fork", () => {
-    for (const target of [
-      { ...reply, ...active },
-      { ...reply, ...anchor },
-      { ...active, ...anchor },
-    ])
-      expect(launch(target).success).toBe(false);
+    expect(launch({ ...reply, ...active }).success).toBe(false);
   });
 });

@@ -102,9 +102,6 @@ const composeToolPartSessionUpdate = ({
   if (part.fileContent === undefined && existingToolMeta?.fileContent !== undefined) {
     resolvedPart.fileContent = existingToolMeta.fileContent;
   }
-  if (part.fileChanges === undefined && existingToolMeta?.fileChanges !== undefined) {
-    resolvedPart.fileChanges = existingToolMeta.fileChanges;
-  }
   if (part.computerUse === undefined && existingToolMeta?.computerUse !== undefined) {
     resolvedPart.computerUse = existingToolMeta.computerUse;
   }

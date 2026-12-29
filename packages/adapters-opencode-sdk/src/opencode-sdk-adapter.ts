@@ -580,14 +580,6 @@ export class OpencodeSdkAdapter {
       externalSessionId: input.parentExternalSessionId,
     };
     return this.request(sourceRef, "fork the conversation", async () => {
-      if (input.forkPoint && input.runtimeHistoryAnchor)
-        throw this.requester.operationError(
-          sourceRef,
-          "fork the conversation",
-          "unsupported_operation",
-          "A reply fork cannot also use a legacy history boundary.",
-          "Select one completed reply and fork again.",
-        );
       const source = await this.readSession(sourceRef, "verify the fork source");
       if (input.forkPoint && source.parentID)
         throw this.requester.operationError(
@@ -619,7 +611,6 @@ export class OpencodeSdkAdapter {
       const request: OpenCodeRequestDraft<Parameters<OpenCodeClient["session"]["fork"]>[0]> = {
         sessionID: source.id,
       };
-      if (input.runtimeHistoryAnchor) request.before = input.runtimeHistoryAnchor;
       if (boundary?.type === "before") request.before = boundary.messageID;
       assertAgentWorkStartCurrent(input);
       let detail = await this.client.session.fork(request);

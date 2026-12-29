@@ -40,11 +40,11 @@ describe("hostInvokeFailureFromError", () => {
         new HostValidationError({ message: "Confirm stop", field: "confirmStop" }),
       ),
     ).toEqual({ kind: "workspace_session_confirmation", field: "confirmStop" });
-    for (const field of ["confirmUncommittedChanges", "otherField"]) {
-      expect(
-        hostInvokeFailureFromError(new HostValidationError({ message: "Invalid input", field })),
-      ).toBeUndefined();
-    }
+    expect(
+      hostInvokeFailureFromError(
+        new HostValidationError({ message: "Invalid input", field: "otherField" }),
+      ),
+    ).toBeUndefined();
   });
   test.each(["worktree.name", "worktree.branchName"])("preserves validation for %s", (field) => {
     expect(

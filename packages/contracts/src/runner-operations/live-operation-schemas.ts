@@ -136,13 +136,10 @@ const forkInputSchema = agentSessionControlForkInputSchema
     ...mcpLaunchFields,
   })
   .strip()
-  .refine(
-    (input) => !input.activeForkMessageId || (!input.forkPoint && !input.runtimeHistoryAnchor),
-    {
-      path: ["activeForkMessageId"],
-      message: "Choose only one target for the fork.",
-    },
-  );
+  .refine((input) => !input.activeForkMessageId || !input.forkPoint, {
+    path: ["activeForkMessageId"],
+    message: "Choose only one target for the fork.",
+  });
 const resumeInputSchema = z.object({
   ...agentSessionControlResumeInputSchema.shape,
   delegation: subagentActivationSchema.optional(),

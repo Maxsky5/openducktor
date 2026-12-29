@@ -265,7 +265,7 @@ const assertPayloadContract = (message: TerminalProtocolMessage, payloadLength: 
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 
-/** List metadata can include retained Action output, so it belongs in the bounded frame body. */
+/** Large labels can exceed the frame header limit. Send list metadata in the frame body. */
 export const encodeTerminalListSummary = (summary: TerminalSummary): Uint8Array =>
   utf8Encoder.encode(JSON.stringify(terminalSummarySchema.parse(summary)));
 

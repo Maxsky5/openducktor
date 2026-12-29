@@ -22,8 +22,6 @@ import {
   listAgentSessions,
   replaceAgentSessionByIdentity,
 } from "../../agent-session-collection";
-import type { ClientFeedback } from "../../../platform/client-feedback";
-import { createFeedbackFake } from "../../../test-support/feedback-fake";
 import {
   createSessionMessagesFixture,
   lastSessionMessageForTest,
@@ -217,7 +215,6 @@ type ObserveSessionOptions = Partial<Omit<SessionTurnContext, "turnMetadata">> &
   updateSession?: UpdateSession;
   updateSessionTodos?: UpdateSessionTodos;
   eventBatchWindowMs?: number;
-  feedback?: ClientFeedback;
 };
 
 /** Sends the events of an adapter to the production transcript consumer, as the live stream does. */
@@ -227,7 +224,6 @@ export const listenToAgentSessionEvents = async ({
   updateSession = createSessionUpdater(sessionsRef),
   updateSessionTodos = () => {},
   eventBatchWindowMs = 0,
-  feedback = createFeedbackFake(),
   turnMetadata = createSessionTurnMetadata(),
   recordTurnActivityTimestamp = () => {},
   recordTurnUserMessageTimestamp = () => {},
@@ -243,7 +239,6 @@ export const listenToAgentSessionEvents = async ({
   const turnState = createSessionTurnState();
   const consumer = createAgentSessionTranscriptEventConsumer(
     {
-      feedback,
       readSession,
       updateSession,
       updateSessionTodos,

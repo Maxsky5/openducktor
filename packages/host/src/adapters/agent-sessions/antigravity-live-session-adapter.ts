@@ -397,7 +397,7 @@ export const createAntigravityLiveSessionAdapterPreparer =
             input.workingDirectory,
             "antigravity-live-session.fork-session",
             Effect.gen(function* () {
-              if (!connection.supportsFork || input.runtimeHistoryAnchor)
+              if (!connection.supportsFork)
                 return yield* unsupported(
                   "The selected Antigravity profile cannot fork at this point.",
                 );

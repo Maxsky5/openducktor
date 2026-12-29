@@ -39,7 +39,6 @@ import type {
   AgentSubagentCatalog,
   AgentUserMessagePart,
   ExternalSessionId,
-  RuntimeHistoryAnchor,
   RuntimeKind,
   RuntimePendingInputRequestId,
   RuntimeWorkingDirectoryRef,
@@ -195,7 +194,6 @@ export type ForkAgentSessionInput = StartAgentSessionInput & {
   parentExternalSessionId: ExternalSessionId;
   sourceWorkingDirectory?: string;
   forkPoint?: AgentSessionForkPoint;
-  runtimeHistoryAnchor?: RuntimeHistoryAnchor;
 };
 
 export type SendAgentUserMessageInput = SessionRef &

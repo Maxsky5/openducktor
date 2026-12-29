@@ -1,4 +1,3 @@
-import type { ClientFeedback } from "../../../platform/client-feedback";
 import {
   recordImageGenerationSessionEnd,
   recordImageGenerationTurnEnd,
@@ -48,7 +47,6 @@ const TRANSCRIPT_EVENT_BATCH_WINDOW_MS =
   process.env.NODE_ENV === "test" ? 0 : TEXT_STREAM_INTERVAL_MS;
 
 type TranscriptEventDependencies = {
-  feedback: ClientFeedback;
   readSession: ReadSession;
   updateSession: UpdateSession;
   updateSessionTodos: UpdateSessionTodos;
@@ -86,16 +84,6 @@ const transcriptEventContext = (
       updateSessionTodos: dependencies.updateSessionTodos,
     },
   };
-};
-
-const notifyMcpReconnectStarted = (
-  feedback: ClientFeedback,
-  event: Extract<AgentSessionTranscriptEvent, { type: "mcp_reconnect_started" }>,
-): void => {
-  const details = event.errorDetails ? ` ${event.errorDetails}.` : "";
-  feedback.show("info", "Reconnecting OpenDucktor MCP", {
-    description: `OpenDucktor MCP is ${event.status} for ${event.workingDirectory}.${details}`,
-  });
 };
 
 const dispatchTranscriptEvent = (
@@ -149,9 +137,6 @@ const dispatchTranscriptEvent = (
       return;
     case "session_compacted":
       handleSessionCompacted(context, event);
-      return;
-    case "mcp_reconnect_started":
-      notifyMcpReconnectStarted(dependencies.feedback, event);
       return;
     case "session_status":
       handleSessionStatus(context, event);

@@ -115,14 +115,13 @@ export function useAgentOrchestratorOperations({
   const transcriptEvents = useMemo(
     () =>
       createAgentSessionTranscriptEventConsumer({
-        feedback: connection.feedback,
         readSession: sessionStore.getSessionSnapshot,
         updateSession,
         updateSessionTodos: (session, updater) =>
           updateSessionTodosQueryData(queryClient, session, updater),
         sessionTurnState,
       }),
-    [connection.feedback, queryClient, sessionStore, sessionTurnState, updateSession],
+    [queryClient, sessionStore, sessionTurnState, updateSession],
   );
   const resolveHistoryPaging = useCallback(
     ({ runtimeKind }: AgentSessionIdentity): SessionHistoryPagingOptions | null => {

@@ -24,7 +24,7 @@ const workflowScope = {
 const repositoryScope = { kind: "repository" as const, workspaceId: "repo" };
 
 describe("agent session control contracts", () => {
-  test("keeps completed-reply forks separate from legacy history-anchor forks", () => {
+  test("accepts whole-session and completed-reply forks", () => {
     const prepared = {
       runnerId: RUNNER_ID,
       workspaceId: "repo",
@@ -35,21 +35,12 @@ describe("agent session control contracts", () => {
       parentExternalSessionId: "source",
     };
     expect(agentSessionControlForkInputSchema.parse(prepared)).toEqual(prepared);
-    expect(
-      agentSessionControlForkInputSchema.parse({ ...prepared, runtimeHistoryAnchor: "turn-1" }),
-    ).toMatchObject({ runtimeHistoryAnchor: "turn-1" });
     const replyFork = {
       ...prepared,
       sourceWorkingDirectory: "/repo/source",
       forkPoint: { messageId: "reply-1" },
     };
     expect(agentSessionControlForkInputSchema.parse(replyFork)).toEqual(replyFork);
-    expect(
-      agentSessionControlForkInputSchema.safeParse({
-        ...replyFork,
-        runtimeHistoryAnchor: "turn-1",
-      }).success,
-    ).toBe(false);
   });
 
   test("workflow fork intents require an exact reply and leave model preparation to the host", () => {

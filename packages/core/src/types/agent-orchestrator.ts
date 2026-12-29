@@ -38,7 +38,6 @@ export type AgentRole = string;
 
 export type AgentSubagentStatus = "pending" | "running" | "completed" | "cancelled" | "error";
 export type ExternalSessionId = string;
-export type RuntimeHistoryAnchor = string;
 export type RuntimePendingInputRequestId = string;
 export type RuntimeWorkingDirectoryRef = RepoRuntimeRef & {
   workingDirectory: string;

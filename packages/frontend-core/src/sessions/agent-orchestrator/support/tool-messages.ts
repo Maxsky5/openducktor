@@ -61,9 +61,6 @@ export const toToolMessageMeta = (part: AgentToolPart): ToolMessageMeta => {
   if (part.fileContent) {
     meta.fileContent = part.fileContent;
   }
-  if (part.fileChanges) {
-    meta.fileChanges = part.fileChanges;
-  }
   if (part.computerUse) {
     meta.computerUse = part.computerUse;
   }

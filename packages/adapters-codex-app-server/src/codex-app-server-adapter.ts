@@ -933,9 +933,6 @@ export class CodexAppServerAdapter implements AgentCatalogPort, AgentSessionPort
   }
 
   async forkSession(input: ForkAgentSessionInput): Promise<AgentSessionSummary> {
-    if (input.forkPoint && input.runtimeHistoryAnchor !== undefined) {
-      throw new Error("Select one Codex fork point. Do not combine a reply with a history anchor.");
-    }
     assertCodexRuntimePolicyBinding(input, "fork Codex session");
     const sessionPolicy = resolveCodexSessionScopePolicy(
       input,

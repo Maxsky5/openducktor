@@ -140,7 +140,6 @@ const compactFileEditPart = (
     return { ...entry, diff: "" };
   };
   if (part.fileDiffs) result.fileDiffs = part.fileDiffs.map(dropDiff);
-  if (part.fileChanges) result.fileChanges = part.fileChanges.map(dropDiff);
   if (part.fileContent) {
     result.fileContent = part.fileContent.map((entry) => {
       if (entry.content.length === 0) return entry;

@@ -182,9 +182,6 @@ export const toClaudeForkInput = (
   if (input.model !== undefined) {
     result.model = input.model;
   }
-  if (input.runtimeHistoryAnchor !== undefined) {
-    result.runtimeHistoryAnchor = input.runtimeHistoryAnchor;
-  }
   if (input.sourceWorkingDirectory !== undefined) {
     result.sourceWorkingDirectory = input.sourceWorkingDirectory;
   }
