@@ -47,6 +47,7 @@ export const preloaderMock = mock((_props: { patch: string; filePath: string }) 
 export const viewerMock = mock(
   ({
     diffStyle,
+    heightMode,
     filePath,
     onLineSelectionEnd,
     lineAnnotations,
@@ -54,6 +55,7 @@ export const viewerMock = mock(
   }: {
     hunkActions?: readonly PierreHunkAction[] | undefined;
     hunkActionsDisabledReason?: string | null;
+    heightMode?: string;
     diffStyle?: string;
     filePath: string;
     onLineSelectionEnd?:
@@ -82,7 +84,11 @@ export const viewerMock = mock(
       | undefined;
   }) => (
     <div>
-      <div data-testid="pierre-diff-viewer" data-diff-style={diffStyle ?? ""}>
+      <div
+        data-testid="pierre-diff-viewer"
+        data-diff-style={diffStyle ?? ""}
+        data-height-mode={heightMode ?? ""}
+      >
         {filePath}
       </div>
       <button

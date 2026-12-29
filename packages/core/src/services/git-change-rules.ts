@@ -9,6 +9,9 @@ export const wholeFileChangeReason = (diff: GitFileDiff): string | null => {
   if (diff.type === "added") return "New files change only as a whole file.";
   if (diff.type === "deleted") return "Deleted files change only as a whole file.";
   if (diff.type === "renamed") return "Renamed files change only as a whole file.";
+  if (/^(?:old|new) mode 120000$/mu.test(diff.diff)) {
+    return "A symbolic link changes only as a whole file.";
+  }
   return null;
 };
 
