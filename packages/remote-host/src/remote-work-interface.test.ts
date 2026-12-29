@@ -782,7 +782,14 @@ test("task lists share workflow projections only on admissions that ask for them
   const cards = [
     task,
     { ...task, id: "task-2", workflow: { id: "ship-maintenance", revision: 2 } },
-    { ...task, id: "task-3", title: "Third task" },
+    {
+      ...task,
+      id: "task-3",
+      title: "Third task",
+      runnerId: null,
+      pendingRunnerId: TEST_RUNNER_ID,
+      startUnconfirmed: true,
+    },
   ];
   const f = await fixture({ cards });
   try {
