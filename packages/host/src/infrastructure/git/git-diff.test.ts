@@ -240,6 +240,63 @@ test("reads tracked paths that Git quotes or that hold spaces", async () => {
   expect(result[0]?.diff).toContain("+new");
 });
 
+test("reads a file that becomes a symbolic link as one changed file", async () => {
+  const diff = [
+    "diff --git a/link.txt b/link.txt",
+    "deleted file mode 100644",
+    "index 814f4a4..0000000",
+    "--- a/link.txt",
+    "+++ /dev/null",
+    "@@ -1,2 +0,0 @@",
+    "-one",
+    "-two",
+    "diff --git a/link.txt b/link.txt",
+    "new file mode 120000",
+    "index 0000000..d5f0edd",
+    "--- /dev/null",
+    "+++ b/link.txt",
+    "@@ -0,0 +1 @@",
+    "+target.txt",
+    "\\ No newline at end of file",
+    "diff --git a/other.txt b/other.txt",
+    "deleted file mode 100644",
+    "index 814f4a4..0000000",
+    "--- a/other.txt",
+    "+++ /dev/null",
+    "@@ -1 +0,0 @@",
+    "-one",
+    "",
+  ].join("\n");
+  const runner: GitCommandRunner = () => Effect.die("reads no file");
+
+  const files = await Effect.runPromise(
+    buildFileDiffs(runner, "/repo", [], "1\t2\tlink.txt\0" + "0\t1\tother.txt\0", diff),
+  );
+
+  expect(
+    files.map(({ file, type, additions, deletions }) => [file, type, additions, deletions]),
+  ).toEqual([
+    ["link.txt", "modified", 1, 2],
+    ["other.txt", "deleted", 0, 1],
+  ]);
+  expect(files[0]?.diff).toBe(
+    [
+      "diff --git a/link.txt b/link.txt",
+      "old mode 100644",
+      "new mode 120000",
+      "--- a/link.txt",
+      "+++ b/link.txt",
+      "@@ -1,2 +1 @@",
+      "-one",
+      "-two",
+      "+target.txt",
+      "\\ No newline at end of file",
+      "",
+      "",
+    ].join("\n"),
+  );
+});
+
 test("reads a copy as a new file, because a write reads it alone", async () => {
   const runner: GitCommandRunner = () => Effect.die(new Error("Tracked diffs run no command."));
   const patch = [

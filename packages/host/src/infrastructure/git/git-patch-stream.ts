@@ -56,6 +56,20 @@ export const createPatchReader = (display = false) => {
 
 export type Patch = ReturnType<ReturnType<typeof createPatchReader>["finish"]>;
 
+const TYPE_CHANGE =
+  /^(diff --git [^\n]*\n)deleted file mode (\d+)\n(?:index [^\n]*\n)?(--- [^\n]*\n)[^\n]*\n@@ -(\S+) \+0,0 @@\n(.*\n)\1new file mode (\d+)\n(?:index [^\n]*\n)?[^\n]*\n(\+\+\+ [^\n]*\n)@@ -0,0 \+(\S+) @@\n(.*)$/su;
+
+/**
+ * Git writes a file that becomes a symbolic link, or the reverse, as a deleted section and an added
+ * section with the same path. Readers expect one section for each file, so this makes one.
+ */
+const joinTypeChange = (text: string): string =>
+  text.replace(
+    TYPE_CHANGE,
+    (_, header, oldMode, oldPath, oldRange, removed, newMode, newPath, newRange, added) =>
+      `${header}old mode ${oldMode}\nnew mode ${newMode}\n${oldPath}${newPath}@@ -${oldRange} +${newRange} @@\n${removed}${added}`,
+  );
+
 export const listPatch = (
   patch: Patch,
   budget: PatchBudget,
@@ -63,7 +77,7 @@ export const listPatch = (
 ) => {
   if (patch.complete && patch.bytes <= budget.remaining) {
     budget.remaining -= patch.bytes;
-    return { diff: patch.text + "\n" };
+    return { diff: joinTypeChange(patch.text) + "\n" };
   }
   return { diff: "", deferredPatch: { hash: patch.hash, bytes: patch.bytes, ...source } };
 };
@@ -71,7 +85,7 @@ export const listPatch = (
 /** The final hunk of a preview must describe the lines that are actually present. */
 export const displayPatch = (patch: Patch) => {
   const { text, hash, complete } = patch;
-  if (complete) return { diff: text + "\n", hash, truncated: false };
+  if (complete) return { diff: joinTypeChange(text) + "\n", hash, truncated: false };
   const start = text.lastIndexOf("\n@@ -");
   let diff = "";
   if (start >= 0) {
@@ -100,6 +114,7 @@ const DIRTY_SUBMODULE_DIFF =
 const section = (
   patch: Patch,
   budget: PatchBudget,
+  isTypeChange: boolean,
   include?: (file: string) => boolean,
 ): GitFileDiff | undefined => {
   const { text } = patch;
@@ -110,6 +125,7 @@ const section = (
   if (!file || (include && !include(file))) return;
   let type: GitFileDiff["type"] = "modified";
   if (SUBMODULE_MODE_LINE.test(text) || DIRTY_SUBMODULE_DIFF.test(text)) type = "submodule";
+  else if (isTypeChange) type = "modified";
   else if (/^(?:new file mode|copy from) /mu.test(text)) type = "added";
   else if (/^deleted file mode /mu.test(text)) type = "deleted";
   else if (/^rename from /mu.test(text)) type = "renamed";
@@ -124,25 +140,38 @@ const SEPARATOR = Buffer.from("\ndiff --git ");
 /** Keep only the possible separator across reads, even if a single line spans many buffers. */
 export const createDiffReader = (budget: PatchBudget, include?: (file: string) => boolean) => {
   let reader = createPatchReader();
-  let tail = Buffer.alloc(0);
+  let header = Buffer.alloc(0);
+  let isTypeChange = false;
+  // The separator starts with a line end, which the first section does not have.
+  let tail = Buffer.from("\n");
   const files: GitFileDiff[] = [];
   const flush = () => {
     const patch = reader.finish();
     if (patch.text.startsWith("diff --git ")) {
-      const entry = section(patch, budget, include);
+      const entry = section(patch, budget, isTypeChange, include);
       if (entry) files.push(entry);
     }
   };
   const write = (chunk: Buffer) => {
-    const data = tail.length ? Buffer.concat([tail, chunk]) : chunk;
+    const data = Buffer.concat([tail, chunk]);
     let start = 0;
-    for (let split = data.indexOf(SEPARATOR); split >= 0; split = data.indexOf(SEPARATOR, start)) {
+    let split = data.indexOf(SEPARATOR);
+    while (split >= 0) {
+      const headerEnd = data.indexOf(10, split + 1);
+      if (headerEnd < 0) break;
       reader.write(data.subarray(start, split + 1));
-      flush();
-      reader = createPatchReader();
       start = split + 1;
+      const next = data.subarray(start, headerEnd);
+      if (header.equals(next)) isTypeChange = true;
+      else {
+        flush();
+        reader = createPatchReader();
+        header = Buffer.from(next);
+        isTypeChange = false;
+      }
+      split = data.indexOf(SEPARATOR, start);
     }
-    const end = Math.max(start, data.length - SEPARATOR.length + 1);
+    const end = split >= 0 ? split : Math.max(start, data.length - SEPARATOR.length + 1);
     reader.write(data.subarray(start, end));
     tail = Buffer.from(data.subarray(end));
   };

@@ -11,7 +11,7 @@ import type { ChangedFileGroup } from "./changes-model";
 /** The parsed diff of one changed file, ready for a virtualized list. */
 export type PreparedFileDiff = {
   pending?: Exclude<GitFileDiffView["patchRead"], { kind: "ready" }>;
-  preview?: { bytes: number; canViewFile: boolean };
+  preview?: { bytes: number };
   /** The hunk, line, and note rows. The file row header shows the file, so it is left out. */
   rows: readonly DiffRow[];
   /** The old path of a renamed file, or null. */
@@ -85,7 +85,7 @@ export const prepareFileDiff = (
     emptyFile: emptyFileChange(diff, rows),
   };
   if (deferred && diff.patchRead?.kind === "ready" && diff.patchRead.truncated) {
-    prepared.preview = { bytes: deferred.bytes, canViewFile: diff.type !== "deleted" };
+    prepared.preview = { bytes: deferred.bytes };
   }
   if (patchKey) preparedPatches.set(patchKey, prepared);
   else preparedDiffs.set(key, { text: diff.diff, prepared });

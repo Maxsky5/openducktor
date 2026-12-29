@@ -620,7 +620,7 @@ export const PierreDiffViewer = memo(function PierreDiffViewer({
   return (
     <div className={cn("min-w-0", DARK_DIFF_LINE_CLASS_NAME, className)} style={DIFF_WRAPPER_STYLE}>
       {heightMode === "virtual" ? (
-        <Virtualizer className="h-full overflow-auto">{content}</Virtualizer>
+        <Virtualizer className={PIERRE_VIEWER_SCROLL_CONTAINER_CLASS_NAME}>{content}</Virtualizer>
       ) : (
         <div className={getPierreViewerContainerClassName(heightMode)}>{content}</div>
       )}

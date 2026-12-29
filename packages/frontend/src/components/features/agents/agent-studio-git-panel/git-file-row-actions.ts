@@ -18,11 +18,14 @@ export type GitFileRowActions = {
  */
 export function chunkActionUnavailableReason(diff: GitFileDiffView): string | null {
   if (diff.patchRead?.kind === "ready" && diff.patchRead.truncated)
-    return "Chunk actions need the complete diff.";
+    return "Stage, unstage, or discard the whole file.";
   if (diff.type === "submodule") return "Submodule changes have no text chunks.";
   if (diff.type === "added") return "New files change only as a whole file.";
   if (diff.type === "deleted") return "Deleted files change only as a whole file.";
   if (diff.type === "renamed") return "Renamed files change only as a whole file.";
+  if (/^(?:old|new) mode 120000$/mu.test(diff.diff)) {
+    return "A symbolic link changes only as a whole file.";
+  }
   if (!/^@@ /mu.test(diff.diff)) {
     return "This change has no text chunks, for example a binary file.";
   }

@@ -53,6 +53,9 @@ const chunkActionUnavailableReason = (fileDiff: GitFileDiff): string | null => {
   if (fileDiff.type === "added") return "New files change only as a whole file.";
   if (fileDiff.type === "deleted") return "Deleted files change only as a whole file.";
   if (fileDiff.type === "renamed") return "Renamed files change only as a whole file.";
+  if (/^(?:old|new) mode 120000$/mu.test(fileDiff.diff)) {
+    return "A symbolic link changes only as a whole file.";
+  }
   return null;
 };
 

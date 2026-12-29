@@ -176,11 +176,9 @@ test("loads a deferred row, retries in place and keeps file actions and comments
   const { actions } = createRowActions("unstaged");
   const file = "src/example.ts";
   const retry = mock(() => {});
-  const onViewFile = mock(() => {});
   const row = (patchRead: NonNullable<GitFileDiffView["patchRead"]>, diff = "") => (
     <FileDiffListHarness
       rowActions={actions}
-      onViewFile={onViewFile}
       patch={{
         ...commentableFileDiff(file),
         diff,
@@ -199,14 +197,10 @@ test("loads a deferred row, retries in place and keeps file actions and comments
   expect(retry).toHaveBeenCalledTimes(1);
   view.rerender(row({ kind: "ready", truncated: true }, COMMENTABLE_PATCH));
   expect(
-    screen.getByText(
-      "This diff is 25 MB. Only its first part shows. Chunk actions need the complete diff. Use the file actions.",
-    ),
+    screen.getByText("First part of a 25 MB diff. Stage, unstage, or discard the whole file."),
   ).toBeTruthy();
   expect(screen.getByTestId("pierre-diff-viewer").getAttribute("data-height-mode")).toBe("virtual");
   expect(viewerMock.mock.calls.at(-1)?.[0].hunkActions).toBeUndefined();
-  fireEvent.click(screen.getByRole("button", { name: "View file" }));
-  expect(onViewFile).toHaveBeenCalledWith(file);
   addCommentOnSelectedLines("Review this");
   view.rerender(row({ kind: "loading" }));
   expect(screen.queryByText(/lines of these comments changed/)).toBeNull();
@@ -215,14 +209,14 @@ test("loads a deferred row, retries in place and keeps file actions and comments
   expect(viewerMock.mock.calls.at(-1)?.[0].hunkActions).toHaveLength(2);
   view.rerender(row({ kind: "ready", truncated: true }));
   expect(
-    screen.getByText(/This file has a line that is too long to show here \(25 MB\)\./),
+    screen.getByText(/This diff has a line that is too long to show \(25 MB\)\./),
   ).toBeTruthy();
   expect(screen.getByText(/These comments are outside the part that shows\./)).toBeTruthy();
 });
 
 test.each([
-  [30_000, 230, "full"],
-  [512 * 1024, 5000, "full"],
+  [30_000, 230, ""],
+  [512 * 1024, 5000, ""],
   [512 * 1024 + 1, 200, "virtual"],
   [30_000, 5001, "virtual"],
 ] as const)("chooses the viewer before loading %i bytes and %i changes", (bytes, changes, mode) => {
@@ -241,9 +235,6 @@ test.each([
   );
   const view = render(row(false));
   fireEvent.click(fileToggle(file));
-  const loader = screen.getByRole("status").parentElement!;
-  if (mode === "full") expect(parseFloat(loader.style.height)).toBeGreaterThan(changes * 16);
-  else expect(loader.className).toContain("50vh");
   view.rerender(row(true));
   expect(screen.getByTestId("pierre-diff-viewer").getAttribute("data-height-mode")).toBe(mode);
 });

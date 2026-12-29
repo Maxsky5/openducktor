@@ -3,8 +3,8 @@ import { formatBytes } from "../../lib/format-bytes";
 export function diffPreviewNotice(bytes: number, hasLines: boolean): string {
   const size = formatBytes(bytes);
   return hasLines
-    ? `This diff is ${size}. Only its first part shows.`
-    : `This file has a line that is too long to show here (${size}).`;
+    ? `First part of a ${size} diff.`
+    : `This diff has a line that is too long to show (${size}).`;
 }
 
 export function unplacedCommentsNotice(partial: boolean): string {

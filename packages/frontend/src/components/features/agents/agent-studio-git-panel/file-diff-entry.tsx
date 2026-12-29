@@ -483,7 +483,6 @@ const hunkActionsFor = (
 };
 
 type DiffBodyProps = {
-  onViewFile: FileDiffEntryProps["onViewFile"];
   diff: GitFileDiffView;
   diffScope: DiffScope;
   ownerKey: string | null;
@@ -499,31 +498,19 @@ type DiffBodyProps = {
   bodyRef: RefCallback<HTMLDivElement>;
 };
 
-function viewerLayout(diff: GitFileDiffView, bodyHeight: string | null) {
-  if (bodyHeight) return { heightMode: "virtual", className: "h-full" } as const;
-  if (diff.deferredPatch) return { heightMode: "full" } as const;
-  return {};
-}
+// A group may run out of space before it reaches an ordinary file. Only a file that exceeds the
+// budget itself draws its visible lines alone.
+const exceedsInlineLimits = (diff: GitFileDiffView): boolean =>
+  diff.deferredPatch !== undefined &&
+  (diff.deferredPatch.bytes > GIT_INLINE_DIFF_LIMITS.bytes ||
+    diff.additions + diff.deletions > GIT_INLINE_DIFF_LIMITS.lines);
 
-// A group may run out of space before it reaches an ordinary file. Reserve a
-// scroll box only if the file itself exceeds the normal viewer's budget.
-function virtualBodyHeight(diff: GitFileDiffView): string | null {
-  const lines = diff.additions + diff.deletions;
-  if (
-    !diff.deferredPatch ||
-    (diff.deferredPatch.bytes <= GIT_INLINE_DIFF_LIMITS.bytes &&
-      lines <= GIT_INLINE_DIFF_LIMITS.lines)
-  ) {
-    return null;
-  }
-  return lines <= 1 ? "h-28" : "h-[min(50vh,32rem)]";
-}
-
-function estimatedBodyHeight(diff: GitFileDiffView, style: PierreDiffStyle): number {
+// The loader takes the height of the lines that follow, so the rows below it stay in place.
+function loaderHeight(diff: GitFileDiffView, style: PierreDiffStyle): string {
   const lines =
     style === "split" ? Math.max(diff.additions, diff.deletions) : diff.additions + diff.deletions;
-  // Pierre uses a 12 px font at 1.5 line height. Allow space for the heading and padding.
-  return Math.max(112, 64 + lines * 18);
+  // Pierre uses a 12 px font at 1.5 line height. The body has 12 px of padding on each side.
+  return `calc(24px + min(${Math.max(1, lines) * 18}px, 50vh, 32rem))`;
 }
 
 function FileDiffEntryBody(props: DiffBodyProps): ReactElement | null {
@@ -533,15 +520,11 @@ function FileDiffEntryBody(props: DiffBodyProps): ReactElement | null {
     return null;
   }
 
-  const bodyHeight = virtualBodyHeight(diff);
   if (diff.deferredPatch && read?.kind !== "ready") {
     return (
       <div
-        className={cn(
-          "flex justify-center gap-2 border-t border-border/50 p-3 text-xs text-muted-foreground",
-          bodyHeight ? ["items-center", bodyHeight] : "items-start",
-        )}
-        style={bodyHeight ? undefined : { height: estimatedBodyHeight(diff, props.diffStyle) }}
+        className="flex items-start justify-center gap-2 border-t border-border/50 p-3 text-xs text-muted-foreground"
+        style={{ minHeight: loaderHeight(diff, props.diffStyle) }}
       >
         {read?.kind === "error" ? (
           <>
@@ -562,45 +545,35 @@ function FileDiffEntryBody(props: DiffBodyProps): ReactElement | null {
     );
   }
 
-  return <FileDiffContent {...props} bodyHeight={bodyHeight} />;
+  return <FileDiffContent {...props} />;
 }
 
 function PatchNotice({
   diff,
-  rowActions,
-  onViewFile,
   chunkUnavailable,
   cut,
-}: Pick<DiffBodyProps, "diff" | "rowActions" | "onViewFile"> & {
+}: {
+  diff: GitFileDiffView;
   chunkUnavailable: string | null;
   cut: boolean;
-}) {
-  const hasDiffContent = diff.diff.length > 0;
-  return (
-    <>
-      {cut && diff.deferredPatch ? (
-        <div className="flex items-center justify-between gap-2 px-3 pt-2 text-[11px] text-muted-foreground">
-          <span>
-            {diffPreviewNotice(diff.deferredPatch.bytes, hasDiffContent)}
-            {rowActions && chunkUnavailable ? ` ${chunkUnavailable} Use the file actions.` : null}
-          </span>
-          {onViewFile && diff.type !== "deleted" ? (
-            <Button size="sm" variant="outline" onClick={() => onViewFile(diff.file)}>
-              View file
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      {rowActions && chunkUnavailable && !cut ? (
-        <p
-          className="px-3 pt-2 text-[11px] text-muted-foreground"
-          data-testid="agent-studio-git-chunk-actions-unavailable"
-        >
-          {chunkUnavailable} Use the file actions.
-        </p>
-      ) : null}
-    </>
-  );
+}): ReactElement | null {
+  if (cut && diff.deferredPatch) {
+    return (
+      <p className="px-3 pt-2 text-[11px] text-muted-foreground last:pb-2">
+        {diffPreviewNotice(diff.deferredPatch.bytes, diff.diff.length > 0)}
+        {/* Only a modified file has chunk actions in its complete diff. */}
+        {chunkUnavailable && diff.type === "modified" ? ` ${chunkUnavailable}` : null}
+      </p>
+    );
+  }
+  return chunkUnavailable ? (
+    <p
+      className="px-3 pt-2 text-[11px] text-muted-foreground"
+      data-testid="agent-studio-git-chunk-actions-unavailable"
+    >
+      {chunkUnavailable} Use the file actions.
+    </p>
+  ) : null;
 }
 
 function UnplacedComments({
@@ -629,13 +602,11 @@ function FileDiffContent({
   annotationState,
   dispatchAnnotation,
   diffStyle,
-  bodyHeight,
   isExpanded,
   rowActions,
   isChangeRunning,
   bodyRef,
-  onViewFile,
-}: DiffBodyProps & { bodyHeight: string | null }): ReactElement | null {
+}: DiffBodyProps): ReactElement | null {
   const {
     selectedLines,
     hasOpenAnnotationForm,
@@ -667,29 +638,19 @@ function FileDiffContent({
   return (
     <div
       ref={bodyRef}
-      className={cn(
-        "border-t border-border/50",
-        bodyHeight && ["flex flex-col overflow-auto", bodyHeight],
-        !isExpanded && "hidden",
-      )}
+      className={cn("border-t border-border/50", !isExpanded && "hidden")}
       style={DIFF_BODY_CONTAINER_STYLE}
     >
-      <PatchNotice
-        diff={diff}
-        rowActions={rowActions}
-        onViewFile={onViewFile}
-        cut={cut}
-        chunkUnavailable={chunkUnavailable}
-      />
+      <PatchNotice diff={diff} cut={cut} chunkUnavailable={chunkUnavailable} />
       <UnplacedComments
         cut={cut}
         unplacedComments={unplacedComments}
         renderComment={renderComment}
       />
       {hasDiffContent ? (
-        <div className={cn("space-y-3 p-3", bodyHeight && "min-h-0 flex-1")}>
+        <div className="space-y-3 p-3 not-first:pt-1">
           <PierreDiffViewer
-            {...viewerLayout(diff, bodyHeight)}
+            {...(exceedsInlineLimits(diff) ? { heightMode: "virtual" } : {})}
             patch={diff.diff}
             filePath={diff.file}
             diffStyle={diffStyle}
@@ -786,7 +747,6 @@ function FileDiffEntry({
         rowActions={rowActions}
         isChangeRunning={isChangeRunning}
         bodyRef={bodyRef}
-        onViewFile={onViewFile}
       />
     </div>
   );

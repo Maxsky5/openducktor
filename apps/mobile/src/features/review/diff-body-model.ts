@@ -23,9 +23,7 @@ export type DiffBodyRow =
       kind: "preview";
       key: string;
       fileKey: string;
-      path: string;
       message: string;
-      canViewFile: boolean;
     }
   | { kind: "diff"; key: string; fileKey: string; row: DiffRow }
   | { kind: "comment"; key: string; fileKey: string; commentId: string }
@@ -70,8 +68,6 @@ export const buildDiffBody = ({
       kind: "preview",
       key: `${fileKey}|preview`,
       fileKey,
-      path,
-      canViewFile: prepared.preview.canViewFile,
       message: diffPreviewNotice(prepared.preview.bytes, prepared.rows.length > 0),
     });
   const placed = placeDiffComments(prepared.rows, comments);

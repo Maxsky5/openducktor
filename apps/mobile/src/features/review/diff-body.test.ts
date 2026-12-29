@@ -127,8 +127,7 @@ describe("diff body", () => {
     );
     expect(loaded[0]).toMatchObject({
       kind: "preview",
-      message: "This diff is 25 MB. Only its first part shows.",
-      canViewFile: true,
+      message: "First part of a 25 MB diff.",
     });
     expect(kinds(loaded)).toContain("comment");
     const noLine = body(
@@ -143,7 +142,7 @@ describe("diff body", () => {
     );
     expect(noLine[0]).toMatchObject({
       kind: "preview",
-      message: "This file has a line that is too long to show here (5.2 MB).",
+      message: "This diff has a line that is too long to show (5.2 MB).",
     });
     expect(noLine[1]).toMatchObject({
       kind: "unplaced",

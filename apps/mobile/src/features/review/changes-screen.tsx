@@ -317,7 +317,6 @@ function ChangesContent({
       onEditComment: flow.editComment,
       onRemoveComment: flow.removeComment,
       onOpenFullDiff: openFullDiff,
-      onViewFile: (path) => router.push(routes.file(ownerParams, path)),
     }),
     [
       commentFiles,
@@ -327,8 +326,6 @@ function ChangesContent({
       flow.selectLine,
       flow.selection,
       openFullDiff,
-      router,
-      ownerParams,
       prepared,
     ],
   );

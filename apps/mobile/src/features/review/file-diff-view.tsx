@@ -1,6 +1,3 @@
-import { useRouter } from "expo-router";
-import { routes } from "@/navigation/routes";
-import { toWorkOwnerParams } from "@/features/work-owner/work-owner-params";
 import type { GitFileDiff } from "@openducktor/contracts";
 import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { type ListRenderItem } from "@shopify/flash-list";
@@ -51,7 +48,6 @@ export function FileDiffView({
   /** Why the last Git read failed. The view still shows the last loaded diff. */
   refreshError: string | null;
 }): ReactElement {
-  const router = useRouter();
   const theme = useAppTheme();
   const endSpace = useScreenEndSpace(theme.space.xxxl);
   const diffScope = groupDiffScope(group);
@@ -91,12 +87,9 @@ export function FileDiffView({
       onEditComment: flow.editComment,
       onRemoveComment: flow.removeComment,
       onOpenFullDiff: NO_OP,
-      onViewFile: (path) => router.push(routes.file(toWorkOwnerParams(owner.ref), path)),
     }),
     [
       commentsById,
-      router,
-      owner.ref,
       file,
       flow.editComment,
       flow.removeComment,
