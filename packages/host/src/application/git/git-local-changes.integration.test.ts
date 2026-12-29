@@ -113,6 +113,130 @@ const initSubmodule = async () => {
 };
 
 describe("local changes", () => {
+  test("opens a deferred file from the list and stages a complete chunk", async () => {
+    await copyBaseRepository();
+    await write("other.txt", lines(6000));
+    const reviewed = await localChanges();
+    const [row] = reviewed.unstaged.fileDiffs;
+    const patch = await Effect.runPromise(
+      service.getFilePatch({ ...gitTestCheckout, file: "other.txt", scope: "unstaged" }),
+    );
+    expect(patch.hash).toBe(row?.deferredPatch?.hash ?? "");
+    expect(patch.truncated).toBe(false);
+    expect(patch.diff).toContain("+line 6000");
+    const result = await change(reviewed, {
+      action: "stage",
+      group: "unstaged",
+      selection: { kind: "hunk", filePath: "other.txt", hunkIndex: 0 },
+    });
+    const staged = await Effect.runPromise(
+      service.getFilePatch({ ...gitTestCheckout, file: "other.txt", scope: "staged" }),
+    );
+    expect(staged.hash).toBe(result.localChanges.staged.fileDiffs[0]?.deferredPatch?.hash ?? "");
+    expect(staged.diff).toContain("+line 6000");
+  });
+  test("cuts a branch patch at the last full line and keeps a multibyte character intact", async () => {
+    await copyBaseRepository();
+    await write("other.txt", ("é".repeat(512) + "\n").repeat(1200));
+    const list = await Effect.runPromise(
+      service.getWorktreeStatus({ ...gitTestCheckout, targetBranch: "main", diffScope: "target" }),
+    );
+    const patch = await Effect.runPromise(
+      service.getFilePatch({
+        ...gitTestCheckout,
+        file: "other.txt",
+        scope: "target",
+        targetBranch: "main",
+      }),
+    );
+    expect(patch.hash).toBe(list.fileDiffs[0]?.deferredPatch?.hash ?? "");
+    expect(patch.truncated).toBe(true);
+    expect(patch.diff.endsWith("é\n")).toBe(true);
+    expect(patch.diff).not.toContain("�");
+  });
+  test("opens one untracked file from a batch and never splits an oversized line", async () => {
+    await copyBaseRepository();
+    await Promise.all(Array.from({ length: 11 }, (_, i) => write(`${i}.txt`, "line\n")));
+    await write("long.txt", "first\n" + "x".repeat(5 * 1024 * 1024) + "\n");
+    const { unstaged } = await localChanges();
+    const patch = await Effect.runPromise(
+      service.getFilePatch({
+        ...gitTestCheckout,
+        file: "long.txt",
+        scope: "unstaged",
+        untracked: true,
+      }),
+    );
+    expect(patch.hash).toBe(
+      unstaged.fileDiffs.find((row) => row.file === "long.txt")?.deferredPatch?.hash ?? "",
+    );
+    expect(patch.truncated).toBe(true);
+    expect(patch.diff.endsWith("+first\n")).toBe(true);
+  });
+  test("lists a tracked patch larger than 16 MiB and the file after it", async () => {
+    await copyBaseRepository();
+    await write("app.txt", ("a".repeat(1023) + "\n").repeat(16385));
+    await write("other.txt", "second\n");
+    const { unstaged } = await localChanges();
+    expect(unstaged.fileDiffs).toMatchObject([
+      {
+        file: "app.txt",
+        type: "modified",
+        additions: 16385,
+        deletions: 20,
+        diff: "",
+        deferredPatch: { hash: expect.any(String) },
+      },
+      { file: "other.txt", diff: expect.stringContaining("+second") },
+    ]);
+  });
+
+  test("discards a staged file above 16 MiB with the complete binary-capable patch", async () => {
+    await copyBaseRepository();
+    await write("other.txt", ("x".repeat(1023) + "\n").repeat(16385));
+    git("add", "other.txt");
+    await change(await localChanges(), {
+      action: "discard",
+      group: "staged",
+      selection: { kind: "file", filePath: "other.txt" },
+    });
+    expect(await read("other.txt")).toBe("other\n");
+    expect(git("diff", "--cached", "--name-only")).toBe("");
+  });
+
+  test("a change at the end of one long line invalidates the reviewed snapshot", async () => {
+    await copyBaseRepository();
+    const prefix = "x".repeat(5 * 1024 * 1024);
+    await write("long.txt", prefix + "a");
+    const before = await localChanges();
+    expect((await localChanges()).unstaged.snapshot).toEqual(before.unstaged.snapshot);
+    await write("long.txt", prefix + "b");
+    expect(
+      await failure(
+        change(before, {
+          action: "discard",
+          group: "unstaged",
+          selection: { kind: "file", filePath: "long.txt" },
+        }),
+      ),
+    ).toBe(STALE_SELECTION_MESSAGE);
+  });
+
+  test("bounds a batch of small files and keeps its order and hash", async () => {
+    await copyBaseRepository();
+    await Promise.all(
+      Array.from({ length: 36 }, (_, index) => write(`new${index}.txt`, "x".repeat(40000) + "\n")),
+    );
+    const { unstaged } = await localChanges();
+    expect(unstaged.fileDiffs).toHaveLength(36);
+    expect(unstaged.fileDiffs.every((entry) => entry.additions === 1)).toBe(true);
+    expect(
+      unstaged.fileDiffs.reduce((sum, entry) => sum + entry.diff.length, 0),
+    ).toBeLessThanOrEqual(1024 * 1024);
+    expect(unstaged.fileDiffs.some((entry) => entry.deferredPatch)).toBe(true);
+    expect((await localChanges()).unstaged.snapshot).toEqual(unstaged.snapshot);
+  });
+
   test(
     "changes selected chunks and preserves other edits and the file mode",
     async () => {

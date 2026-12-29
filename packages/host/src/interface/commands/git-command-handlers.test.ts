@@ -95,6 +95,10 @@ const createRecordingGitService = () => {
           }),
       });
     },
+    getFilePatch(input) {
+      calls.push({ method: "getFilePatch", input });
+      return Effect.succeed({ diff: "+line\n", hash: "a".repeat(64), truncated: false });
+    },
     getDiff(input) {
       return Effect.tryPromise({
         try: async () => {

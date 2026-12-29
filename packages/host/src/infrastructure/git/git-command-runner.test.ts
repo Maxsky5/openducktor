@@ -7,7 +7,11 @@ import {
   createLoadTimeFixtureFolder,
   writeCheckedExecutable,
 } from "../../test-support/checked-executable";
-import { createDefaultGitRunner, GIT_OUTPUT_ENCODING_FIELD } from "./git-command-runner";
+import {
+  createDefaultGitRunner,
+  GIT_OUTPUT_ENCODING_FIELD,
+  GIT_OUTPUT_LIMIT_BYTES,
+} from "./git-command-runner";
 
 // The fake Git command is written while this file loads, as `writeCheckedExecutable` explains.
 const fakeGitFolder = await createLoadTimeFixtureFolder("odt-git-runner-command-");
@@ -93,6 +97,35 @@ for (const stdin of [undefined, ""]) {
     }
   });
 }
+
+test("gives the reason of a failure that has no Git exit status", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "odt-git-reason-"));
+  try {
+    await writeFile(path.join(root, "large.txt"), "x".repeat(GIT_OUTPUT_LIMIT_BYTES));
+    const runner = createDefaultGitRunner(() => process.env, { command: "git" });
+    const run = (directory: string) =>
+      Effect.runPromise(
+        runner(directory, ["diff", "--no-index", "--", "/dev/null", "large.txt"], {
+          allowFailure: true,
+        }),
+      );
+
+    expect(await run(root)).toEqual({
+      ok: false,
+      stdout: "",
+      stderr: expect.stringContaining("Git wrote more than 16 MB of output"),
+      exitCode: null,
+    });
+    expect(await run(path.join(root, "missing"))).toEqual({
+      ok: false,
+      stdout: "",
+      stderr: expect.stringContaining("ENOENT"),
+      exitCode: null,
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("a strict read fails on output that is not UTF-8 and keeps the replacement character", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "odt-git-utf8-"));

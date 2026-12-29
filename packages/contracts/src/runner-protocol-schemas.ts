@@ -7,7 +7,11 @@ import {
 import { z } from "zod";
 import { hostCommandInputRecordSchema } from "./host-command-contracts";
 import { HOST_CHANNEL_REPLY_SCHEMAS, hostChannelRequestIdSchema } from "./host-channel-schemas";
-import { MEDIA_PREVIEW_CAPABILITY, USAGE_SOURCES_CAPABILITY } from "./remote-host-schemas";
+import {
+  GIT_FILE_PATCH_CAPABILITY,
+  MEDIA_PREVIEW_CAPABILITY,
+  USAGE_SOURCES_CAPABILITY,
+} from "./remote-host-schemas";
 
 /**
  * The server and each runner talk through the runner protocol. It uses the frames of the host
@@ -38,6 +42,7 @@ export const RUNNER_USAGE_WINDOW = "usage.window.v1";
 export const RUNNER_USAGE_ALL_TIME = "usage.all_time.v1";
 export const RUNNER_SIDE_CHAT_START_ID = "live.side_chat_start_id.v1";
 export const RUNNER_CAPABILITIES = [
+  GIT_FILE_PATCH_CAPABILITY,
   RUNNER_SIDE_CHATS_CAPABILITY,
   RUNNER_BRANCH_INCLUDED_CAPABILITY,
   RUNNER_SESSION_LEFTOVER_CAPABILITY,

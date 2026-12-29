@@ -14,6 +14,7 @@ import {
   parseGitDiffInput,
   parseGitHistoryPageInput,
   parseGitLocalChangesInput,
+  parseGitFilePatchInput,
   parseGitPathInput,
   parseGitPushBranchInput,
   parseGitRebaseBranchInput,
@@ -41,6 +42,7 @@ export const createGitCommandHandlers = (gitService: GitService) =>
     git_get_current_branch: (args) => gitService.getCurrentBranch(parseGitScopeInput(args)),
     git_get_diff: (args) => gitService.getDiff(parseGitDiffInput(args)),
     git_get_history_page: (args) => gitService.getHistoryPage(parseGitHistoryPageInput(args)),
+    git_get_file_patch: (args) => gitService.getFilePatch(parseGitFilePatchInput(args)),
     git_get_local_changes: (args) => gitService.getLocalChanges(parseGitLocalChangesInput(args)),
     git_get_status: (args) => gitService.getStatus(parseGitScopeInput(args)),
     git_get_worktree_status: (args) =>

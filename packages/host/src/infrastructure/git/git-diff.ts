@@ -1,4 +1,4 @@
-import type { FileStatus, GitFileDiff, GitFileDiffType } from "@openducktor/contracts";
+import type { FileStatus, GitFileDiff } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   HostOperationError,
@@ -14,8 +14,13 @@ import {
   runGit,
   runGitAllowFailure,
 } from "./git-command-runner";
-import { DIFF_PREFIX_OPTIONS, parseDiffGitNewPath } from "./git-diff-header";
-import { headerLinePath } from "./git-quoted-path";
+import { DIFF_PREFIX_OPTIONS } from "./git-diff-header";
+import {
+  createDiffReader,
+  patchBudget,
+  type PatchBudget,
+  readDiffSections,
+} from "./git-patch-stream";
 import type { UntrackedFile } from "./git-untracked-batch";
 import {
   expandUntrackedStatusPaths,
@@ -60,89 +65,28 @@ const parseNumstat = (output: string): Map<string, DiffStats> => {
   return stats;
 };
 
-/**
- * The new path of one file section. The `rename to` and `copy to` lines name the new path of a
- * rename or a copy, where the `diff --git` line holds two different paths.
- */
-const sectionPath = (lines: string[]): string | undefined => {
-  for (const line of lines.slice(1)) {
-    if (line.startsWith("@@") || line.startsWith("--- ") || line.startsWith("Binary files ")) break;
-    for (const prefix of ["rename to ", "copy to "]) {
-      if (line.startsWith(prefix)) return headerLinePath(line.slice(prefix.length));
-    }
-  }
-  return parseDiffGitNewPath(lines[0] ?? "");
-};
-const splitDiffByFile = (
-  fullDiff: string,
-): Array<{
-  file: string;
-  diff: string;
-}> => {
-  const sections: string[][] = [];
-  for (const line of fullDiff.split(/\r?\n/)) {
-    if (line.startsWith("diff --git ")) {
-      sections.push([line]);
-      continue;
-    }
-    sections.at(-1)?.push(line);
-  }
-  return sections.flatMap((lines) => {
-    const file = sectionPath(lines);
-    return file ? [{ file, diff: lines.map((line) => `${line}\n`).join("") }] : [];
-  });
-};
-/** A header line that names a submodule entry, which has Git file mode 160000. */
-const SUBMODULE_MODE_LINE =
-  /^(?:index \S+|new file mode|deleted file mode|old mode|new mode) 160000$/mu;
-/**
- * A submodule with edits only inside it, on its recorded commit. Git writes no mode or index line
- * for it, while a file diff always has an index line, so only this whole shape matches.
- */
-const DIRTY_SUBMODULE_DIFF =
-  /^diff --git [^\n]*\n--- [^\n]*\n\+\+\+ [^\n]*\n@@ -1 \+1 @@\n-Subproject commit ([0-9a-f]+)\n\+Subproject commit \1-dirty\n*$/u;
-
-const inferDiffType = (diff: string): GitFileDiffType => {
-  if (SUBMODULE_MODE_LINE.test(diff) || DIRTY_SUBMODULE_DIFF.test(diff)) return "submodule";
-  for (const line of diff.split(/\r?\n/)) {
-    if (line.startsWith("new file mode")) {
-      return "added";
-    }
-    if (line.startsWith("deleted file mode")) {
-      return "deleted";
-    }
-    if (line.startsWith("rename from")) {
-      return "renamed";
-    }
-    // A copy is a new file in the index. A write reads it alone, as a whole new file.
-    if (line.startsWith("copy from")) {
-      return "added";
-    }
-  }
-  return "modified";
+const readSections = (text: string, budget: PatchBudget) => {
+  const reader = createDiffReader(budget);
+  reader.write(Buffer.from(text));
+  return reader.finish();
 };
 export const buildFileDiffs = (
   runner: GitCommandRunner,
   workingDirectory: string,
   fileStatuses: FileStatus[],
   numstatOutput: string,
-  diffOutput: string,
+  diffOutput: string | GitFileDiff[],
   /** Full object IDs let a content hash detect binary and untracked changes. */
-  options: { fullIndex?: boolean } = {},
+  options: { fullIndex?: boolean; budget?: PatchBudget } = {},
 ): Effect.Effect<GitFileDiff[], GitDiffError> =>
   Effect.gen(function* () {
     const stats = parseNumstat(numstatOutput);
-    const fileDiffs = splitDiffByFile(diffOutput);
-    const results: GitFileDiff[] = fileDiffs.map(({ file, diff }) => {
-      const fileStats = stats.get(file) ?? { additions: 0, deletions: 0 };
-      return {
-        file,
-        type: inferDiffType(diff),
-        additions: fileStats.additions,
-        deletions: fileStats.deletions,
-        diff,
-      };
-    });
+    const budget = options.budget ?? patchBudget();
+    const results = Array.isArray(diffOutput) ? diffOutput : readSections(diffOutput, budget);
+    for (const entry of results) {
+      const counts = stats.get(entry.file);
+      if (counts) Object.assign(entry, counts);
+    }
     const filesWithDiffs = new Set(results.map((entry) => entry.file));
     for (const [file, fileStats] of stats) {
       if (!filesWithDiffs.has(file)) {
@@ -174,6 +118,7 @@ export const buildFileDiffs = (
         workingDirectory,
         untrackedFiles,
         options.fullIndex === true,
+        budget,
       )),
     );
     results.sort((left, right) => left.file.localeCompare(right.file));
@@ -186,19 +131,18 @@ export const loadDiffPayload = (
 ): Effect.Effect<
   {
     numstat: string;
-    diff: string;
+    diff: GitFileDiff[];
+    budget: PatchBudget;
   },
   GitDiffError
 > =>
   Effect.gen(function* () {
     const target = targetBranch?.trim() || "HEAD";
-    const numstatResult = yield* runGitAllowFailure(runner, workingDirectory, [
-      "diff",
-      "--numstat",
-      "-z",
-      "--end-of-options",
-      target,
-    ]);
+    const numstatResult = yield* runner(
+      workingDirectory,
+      ["diff", "--numstat", "-z", "--end-of-options", target],
+      { allowFailure: true, records: true },
+    );
     if (!numstatResult.ok) {
       return yield* Effect.fail(
         gitOperationError(
@@ -207,21 +151,14 @@ export const loadDiffPayload = (
         ),
       );
     }
-    const diffResult = yield* runGitAllowFailure(runner, workingDirectory, [
-      "diff",
-      ...DIFF_PREFIX_OPTIONS,
-      "--end-of-options",
-      target,
-    ]);
-    if (!diffResult.ok) {
-      return yield* Effect.fail(
-        gitOperationError(
-          `git diff ${target} failed: ${combineOutput(diffResult.stdout, diffResult.stderr)}`,
-          "git.diff",
-        ),
-      );
-    }
-    return { numstat: numstatResult.stdout, diff: diffResult.stdout };
+    const budget = patchBudget();
+    const diff = yield* readDiffSections(
+      runner,
+      workingDirectory,
+      ["diff", ...DIFF_PREFIX_OPTIONS, "--end-of-options", target],
+      budget,
+    );
+    return { numstat: numstatResult.stdout, diff, budget };
   });
 const emptyTreeOid = (
   runner: GitCommandRunner,
@@ -291,7 +228,8 @@ export const loadBranchChangesDiffPayload = (
 ): Effect.Effect<
   {
     numstat: string;
-    diff: string;
+    diff: GitFileDiff[];
+    budget: PatchBudget;
   },
   GitDiffError
 > =>

@@ -322,11 +322,17 @@ describe("many untracked files", () => {
     });
   });
 
-  test("applies the output limit only to the file that exceeds it", async () => {
+  test("retains the counts and hash of a large file alongside a batch of small files", async () => {
     const contents = { ...numbered(), "large.txt": `${"x".repeat(1023)}\n`.repeat(16 * 1024) };
     await withRepository(contents, async (root, files) => {
       const { runner, count } = recordingRunner();
-      await expect(read(runner, root, files)).rejects.toThrow("/dev/null large.txt failed");
+      const result = await read(runner, root, files);
+      expect(result).toHaveLength(files.length);
+      expect(result.find((row) => row.file === "large.txt")).toMatchObject({
+        additions: 16384,
+        diff: "",
+        deferredPatch: { bytes: expect.any(Number), hash: expect.any(String), untracked: true },
+      });
       expect(count("hash-object")).toBe(1);
       expect(count("single")).toBe(1);
     });

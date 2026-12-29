@@ -1,3 +1,4 @@
+import { runGitRecords } from "./git-stream";
 import type {
   CommitsAheadBehind,
   FileStatus,
@@ -12,7 +13,6 @@ import {
   type GitCommandRunner,
   runGit,
   runGitAllowFailure,
-  runGitStrictUtf8,
 } from "./git-command-runner";
 
 const unmergedStatusPairs = new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
@@ -220,7 +220,7 @@ const STATUS_PORCELAIN_ARGS = [
   "--find-renames",
 ];
 const readStatusPorcelain = (runner: GitCommandRunner, workingDirectory: string) =>
-  runGit(runner, workingDirectory, STATUS_PORCELAIN_ARGS);
+  runGitRecords(runner, workingDirectory, STATUS_PORCELAIN_ARGS);
 
 /**
  * The status read of the local changes. Their actions send the listed paths back to Git, and a
@@ -231,7 +231,7 @@ export const readLocalChangesStatusPorcelain = (
   runner: GitCommandRunner,
   workingDirectory: string,
 ) =>
-  runGitStrictUtf8(runner, workingDirectory, STATUS_PORCELAIN_ARGS).pipe(
+  runGitRecords(runner, workingDirectory, STATUS_PORCELAIN_ARGS, true).pipe(
     Effect.catchIf(
       (error) => error instanceof HostValidationError && error.field === GIT_OUTPUT_ENCODING_FIELD,
       () =>

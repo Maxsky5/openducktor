@@ -174,6 +174,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 
 | Optional capability | Meaning |
 |---|---|
+| `git.file_patch.v1` | Read a file patch with `git_get_file_patch` when the Git list sends `deferredPatch`. |
 | `runners.manage.v1` | Manage registrations, select a machine for launch, settings, imports and worktrees. |
 | `checkouts.manage.v1` | Set up or attach folders and clones. Review and edit checkout settings and trust. |
 | `workspace.cloneRepositories.v1` | Use `workspace_clone_repositories_list` to search repositories before workspace setup. Call `gitlab_accounts_list` without `instanceUrl` to list the saved accounts of every instance. Use the `azure_organization_connection_*` commands to search one Azure DevOps Services organization and connect the new workspace. Use `git_cancel_clone` to stop a running clone. |
@@ -503,6 +504,8 @@ The client and the runner negotiate `usage.sources.v1` with the server separatel
 
 With `usage.histories.v1`, the server can request `usage.histories` and send `excludeSourceIds` with `usage.read` to [count shared histories once](usage.md#data-flow).
 
+The runner advertises `git.file_patch.v1` for `git_get_file_patch`. The server checks this capability before it forwards the command.
+
 The runner advertises `filesystem.media_stream.v1` for [media streams](#media-streams). The server checks this capability before it forwards a read with `mediaPreview: true`.
 
 The runner advertises `session.worktree_leftover.v1` for `sessionWorktree.readLeftover`. Without it, the server cannot archive a session with the removal of a folder that Git dropped. The user can still archive it and keep the folder.
@@ -522,6 +525,8 @@ The server and each runner advertise `runtime.model_selection.v1` independently.
 The server calls `sessionImport.dispose` when an import ends only if `sessionImport.inspect` returned `canDispose: true`. The runner releases the inspected source if the server did not attach it. An attachment releases its own source.
 
 ## Reply size and compact reads
+
+Git lists keep the file type and line counts for each changed file. When the patch exceeds 64 KiB or 1,500 lines, or the group has used its 1 MiB text budget, `diff` is empty and `deferredPatch` gives the byte count and hash of the complete patch. The client sends the file path, checkout, directory, scope and comparison reference to `git_get_file_patch`. For an untracked file or a rename it also sends `untracked` or `originalPath`. The command returns `diff`, `hash` and `truncated`. A preview stops at a complete line within 1 MiB and 20,000 patch lines. A hash mismatch makes the client refresh the list.
 
 A remote host refuses a command reply that is larger than 32 MiB, `REMOTE_MAX_REPLY_BYTES`, with `reply_too_large`. A refused reply to a read fails only that read with `RemoteReplyTooLargeError`, which has the code `consumer_overflow`. A refused reply to a mutation fails with `outcome_unknown`, because the host ran the mutation. The connection stays connected, and the client sends neither command again. Reconnect recovery treats this error as an error of its read, not as a lost connection, so the read's view shows it. This does not apply to the recovery steps that must finish before the connection is ready, such as the live session attach and the task stream setup. An oversized reply in one of these steps still fails the connection attempt. The local web runner has no reply limit. File reads over HTTP keep the 32 MiB client limit.
 

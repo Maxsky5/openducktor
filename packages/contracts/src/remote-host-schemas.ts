@@ -45,7 +45,9 @@ export const REMOTE_SIDE_CHAT_START_ID_CAPABILITY = "session.side_chat_start_id.
  */
 export const REMOTE_CLONE_REPOSITORIES_CAPABILITY = "workspace.cloneRepositories.v1";
 
+export const GIT_FILE_PATCH_CAPABILITY = "git.file_patch.v1";
 export const REMOTE_RUNNER_CAPABILITIES = [
+  GIT_FILE_PATCH_CAPABILITY,
   REMOTE_RUNNERS_CAPABILITY,
   REMOTE_CHECKOUTS_CAPABILITY,
   REMOTE_WORKFLOW_SOURCE_CAPABILITY,
@@ -491,6 +493,8 @@ export const runnerCommandCapability = (
   args: Readonly<HostCommandInputRecord>,
 ): string | undefined => {
   switch (command) {
+    case "git_get_file_patch":
+      return GIT_FILE_PATCH_CAPABILITY;
     case "get_theme":
       return REMOTE_THEME_READ_CAPABILITY;
     case "azure_organization_connection_discard":

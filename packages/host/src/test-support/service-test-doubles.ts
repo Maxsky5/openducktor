@@ -104,6 +104,7 @@ export const createGitPortTestDouble = <Overrides extends Partial<MachineGitPort
   readReflogs: unexpectedEffectCall("Git port", "readReflogs"),
   getTrackedUpstreamReference: unexpectedEffectCall("Git port", "getTrackedUpstreamReference"),
   getCurrentBranch: unexpectedEffectCall("Git port", "getCurrentBranch"),
+  getFilePatch: unexpectedEffectCall("Git port", "getFilePatch"),
   getDiff: unexpectedEffectCall("Git port", "getDiff"),
   getHistoryPage: unexpectedEffectCall("Git port", "getHistoryPage"),
   getLocalChanges: unexpectedEffectCall("Git port", "getLocalChanges"),

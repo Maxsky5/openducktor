@@ -1,3 +1,10 @@
+import {
+  type ApplyMode,
+  discardStagedFile,
+  discardStagedPatch,
+  checkAndApplyPatch,
+} from "./git-apply-patch";
+import { patchHash } from "./git-patch-stream";
 import path from "node:path";
 import type { GitFileDiff, GitChangeGroup, GitChangeSelectionResult } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -15,7 +22,6 @@ import {
   pathExists,
   runGitAllowFailure,
   runGitStrictUtf8,
-  runGitWithStdinAllowFailure,
 } from "./git-command-runner";
 import { invalid, literal, RAW_DIFF_OPTIONS, STALE_SELECTION_MESSAGE } from "./git-local-changes";
 import { combinePatchHunk, hunksMatch, parsePatchHunks } from "./git-patch";
@@ -33,99 +39,6 @@ const runGitStep = (
         new HostOperationError({
           operation,
           message: `git ${args[0]} failed: ${combineOutput(result.stdout, result.stderr)}`,
-        }),
-      );
-    }
-  });
-
-type ApplyMode = { cached: boolean; reverse: boolean };
-
-const applyPatch = (
-  runner: GitCommandRunner,
-  workingDirectory: string,
-  patch: string,
-  mode: ApplyMode,
-  check: boolean,
-) => {
-  // A user `apply.whitespace=fix` setting would rewrite the selected lines.
-  const args = ["apply", "--whitespace=nowarn"];
-  if (mode.cached) args.push("--cached");
-  if (mode.reverse) args.push("--reverse");
-  if (check) args.push("--check");
-  args.push("-");
-  return runGitWithStdinAllowFailure(runner, workingDirectory, args, patch);
-};
-
-/** Checks the patch first, so a rejected patch changes nothing. */
-const checkAndApplyPatch = (
-  runner: GitCommandRunner,
-  workingDirectory: string,
-  patch: string,
-  mode: ApplyMode,
-  filePath: string,
-) =>
-  Effect.gen(function* () {
-    const checked = yield* applyPatch(runner, workingDirectory, patch, mode, true);
-    if (!checked.ok) {
-      return yield* Effect.fail(
-        invalid(
-          `Git cannot apply the selected change to ${filePath}: ${combineOutput(checked.stdout, checked.stderr)} Refresh and review the changes.`,
-          "selection",
-        ),
-      );
-    }
-    const applied = yield* applyPatch(runner, workingDirectory, patch, mode, false);
-    if (!applied.ok) {
-      return yield* Effect.fail(
-        new HostOperationError({
-          operation: "git.apply",
-          message: `git apply failed for ${filePath}: ${combineOutput(applied.stdout, applied.stderr)}`,
-        }),
-      );
-    }
-  });
-
-/**
- * Removes a staged edit from the index and the working file.
- * Both checks run first, so an overlap with unstaged edits changes nothing.
- */
-const discardStagedPatch = (
-  runner: GitCommandRunner,
-  workingDirectory: string,
-  patch: string,
-  filePath: string,
-) =>
-  Effect.gen(function* () {
-    const index = { cached: true, reverse: true };
-    const worktree = { cached: false, reverse: true };
-    const indexCheck = yield* applyPatch(runner, workingDirectory, patch, index, true);
-    if (!indexCheck.ok) {
-      return yield* Effect.fail(invalid(STALE_SELECTION_MESSAGE, "snapshots"));
-    }
-    const worktreeCheck = yield* applyPatch(runner, workingDirectory, patch, worktree, true);
-    if (!worktreeCheck.ok) {
-      return yield* Effect.fail(
-        invalid(
-          `The staged edit in ${filePath} overlaps unstaged edits, so it cannot be discarded alone. Unstage it, or review the unstaged edits first.`,
-          "selection",
-        ),
-      );
-    }
-    const indexApplied = yield* applyPatch(runner, workingDirectory, patch, index, false);
-    if (!indexApplied.ok) {
-      return yield* Effect.fail(
-        new HostOperationError({
-          operation: "git.apply.cached",
-          message: `git apply failed for ${filePath}: ${combineOutput(indexApplied.stdout, indexApplied.stderr)}`,
-        }),
-      );
-    }
-    const worktreeApplied = yield* applyPatch(runner, workingDirectory, patch, worktree, false);
-    if (!worktreeApplied.ok) {
-      return yield* Effect.fail(
-        new HostOperationError({
-          operation: "git.apply.worktree",
-          message: `Git removed the staged edit in ${filePath} from the index, but could not update the working file: ${combineOutput(worktreeApplied.stdout, worktreeApplied.stderr)} Refresh to review the current state.`,
         }),
       );
     }
@@ -152,12 +65,11 @@ const readWritePatch = (
   workingDirectory: string,
   group: GitChangeGroup,
   paths: string[],
-  options: { binary: boolean; wholeFileHint: string },
 ) =>
   Effect.gen(function* () {
     const args = ["diff", ...RAW_DIFF_OPTIONS];
     if (group === "staged") args.push("--cached");
-    if (options.binary) args.push("--binary");
+
     // The patch goes back to Git as text, so bytes that are not UTF-8 would change on the way.
     const patch = yield* runGitStrictUtf8(runner, workingDirectory, [
       ...args,
@@ -170,7 +82,7 @@ const readWritePatch = (
         () =>
           Effect.fail(
             invalid(
-              `${paths[0]} holds bytes that are not UTF-8 text, so Git cannot change this selection without changing those bytes. ${options.wholeFileHint}`,
+              `${paths[0]} holds bytes that are not UTF-8 text, so Git cannot change this selection without changing those bytes. Use the file action.`,
               "selection",
             ),
           ),
@@ -204,22 +116,24 @@ const selectHunkPatch = (
     if (unavailable) {
       return yield* Effect.fail(invalid(`${unavailable} Use the file action.`, "selection"));
     }
-    const raw = yield* readWritePatch(runner, workingDirectory, groupName, [filePath], {
-      binary: false,
-      wholeFileHint: "Use the file action.",
-    });
+    const raw = yield* readWritePatch(runner, workingDirectory, groupName, [filePath]);
     const parsed = yield* parseHunks(raw);
     // The snapshot check proved the reviewed diff. A file can change after that check, so the
     // patch to apply must hold the same chunks, with the same ranges and the same lines.
-    const reviewed = yield* parseHunks(fileDiff.diff);
-    if (
-      reviewed.hunks.length !== parsed.hunks.length ||
-      reviewed.hunks.some((hunk, index) => {
-        const applied = parsed.hunks[index];
-        return !applied || !hunksMatch(hunk, applied);
-      })
-    ) {
-      return yield* Effect.fail(invalid(STALE_SELECTION_MESSAGE, "selection"));
+    if (fileDiff.deferredPatch) {
+      if (patchHash(raw) !== fileDiff.deferredPatch.hash)
+        return yield* Effect.fail(invalid(STALE_SELECTION_MESSAGE, "selection"));
+    } else {
+      const reviewed = yield* parseHunks(fileDiff.diff);
+      if (
+        reviewed.hunks.length !== parsed.hunks.length ||
+        reviewed.hunks.some((hunk, index) => {
+          const applied = parsed.hunks[index];
+          return !applied || !hunksMatch(hunk, applied);
+        })
+      ) {
+        return yield* Effect.fail(invalid(STALE_SELECTION_MESSAGE, "selection"));
+      }
     }
     if (parsed.renamePaths) {
       return yield* Effect.fail(
@@ -376,11 +290,7 @@ const changeFile = (
       return [filePath];
     }
     const paths = renamePaths(group, filePath);
-    const patch = yield* readWritePatch(runner, workingDirectory, "staged", paths, {
-      binary: true,
-      wholeFileHint: "Unstage the file, then review and discard it in Unstaged.",
-    });
-    yield* discardStagedPatch(runner, workingDirectory, patch, filePath);
+    yield* discardStagedFile(runner, workingDirectory, paths, filePath);
     return paths;
   });
 
@@ -401,7 +311,7 @@ const changeHunk = (
       hunkIndex,
     );
     if (input.action === "discard" && input.group === "staged") {
-      yield* discardStagedPatch(runner, workingDirectory, patch, filePath);
+      yield* discardStagedPatch(runner, workingDirectory, { text: patch }, filePath);
       return [filePath];
     }
     const mode = {
@@ -409,7 +319,13 @@ const changeHunk = (
       unstage: { cached: true, reverse: true },
       discard: { cached: false, reverse: true },
     } satisfies Record<GitChangeInput["action"], ApplyMode>;
-    yield* checkAndApplyPatch(runner, workingDirectory, patch, mode[input.action], filePath);
+    yield* checkAndApplyPatch(
+      runner,
+      workingDirectory,
+      { text: patch },
+      mode[input.action],
+      filePath,
+    );
     return [filePath];
   });
 

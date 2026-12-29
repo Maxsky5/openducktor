@@ -1,3 +1,4 @@
+import { runGitRecords } from "./git-stream";
 import type { GitCommitAllResult, GitCurrentBranch } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
@@ -10,6 +11,7 @@ import {
   runGitAllowFailure,
 } from "./git-command-runner";
 import { buildFileDiffs } from "./git-diff";
+import { patchBudget, readDiffSections } from "./git-patch-stream";
 import { DIFF_PREFIX_OPTIONS } from "./git-diff-header";
 import {
   isUnmergedStatusPair,
@@ -112,15 +114,17 @@ const loadGroupDiffs = (
 ) =>
   Effect.gen(function* () {
     const args = ["diff", ...RAW_DIFF_OPTIONS, ...diffArgs];
+    const budget = patchBudget();
     const [numstat, patch] = yield* Effect.all(
       [
-        runGit(runner, workingDirectory, [...args, "--numstat", "-z", ...pathspec]),
-        runGit(runner, workingDirectory, [...args, ...pathspec]),
+        runGitRecords(runner, workingDirectory, [...args, "--numstat", "-z", ...pathspec]),
+        readDiffSections(runner, workingDirectory, [...args, ...pathspec], budget),
       ],
       { concurrency: "unbounded" },
     );
     return yield* buildFileDiffs(runner, workingDirectory, fileStatuses, numstat, patch, {
       fullIndex: true,
+      budget,
     });
   });
 

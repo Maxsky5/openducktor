@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 import { z } from "zod";
 import {
+  errorMessage,
   HostOperationError,
   HostValidationError,
   type HostOperationErrorAggregate,
@@ -18,13 +19,15 @@ import { normalizeProcessEnvironment } from "../process/process-environment";
 const execFileAsync = promisify(execFile);
 /** A Git command that writes more than this to stdout or stderr fails. */
 export const GIT_OUTPUT_LIMIT_BYTES = 16 * 1024 * 1024;
-const failedGitCommandSchema = z
-  .object({
-    stdout: z.union([z.string(), z.instanceof(Buffer)]).optional(),
-    stderr: z.union([z.string(), z.instanceof(Buffer).transform(String)]).optional(),
-    code: z.union([z.number(), z.string().transform(() => null)]).optional(),
-  })
-  .passthrough();
+/** Node gives a failure without a Git exit status, such as a missing folder, a text code. */
+const exitedGitCommandSchema = z.object({
+  stdout: z.union([z.string(), z.instanceof(Buffer)]),
+  stderr: z.union([z.string(), z.instanceof(Buffer).transform(String)]),
+  code: z.number(),
+});
+const isOutputLimitError = (cause: unknown): boolean =>
+  cause instanceof Error && "code" in cause && cause.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
+const OUTPUT_LIMIT_MESSAGE = `Git wrote more than ${GIT_OUTPUT_LIMIT_BYTES / 1024 / 1024} MB of output, which is too large for OpenDucktor. Use a terminal to read it.`;
 export type GitCommandResult = {
   stdout: string;
   stderr: string;
@@ -38,11 +41,12 @@ export type GitCommandRunner = (
     allowFailure?: boolean;
     stdin?: string;
     onStarted?: (() => void) | undefined;
-    /**
-     * Fails with a validation error on `GIT_OUTPUT_ENCODING_FIELD` when stdout is not UTF-8 text,
-     * where default decoding writes U+FFFD. A read with stdin, `onStarted`, or `signal` cannot use it.
-     */
+    /** Consume stdout as it arrives. The result then contains no buffered stdout. */
+    onStdout?: ((chunk: Buffer) => void) | undefined;
+    /** Reject invalid UTF-8 before a write can change the bytes. */
     strictUtf8?: boolean;
+    /** A status or numstat read has one record per path and grows with the file list. */
+    records?: boolean;
     /** Variables that override the host environment for this command. */
     env?: Readonly<Record<string, string>> | undefined;
     /** Stops Git on abort. The command ends when Git ended, with the result of a failed command. */
@@ -116,6 +120,7 @@ const runSpawnedGit = (
     allowFailure?: boolean;
     stdin: string;
     onStarted?: (() => void) | undefined;
+    onStdout?: ((chunk: Buffer) => void) | undefined;
     signal?: AbortSignal | undefined;
   },
   env: NodeJS.ProcessEnv,
@@ -222,11 +227,16 @@ const runSpawnedGit = (
       abort();
       return;
     }
-    child.stdout.setEncoding("utf8");
+
     child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      stdout += chunk;
-    });
+    if (options.onStdout) {
+      child.stdout.on("data", options.onStdout);
+    } else {
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
+        stdout += chunk;
+      });
+    }
     child.stderr.on("data", (chunk: string) => {
       stderr += chunk;
     });
@@ -250,9 +260,29 @@ export const createDefaultGitRunner = (
       }
       const command = yield* resolveCommand();
       const spawned =
+        options?.onStdout !== undefined ||
         options?.stdin !== undefined ||
         options?.onStarted !== undefined ||
         options?.signal !== undefined;
+      if (options?.records) {
+        const chunks: Buffer[] = [];
+        const result = yield* runSpawnedGit(
+          workingDirectory,
+          args,
+          {
+            allowFailure: options.allowFailure === true,
+            stdin: "",
+            onStdout: (chunk) => {
+              chunks.push(chunk);
+            },
+          },
+          commandEnv,
+          command,
+          platform,
+        );
+        const stdout = yield* readStdout(Buffer.concat(chunks), options.strictUtf8 === true, args);
+        return { ...result, stdout };
+      }
       if (spawned && options.strictUtf8) {
         return yield* Effect.fail(
           new HostOperationError({
@@ -271,6 +301,7 @@ export const createDefaultGitRunner = (
             allowFailure: options.allowFailure === true,
             stdin: options.stdin ?? "",
             onStarted: options.onStarted,
+            onStdout: options.onStdout,
             signal: options.signal,
           },
           commandEnv,
@@ -291,7 +322,8 @@ export const createDefaultGitRunner = (
               windowsHide: launch.windowsHide,
               windowsVerbatimArguments: launch.windowsVerbatimArguments,
             }),
-          catch: (cause) => cause,
+          catch: (cause) =>
+            isOutputLimitError(cause) ? new Error(OUTPUT_LIMIT_MESSAGE, { cause }) : cause,
         }),
       );
       if (exit._tag === "Success") {
@@ -300,18 +332,16 @@ export const createDefaultGitRunner = (
       }
       if (options?.allowFailure) {
         const failed = exit.failure;
-        const parsedFailure = failedGitCommandSchema.safeParse(failed);
-        const stdout = parsedFailure.success
-          ? yield* readStdout(parsedFailure.data.stdout ?? "", options.strictUtf8 === true, args)
-          : "";
-        const stderr = parsedFailure.success
-          ? (parsedFailure.data.stderr ?? String(failed))
-          : String(failed);
+        const exited = exitedGitCommandSchema.safeParse(failed);
+        if (!exited.success) {
+          return { ok: false, stdout: "", stderr: errorMessage(failed), exitCode: null };
+        }
+        const { stdout, stderr, code } = exited.data;
         return {
           ok: false,
-          stdout,
+          stdout: yield* readStdout(stdout, options.strictUtf8 === true, args),
           stderr,
-          exitCode: parsedFailure.success ? (parsedFailure.data.code ?? null) : null,
+          exitCode: code,
         };
       }
       return yield* Effect.fail(

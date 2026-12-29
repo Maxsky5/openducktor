@@ -154,7 +154,7 @@ export const hashWorktreeDiffPayload = (fileDiffs: GitFileDiff[]): string => {
     hasher.updateString(diff.type);
     hasher.updateU32(diff.additions);
     hasher.updateU32(diff.deletions);
-    hasher.updateString(diff.diff);
+    hasher.updateString(diff.deferredPatch?.hash ?? diff.diff);
   }
 
   return hasher.finishHex();

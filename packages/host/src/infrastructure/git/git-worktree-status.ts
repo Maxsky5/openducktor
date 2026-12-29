@@ -108,6 +108,7 @@ export const buildWorktreeStatusData = (
           fileStatuses,
           rawDiffPayload.numstat,
           rawDiffPayload.diff,
+          { budget: rawDiffPayload.budget },
         )
       : [];
     return yield* finishWorktreeStatus(runner, workingDirectory, context, { fileDiffs });

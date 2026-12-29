@@ -99,6 +99,11 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
         });
       });
     },
+    getFilePatch(input) {
+      return resolveDirectory(input).pipe(
+        Effect.flatMap((directory) => gitPort.getFilePatch(directory, input)),
+      );
+    },
     getDiff(input) {
       return Effect.gen(function* () {
         const { targetBranch } = input;

@@ -70,7 +70,8 @@ import {
 } from "./filesystem-schemas";
 import {
   commitsAheadBehindSchema,
-  fileDiffSchema,
+  gitFileDiffSchema,
+  gitFilePatchSchema,
   fileStatusSchema,
   gitBranchSchema,
   gitChangeSelectionResultSchema,
@@ -337,7 +338,8 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   git_fetch_remote: gitFetchRemoteResultSchema,
   git_get_branches: z.array(gitBranchSchema),
   git_get_current_branch: gitCurrentBranchSchema,
-  git_get_diff: z.array(fileDiffSchema),
+  git_get_diff: z.array(gitFileDiffSchema),
+  git_get_file_patch: gitFilePatchSchema,
   git_get_history_page: gitHistoryPageSchema,
   git_get_local_changes: gitLocalChangesSchema,
   git_get_status: z.array(fileStatusSchema),

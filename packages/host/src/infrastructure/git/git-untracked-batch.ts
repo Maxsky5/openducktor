@@ -17,6 +17,7 @@ import {
   type GitCommandResult,
   type GitCommandRunner,
 } from "./git-command-runner";
+import { createPatchReader, listPatch, type PatchBudget } from "./git-patch-stream";
 import { quoteGitPath } from "./git-quoted-path";
 
 /**
@@ -227,6 +228,7 @@ export const loadUntrackedBatch = (
   workingDirectory: string,
   untrackedFiles: Iterable<UntrackedFile>,
   fullIndex: boolean,
+  budget: PatchBudget,
 ): Effect.Effect<Map<string, GitFileDiff>, GitCommandError> =>
   Effect.gen(function* () {
     const diffs = new Map<string, GitFileDiff>();
@@ -240,30 +242,35 @@ export const loadUntrackedBatch = (
       { concurrency: "unbounded" },
     );
     if (settings === null) return diffs;
-    const read = yield* Effect.forEach(
-      paths,
-      (filePath) => readPlainFile(workingDirectory, filePath, settings),
-      { concurrency: FILE_READ_CONCURRENCY },
-    );
-    const files = read.filter((file) => file !== null);
-    const [first] = files;
-    if (!first) return diffs;
-    const gitObjectIds = yield* readGitObjectIds(
-      runner,
-      workingDirectory,
-      files.map((file) => file.path),
-    );
-    const idLength = fullIndex
-      ? first.objectId.length
-      : yield* readShortIdLength(runner, workingDirectory, first.objectId);
-    for (const [index, { path: file, objectId, header, additions, body }] of files.entries()) {
-      if (gitObjectIds[index] !== objectId) continue;
-      const ids = `${"0".repeat(idLength)}..${objectId.slice(0, idLength)}`;
-      const diff = untrackedDiffText(`${header}\nindex ${ids}\n${body}`);
-      diffs.set(file, { file, type: "added", additions, deletions: 0, diff });
+    // Keep at most one group of file bodies until their patches enter the list budget.
+    const ids = new Map<string, string>();
+    let idLength: number | undefined;
+    for (let i = 0; i < paths.length; i += FILE_READ_CONCURRENCY) {
+      const read = yield* Effect.forEach(
+        paths.slice(i, i + FILE_READ_CONCURRENCY),
+        (filePath) => readPlainFile(workingDirectory, filePath, settings),
+        { concurrency: FILE_READ_CONCURRENCY },
+      );
+      for (const entry of read) {
+        if (!entry) continue;
+        const { path: file, objectId, header, additions, body } = entry;
+        idLength ??= fullIndex
+          ? objectId.length
+          : yield* readShortIdLength(runner, workingDirectory, objectId);
+        const index = `${"0".repeat(idLength)}..${objectId.slice(0, idLength)}`;
+        const reader = createPatchReader();
+        reader.write(Buffer.from(`${header}\nindex ${index}\n${body}`));
+        const content = listPatch(reader.finish(), budget, { untracked: true });
+        ids.set(file, objectId);
+        diffs.set(file, { file, type: "added", additions, deletions: 0, ...content });
+      }
+    }
+    const files = [...ids.keys()];
+    if (files.length) {
+      const gitObjectIds = yield* readGitObjectIds(runner, workingDirectory, files);
+      for (const [index, file] of files.entries()) {
+        if (gitObjectIds[index] !== ids.get(file)) diffs.delete(file);
+      }
     }
     return diffs;
   });
-
-/** Keeps the line endings and the final blank line of the existing FileDiff contract. */
-export const untrackedDiffText = (patch: string): string => `${patch.replace(/\r?\n/g, "\n")}\n`;

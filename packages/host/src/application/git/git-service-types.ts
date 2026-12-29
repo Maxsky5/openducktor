@@ -1,6 +1,8 @@
 import type {
   CommitsAheadBehind,
   GitFileDiff,
+  GitFilePatch,
+  GitFilePatchRequest,
   FileStatus,
   GitBranch,
   GitChangeSelectionRequest,
@@ -61,6 +63,7 @@ export type GitService = {
     input: GitComparisonTargetInput,
   ): Effect.Effect<GitComparisonTarget, GitServiceError>;
   getStatus(input: GitScopeInput): Effect.Effect<FileStatus[], GitServiceError>;
+  getFilePatch(input: GitFilePatchRequest): Effect.Effect<GitFilePatch, GitServiceError>;
   getDiff(input: GitDiffInput): Effect.Effect<GitFileDiff[], GitServiceError>;
   getWorktreeStatus(
     input: GitWorktreeStatusInput,

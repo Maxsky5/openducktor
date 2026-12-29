@@ -497,6 +497,7 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     gitCommitAll: gitClient.gitCommitAll.bind(gitClient),
     gitCommitStaged: gitClient.gitCommitStaged.bind(gitClient),
     gitChangeSelection: gitClient.gitChangeSelection.bind(gitClient),
+    gitGetFilePatch: gitClient.gitGetFilePatch.bind(gitClient),
     gitGetLocalChanges: gitClient.gitGetLocalChanges.bind(gitClient),
     gitGetHistoryPage: gitClient.gitGetHistoryPage.bind(gitClient),
     gitRebaseBranch: gitClient.gitRebaseBranch.bind(gitClient),

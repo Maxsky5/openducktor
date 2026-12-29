@@ -49,6 +49,7 @@ export const HOST_READ_COMMAND_NAMES = [
   "git_get_current_branch",
   "git_get_diff",
   "git_get_history_page",
+  "git_get_file_patch",
   "git_get_local_changes",
   "git_get_status",
   "git_get_worktree_status",
