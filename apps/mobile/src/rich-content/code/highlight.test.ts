@@ -3,6 +3,7 @@ import {
   HIGHLIGHT_CHUNK_LINES,
   highlightLines,
   languageForFilePath,
+  MAX_HIGHLIGHT_LINE_LENGTH,
   normalizeLanguage,
   plainLineText,
 } from "./highlight";
@@ -61,6 +62,14 @@ describe("highlightLines", () => {
     const code = highlightLines("/* one\ntwo */ x", "javascript");
     expect(code.line(0)).toEqual([{ text: "/* one", tone: "comment" }]);
     expect(code.line(1)[0]).toEqual({ text: "two */", tone: "comment" });
+  });
+
+  test("shows a very long line as one plain token between highlighted lines", () => {
+    const longLine = `[${"1,".repeat(MAX_HIGHLIGHT_LINE_LENGTH)}0]`;
+    const code = highlightLines(`const a = 1;\n${longLine}\nreturn a;`, "typescript");
+    expect(code.line(0)).toContainEqual({ text: "const", tone: "keyword" });
+    expect(code.line(1)).toEqual([{ text: longLine, tone: "plain" }]);
+    expect(code.line(2)).toContainEqual({ text: "return", tone: "keyword" });
   });
 
   test("shows an unknown language as plain text", () => {

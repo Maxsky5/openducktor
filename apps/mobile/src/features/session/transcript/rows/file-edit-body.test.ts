@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { fileEditBody } from "./file-edit-body";
+import { MAX_DISPLAY_CHARACTERS, MAX_INLINE_DIFF_ROWS } from "../transcript-text";
+import { fileEditBody, newFileView } from "./file-edit-body";
 
 const lines = (body: ReturnType<typeof fileEditBody>) =>
   body?.kind === "diff"
@@ -52,5 +53,45 @@ describe("file edit card body", () => {
     expect(
       fileEditBody({ kind: "path", filePath: "a.txt", additions: 0, deletions: 0 }),
     ).toBeNull();
+  });
+});
+
+describe("new file view", () => {
+  test("gives the sheet the whole text of a long file and counts every hidden line", () => {
+    const content = Array.from(
+      { length: 1_000 },
+      (_, index) => `export const plant${index} = "A plant that needs water";`,
+    ).join("\n");
+    expect(content.length).toBeGreaterThan(MAX_DISPLAY_CHARACTERS);
+
+    const view = newFileView("src/plants.ts", content);
+
+    expect(view.fullView).toEqual({
+      kind: "content",
+      title: "src/plants.ts",
+      code: content,
+      language: "typescript",
+    });
+    expect(view.preview.split("\n")).toHaveLength(MAX_INLINE_DIFF_ROWS);
+    expect(view.hiddenLines).toBe(1_000 - MAX_INLINE_DIFF_ROWS);
+    expect(view.complete).toBe(false);
+  });
+
+  test("offers the whole text of a long file that has one line", () => {
+    const content = "x".repeat(MAX_DISPLAY_CHARACTERS + 1);
+
+    const view = newFileView("data/plants.min.json", content);
+
+    expect(view.preview).toHaveLength(MAX_DISPLAY_CHARACTERS);
+    expect(view.complete).toBe(false);
+    expect(view.fullView.code).toBe(content);
+  });
+
+  test("shows a short file in full", () => {
+    expect(newFileView("a.ts", "a\nb")).toMatchObject({
+      preview: "a\nb",
+      hiddenLines: 0,
+      complete: true,
+    });
   });
 });

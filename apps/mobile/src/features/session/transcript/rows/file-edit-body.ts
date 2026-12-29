@@ -1,10 +1,13 @@
 import type { FileEditData } from "@openducktor/frontend-core/sessions/messages/file-edit-tool";
+import { languageForFilePath } from "@/rich-content/code/highlight";
 import {
   buildDiffRows,
   buildFileDiffRows,
   buildReplacementDiffRows,
   type DiffRow,
 } from "@/rich-content/diff/diff-row-model";
+import type { TranscriptFullView } from "../transcript-rows-context";
+import { previewLines, truncateForDisplay } from "../transcript-text";
 
 /**
  * What an open file edit card shows, as the desktop `AgentChatFileEditCard`: diff rows for a
@@ -37,4 +40,29 @@ export const fileEditBody = (data: FileEditData): FileEditBody | null => {
     case "path":
       return null;
   }
+};
+
+/** The start of a new file that its card shows, and the whole file that its sheet shows. */
+export type NewFileView = {
+  preview: string;
+  hiddenLines: number;
+  /** False when the card leaves out a part of the file. */
+  complete: boolean;
+  fullView: Extract<TranscriptFullView, { kind: "content" }>;
+};
+
+export const newFileView = (filePath: string, content: string): NewFileView => {
+  const { preview, hiddenLines } = previewLines(content);
+  const shown = truncateForDisplay(preview);
+  return {
+    preview: shown.text,
+    hiddenLines,
+    complete: hiddenLines === 0 && !shown.truncated,
+    fullView: {
+      kind: "content",
+      title: filePath,
+      code: content,
+      language: languageForFilePath(filePath),
+    },
+  };
 };
