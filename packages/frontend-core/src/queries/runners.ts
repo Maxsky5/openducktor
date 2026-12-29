@@ -72,7 +72,7 @@ function isOnlyRunner(list: RunnersListResult | undefined, runnerId: string | nu
 export function useRunnerIdentity(runnerId: string | null | undefined, pending = false) {
   const { data, error } = useRunners();
   if (!runnerId || (!data && !error)) return;
-  if (!error && !pending && isOnlyRunner(data, runnerId)) return;
+  if (!error && isOnlyRunner(data, runnerId)) return;
   const runner = data?.runners.find((row) => row.runnerId === runnerId);
   const name = runner?.displayName ?? "Runner";
   if (error || !runner) {
@@ -82,7 +82,8 @@ export function useRunnerIdentity(runnerId: string | null | undefined, pending =
       problem: error?.message ?? "Check the connection under Runners.",
     };
   }
-  if (pending) {
+  if (pending && runner.status === "online") return;
+  if (pending && runner.status === "offline") {
     const label = `Start pending on ${name}`;
     return { status: runner.status, label, problem: `${label}. Reconnect to check the result.` };
   }
@@ -149,9 +150,8 @@ export const useRunnerSelection = (
   const reason =
     preferenceError ??
     error?.message ??
-    (task?.pendingRunnerId
-      ? `Start pending. Reconnect ${runner?.displayName ?? task.pendingRunnerId} to check the result.`
-      : runnerBlockReason(data, runnerId, workspace));
+    runnerBlockReason(data, runnerId, workspace) ??
+    (task?.pendingRunnerId ? "This task is starting. Please wait." : null);
   const locked = Boolean(task?.runnerId || task?.pendingRunnerId);
   const checkouts = workspace?.checkouts;
   useEffect(() => {
