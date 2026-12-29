@@ -464,7 +464,7 @@ export const createLoadEarlierAgentSessionHistory =
     return loadEarlierSessionHistoryIntoStore(createRepoScopedHistoryArgs(args, identity));
   };
 
-const sessionHistoryFailureFromError = (cause: unknown): SessionHistoryFailure => {
+export const sessionHistoryFailureFromError = (cause: unknown): SessionHistoryFailure => {
   if (cause instanceof HostInvokeError && cause.failure?.kind === "session_history") {
     return cause.failure.sessionHistoryFailure;
   }

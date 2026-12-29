@@ -16,6 +16,7 @@ import type { RuntimeReadinessState } from "../../lib/runtime-readiness";
 import { useStableAgentSessionScope } from "../../lib/use-stable-agent-session-scope";
 import { useRuntimeDefinitionsContext } from "../../app-state/app-state-contexts";
 import { AgentSessionHistoryPagingContext, useAgentOperationsContext } from "../session-contexts";
+import { sessionHistoryFailureFromError } from "../agent-orchestrator/history/session-history-loader";
 import { useSelectedSessionHistoryLoad } from "../agent-orchestrator/history/use-selected-session-history-load";
 import { toRuntimeWorkingDirectoryRef } from "../agent-orchestrator/support/session-runtime-ref";
 import { resolveSessionRuntimeScope } from "../agent-orchestrator/support/session-runtime-scope";
@@ -181,7 +182,18 @@ export function useRuntimeTranscriptSessionHistory(
     [runtimeSessionRef, stableTarget?.runtimeProfileId],
   );
   const loadedHistoryData = usePagedHistory ? pagedHistoryQuery.messages : historyQuery.data;
-  const loadedHistoryError = usePagedHistory ? pagedHistoryQuery.initialError : historyQuery.error;
+  const historyReadError = usePagedHistory ? pagedHistoryQuery.initialError : historyQuery.error;
+  const [retriedFailure, setRetriedFailure] = useState<{
+    ref: PolicyBoundSessionRef;
+    error: Error;
+  } | null>(null);
+  // A new read of a query without data clears its error. The failure stays until the retry ends, so
+  // its notice keeps its place.
+  const loadedHistoryError =
+    historyReadError ??
+    (retriedFailure !== null && retriedFailure.ref === runtimeSessionRef
+      ? retriedFailure.error
+      : null);
   const isFetchingHistory = usePagedHistory
     ? pagedHistoryQuery.isFetching
     : historyQuery.isFetching;
@@ -261,10 +273,20 @@ export function useRuntimeTranscriptSessionHistory(
   const retryHistory = useCallback(() => {
     if (storedSession !== null) {
       void loadAgentSessionHistory(storedSession);
-    } else {
-      void refetchHistory();
+    } else if (loadedHistoryError !== null && runtimeSessionRef !== null) {
+      const failure = { ref: runtimeSessionRef, error: loadedHistoryError };
+      setRetriedFailure(failure);
+      void refetchHistory().finally(() =>
+        setRetriedFailure((current) => (current === failure ? null : current)),
+      );
     }
-  }, [loadAgentSessionHistory, refetchHistory, storedSession]);
+  }, [
+    loadAgentSessionHistory,
+    loadedHistoryError,
+    refetchHistory,
+    runtimeSessionRef,
+    storedSession,
+  ]);
   const loadEarlierHistory = useMemo<(() => void) | null>(() => {
     if (storedSession !== null) {
       return () => {
@@ -444,7 +466,10 @@ const getTranscriptState = ({
     });
   }
   if (session !== null) {
-    return { kind: "visible" };
+    const failure = runtimePolicyError ?? historyError;
+    return failure !== null && runtimeReadinessState === "ready"
+      ? { kind: "visible", historyFailure: sessionHistoryFailureFromError(failure) }
+      : { kind: "visible" };
   }
   if (emptyReason !== null) {
     return { kind: "empty", reason: emptyReason };

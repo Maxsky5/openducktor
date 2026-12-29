@@ -622,6 +622,8 @@ Files: `components/features/agents/agent-chat/readonly-transcript/use-runtime-tr
 
 Owns read-only history, preference for an existing live session, live pending input, and replies through a runtime context reference. It does not create global sessions, attach observers, resolve routes, or own workflow status.
 
+When a history read fails, the live or cached messages stay visible and the transcript shows the failure notice with Retry.
+
 ## Task session records
 
 Files: `packages/frontend-core/src/queries/agent-sessions.ts`, `session-read-model/task-session-records.ts`, `session-read-model/use-task-session-records.ts`, `hooks/use-repo-session-read-model.ts`, and `session-read-model/agent-session-workflow-records.ts`.

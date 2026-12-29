@@ -460,6 +460,68 @@ describe("useRuntimeTranscriptSessionHistory", () => {
     }
   });
 
+  test("reports a failed history read of an unbound live session until a retry succeeds", async () => {
+    const retried = Promise.withResolvers<AgentSessionHistoryMessage[]>();
+    const readSessionHistory = mock(() => retried.promise);
+    readSessionHistory.mockRejectedValueOnce(new Error("The runtime did not return the history."));
+    const live = session({
+      runtimeKind: "opencode",
+      messages: createSessionMessagesState("thread-1", [
+        {
+          id: "live-1",
+          role: "assistant",
+          content: "Live reply",
+          timestamp: "2026-07-16T08:01:00.000Z",
+        },
+      ]),
+    });
+    const harness = createHarness(live, readSessionHistory);
+    const failed = {
+      kind: "visible" as const,
+      historyFailure: {
+        code: "request_failed" as const,
+        summary: "Conversation history could not be loaded.",
+        detail: "The runtime did not return the history.",
+      },
+    };
+
+    try {
+      await harness.mount();
+      await harness.waitFor((state) => state.retryHistory !== null);
+      expect(harness.getLatest().session?.messages.items[0]?.content).toBe("Live reply");
+      expect(harness.getLatest().transcriptState).toEqual(failed);
+
+      // The failure stays while the retry reads, so the notice does not leave and come back.
+      await harness.run((state) => state.retryHistory?.());
+      await harness.waitFor((state) => state.isRetryingHistory);
+      expect(harness.getLatest().transcriptState).toEqual(failed);
+      expect(harness.getLatest().retryHistory).not.toBeNull();
+
+      await harness.run(() => retried.resolve([]));
+      await harness.waitFor((state) => state.retryHistory === null);
+      expect(harness.getLatest().transcriptState).toEqual({ kind: "visible" });
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("reports the settings failure that stops the history read of an unbound live session", async () => {
+    const readSessionHistory = mock(async () => []);
+    // The Codex policy reads the settings, and this client has none.
+    const harness = createHarness(session({ runtimeKind: "codex" }), readSessionHistory);
+
+    try {
+      await harness.mount();
+      await harness.waitFor(
+        ({ transcriptState }) =>
+          transcriptState.kind === "visible" && transcriptState.historyFailure !== undefined,
+      );
+      expect(readSessionHistory).not.toHaveBeenCalled();
+    } finally {
+      await harness.unmount();
+    }
+  });
+
   test("keeps a background question that arrives while history is loading", async () => {
     const history = Promise.withResolvers<AgentSessionHistoryMessage[]>();
     const readSessionHistory = mock(() => history.promise);
@@ -1383,12 +1445,15 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       });
       await harness.waitFor((state) => state.session?.messages.items[0]?.content === "Fresh tail");
 
-      // Reopen triggers tail refetch #3 which fails: cached messages stay visible and retryHistory is exposed.
+      // Reopen triggers tail refetch #3 which fails: cached messages stay visible with the failure and its retry.
       await harness.update(props(false));
       await harness.update(props(true));
       await harness.waitFor((state) => state.retryHistory !== null);
       expect(harness.getLatest().session?.messages.items[0]?.content).toBe("Fresh tail");
-      expect(harness.getLatest().transcriptState).toEqual({ kind: "visible" });
+      expect(harness.getLatest().transcriptState).toMatchObject({
+        kind: "visible",
+        historyFailure: { detail: "Refresh failed" },
+      });
     } finally {
       await harness.unmount();
     }
